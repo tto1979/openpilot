@@ -10,7 +10,7 @@ import re
 from datetime import datetime
 from urllib.parse import quote
 
-from openpilot.system.hardware.hw import Paths
+from openpilot.common.hardware.hw import Paths
 
 SEGMENT_RE = re.compile(r"^(?P<route>.+)--(?P<seg>\d+)$")
 SEGMENT_SECONDS = 60

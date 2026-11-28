@@ -4,7 +4,7 @@ Copyright (c) 2021-, rav4kumar, Haibin Wen, sunnypilot, and a number of other co
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
-from cereal import custom
+from openpilot.cereal import custom
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.params import Params
 

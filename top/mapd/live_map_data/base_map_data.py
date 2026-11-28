@@ -6,7 +6,7 @@ See the LICENSE.md file in the root directory for more details.
 """
 from abc import abstractmethod, ABC
 
-import cereal.messaging as messaging
+import openpilot.cereal.messaging as messaging
 from openpilot.common.params import Params
 from openpilot.common.constants import CV
 from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET

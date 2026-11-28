@@ -10,7 +10,7 @@ import time
 import pytest
 from pytest_mock import MockerFixture
 
-from cereal import custom
+from openpilot.cereal import custom
 from openpilot.top.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE
 
 from openpilot.top.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver, ALL_SOURCES

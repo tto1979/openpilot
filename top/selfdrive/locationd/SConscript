@@ -1,3 +1,5 @@
+import eigen
+
 Import('env', 'arch', 'common', 'messaging', 'rednose', 'transformations')
 
 loc_libs = [messaging, common, 'pthread', 'dl']
@@ -26,12 +28,17 @@ car_ekf = env.RednoseCompileFilter(
 locationd_sources = ["locationd.cc", "models/live_kf.cc"]
 
 lenv = env.Clone()
+lenv.Append(CPPPATH=[eigen.INCLUDE_DIR])  # Eigen comes with rednose's comma-deps-eigen
 # ekf filter libraries need to be linked, even if no symbols are used
 if arch != "Darwin":
   lenv["LINKFLAGS"] += ["-Wl,--no-as-needed"]
 
 lenv["LIBPATH"].append(Dir(rednose_gen_dir).abspath)
 lenv["RPATH"].append(Dir(rednose_gen_dir).abspath)
-locationd = lenv.Program("locationd", locationd_sources, LIBS=["live", "ekf_sym"] + loc_libs + transformations)
+# the generated filter header is included through the openpilot/top symlink, which scons' scanner doesn't tie to the
+# generated file: make the objects wait for the filter explicitly
+locationd_objs = [lenv.Object(src) for src in locationd_sources]
+lenv.Depends(locationd_objs, live_ekf)
+locationd = lenv.Program("locationd", locationd_objs, LIBS=["live", "ekf_sym"] + loc_libs + transformations)
 lenv.Depends(locationd, rednose)
 lenv.Depends(locationd, live_ekf)

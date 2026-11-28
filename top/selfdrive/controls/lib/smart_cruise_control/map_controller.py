@@ -2,7 +2,7 @@ import json
 import math
 import platform
 
-from cereal import custom
+from openpilot.cereal import custom
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET

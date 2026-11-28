@@ -5,7 +5,8 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 
-from cereal import car, custom, log
+from opendbc.car.structs import car
+from openpilot.cereal import custom, log
 from opendbc.car import structs
 from openpilot.common.params import Params
 

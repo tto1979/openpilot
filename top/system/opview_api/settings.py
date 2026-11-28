@@ -16,7 +16,7 @@ import threading
 from dataclasses import dataclass, field
 from typing import Any
 
-from cereal import car
+from opendbc.car.structs import car
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, NOT_SELECTED, apply_toggle, \
   lag_learning_locked, load_car_list
@@ -81,7 +81,6 @@ SPEED_LIMIT_OFFSET_DESC = [
 
 ONROAD_LOCKED_REASON = tr_noop("Change this on the device, or after the car is off.")
 LONG_UNAVAILABLE_REASON = tr_noop("Experimental mode is currently unavailable on this car since the car's stock ACC is used for longitudinal control.")
-EXP_CONFIRM_REASON = tr_noop("Turn on Experimental Mode once on the device to confirm its description first.")
 LOCKED_BY_NNFF_REASON = tr_noop("Always on with NNFF Torque Control.")
 
 
@@ -188,7 +187,7 @@ class SettingsAPI:
         return ""
     except Exception:
       pass
-    if s.needs_restart and p.get_bool("IsOnroad"):
+    if s.needs_restart and not p.get_bool("IsOffroad"):
       return ONROAD_LOCKED_REASON
     if s.key == "DisableLateralLagLearning" and lag_learning_locked(p):
       return LOCKED_BY_NNFF_REASON
@@ -267,6 +266,4 @@ class SettingsAPI:
     if enabled:
       if not _long_available(p):
         raise SettingError(409, LONG_UNAVAILABLE_REASON)
-      if not p.get_bool("ExperimentalModeConfirmed"):
-        raise SettingError(409, EXP_CONFIRM_REASON)
     p.put_bool("ExperimentalMode", enabled, block=True)

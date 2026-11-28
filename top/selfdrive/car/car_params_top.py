@@ -1,5 +1,6 @@
-import cereal.messaging as messaging
-from cereal import car, custom
+import openpilot.cereal.messaging as messaging
+from opendbc.car.structs import car
+from openpilot.cereal import custom
 from openpilot.common.params import Params
 
 

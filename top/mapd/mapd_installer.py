@@ -14,13 +14,13 @@ import requests
 from pathlib import Path
 from urllib.request import urlopen
 
-from cereal import messaging
+from openpilot.cereal import messaging
 from openpilot.common.params import Params
-from openpilot.system.hardware.hw import Paths
+from openpilot.common.hardware.hw import Paths
 from openpilot.common.spinner import Spinner
-from openpilot.system.version import is_prebuilt
+from openpilot.common.version import is_prebuilt
 from openpilot.top.mapd import MAPD_PATH, MAPD_BIN_DIR
-import openpilot.system.sentry as sentry
+from openpilot.top.system import crash_log
 
 VERSION = "v1.12.0"
 URL = f"https://github.com/pfeiferj/openpilot-mapd/releases/download/{VERSION}/mapd"
@@ -98,7 +98,7 @@ class MapdInstallManager:
       self._spinner.update(f"Waiting for internet connection... [{retries}/{max_retries}]")
       time.sleep(2)
       try:
-        _ = urlopen('https://sentry.io', timeout=10)
+        _ = urlopen('https://github.com', timeout=10)
         return True
       except Exception as e:
         print(f'Wait for internet failed: {e}')
@@ -136,9 +136,8 @@ class MapdInstallManager:
                              f"Boot will continue in {5 - i}s...")
         time.sleep(1)
 
-      sentry.init(sentry.SentryProject.SELFDRIVE)
       traceback.print_exc()
-      sentry.capture_exception()
+      crash_log.save_exception()
 
 
 if __name__ == "__main__":

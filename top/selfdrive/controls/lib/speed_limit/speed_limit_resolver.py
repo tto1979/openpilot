@@ -6,8 +6,8 @@ See the LICENSE.md file in the root directory for more details.
 """
 import time
 
-import cereal.messaging as messaging
-from cereal import custom
+import openpilot.cereal.messaging as messaging
+from openpilot.cereal import custom
 from openpilot.common.constants import CV
 from openpilot.common.gps import get_gps_location_service
 from openpilot.common.params import Params

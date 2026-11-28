@@ -6,8 +6,8 @@ See the LICENSE.md file in the root directory for more details.
 """
 import numpy as np
 
-import cereal.messaging as messaging
-from cereal import custom, log
+import openpilot.cereal.messaging as messaging
+from openpilot.cereal import custom, log
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET

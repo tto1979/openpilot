@@ -8,7 +8,7 @@ import json
 import math
 import platform
 
-from cereal import log
+from openpilot.cereal import log
 from openpilot.common.params import Params
 from openpilot.top.mapd.live_map_data.base_map_data import BaseMapData
 from openpilot.top.navd.helpers import Coordinate
@@ -38,7 +38,8 @@ class OsmMapData(BaseMapData):
     if self.last_bearing is not None:
       params['bearing'] = self.last_bearing
 
-    self.mem_params.put("LastGPSPosition", json.dumps(params))
+    # LastGPSPosition is BYTES since 0.11.2 (ubloxd's capnp in /data/params); pfeiferj's mapd reads this JSON from /dev/shm/params
+    self.mem_params.put("LastGPSPosition", json.dumps(params).encode())
 
   def get_current_speed_limit(self) -> float:
     return float(self.mem_params.get("MapSpeedLimit") or 0.0)

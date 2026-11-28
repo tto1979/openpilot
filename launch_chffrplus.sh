@@ -18,77 +18,24 @@ function agnos_init {
   sudo chmod 660 /dev/adsprpc-smd /dev/ion /dev/kgsl-3d0
 
   # Check if AGNOS update is required
-  if [ $(< /VERSION) != "$AGNOS_VERSION" ]; then
-    AGNOS_PY="$DIR/system/hardware/tici/agnos.py"
-    MANIFEST="$DIR/system/hardware/tici/agnos.json"
-    if $AGNOS_PY --verify $MANIFEST; then
+  if [ "$(< /VERSION)" != "$AGNOS_VERSION" ]; then
+    AGNOS_PY="$DIR/openpilot/common/hardware/comma/agnos.py"
+    MANIFEST="$DIR/openpilot/system/hardware/comma/agnos.json"
+    if "$AGNOS_PY" --verify "$MANIFEST"; then
       sudo reboot
     fi
-    $DIR/system/hardware/tici/updater $AGNOS_PY $MANIFEST
+    while true; do
+      "$DIR/openpilot/common/hardware/comma/updater" "$AGNOS_PY" "$MANIFEST"
+    done
   fi
 }
 
-# comma three (tici) family only: pick the panda stack by the internal panda's MCU.
-#   F4 (dos, the stock C3 panda) -> TICI_DOS=1: panda_tici + selfdrive/pandad/pandad_tici
-#   H7 (tres)                    -> TICI_TRES=1: upstream panda + selfdrive/pandad
-# comma 3X is never touched. The MCU type is a hardware fact, so it's cached in /data
-# (survives branch/fork switches, re-detected after a reset). If detection fails,
-# fall back to dos (pandad_tici can flash both F4 and H7) without caching.
-# Based on dragonpilot's set_tici_hw (credit: Rick Lan).
+# comma three (tici) family only. The internal panda (dos, STM32F4) runs the same panda firmware
+# as the comma 3X/four now (F4 support restored in TOP's panda), so no separate panda stack.
 function set_tici_hw {
   grep -q "tici" /sys/firmware/devicetree/base/model 2>/dev/null || return 0
   export TICI_HW=1
-
-  local cache="/data/tici_panda_mcu"
-  local attempts=15 confirm=3
-  local mcu="" count=0 last="" cur=""
-
-  case "$(cat $cache 2>/dev/null)" in
-    F4|H7) mcu="$(cat $cache)"; echo "panda MCU $mcu [cached]" ;;
-  esac
-
-  if [ -z "$mcu" ]; then
-    echo "Querying panda MCU type..."
-    for attempt in $(seq 1 $attempts); do
-      # wait longer while the panda is still enumerating, short between confirmations
-      if [ -n "$last" ]; then sleep 1; else sleep 3; fi
-
-      # only the internal panda is visible here: the aux USB-C port is still in device mode
-      case "$(python -c "from panda_tici import Panda; p = Panda(cli=False); print(p.get_mcu_type()); p.close()" 2>/dev/null)" in
-        *McuType.F4*) cur="F4" ;;
-        *McuType.H7*) cur="H7" ;;
-        *)            cur="" ;;
-      esac
-
-      if [ -n "$cur" ] && [ "$cur" = "$last" ]; then
-        count=$((count + 1))
-      else
-        count=1
-        last="$cur"
-      fi
-
-      if [ -n "$cur" ] && [ $count -ge $confirm ]; then
-        mcu="$cur"
-        { echo "$mcu" > $cache; } 2>/dev/null
-        break
-      fi
-      echo "panda MCU read='${cur:-UNKNOWN}' (confirmed $count/$confirm, attempt $attempt/$attempts)"
-    done
-  fi
-
-  if [ -z "$mcu" ]; then
-    echo "panda MCU unknown after $attempts attempts, assuming dos (F4)"
-    mcu="F4"
-  fi
-
-  if [ "$mcu" = "F4" ]; then
-    echo "TICI (DOS) detected"
-    export TICI_DOS=1
-    set_aux_panda
-  else
-    echo "TICI (TRES) detected"
-    export TICI_TRES=1
-  fi
+  set_aux_panda
 }
 
 # The aux USB-C port boots in OTG idle ("none"); a 2nd (external) panda there only enumerates
@@ -134,18 +81,18 @@ function mount_nvme {
 
   local dev=/dev/nvme0n1
   for i in $(seq 1 5); do
-    [ -b $dev ] && break
+    [ -b "$dev" ] && break
     sleep 1
   done
-  if [ ! -b $dev ]; then
+  if [ ! -b "$dev" ]; then
     echo "NVMe not found"
     return 0
   fi
-  [ -b ${dev}p1 ] && dev=${dev}p1
+  [ -b "${dev}p1" ] && dev="${dev}p1"
 
   sudo mkdir -p /data/media
   if ! mountpoint -q /data/media; then
-    sudo mount -o discard,nosuid,nodev $dev /data/media || echo "NVMe mount failed"
+    sudo mount -o discard,nosuid,nodev "$dev" /data/media || echo "NVMe mount failed"
   fi
 
   if mountpoint -q /data/media; then
@@ -156,7 +103,7 @@ function mount_nvme {
 
 function launch {
   # Remove orphaned git lock if it exists on boot
-  [ -f "$DIR/.git/index.lock" ] && rm -f $DIR/.git/index.lock
+  [ -f "$DIR/.git/index.lock" ] && rm -f "$DIR/.git/index.lock"
 
   # Check to see if there's a valid overlay-based update available. Conditions
   # are as follows:
@@ -168,7 +115,7 @@ function launch {
   #    that completed successfully and synced to disk.
 
   if [ -f "${DIR}/.overlay_init" ]; then
-    find ${DIR}/.git -newer ${DIR}/.overlay_init | grep -q '.' 2> /dev/null
+    find "${DIR}/.git" -newer "${DIR}/.overlay_init" | grep -q '.' 2> /dev/null
     if [ $? -eq 0 ]; then
       echo "${DIR} has been modified, skipping overlay update installation"
     else
@@ -177,9 +124,11 @@ function launch {
           echo "Valid overlay update found, installing"
           LAUNCHER_LOCATION="${BASH_SOURCE[0]}"
 
-          mv $DIR /data/safe_staging/old_openpilot
-          mv "${STAGING_ROOT}/finalized" $DIR
-          cd $DIR
+          mv "$DIR" /data/safe_staging/old_openpilot
+          mv "${STAGING_ROOT}/finalized" "$DIR"
+          cd "$DIR"
+          # releases before the openpilot/ move can't swap AGNOS on newer AGNOS, use ours
+          [ ! -L system/hardware/tici/agnos.json ] && /data/safe_staging/old_openpilot/openpilot/common/hardware/comma/agnos.py --verify system/hardware/tici/agnos.json && sudo reboot
 
           echo "Restarting launch script ${LAUNCHER_LOCATION}"
           unset AGNOS_VERSION
@@ -193,8 +142,16 @@ function launch {
   fi
 
   # handle pythonpath
-  ln -sfn $(pwd) /data/pythonpath
+  ln -sfn "$(pwd)" /data/pythonpath
   export PYTHONPATH="$PWD"
+
+  # submodule package symlinks for PYTHONPATH imports on device.
+  # on PC these come from editable installs via pyproject.toml / uv.
+  ln -sfn msgq_repo/msgq msgq
+  ln -sfn opendbc_repo/opendbc opendbc
+  ln -sfn rednose_repo/rednose rednose
+  ln -sfn teleoprtc_repo/teleoprtc teleoprtc
+  ln -sfn tinygrad_repo/tinygrad tinygrad
 
   # hardware specific init
   if [ -f /AGNOS ]; then
@@ -207,7 +164,9 @@ function launch {
   # write tmux scrollback to a file
   tmux capture-pane -pq -S-1000 > /tmp/launch_log
 
-  python ./opendbc_repo/opendbc/car/fingerprints.py > /data/openpilot/selfdrive/car/top_tmp/AllCars
+  # TOP: car list for the car model selector (openpilot/selfdrive/ui/layouts/settings/top_common.py)
+  mkdir -p "$DIR/openpilot/selfdrive/car/top_tmp"
+  python ./opendbc_repo/opendbc/car/fingerprints.py > "$DIR/openpilot/selfdrive/car/top_tmp/AllCars"
 
   python ./force_car_recognition.py
 
@@ -216,12 +175,12 @@ function launch {
   echo "nameserver 8.8.4.4" | sudo tee -a /etc/resolv.conf
   sudo systemctl restart network-manager
   sudo apt update
-  sudo $(which pip3) install --upgrade pip
-  sudo $(which pip3) install flask
+  sudo "$(which pip3)" install --upgrade pip
+  sudo "$(which pip3)" install flask
 
   # start manager
-  cd system/manager
-  if [ ! -f $DIR/prebuilt ]; then
+  cd openpilot/system/manager
+  if [ ! -f "$DIR/prebuilt" ]; then
     ./build.py
   fi
   ./manager.py

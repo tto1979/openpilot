@@ -6,7 +6,7 @@ See the LICENSE.md file in the root directory for more details.
 """
 import platform
 
-from cereal import custom
+from openpilot.cereal import custom
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET
@@ -27,7 +27,7 @@ class TestSmartCruiseControlMap:
     self.params.put_bool("SmartCruiseControlMap", True, block=True)
 
     # TODO-TOP: mock data from gpsLocation
-    self.params.put("LastGPSPosition", "{}", block=True)
+    self.params.put("LastGPSPosition", b"{}", block=True)
     self.params.put("MapTargetVelocities", "{}", block=True)
 
   def test_initial_state(self):

@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+set -e
+set -x
+
+# git diff --name-status origin/release3-staging | grep "^A" | less
+
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null && pwd)"
+
+cd "$DIR"
+
+BUILD_DIR=/data/openpilot
+SOURCE_DIR="$(git rev-parse --show-toplevel)"
+
+# prebuilt must be compiled on the comma device (comma_arm64 + Adreno GPU for tinygrad DEV=QCOM)
+if [ ! -f /AGNOS ]; then
+  echo "build_release.sh must run on a comma device. From WSL use tools/release/remote_release.sh"
+  exit 1
+fi
+
+# the prebuilt links the libraries of the AGNOS it's built on, which must be the one this version runs on
+REQUIRED_AGNOS=$(bash -c "unset AGNOS_VERSION; source '$SOURCE_DIR/launch_env.sh' > /dev/null; echo \$AGNOS_VERSION")
+if [ "$(< /VERSION)" != "$REQUIRED_AGNOS" ]; then
+  echo "this version needs AGNOS $REQUIRED_AGNOS, the device has AGNOS $(< /VERSION): install the branch on the device first (it updates AGNOS on boot)"
+  exit 1
+fi
+
+# TOP: one prebuilt for comma 3 / 3X / four (a build from any of them runs on all three, like upstream
+# pushing its tizi build to release-mici), named after openpilot/common/version.h:
+#   "0.11.0.0 DEV. - 2026.11.26 (CH Model)" -> branch TOP01100, commit "Update to T.O.P v0.11.0.0 DEV. - 2026.11.26" / "CH Model"
+#   a suffix in the version's second word names the branch too: "DEV._C3" -> TOP01100-C3
+VERSION=$(cat "$SOURCE_DIR/openpilot/common/version.h" | awk -F'"' '{print $2}' | awk -F'(' '{print $1}' | sed 's/ *$//')
+MODEL=$(cat "$SOURCE_DIR/openpilot/common/version.h" | awk -F'"' '{print $2}' | awk -F'[()]' '{print $2}')
+BRANCH=$(awk -F'"' '/COMMA_VERSION/{split($2,a," "); v=a[1]; gsub(/[^0-9]/,"",v); s=""; if (index(a[2],"_")) {s=a[2]; sub(/.*_/,"",s); s="-"s}; print v s}' "$SOURCE_DIR/openpilot/common/version.h")
+RELEASE_BRANCH="${RELEASE_BRANCH:-TOP$BRANCH}"
+COMMIT_TITLE="Update to T.O.P v$VERSION"
+echo "[-] $RELEASE_BRANCH: \"$COMMIT_TITLE\" / \"$MODEL\""
+
+
+# set git identity
+source "$DIR/identity.sh"
+
+echo "[-] Setting up repo T=$SECONDS"
+rm -rf "$BUILD_DIR"
+mkdir -p "$BUILD_DIR"
+cd "$BUILD_DIR"
+git init
+git remote add origin "${RELEASE_REMOTE:-https://github.com/tto1979/openpilot.git}"
+git checkout --orphan "$RELEASE_BRANCH"
+
+# do the files copy
+echo "[-] copying files T=$SECONDS"
+cd "$SOURCE_DIR"
+./tools/release/release_files.py | xargs -0 cp -pR --parents -t "$BUILD_DIR" --
+
+# in the directory
+cd "$BUILD_DIR"
+
+rm -f panda/board/obj/panda.bin.signed
+rm -f panda/board/obj/panda_h7.bin.signed
+
+# make sure LFS objects were pulled, not just pointer files (models, fonts, icons, sounds, acados libs)
+LFS_POINTERS="$(find . -type f -not -path './.git/*' -size -200c -exec grep -l '^version https://git-lfs.github.com/spec/v1' {} + || true)"
+if [ -n "$LFS_POINTERS" ]; then
+  echo "LFS pointer files instead of their content, run 'git lfs pull' in $SOURCE_DIR first:"
+  echo "$LFS_POINTERS"
+  exit 1
+fi
+
+echo "[-] committing version $VERSION T=$SECONDS"
+git add -f .
+git commit -a -m "$COMMIT_TITLE" -m "$MODEL"
+
+# use the full CPU available for speeding up the build.
+# openpilot resets the CPU frequencies when it starts.
+for policy in /sys/devices/system/cpu/cpufreq/policy*; do
+  [ -d "$policy" ] || continue
+  hardware_max="$(cat "$policy/cpuinfo_max_freq")"
+  echo "$hardware_max" | sudo tee "$policy/scaling_max_freq" >/dev/null
+done
+
+# Build
+export PYTHONPATH="$BUILD_DIR:$BUILD_DIR/msgq_repo:$BUILD_DIR/opendbc_repo:$BUILD_DIR/rednose_repo:$BUILD_DIR/teleoprtc_repo:$BUILD_DIR/tinygrad_repo"
+scons
+
+if [ -z "$PANDA_DEBUG_BUILD" ]; then
+  # release panda fw
+  CERT=/data/pandaextra/certs/release RELEASE=1 scons -j"$(nproc)" panda/
+else
+  # build with ALLOW_DEBUG=1 to enable features like experimental longitudinal
+  scons -j"$(nproc)" panda/
+fi
+
+# Ensure no submodules in release
+# (git submodule--helper list was removed in git 2.38)
+if [ -n "$(git ls-files -s | awk '$1 == "160000"')" ]; then
+  echo "submodules found:"
+  git ls-files -s | awk '$1 == "160000"'
+  exit 1
+fi
+git submodule status
+
+# Cleanup
+find . -name '*.a' -delete
+find . -name '*.o' -delete
+find . -name '*.os' -delete
+find . -name '*.pyc' -delete
+find . -name 'moc_*' -delete
+find . -name '__pycache__' -delete
+rm -rf .sconsign.dblite Jenkinsfile tools/release/
+# modeld only loads the compiled tinygrad artifacts
+rm -f openpilot/selfdrive/modeld/models/*.onnx*
+
+# Mark as prebuilt release
+touch prebuilt
+
+# Add built files to git
+git add -f .
+git commit --amend -m "$COMMIT_TITLE" -m "$MODEL"
+
+# GitHub rejects files over 100MB
+BIG_FILES="$(find . -type f -not -path './.git/*' -size +95M)"
+if [ -n "$BIG_FILES" ]; then
+  echo "Found files exceeding GitHub's 100MB limit:"
+  echo "$BIG_FILES"
+  exit 1
+fi
+
+# Run tests (opt-in)
+if [ -n "$RUN_TESTS" ]; then
+  cd "$BUILD_DIR"
+  RELEASE=1 ./openpilot/selfdrive/test/test_onroad.py
+fi
+
+# Push from device (opt-in). Default flow pushes from WSL via tools/release/remote_release.sh
+if [ -n "$PUSH" ]; then
+  echo "[-] pushing release T=$SECONDS"
+  git push -f origin "$RELEASE_BRANCH:$RELEASE_BRANCH"
+fi
+
+echo "[-] done T=$SECONDS"

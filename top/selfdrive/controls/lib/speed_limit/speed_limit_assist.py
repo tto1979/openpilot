@@ -6,7 +6,8 @@ See the LICENSE.md file in the root directory for more details.
 """
 import time
 
-from cereal import car, custom, log
+from opendbc.car.structs import car
+from openpilot.cereal import custom, log
 from openpilot.common.params import Params
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL

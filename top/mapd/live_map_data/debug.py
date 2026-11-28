@@ -12,7 +12,7 @@ See the LICENSE.md file in the root directory for more details.
 import threading
 import traceback
 
-from cereal import messaging
+from openpilot.cereal import messaging
 from openpilot.common.gps import get_gps_location_service
 from openpilot.common.params import Params
 from openpilot.common.realtime import config_realtime_process
@@ -37,7 +37,7 @@ def live_map_data_top_thread():
 
 
 def live_map_data_top_thread_debug(gps_location_service):
-  _sub_master = messaging.SubMaster(['carState', 'livePose', 'liveMapDataTOP', 'longitudinalPlanTOP', 'carStateTOP', gps_location_service])
+  _sub_master = messaging.SubMaster(['carState', 'deviceMotion', 'liveMapDataTOP', 'longitudinalPlanTOP', 'carStateTOP', gps_location_service])
   _sub_master.update()
 
   v_ego = _sub_master['carState'].vEgo

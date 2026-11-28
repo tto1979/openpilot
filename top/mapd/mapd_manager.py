@@ -17,7 +17,7 @@ from openpilot.common.realtime import Ratekeeper, config_realtime_process
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
 from openpilot.top.mapd.live_map_data.osm_map_data import OsmMapData
-from openpilot.system.hardware.hw import Paths
+from openpilot.common.hardware.hw import Paths
 from openpilot.top.mapd import MAPD_PATH
 from openpilot.top.mapd.mapd_installer import VERSION, update_installed_version
 
@@ -116,7 +116,7 @@ def update_osm_db() -> None:
     mem_params.put("OSMDownloadBounds", "")
 
   if not mem_params.get("LastGPSPosition"):
-    mem_params.put("LastGPSPosition", "{}")
+    mem_params.put("LastGPSPosition", b"{}")
 
 
 def main_thread():

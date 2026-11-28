@@ -4,8 +4,8 @@ import random
 import time
 import capnp
 
-import cereal.messaging as messaging
-from cereal.services import SERVICE_LIST
+import openpilot.cereal.messaging as messaging
+from openpilot.cereal.services import SERVICE_LIST
 from openpilot.common.params import Params
 from openpilot.common.transformations.coordinates import ecef2geodetic
 
@@ -13,7 +13,7 @@ from openpilot.system.manager.process_config import managed_processes
 
 
 class TestLocationdProc:
-  LLD_MSGS = ['gpsLocationExternal', 'cameraOdometry', 'carState', 'liveCalibration',
+  LLD_MSGS = ['gpsLocationExternal', 'cameraOdometry', 'carState', 'extrinsicsCalibration',
               'accelerometer', 'gyroscope', 'magnetometer']
 
   def setup_method(self):
