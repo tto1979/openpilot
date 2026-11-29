@@ -9,7 +9,7 @@ import pyray as rl
 
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialogBase
 from openpilot.selfdrive.ui.widgets.footage_dialog import footage_url, make_qr_texture
-from openpilot.system.ui.lib.application import gui_app, FontWeight, MouseEvent, MousePos
+from openpilot.system.ui.lib.application import gui_app, FontWeight, MouseEvent, MousePos, TextAlignmentVertical
 from openpilot.system.ui.lib.scroll_panel2 import ScrollState
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import Widget
@@ -154,7 +154,7 @@ class BigDialogOptionButton(Widget):
     self.set_rect(rl.Rectangle(0, 0, int(gui_app.width / 2 + 220), self.HEIGHT))
     self._selected = False
     self._label = UnifiedLabel(option, font_size=70, text_color=rl.Color(255, 255, 255, int(255 * 0.58)),
-                               font_weight=FontWeight.DISPLAY_REGULAR, alignment_vertical=rl.GuiTextAlignmentVertical.TEXT_ALIGN_MIDDLE,
+                               font_weight=FontWeight.DISPLAY_REGULAR, alignment_vertical=TextAlignmentVertical.MIDDLE,
                                scroll=True)
 
   def show_event(self):

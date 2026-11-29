@@ -46,7 +46,7 @@ def main():
   from openpilot.selfdrive.ui.mici.layouts.settings.top import TopLayoutMici
   from openpilot.selfdrive.ui.mici.layouts.settings.osm import OsmLayoutMici
   from openpilot.selfdrive.ui.mici.layouts.settings.toggles import TogglesLayoutMici
-  from openpilot.selfdrive.ui.mici.layouts.settings.device import DeviceLayoutMici
+  from openpilot.selfdrive.ui.mici.layouts.settings.device.device_layout import DeviceLayoutMici
   from openpilot.selfdrive.ui.mici.widgets.top_dialogs import FootageDialogMici
 
   setup_params()

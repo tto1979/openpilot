@@ -102,7 +102,7 @@ openpilot/selfdrive/assets/sounds/engage_brakehold.wav !filter !diff !merge
 openpilot/selfdrive/assets/sounds/refuse.wav !filter !diff !merge
 openpilot/selfdrive/assets/standard.png !filter !diff !merge
 openpilot/selfdrive/ui/installer/inter-ascii.ttf !filter !diff !merge
-system/fleetmanager/static/top.png !filter !diff !merge
+openpilot/system/fleetmanager/static/top.png !filter !diff !merge
 top/selfdrive/assets/icons/star-empty.png !filter !diff !merge
 top/selfdrive/assets/icons/star-filled.png !filter !diff !merge
 top/selfdrive/assets/img_minus_arrow_down.png !filter !diff !merge

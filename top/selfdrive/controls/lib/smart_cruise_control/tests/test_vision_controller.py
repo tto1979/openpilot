@@ -4,6 +4,8 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+from typing import Any
+
 import numpy as np
 
 import openpilot.cereal.messaging as messaging
@@ -13,6 +15,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.top.selfdrive.controls.lib.smart_cruise_control.vision_controller import SmartCruiseControlVision
+from openpilot.common.test import OpenpilotTestCase
 
 VisionState = custom.LongitudinalPlanTOP.SmartCruiseControl.VisionState
 
@@ -61,7 +64,7 @@ def generate_controlsState():
   return controls_state
 
 
-class TestSmartCruiseControlVision:
+class TestSmartCruiseControlVision(OpenpilotTestCase):
 
   def setup_method(self):
     self.params = Params()
@@ -71,7 +74,7 @@ class TestSmartCruiseControlVision:
     mdl = generate_modelV2()
     cs = generate_carState()
     controls_state = generate_controlsState()
-    self.sm = {'modelV2': mdl.modelV2, 'carState': cs.carState, 'controlsState': controls_state.controlsState}
+    self.sm: Any = {'modelV2': mdl.modelV2, 'carState': cs.carState, 'controlsState': controls_state.controlsState}
 
   def reset_params(self):
     self.params.put_bool("SmartCruiseControlVision", True, block=True)

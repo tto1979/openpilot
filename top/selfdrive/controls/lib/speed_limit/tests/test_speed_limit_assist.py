@@ -21,6 +21,7 @@ from openpilot.top.selfdrive.controls.lib.speed_limit.speed_limit_assist import 
   PRE_ACTIVE_GUARD_PERIOD, ACTIVE_STATES, CRUISE_BUTTON_CONFIRM_HOLD
 from openpilot.top.selfdrive.selfdrived.button_state_tracker import ButtonStateTracker
 from openpilot.selfdrive.selfdrived.events import Events
+from openpilot.common.test import OpenpilotTestCase
 
 ButtonEvent = car.CarState.ButtonEvent
 ButtonType = car.CarState.ButtonEvent.Type
@@ -37,7 +38,7 @@ SPEED_LIMITS = {
 }
 
 
-class TestSpeedLimitAssist:
+class TestSpeedLimitAssist(OpenpilotTestCase):
 
   def setup_method(self):
     self.params = Params()
@@ -49,7 +50,7 @@ class TestSpeedLimitAssist:
     self.pcm_long_max_set_speed = PCM_LONG_REQUIRED_MAX_SET_SPEED[self.sla.is_metric][1]  # use 80 MPH for now
     self.speed_conv = CV.MS_TO_KPH if self.sla.is_metric else CV.MS_TO_MPH
 
-  def teardown_method(self, method):
+  def teardown_method(self):
     self.reset_state()
 
   def _setup_platform(self, car_name):
@@ -245,10 +246,10 @@ class TestSpeedLimitAssist:
         assert self.sla.state in ACTIVE_STATES
 
 
-class TestButtonStateTrackerSLAIntegration:
+class TestButtonStateTrackerSLAIntegration(OpenpilotTestCase):
   # from sunnypilot #1893: selfdrived (100 Hz) folds button events into a release-toggle bitmask, plannerd (20 Hz) XORs it
 
-  def setup_method(self, method):
+  def setup_method(self):
     self.tracker = ButtonStateTracker()
     self.params = Params()
     self.params.put("SpeedLimitMode", int(Mode.assist), block=True)
