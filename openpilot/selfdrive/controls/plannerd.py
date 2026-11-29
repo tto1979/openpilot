@@ -23,14 +23,15 @@ def main():
   longitudinal_planner = LongitudinalPlanner(CP)
   pm = messaging.PubMaster(['longitudinalPlan', 'driverAssistance', 'longitudinalPlanTOP'])
   # TOP: map data, carStateTOP and GPS are optional inputs, keep them out of the validity checks
-  top_services = ['liveMapDataTOP', 'carStateTOP', gps_location_service]
+  # as sunnypilot: run on modelV2, cruise button releases come from selfdriveStateTOP as a bitmask
+  top_services = ['liveMapDataTOP', 'carStateTOP', 'selfdriveStateTOP', gps_location_service]
   sm = messaging.SubMaster(['carControl', 'carState', 'controlsState', 'vehicleParameters', 'radarState', 'modelV2', 'selfdriveState'] +
                            top_services, ignore_alive=top_services, ignore_avg_freq=top_services, ignore_valid=top_services,
-                           poll='carState')
+                           poll='modelV2')
 
   while True:
     sm.update()
-    longitudinal_planner.sla.update_car_state(sm['carState'])
+    longitudinal_planner.sla.update_buttons(sm['selfdriveStateTOP'].buttonsReleaseToggle)
     if sm.updated['modelV2']:
       longitudinal_planner.update(sm)
       longitudinal_planner.publish(sm, pm)

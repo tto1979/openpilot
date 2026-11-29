@@ -158,7 +158,10 @@ struct DeviceStateTOP @0xf98d843bfd7004a3 {
   wifiIpAddress @0 :Text;
 }
 
-struct CustomReserved7 @0xb86e6369214c01c8 {
+struct SelfdriveStateTOP @0xb86e6369214c01c8 {
+  # cruise buttons for plannerd (Speed Limit Assist confirm), as sunnypilot's selfdriveStateSP
+  buttonsPressed @0 :UInt16;  # bit per ButtonEvent.Type currently held
+  buttonsReleaseToggle @1 :UInt16;  # bit flips on every release, so a 20 Hz reader never misses one
 }
 
 struct CustomReserved8 @0xf416ec09499d9d19 {

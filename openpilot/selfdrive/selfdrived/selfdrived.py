@@ -11,6 +11,7 @@ from openpilot.cereal.visionipc import VisionStreamType
 from msgq.visionipc import VisionIpcClient
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 from openpilot.top.selfdrive.car.cruise_helpers import CruiseHelper
+from openpilot.top.selfdrive.selfdrived.button_state_tracker import ButtonStateTracker
 from openpilot.top.selfdrive.car.car_params_top import get_car_params_top
 
 
@@ -81,7 +82,7 @@ class SelfdriveD(CruiseHelper):
     self.alka = (self.CP.alternativeExperience & ALTERNATIVE_EXPERIENCE.ALKA)
 
     # Setup sockets
-    self.pm = messaging.PubMaster(['selfdriveState', 'onroadEvents'])
+    self.pm = messaging.PubMaster(['selfdriveState', 'onroadEvents', 'selfdriveStateTOP'])
 
     self.gps_location_service = get_gps_location_service(self.params)
     self.gps_packets = [self.gps_location_service]
@@ -170,6 +171,7 @@ class SelfdriveD(CruiseHelper):
       self.events.add(EventName.dashcamMode, static=True)
 
     CruiseHelper.__init__(self, self.CP, self.CP_TOP)
+    self.button_state_tracker = ButtonStateTracker()
 
   def update_events(self, CS):
     """Compute onroadEvents from carState"""
@@ -617,6 +619,12 @@ class SelfdriveD(CruiseHelper):
       self.pm.send('onroadEvents', ce_send)
     self.events_prev = self.events.names.copy()
 
+    # selfdriveStateTOP
+    ss_top_msg = messaging.new_message('selfdriveStateTOP')
+    ss_top_msg.valid = True
+    self.button_state_tracker.publish(ss_top_msg.selfdriveStateTOP)
+    self.pm.send('selfdriveStateTOP', ss_top_msg)
+
   def step(self):
     CS = self.data_sample()
     self.update_events(CS)
@@ -624,6 +632,7 @@ class SelfdriveD(CruiseHelper):
       self.enabled, self.active = self.state_machine.update(self.events)
     self.update_alerts(CS)
 
+    self.button_state_tracker.update(CS)
     self.publish_selfdriveState(CS)
 
     self.CS_prev = CS
