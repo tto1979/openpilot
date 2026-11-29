@@ -13,7 +13,7 @@ ASCII = range(32, 127)
 
 
 class RuntimeFont:
-  def __init__(self, font_file: str = "NotoSansCJKtc-Regular.otf", size: int = 64):
+  def __init__(self, font_file: str = "OpFont-SemiBold.otf", size: int = 64):
     self._font_file = font_file
     self._size = size
     self._text: str | None = None

@@ -52,7 +52,7 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
 
     self._init_top_state()
     # road names have characters the prebuilt atlases don't (they only hold the translations' characters)
-    self._road_font = RuntimeFont("NotoSansCJKtc-Regular.otf")
+    self._road_font = RuntimeFont("OpFont-SemiBold.otf")
 
     # personality name fade
     self._last_personality: int | None = None

@@ -94,13 +94,18 @@ FONT_SCALE = 1.242 if BIG_UI else 1.16
 ASSETS_DIR = files("openpilot.selfdrive").joinpath("assets")
 FONT_DIR = ASSETS_DIR.joinpath("fonts")
 EXTRA_FONT_CHARS = "–‑✓×°§•X⚙✕◀▶✔⌫⇧␣○●↳çêüñ–‑✓×°§•€£¥"
-NOTO_FONTS = {
-  "ja": "NotoSansCJKjp-Regular.otf",
-  "ko": "NotoSansCJKkr-Regular.otf",
-  "th": "NotoSansThai-Regular.ttf",
-  "zh-CHS": "NotoSansCJKsc-Regular.otf",
-  "zh-CHT": "NotoSansCJKtc-Regular.otf",
+# TOP: Chinese / Japanese / Korean / Thai text uses OpFont (from dragonpilot, as in main-0.11.1), not upstream's
+# Noto fonts: those are subsets with only the glyphs of upstream's translations, TOP's own text came out as tofu.
+# One OpFont per Inter weight; each atlas holds ASCII + TOP's Chinese text + that language's translations.
+OPFONT_FILE = "OpFont-{}.otf"
+OPFONT_WEIGHTS = {
+  "Inter-Light.ttf": "Regular",
+  "Inter-Regular.ttf": "Regular",
+  "Inter-Medium.ttf": "Medium",
+  "Inter-SemiBold.ttf": "SemiBold",
+  "Inter-Bold.ttf": "Bold",
 }
+OPFONT_SIZE = 64
 
 
 class FontWeight(StrEnum):
@@ -150,13 +155,11 @@ def has_cjk(text: str) -> bool:
 
 
 def font_fallback(font: rl.Font, text: str | None = None) -> rl.Font:
-  """Use a Noto fallback for languages not covered by Inter, and for TOP's Chinese text in any language."""
-  cjk_text = text is not None and not text.isascii() and has_cjk(text)
+  """OpFont of the same weight for languages not covered by Inter, and for TOP's Chinese text in any language."""
   if multilang.requires_font_fallback():
-    # NotoSansThai has no CJK glyphs
-    return gui_app.fallback_font(TOP_TEXT_LANGUAGE if cjk_text and multilang.language == "th" else None)
-  if cjk_text:
-    return gui_app.fallback_font(TOP_TEXT_LANGUAGE)
+    return gui_app.fallback_font(None, font)
+  if text is not None and not text.isascii() and has_cjk(text):
+    return gui_app.fallback_font(TOP_TEXT_LANGUAGE, font)
   return font
 
 
@@ -244,7 +247,8 @@ class GuiApplication:
     self._set_log_callback()
 
     self._fonts: dict[FontWeight, rl.Font] = {}
-    self._fallback_fonts: dict[str, rl.Font] = {}
+    self._fallback_fonts: dict[tuple[str, str], rl.Font] = {}
+    self._opfont_weight_by_texture: dict[int, str] = {}  # TOP: Inter font texture id -> OpFont weight
     self._width = width if width is not None else GuiApplication._default_width()
     self._height = height if height is not None else GuiApplication._default_height()
 
@@ -602,6 +606,7 @@ class GuiApplication:
     for font in self._fallback_fonts.values():
       rl.unload_font(font)
     self._fallback_fonts = {}
+    self._opfont_weight_by_texture = {}
 
     if self._render_texture is not None:
       rl.unload_render_texture(self._render_texture)
@@ -724,22 +729,25 @@ class GuiApplication:
   def font(self, font_weight: FontWeight = FontWeight.NORMAL) -> rl.Font:
     return self._fonts[font_weight]
 
-  def fallback_font(self, language: str | None = None) -> rl.Font:
+  def fallback_font(self, language: str | None = None, font: "rl.Font | None" = None) -> rl.Font:
+    """TOP: OpFont atlas for `language` in the weight of the Inter `font`, loaded on first use."""
     language = language or multilang.language
-    if language not in self._fallback_fonts:
-      chars = set(map(chr, range(32, 127))) | set(EXTRA_FONT_CHARS)
-      if language != "th":
-        chars.update(top_text_chars())  # TOP
-      chars.update(TRANSLATIONS_DIR.joinpath(f"app_{language}.po").read_text(encoding="utf-8"))
+    weight = self._opfont_weight_by_texture.get(font.texture.id, "Regular") if font is not None else "Regular"
+    key = (language, weight)
+    if key not in self._fallback_fonts:
+      chars = set(map(chr, range(32, 127))) | set(EXTRA_FONT_CHARS) | top_text_chars()
+      po_file = TRANSLATIONS_DIR.joinpath(f"app_{language}.po")
+      if po_file.is_file():
+        chars.update(po_file.read_text(encoding="utf-8"))
       codepoints = sorted(map(ord, chars))
       codepoint_buffer = rl.ffi.new("int[]", codepoints)
       with as_file(FONT_DIR) as fspath:
-        font = rl.load_font_ex((fspath / NOTO_FONTS[language]).as_posix(), 48,
-                               rl.ffi.cast("int *", codepoint_buffer), len(codepoints))
-      rl.gen_texture_mipmaps(font.texture)
-      rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_TRILINEAR)
-      self._fallback_fonts[language] = font
-    return self._fallback_fonts[language]
+        fallback = rl.load_font_ex((fspath / OPFONT_FILE.format(weight)).as_posix(), OPFONT_SIZE,
+                                   rl.ffi.cast("int *", codepoint_buffer), len(codepoints))
+      rl.gen_texture_mipmaps(fallback.texture)
+      rl.set_texture_filter(fallback.texture, rl.TextureFilter.TEXTURE_FILTER_TRILINEAR)
+      self._fallback_fonts[key] = fallback
+    return self._fallback_fonts[key]
 
   @property
   def width(self):
@@ -768,8 +776,9 @@ class GuiApplication:
           rl.gen_texture_mipmaps(font.texture)
           rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_TRILINEAR)
         self._fonts[font_weight_file] = font
+        self._opfont_weight_by_texture[font.texture.id] = OPFONT_WEIGHTS.get(font_weight_file.value, "Regular")
     if multilang.requires_font_fallback():
-      self.fallback_font()
+      self.fallback_font(None, self._fonts[FontWeight.NORMAL])
 
   def _patch_text_functions(self):
     # Wrap pyray text APIs to apply a global text size scale so our px sizes match Qt
