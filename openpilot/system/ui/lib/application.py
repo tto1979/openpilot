@@ -155,7 +155,10 @@ def has_cjk(text: str) -> bool:
 
 
 def font_fallback(font: rl.Font, text: str | None = None) -> rl.Font:
-  """OpFont of the same weight for languages not covered by Inter, and for TOP's Chinese text in any language."""
+  """OpFont of the same weight for languages not covered by Inter, and for TOP's Chinese text in any language.
+  Only the app's Inter fonts are swapped: other fonts (RuntimeFont for road names, unifont) carry their own glyphs."""
+  if not gui_app.is_inter_font(font):
+    return font
   if multilang.requires_font_fallback():
     return gui_app.fallback_font(None, font)
   if text is not None and not text.isascii() and has_cjk(text):
@@ -729,6 +732,9 @@ class GuiApplication:
   def font(self, font_weight: FontWeight = FontWeight.NORMAL) -> rl.Font:
     return self._fonts[font_weight]
 
+  def is_inter_font(self, font: rl.Font) -> bool:
+    return font.texture.id in self._opfont_weight_by_texture
+
   def fallback_font(self, language: str | None = None, font: "rl.Font | None" = None) -> rl.Font:
     """TOP: OpFont atlas for `language` in the weight of the Inter `font`, loaded on first use."""
     language = language or multilang.language
@@ -776,7 +782,8 @@ class GuiApplication:
           rl.gen_texture_mipmaps(font.texture)
           rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_TRILINEAR)
         self._fonts[font_weight_file] = font
-        self._opfont_weight_by_texture[font.texture.id] = OPFONT_WEIGHTS.get(font_weight_file.value, "Regular")
+        if not unifont:
+          self._opfont_weight_by_texture[font.texture.id] = OPFONT_WEIGHTS.get(font_weight_file.value, "Regular")
     if multilang.requires_font_fallback():
       self.fallback_font(None, self._fonts[FontWeight.NORMAL])
 
