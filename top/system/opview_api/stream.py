@@ -6,12 +6,26 @@ import os
 import struct
 
 from openpilot.cereal import messaging
+from openpilot.cereal.services import SERVICE_LIST
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 
 MSGQ_NUM_READERS = 15  # NUM_READERS in msgq_repo/msgq/msgq.h
 
-_shared_submasters: dict[tuple[str, ...], tuple[list[str], messaging.SubMaster]] = {}
+# cereal services upstream renamed in 0.11.2 (#38585, #38601): the opview app still asks for the old names, so it
+# keeps working with 0.11.0 and 0.11.1 too
+RENAMED_SERVICES = {
+  "roadCameraState": "narrowRoadCameraState",
+  "driverCameraState": "cabinCameraState",
+  "liveCalibration": "extrinsicsCalibration",
+  "livePose": "deviceMotion",
+  "liveParameters": "vehicleParameters",
+  "liveTorqueParameters": "lateralTorqueParameters",
+  "liveDelay": "lateralDelay",
+  "liveTracks": "radarTracks",
+}
+
+_shared_submasters: dict[tuple[str, ...], tuple[dict[str, list[str]], messaging.SubMaster]] = {}
 
 
 def opview_enabled(params: Params) -> bool:
@@ -80,13 +94,28 @@ def msgq_reader_slot_free(service: str) -> bool:
   return len(live_tids) < MSGQ_NUM_READERS
 
 
-def shared_submaster(services: list[str]) -> tuple[list[str], messaging.SubMaster]:
-  """One SubMaster per service set for the whole webrtcd process, created on first use. Services without a free
-  msgq reader slot are left out: subscribing anyway would make openpilot's own processes lose messages."""
+def resolve_services(services: list[str]) -> dict[str, list[str]]:
+  """Service to subscribe to -> the names the client asked for it by (old names in RENAMED_SERVICES map to the
+  current ones). Unknown services are left out: SubMaster would raise and fail the whole live view."""
+  names: dict[str, list[str]] = {}
+  for requested in dict.fromkeys(services):
+    service = RENAMED_SERVICES.get(requested, requested)
+    if service not in SERVICE_LIST:
+      cloudlog.warning(f"webrtcd: unknown service {requested}, not streaming it")
+      continue
+    names.setdefault(service, []).append(requested)
+  return names
+
+
+def shared_submaster(services: list[str]) -> tuple[dict[str, list[str]], messaging.SubMaster]:
+  """One SubMaster per service set for the whole webrtcd process, created on first use, and the names to send each
+  service's messages as (see resolve_services). Services without a free msgq reader slot are left out: subscribing
+  anyway would make openpilot's own processes lose messages."""
   key = tuple(sorted(set(services)))
   if key not in _shared_submasters:
-    available = [s for s in key if msgq_reader_slot_free(s)]
-    for s in set(key) - set(available):
+    names = resolve_services(list(key))
+    for s in [s for s in names if not msgq_reader_slot_free(s)]:
       cloudlog.warning(f"webrtcd: no free msgq reader slot, not streaming {s}")
-    _shared_submasters[key] = (available, messaging.SubMaster(available))
+      del names[s]
+    _shared_submasters[key] = (names, messaging.SubMaster(list(names)))
   return _shared_submasters[key]

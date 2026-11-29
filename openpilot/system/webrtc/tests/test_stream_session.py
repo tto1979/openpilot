@@ -9,7 +9,7 @@ from teleoprtc.tracks import VIDEO_CLOCK_RATE
 
 from openpilot.system.webrtc.webrtcd import CerealOutgoingMessageProxy, CerealIncomingMessageProxy, ServerState, handle_get_stream
 from openpilot.system.webrtc.device.video import LiveStreamVideoStreamTrack
-from openpilot.top.system.opview_api.stream import lan_answer_builder, lan_client
+from openpilot.top.system.opview_api.stream import lan_answer_builder, lan_client, resolve_services
 
 
 class TestStreamSession(OpenpilotTestCase):
@@ -40,6 +40,30 @@ class TestStreamSession(OpenpilotTestCase):
     proxy.update()
 
     channel.send.assert_called_once_with(expected_json)
+
+  def test_outgoing_proxy_renamed_service(self, mocker):
+    # TOP: the opview app asks for liveCalibration, extrinsicsCalibration since 0.11.2
+    test_msg = messaging.new_message("extrinsicsCalibration")
+    test_msg.extrinsicsCalibration.calStatus = log.ExtrinsicsCalibration.Status.calibrated
+
+    channel = mocker.Mock()
+    channel.is_open.return_value = True
+    proxy = CerealOutgoingMessageProxy(["liveCalibration", "notAService"])
+    mocker.patch.object(messaging.SubMaster, "update", side_effect=lambda t: proxy.sm.update_msgs(0, [test_msg.as_reader()]))
+    proxy.add_channel(channel)
+
+    proxy.update()
+
+    sent = json.loads(channel.send.call_args.args[0])
+    assert sent["type"] == "liveCalibration"
+    assert sent["data"]["calStatus"] == "calibrated"
+
+  def test_resolve_services(self):
+    assert resolve_services(["carState", "roadCameraState", "liveCalibration", "notAService"]) == {
+      "carState": ["carState"],
+      "narrowRoadCameraState": ["roadCameraState"],
+      "extrinsicsCalibration": ["liveCalibration"],
+    }
 
   def test_incoming_proxy(self, mocker):
     tested_msgs = [

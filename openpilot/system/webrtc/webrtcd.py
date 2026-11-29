@@ -74,7 +74,8 @@ class CerealOutgoingMessageProxy(AsyncTaskRunner):
     super().__init__()
     # TOP: one SubMaster per service set for the whole process: a reconnecting client (opview switching camera)
     # subscribing again pushed carState over msgq's 15 reader slots and evicted openpilot's own subscribers
-    self.services, self.sm = shared_submaster(services)
+    self.names, self.sm = shared_submaster(services)
+    self.services = list(self.names)
     self.channels = []
     self._enabled = enabled
 
@@ -104,12 +105,14 @@ class CerealOutgoingMessageProxy(AsyncTaskRunner):
         continue
       msg_dict = self.to_json(self.sm[service])
       mono_time, valid = self.sm.logMonoTime[service], self.sm.valid[service]
-      outgoing_msg = {"type": service, "logMonoTime": mono_time, "valid": valid, "data": msg_dict}
-      encoded_msg = json.dumps(outgoing_msg).encode()
-      for channel in self.channels:
-        if not channel.is_open():
-          continue
-        channel.send(encoded_msg)
+      # TOP: as the name the client asked for (the opview app uses pre-0.11.2 names, see RENAMED_SERVICES)
+      for name in self.names.get(service, [service]):
+        outgoing_msg = {"type": name, "logMonoTime": mono_time, "valid": valid, "data": msg_dict}
+        encoded_msg = json.dumps(outgoing_msg).encode()
+        for channel in self.channels:
+          if not channel.is_open():
+            continue
+          channel.send(encoded_msg)
 
   async def run(self):
     while True:
