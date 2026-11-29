@@ -14,14 +14,13 @@ from openpilot.system.manager.process_config import managed_processes
 
 class TestLocationdProc:
   LLD_MSGS = ['gpsLocationExternal', 'cameraOdometry', 'carState', 'extrinsicsCalibration',
-              'accelerometer', 'gyroscope', 'magnetometer']
+              'accelerometer', 'gyroscope']
 
   def setup_method(self):
     self.pm = messaging.PubMaster(self.LLD_MSGS)
 
     self.params = Params()
     self.params.put_bool("UbloxAvailable", True, block=True)
-    managed_processes['locationd_llk'].prepare()
     managed_processes['locationd_llk'].start()
 
   def teardown_method(self):
