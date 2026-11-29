@@ -17,11 +17,15 @@ from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.params import Params
 from openpilot.top.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerTOP
+from openpilot.top.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanSource as TopLongitudinalPlanSource
 
 A_CRUISE_MAX_VALS = [1.6, 1.2, 0.8, 0.6]
 A_CRUISE_MAX_BP = [0., 10.0, 25., 40.]
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
 A_CRUISE_MIN = -0.5
+# TOP: Smart Cruise Control / Speed Limit Assist may slow down harder than a set speed change, up to the old
+# cruise obstacle's -1.2 (upstream moved cruise out of the MPC in 0.11.2 and floors it at A_CRUISE_MIN)
+A_TOP_TARGET_MIN = -1.2
 # TOP: Toyota cruise accel table (non-experimental), replaces A_CRUISE_MAX_VALS on Toyota
 # A_CRUISE_MAX_VALS_TOYOTA = [2.0, 1.7, 1.3,  .95,  .75, .70, .65, .45, .32, .20, .085]
 A_CRUISE_MAX_VALS_TOYOTA =   [2.0, 1.9, 1.7, 1.42, .95, .83, .61, .54, .45, .38, .15]
@@ -303,6 +307,7 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
 
     # TOP: Smart Cruise Control and Speed Limit Assist lower v_cruise, and reseed the start accel when one of them leads
     v_cruise, self.output_a_target = LongitudinalPlannerTOP.update_targets(self, sm, self.v_desired_filter.x, self.output_a_target, v_cruise)
+    a_target_top = float(self.output_a_target) if self.source != TopLongitudinalPlanSource.cruise else None
 
     lead_xv_0 = self.mpc.process_lead(sm['radarState'].leadOne)
     lead_xv_1 = self.mpc.process_lead(sm['radarState'].leadTwo)
@@ -339,6 +344,9 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
     else:
       max_accel_cruise = get_max_accel_toyota(v_ego) if self.CP.brand == "toyota" else None
       min_accel_cruise = A_CRUISE_MIN
+    if a_target_top is not None:
+      # the SCC/SLA controller's own decel, through upstream's jerk-limited cruise law
+      min_accel_cruise = min(min_accel_cruise, max(a_target_top, A_TOP_TARGET_MIN))
     self.a_cruise = get_cruise_accel(sm['selfdriveState'].experimentalMode, v_cruise, v_ego,
                                      self.a_cruise, steer_angle_without_offset, self.CP, self.dt,
                                      accel_coast, self.allow_throttle, max_accel_cruise, min_accel_cruise)

@@ -198,9 +198,9 @@ class SpeedLimitAssist:
 
   def _update_confirmed_state(self):
     if self._has_speed_limit:
-      if self.pcm_op_long:
-        self.state = SpeedLimitAssistState.active
-      elif self.v_offset < LIMIT_SPEED_OFFSET_TH:
+      # same as sunnypilot: confirmed above the limit goes straight to adapting (the PCM-long shortcut to active
+      # only went through active for one frame before the active state switched to adapting anyway)
+      if self.v_offset < LIMIT_SPEED_OFFSET_TH:
         self.state = SpeedLimitAssistState.adapting
       else:
         self.state = SpeedLimitAssistState.active
