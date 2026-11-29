@@ -180,7 +180,7 @@ procs = [
   # debug procs
   NativeProcess("bridge", "openpilot/cereal/messaging", ["./bridge"], notcar),
   # TOP: also runs the whole time opview is on, it serves the opview app's API (top/system/opview_api)
-  PythonProcess("webrtcd", "openpilot.system.webrtc.webrtcd", or_(or_(livestream, notcar), opview_api)),
+  PythonProcess("webrtcd", "openpilot.system.webrtc.webrtcd", or_(or_(livestream, notcar), opview_api), restart_if_crash=True),
   PythonProcess("joystick", "openpilot.tools.joystick.joystick_control", and_(joystick, iscar)),
 ]
 

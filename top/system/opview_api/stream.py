@@ -1,6 +1,7 @@
 """
 TOP: webrtcd helpers for the opview app's live view (system/webrtc/webrtcd.py calls these).
 """
+import ipaddress
 import os
 import struct
 
@@ -15,6 +16,42 @@ _shared_submasters: dict[tuple[str, ...], tuple[list[str], messaging.SubMaster]]
 
 def opview_enabled(params: Params) -> bool:
   return params.get_bool("dp_dev_opview")
+
+
+def lan_client(client_ip: str) -> bool:
+  """Whether a /stream request comes from another device on the LAN (the opview app), not from athenad on this
+  device (comma connect)."""
+  try:
+    return not ipaddress.ip_address(client_ip).is_loopback
+  except ValueError:
+    return False
+
+
+def lan_answer_builder(offer_sdp: str, local_ip: str):
+  """WebRTCAnswerBuilder for the opview app on the LAN: ICE only on the address the app reached webrtcd on, and no
+  STUN server. teleoprtc always adds stun.l.google.com, and libdatachannel holds the answer until STUN is done:
+  with no internet, or STUN blocked, that is ~25 s, longer than the app waits for /stream (10 s), so the live view
+  never connects (0.11.1's aiortc gave up on STUN after 5 s). A peer on the LAN only needs the host candidate."""
+  import teleoprtc.stream as teleoprtc_stream
+  from teleoprtc.builder import WebRTCAnswerBuilder
+
+  class LanAnswerBuilder(WebRTCAnswerBuilder):
+    def stream(self):
+      # teleoprtc sets the STUN server right before creating the PeerConnection: drop it there. Synchronous, and
+      # webrtcd creates every session on its event loop thread, so no other session sees the swap.
+      make_peer_connection = teleoprtc_stream.PeerConnection
+
+      def peer_connection(config):
+        config.ice_servers = []
+        return make_peer_connection(config)
+
+      teleoprtc_stream.PeerConnection = peer_connection
+      try:
+        return super().stream()
+      finally:
+        teleoprtc_stream.PeerConnection = make_peer_connection
+
+  return LanAnswerBuilder(offer_sdp, bind_address=local_ip)
 
 
 def msgq_reader_slot_free(service: str) -> bool:

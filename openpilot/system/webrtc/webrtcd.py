@@ -23,7 +23,7 @@ from openpilot.system.webrtc.schema import generate_field
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.cereal import messaging, log
-from openpilot.top.system.opview_api.stream import opview_enabled, shared_submaster
+from openpilot.top.system.opview_api.stream import lan_answer_builder, lan_client, opview_enabled, shared_submaster
 
 SESSION_TIMEOUT_SECONDS = 300
 
@@ -229,13 +229,17 @@ class LivestreamBitrateController(AsyncTaskRunner):
 class StreamSession:
   shared_pub_master = DynamicPubMaster([])
 
-  def __init__(self, body: StreamRequestBody):
+  def __init__(self, body: StreamRequestBody, lan_address: str | None = None):
     from openpilot.system.webrtc.device.video import LiveStreamVideoStreamTrack
     from teleoprtc.builder import WebRTCAnswerBuilder
 
     self.identifier = str(uuid.uuid4())
     self.params = Params()
-    builder = WebRTCAnswerBuilder(body.sdp, bind_address=_default_route_ip())
+    if lan_address is not None:
+      # TOP: the opview app on the LAN: ICE on the address it reached us on, without STUN
+      builder = lan_answer_builder(body.sdp, lan_address)
+    else:
+      builder = WebRTCAnswerBuilder(body.sdp, bind_address=_default_route_ip())
 
     self.enabled = body.enabled
     self.video_tracks = []
@@ -414,7 +418,8 @@ def _text_response(text: str, status: int = 200) -> tuple[int, bytes, str]:
   return (status, text.encode(), "text/plain; charset=utf-8")
 
 
-async def handle_get_stream(state: ServerState, raw_body: bytes, content_type: str) -> tuple[int, bytes, str]:
+async def handle_get_stream(state: ServerState, raw_body: bytes, content_type: str,
+                            lan_address: str | None = None) -> tuple[int, bytes, str]:
   if content_type != "application/json":
     return _json_response({"error": "unsupported media type"}, status=415)
 
@@ -437,7 +442,7 @@ async def handle_get_stream(state: ServerState, raw_body: bytes, content_type: s
       await s.stop()
       stream_dict.pop(sid, None)
 
-    session = StreamSession(body)
+    session = StreamSession(body, lan_address)
     stream_dict[session.identifier] = session
     try:
       answer = await asyncio.wait_for(session.get_answer(), timeout=30)
@@ -545,7 +550,9 @@ class WebrtcdHandler(BaseHTTPRequestHandler):
         services = parse_qs(parsed.query).get("services", [""])[0]
         result = self._run(handle_get_schema(self.server.state, services))
       elif parsed.path == "/stream":
-        result = self._run(handle_get_stream(self.server.state, self._read_body(), self.headers.get_content_type()))
+        # TOP: the opview app connects from the LAN, comma connect through athenad on this device
+        lan_address = self.connection.getsockname()[0] if lan_client(self.client_address[0]) else None
+        result = self._run(handle_get_stream(self.server.state, self._read_body(), self.headers.get_content_type(), lan_address))
       else:  # /notify
         try:
           payload = json.loads(self._read_body())

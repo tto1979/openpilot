@@ -9,6 +9,7 @@ from teleoprtc.tracks import VIDEO_CLOCK_RATE
 
 from openpilot.system.webrtc.webrtcd import CerealOutgoingMessageProxy, CerealIncomingMessageProxy, ServerState, handle_get_stream
 from openpilot.system.webrtc.device.video import LiveStreamVideoStreamTrack
+from openpilot.top.system.opview_api.stream import lan_answer_builder, lan_client
 
 
 class TestStreamSession(OpenpilotTestCase):
@@ -85,3 +86,23 @@ class TestStreamSession(OpenpilotTestCase):
     response = self.loop.run_until_complete(handle_get_stream(ServerState(), b"{}", "text/plain"))
 
     assert response == (415, b'{"error": "unsupported media type"}', "application/json; charset=utf-8")
+
+  def test_lan_client(self):
+    assert lan_client("192.168.43.20")
+    assert not lan_client("127.0.0.1")
+    assert not lan_client("::1")
+    assert not lan_client("")
+
+  def test_lan_answer_builder_skips_stun(self, mocker):
+    # TOP: without internet, waiting for the STUN server delays the answer past the opview app's /stream timeout
+    import teleoprtc.stream
+    peer_connection = mocker.patch("teleoprtc.stream.PeerConnection")
+    mocker.patch("msgq.SubSocket", spec=True)
+    builder = lan_answer_builder("v=0", "192.168.43.1")
+    builder.add_video_stream("road", LiveStreamVideoStreamTrack("road"))
+    builder.stream()
+
+    config = peer_connection.call_args.args[0]
+    assert len(config.ice_servers) == 0
+    assert config.bind_address == "192.168.43.1"
+    assert teleoprtc.stream.PeerConnection is peer_connection
