@@ -99,7 +99,6 @@ openpilot/selfdrive/assets/images/tim_turn_signal_2.png !filter !diff !merge
 openpilot/selfdrive/assets/img_world_icon.png !filter !diff !merge
 openpilot/selfdrive/assets/relaxed.png !filter !diff !merge
 openpilot/selfdrive/assets/sounds/engage_brakehold.wav !filter !diff !merge
-openpilot/selfdrive/assets/sounds/refuse.wav !filter !diff !merge
 openpilot/selfdrive/assets/standard.png !filter !diff !merge
 openpilot/selfdrive/ui/installer/inter-ascii.ttf !filter !diff !merge
 openpilot/system/fleetmanager/static/top.png !filter !diff !merge
