@@ -245,7 +245,11 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
           if self.standstill_current:
             should_enable_experimental = False
 
-            if has_lead:
+            # TOP: only take over when the user drives without experimental mode. It's on by default since 0.11.2
+            # (#39043), and switching it back off when leaving standstill would turn off the user's experimental mode.
+            if self.params.get_bool("ExperimentalMode"):
+              pass
+            elif has_lead:
               should_enable_experimental = True
               self.experimental_mode_active_by_standstill = True
               self.experimental_mode_active_by_traffic_light = False
