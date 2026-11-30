@@ -1,3 +1,4 @@
+import datetime
 import os
 import shutil
 import tempfile
@@ -266,6 +267,31 @@ class TestOpviewAPI(OpenpilotTestCase):
     assert r["route"] == ROUTE and r["playable"]
     assert [s["index"] for s in r["segments"]] == [0, 1, 2]
     assert r["duration"] == 180 and r["size"] == 3 * 1110
+
+  def test_routes_by_time_with_an_invalid_clock(self):
+    # until GPS sets the clock after boot, segments get systemd's build time
+    now = datetime.datetime.now().timestamp()
+    invalid = datetime.datetime(2020, 1, 1).timestamp()
+    drives = {
+      "00000010--aaaaaaaaaa": [now - 3 * 86400 + 60 * (i + 1) for i in range(3)],
+      "00000011--bbbbbbbbbb": [invalid, invalid, now - 2 * 86400 + 180],  # clock set during the third minute
+      "00000012--cccccccccc": [invalid, invalid],  # no GPS fix the whole drive
+    }
+    for route, mtimes in drives.items():
+      for i, mtime in enumerate(mtimes):
+        d = os.path.join(self.root, f"{route}--{i}")
+        os.makedirs(d)
+        os.utime(d, (mtime, mtime))
+
+    status, data = self.json("GET", "/api/routes")
+    assert status == 200
+    routes = {r["route"]: r for r in data["routes"]}
+    # newest first; the drive without a time right after the one before it in route order
+    assert [r["route"] for r in data["routes"]] == [ROUTE, "00000012--cccccccccc", "00000011--bbbbbbbbbb", "00000010--aaaaaaaaaa"]
+    fmt = "%Y-%m-%d %H:%M"
+    assert routes["00000011--bbbbbbbbbb"]["start"] == datetime.datetime.fromtimestamp(now - 2 * 86400).strftime(fmt)
+    assert routes["00000010--aaaaaaaaaa"]["start"] == datetime.datetime.fromtimestamp(now - 3 * 86400).strftime(fmt)
+    assert routes["00000012--cccccccccc"]["start"] == ""
 
   def test_route_manifest(self):
     resp, body = self.request("GET", "/api/manifest.m3u8", params={"route": ROUTE})

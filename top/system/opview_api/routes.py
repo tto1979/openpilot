@@ -11,6 +11,7 @@ from datetime import datetime
 from urllib.parse import quote
 
 from openpilot.common.hardware.hw import Paths
+from openpilot.common.time_helpers import MAX_DATE, min_date
 
 SEGMENT_RE = re.compile(r"^(?P<route>.+)--(?P<seg>\d+)$")
 SEGMENT_SECONDS = 60
@@ -52,14 +53,24 @@ def list_files(path: str = "/", root: str | None = None) -> dict | None:
   return {"path": "" if rel == "." else rel, "files": dirs + files}
 
 
+def _format_time(ts: float | None) -> str:
+  return datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M") if ts is not None else ""
+
+
 def list_routes(root: str | None = None) -> list[dict]:
-  """TOP /api/routes: segments grouped into drives, newest drive first"""
+  """TOP /api/routes: segments grouped into drives, newest drive first.
+
+  A segment folder's mtime is when the segment ended (loggerd removes its lock files then). Until GPS sets the clock
+  after boot it is invalid (systemd's build time), so a drive's first segments can have a wrong time: the start is
+  worked out from its segments with a valid time and their index. A drive without any (no GPS fix the whole drive)
+  has no time ("") and goes right after the drive before it in route order (loggerd numbers routes in order)."""
   root = root or log_root()
   routes: dict[str, dict] = {}
   try:
     entries = os.listdir(root)
   except FileNotFoundError:
     return []
+  valid_from, valid_to = min_date().timestamp(), MAX_DATE.timestamp()
   for entry in entries:
     m = SEGMENT_RE.match(entry)
     full = os.path.join(root, entry)
@@ -70,20 +81,31 @@ def list_routes(root: str | None = None) -> list[dict]:
       mtime = os.path.getmtime(full)
     except FileNotFoundError:
       continue
-    r = routes.setdefault(m["route"], {"route": m["route"], "segments": [], "size": 0, "start": mtime, "end": mtime})
-    r["segments"].append({"name": entry, "index": int(m["seg"]), "files": files, "size": sum(files.values())})
+    index = int(m["seg"])
+    r = routes.setdefault(m["route"], {"route": m["route"], "segments": [], "size": 0, "start": None, "end": None})
+    r["segments"].append({"name": entry, "index": index, "files": files, "size": sum(files.values())})
     r["size"] += sum(files.values())
-    r["start"], r["end"] = min(r["start"], mtime - SEGMENT_SECONDS), max(r["end"], mtime)
+    if valid_from < mtime < valid_to:
+      start = mtime - (index + 1) * SEGMENT_SECONDS
+      r["start"] = start if r["start"] is None else min(r["start"], start)
+      r["end"] = mtime if r["end"] is None else max(r["end"], mtime)
+
+  # sort time: the start, or just after the previous drive in route order for a drive without a valid time
+  previous = 0.0
+  for r in sorted(routes.values(), key=lambda r: r["route"]):
+    previous = r["start"] if r["start"] is not None else previous + 1
+    r["sort_time"] = previous
 
   out = []
-  for r in routes.values():
+  for r in sorted(routes.values(), key=lambda r: (r["sort_time"], r["route"]), reverse=True):
     r["segments"].sort(key=lambda s: s["index"])
     r["duration"] = len(r["segments"]) * SEGMENT_SECONDS
     r["playable"] = any(PLAYABLE in s["files"] for s in r["segments"])
-    r["start"] = datetime.fromtimestamp(r["start"]).strftime("%Y-%m-%d %H:%M")
-    r["end"] = datetime.fromtimestamp(r["end"]).strftime("%Y-%m-%d %H:%M")
+    r["start"] = _format_time(r["start"])
+    r["end"] = _format_time(r["end"])
+    del r["sort_time"]
     out.append(r)
-  return sorted(out, key=lambda r: r["end"], reverse=True)
+  return out
 
 
 def _media_url(rel: str, token: str | None) -> str:
