@@ -1,1 +1,1 @@
-#define COMMA_VERSION "0.11.2 DEV. - 2026.11.30 (CH3 Model)"
+#define COMMA_VERSION "0.11.2.0 DEV. - 2026.11.30 (CH3 Model)"
