@@ -11,6 +11,13 @@ CONTROL_N_T_IDX = ModelConstants.T_IDXS[:CONTROL_N]
 
 LongCtrlState = car.CarControl.Actuators.LongControlState
 
+# TOP: ToyotaTune start debounce. Right after leaving the standstill hold the plan's should_stop can flicker while
+# the lead pulls away (Prius v rlog: 0.05-0.3 s bursts for ~1.5 s), and every burst dropped back into the hold and
+# wiped the positive request. Inside the start window should_stop only counts once it has persisted.
+START_STOP_CONFIRM_TIME = 0.5  # s should_stop must persist to re-enter the hold during the start window
+START_WINDOW_TIME = 3.0        # s after leaving the hold
+START_WINDOW_SPEED = 1.0       # m/s, the start is over once rolling faster than this
+
 
 def long_control_state_trans(active, long_control_state, should_stop, brake_pressed, cruise_standstill):
   starting_condition = (not should_stop and
@@ -59,10 +66,32 @@ class LongControl:
     self.params = Params()
     self.frame = 0
     self.use_deadzone = self._read_deadzone_params()
+    self.start_debounce = self._read_start_debounce_params()
     self.smooth = SmoothStopController(self.params)
+    self._start_frames = -1  # frames since leaving the hold, -1 = not in a start window
+    self._start_stop_frames = 0  # consecutive should_stop frames inside the start window
 
   def _read_deadzone_params(self) -> bool:
     return bool(self.params.get_bool("ExperimentalMode") or self.params.get_bool("ToyotaTune"))
+
+  def _read_start_debounce_params(self) -> bool:
+    return bool(self.params.get_bool("ToyotaTune"))
+
+  def _debounce_start_stop(self, should_stop: bool) -> bool:
+    if not self.start_debounce or self._start_frames < 0:
+      return should_stop
+    self._start_stop_frames = self._start_stop_frames + 1 if should_stop else 0
+    return self._start_stop_frames >= int(START_STOP_CONFIRM_TIME / DT_CTRL)
+
+  def _update_start_window(self, prev_state, v_ego: float) -> None:
+    if prev_state == LongCtrlState.stopping and self.long_control_state == LongCtrlState.pid:
+      self._start_frames = 0
+      self._start_stop_frames = 0
+    elif self._start_frames >= 0:
+      self._start_frames += 1
+      if (self.long_control_state != LongCtrlState.pid or v_ego > START_WINDOW_SPEED or
+          self._start_frames >= int(START_WINDOW_TIME / DT_CTRL)):
+        self._start_frames = -1
 
   def reset(self):
     self.pid.reset()
@@ -74,7 +103,11 @@ class LongControl:
 
     if self.frame % int(PARAMS_UPDATE_PERIOD / DT_CTRL) == 0:
       self.use_deadzone = self._read_deadzone_params()
+      self.start_debounce = self._read_start_debounce_params()
     self.frame += 1
+
+    # TOP: inside the start window a brief should_stop flicker must not re-enter the hold (ToyotaTune only)
+    should_stop = self._debounce_start_stop(should_stop)
 
     # Smooth Stops toggle flips only take effect between stops (never mid-settle / mid-hold)
     self.smooth.update_params(can_apply=(self.long_control_state != LongCtrlState.stopping and not self.smooth.settling))
@@ -98,6 +131,7 @@ class LongControl:
     if self.long_control_state == LongCtrlState.stopping and prev_state != LongCtrlState.stopping:
       # every entry into the hold gets a fresh release debounce (incl. the stock off edge)
       self.smooth.arm_hold()
+    self._update_start_window(prev_state, CS.vEgo)
 
     if self.long_control_state == LongCtrlState.off:
       self.reset()
