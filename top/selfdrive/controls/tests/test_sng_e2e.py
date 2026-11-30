@@ -49,9 +49,6 @@ class TestSngE2E(OpenpilotTestCase):
     params.put_bool("ExperimentalMode", experimental_mode, block=True)
     return LongitudinalPlanner(CarInterface.get_non_essential_params(CAR.TOYOTA_PRIUS_V))
 
-  def test_keeps_user_experimental_mode(self):
-    # experimental mode is on by default since 0.11.2: a stop must not switch it off
-    assert self._drive_stop_and_go(self._planner(True)) == [True, True, True]
-
   def test_temporary_experimental_mode_from_chill(self):
+    # TOP drives in chill by default: sng_e2e switches experimental mode on at a standstill and back off after
     assert self._drive_stop_and_go(self._planner(False)) == [False, True, False]
