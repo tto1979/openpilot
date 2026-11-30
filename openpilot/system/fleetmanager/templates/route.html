@@ -9,7 +9,8 @@
 {% autoescape false %}
     <br>
     <h1>Dashcam Segments (one per minute)</h1>
-    <br>
+    <p class="route-time" {% if start is not none %}data-start="{{ start }}"{% endif %}>{{ start_text }}</p>
+    <p><small>{{ route|e }}</small></p>
     <video id="video" width="320" height="240" controls autoplay="autoplay" style="background:black">
     </video>
     <br><br>
@@ -66,5 +67,6 @@
     document.getElementById("currentview").textContent=video.src.split("/")[4];
     </script>
 {% endautoescape %}
+    {% include "route_time.html" %}
     <br><br>
 {% endblock %}

@@ -23,7 +23,7 @@
 # THE SOFTWARE.
 import os
 import secrets
-from flask import Flask, render_template, Response, request, send_from_directory
+from flask import Flask, render_template, Response, request
 from openpilot.common.realtime import set_core_affinity
 import openpilot.system.fleetmanager.helpers as fleet
 from openpilot.common.hardware.hw import Paths
@@ -44,14 +44,21 @@ def internal_error(exception):
 
 @app.route("/footage/full/<cameratype>/<route>")
 def full(cameratype, route):
-  chunk_size = 1024 * 512  # 5KiB
+  chunk_size = 1024 * 512  # 512KiB
   file_name = cameratype + (".ts" if cameratype == "qcamera" else ".hevc")
-  vidlist = "|".join(Paths.log_root() + "/" + segment + "/" + file_name for segment in fleet.segments_in_route(route))
+  vidlist = [os.path.join(Paths.log_root(), segment, file_name) for segment in fleet.segments_in_route(route)]
+  vidlist = [fn for fn in vidlist if os.path.isfile(fn)]
+  if not vidlist:
+    return render_template("error.html", error="no " + cameratype + " footage in route: " + route)
 
   def generate_buffered_stream():
-    with fleet.ffmpeg_mp4_concat_wrap_process_builder(vidlist, cameratype, chunk_size) as process:
+    process = fleet.ffmpeg_mp4_concat_wrap_process_builder(vidlist, cameratype, chunk_size)
+    try:
       for chunk in iter(lambda: process.stdout.read(chunk_size), b""):
         yield bytes(chunk)
+    finally:  # also runs when the client disconnects mid-download
+      process.kill()
+      process.wait()
   return Response(generate_buffered_stream(), status=200, mimetype='video/mp4')
 
 
@@ -77,13 +84,16 @@ def route(route):
 
   links = ""
   segments = ""
-  for segment in fleet.segments_in_route(route):
+  route_segments = fleet.segments_in_route(route)
+  for segment in route_segments:
     links += "<a href='"+route+"?"+segment.split("--")[2]+","+query_type+"'>"+segment+"</a>"
     if fleet.rlog_path(segment) is not None:
       links += " - <a href='/rlog/"+segment+"'>rlog</a>"
     links += "<br>"
     segments += "'"+segment+"',"
-  return render_template("route.html", route=route, query_type=query_type, links=links, segments=segments, query_segment=query_segment)
+  start = fleet.route_start_time(route_segments)
+  return render_template("route.html", route=route, query_type=query_type, links=links, segments=segments, query_segment=query_segment,
+                         start=start, start_text=fleet.route_time_utc(start))
 
 
 def attachment(body, filename, mimetype, length=None):
@@ -117,16 +127,20 @@ def rlog_route(route):
 @app.route("/footage/")
 @app.route("/footage")
 def footage():
-  route_paths = fleet.all_routes()
-  gifs = []
-  for route_path in route_paths:
-    input_path = Paths.log_root() + route_path + "--0/qcamera.ts"
-    output_path = Paths.log_root() + route_path + "--0/preview.gif"
-    fleet.video_to_img(input_path, output_path)
-    gif_path = route_path + "--0/preview.gif"
-    gifs.append(gif_path)
-  zipped = zip(route_paths, gifs, strict=True)
-  return render_template("footage.html", zipped=zipped)
+  # thumbnails are made lazily by /thumbnail/<route>, so the list renders right away
+  routes = [{"route": route, "start": start, "start_text": fleet.route_time_utc(start)} for route, start in fleet.routes_by_time()]
+  return render_template("footage.html", routes=routes)
+
+
+@app.route("/thumbnail/<route>")
+def thumbnail(route):
+  fn = fleet.route_thumbnail(route)
+  if fn is None:
+    return Response(status=404)
+  with open(fn, "rb") as f:
+    data = f.read()
+  mimetype = "image/gif" if fn.endswith(".gif") else "image/jpeg"
+  return Response(data, status=200, mimetype=mimetype, headers={"Cache-Control": "max-age=86400"})
 
 @app.route("/about")
 def about():
@@ -146,12 +160,6 @@ def open_error_log(file_name):
   f = open(fleet.ERROR_LOGS_PATH + file_name)
   error = f.read()
   return render_template("error_log.html", file_name=file_name, file_content=error)
-
-@app.route("/previewgif/<path:file_path>", methods=['GET'])
-def find_previewgif(file_path):
-  directory = "/data/media/0/realdata/"
-  return send_from_directory(directory, file_path, as_attachment=True)
-
 
 def main():
   try:
