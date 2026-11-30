@@ -19,7 +19,7 @@ RELEASE_BRANCH="${RELEASE_BRANCH:-}"  # empty: build_release.sh names it after o
 SRC_REPO="${SRC_REPO:-https://github.com/tto1979/openpilot.git}"
 PUSH_REMOTE="${PUSH_REMOTE:-git@github.com:tto1979/openpilot.git}"
 
-cd "$(dirname "${BASH_SOURCE[0]}")/.."
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 # source branch from this checkout's version: "0.11.0.0 DEV. - ..." -> main-0.11.0
 VERSION_BRANCH=$(awk -F'"' '/COMMA_VERSION/{split($2,a," "); split(a[1],v,"."); print "main-" v[1] "." v[2] "." v[3]}' openpilot/common/version.h)
