@@ -5,11 +5,14 @@ Same settings and rules as the device's own settings pages:
 - TOP panel: TOP_TOGGLES (+ car model), with apply_toggle's side effects (NNFF)
 - common openpilot toggles, driving / acceleration personality
 - speed limit settings
+- OSM (mapd): see osm.py
 
 Item fields (dashy): key, type, title, description, current_value, options, min_val, max_val, step, suffix.
 TOP adds: enabled (false = read only right now), disabled_reason, icon.
 Types: toggle_item (bool), text_spin_button_item (int index into options), spin_button_item (int, min_val..max_val),
 select_item (TOP: string, one of options, for the car model).
+TOP for OSM: text_item (current_value only), button_item (an action: current_value is a status text, button the button's
+text, confirm / confirm_button the confirmation to ask first; the app writes true).
 """
 import os
 import threading
@@ -21,6 +24,7 @@ from openpilot.common.params import Params
 from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, NOT_SELECTED, apply_toggle, \
   lag_learning_locked, load_car_list
 from openpilot.system.ui.lib.multilang import tr_noop
+from openpilot.top.system.opview_api import osm
 from openpilot.top.system.opview_api.i18n import Translator
 
 LITE = os.getenv("LITE") is not None
@@ -104,6 +108,9 @@ class Setting:
   step: int = 1
   default: Any = None
   needs_restart: bool = False  # restarts openpilot onroad: not while driving, OnroadCycleRequested
+  button: str = ""  # button_item
+  confirm: str = ""
+  confirm_button: str = ""
 
 
 def _long_available(params: Params) -> bool | None:
@@ -122,6 +129,13 @@ class SettingsAPI:
     self.params = params or Params()
     self._cars: list[str] | None = None
     self._cars_lock = threading.Lock()
+    self._osm: osm.OsmSettings | None = None
+
+  @property
+  def osm(self) -> osm.OsmSettings:
+    if self._osm is None:
+      self._osm = osm.OsmSettings()
+    return self._osm
 
   # *** schema ***
 
@@ -156,7 +170,21 @@ class SettingsAPI:
               options=[tr_noop("None"), tr_noop("Fixed"), tr_noop("Percent")], default=0),
       Setting("SpeedLimitValueOffset", "spin_button_item", tr_noop("Offset"), min_val=-30, max_val=30, step=1, default=0),
     ]
-    return [("TOP", top), (tr_noop("Toggles"), openpilot), (tr_noop("Speed Limit"), speed_limit)]
+    return [("TOP", top), (tr_noop("Toggles"), openpilot), (tr_noop("Speed Limit"), speed_limit), (tr_noop("OSM"), self._osm_settings())]
+
+  def _osm_settings(self) -> list[Setting]:
+    items = {
+      osm.MAPD_VERSION: Setting(osm.MAPD_VERSION, "text_item", tr_noop("Mapd Version")),
+      osm.MAPS: Setting(osm.MAPS, "button_item", tr_noop("Downloaded Maps"), button=tr_noop("DELETE"),
+                        confirm=tr_noop("This will delete ALL downloaded maps\n\nAre you sure you want to delete all the maps?"),
+                        confirm_button=tr_noop("Yes, delete all the maps.")),
+      osm.DB_UPDATE: Setting(osm.DB_UPDATE, "button_item", tr_noop("Database Update"), button=tr_noop("UPDATE"),
+                             confirm=tr_noop("This will start the download process and it might take a while to complete."),
+                             confirm_button=tr_noop("Start Download")),
+      osm.COUNTRY: Setting(osm.COUNTRY, "select_item", tr_noop("Country")),
+      osm.STATE: Setting(osm.STATE, "select_item", tr_noop("State")),
+    }
+    return [items[key] for key in self.osm.keys()]
 
   def _settings(self) -> dict[str, Setting]:
     return {s.key: s for _, items in self.sections() for s in items}
@@ -165,6 +193,8 @@ class SettingsAPI:
 
   def value(self, s: Setting) -> Any:
     p = self.params
+    if s.key in osm.KEYS:
+      return self.osm.value(s.key)
     if s.type == "toggle_item":
       return p.get_bool(s.key)
     if s.type == "select_item":
@@ -180,6 +210,8 @@ class SettingsAPI:
   def disabled_reason(self, s: Setting) -> str | None:
     """None when it can be changed from the phone right now, else why not (untranslated)"""
     p = self.params
+    if s.key in osm.KEYS:
+      return self.osm.disabled_reason(s.key)
     if s.key in READ_ONLY:
       return ""
     try:
@@ -196,12 +228,13 @@ class SettingsAPI:
     return None
 
   def schema(self, tr: Translator) -> dict:
+    self.osm.refresh()
     sections = []
     for title, items in self.sections():
       out = []
       for s in items:
         item: dict[str, Any] = {"key": s.key, "type": s.type, "title": tr(s.title), "description": tr(s.description).replace("\n", "<br>"),
-                                "current_value": self.value(s)}
+                                "current_value": self.osm.value(s.key, tr) if s.key in osm.KEYS else self.value(s)}
         if s.icon:
           item["icon"] = s.icon
         if s.type == "text_spin_button_item":
@@ -212,7 +245,9 @@ class SettingsAPI:
             offset_type = self.value(self._settings()["SpeedLimitOffsetType"])
             item["suffix"] = "%" if offset_type == 2 else (" km/h" if self.params.get_bool("IsMetric") else " mph")
         elif s.type == "select_item":
-          item["options"] = [NOT_SELECTED, *self._cars_list()]
+          item["options"] = self.osm.options(s.key) if s.key in osm.KEYS else [NOT_SELECTED, *self._cars_list()]
+        elif s.type == "button_item":
+          item.update(button=tr(s.button), confirm=tr(s.confirm), confirm_button=tr(s.confirm_button))
         reason = self.disabled_reason(s)
         item["enabled"] = reason is None
         if reason:
@@ -237,7 +272,14 @@ class SettingsAPI:
       raise SettingError(409, reason or "Read-only param")
 
     p = self.params
-    if s.type == "toggle_item":
+    if s.key in osm.KEYS:
+      if s.type == "text_item":
+        raise SettingError(409, "Read-only param")
+      try:
+        self.osm.put(key, value)
+      except ValueError as e:
+        raise SettingError(400, str(e)) from None
+    elif s.type == "toggle_item":
       if not isinstance(value, bool):
         raise SettingError(400, "value must be true or false")
       if key == "ExperimentalMode":

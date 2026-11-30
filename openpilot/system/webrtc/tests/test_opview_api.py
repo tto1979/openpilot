@@ -2,6 +2,7 @@ import os
 import shutil
 import tempfile
 import threading
+import time
 from dataclasses import dataclass
 from unittest import mock
 
@@ -13,11 +14,13 @@ from openpilot.common.params import Params
 from openpilot.common.parameterized import parameterized
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.system.webrtc.webrtcd import WebrtcdHandler, WebrtcdHTTPServer
-from openpilot.top.system.opview_api import server
+from openpilot.top.system.opview_api import osm, server
 from openpilot.top.system.opview_api.pairing import pairing_code
 from openpilot.top.system.opview_api.settings import SettingsAPI
 
 CARS = ["TOYOTA_COROLLA_TSS2", "TOYOTA_RAV4_TSS2"]
+COUNTRIES = [("== None ==", ""), ("Taiwan", "TW"), ("United States", "US")]
+STATES = [("All States (~4.8 GB)", "All"), ("California", "CA")]
 ROUTE = "0000002a--b4c8e1f2d3"
 
 
@@ -40,6 +43,9 @@ class Response:
 class TestOpviewAPI(OpenpilotTestCase):
   def setup_method(self):
     patcher = mock.patch.object(SettingsAPI, "_cars_list", return_value=CARS)
+    patcher.start()
+    self.addCleanup(patcher.stop)
+    patcher = mock.patch.object(osm, "fetch_locations", side_effect=lambda url, first: COUNTRIES if url == osm.NATIONS_URL else STATES)
     patcher.start()
     self.addCleanup(patcher.stop)
     self.params = Params()
@@ -182,6 +188,61 @@ class TestOpviewAPI(OpenpilotTestCase):
     self.params.put("CarParamsPersistent", CP.to_bytes(), block=True)
     assert not self.settings()["ExperimentalMode"]["enabled"]
     assert self.put("ExperimentalMode", False)[0] == 409
+
+  # *** OSM ***
+
+  def test_osm_items(self):
+    self.params.put("MapdVersion", "v1.2.3", block=True)
+    s = self.settings()
+    assert s["MapdVersion"]["type"] == "text_item" and s["MapdVersion"]["current_value"] == "v1.2.3"
+    assert s["OsmMaps"]["type"] == "button_item" and s["OsmMaps"]["button"] == "DELETE" and s["OsmMaps"]["confirm"]
+    assert s["OsmLocationTitle"]["options"] == [c[0] for c in COUNTRIES]
+    assert s["OsmLocationTitle"]["current_value"] == "== None =="
+    assert "OsmDbUpdate" not in s and "OsmStateTitle" not in s  # like the panel: no country yet
+    assert self.put("MapdVersion", "x")[0] == 409
+
+  def test_osm_country_and_state(self):
+    assert self.put("OsmLocationTitle", "United States")[0] == 200
+    assert self.params.get("OsmLocationName") == "US" and self.params.get_bool("OsmLocal")
+    s = self.settings()
+    assert s["OsmStateTitle"]["options"] == [st[0] for st in STATES] and "OsmDbUpdate" in s
+    assert self.put("OsmStateTitle", "California")[0] == 200
+    assert self.params.get("OsmStateName") == "CA"
+
+    assert self.put("OsmLocationTitle", "Taiwan")[0] == 200
+    assert self.params.get("OsmLocationName") == "TW"
+    assert self.params.get("OsmStateTitle") is None  # cleared outside the US
+    assert "OsmStateTitle" not in self.settings()
+
+    assert self.put("OsmLocationTitle", "== None ==")[0] == 200
+    assert self.params.get("OsmLocationName") is None and self.params.get("OsmLocationTitle") is None
+    assert self.put("OsmLocationTitle", "Atlantis")[0] == 400
+
+  def test_osm_update_and_delete(self):
+    self.put("OsmLocationTitle", "Taiwan")
+    assert self.put("OsmDbUpdate", 1)[0] == 400
+    assert self.put("OsmDbUpdate", True)[0] == 200
+    assert self.params.get_bool("OsmDbUpdatesCheck")
+    assert not self.settings()["OsmDbUpdate"]["enabled"]  # until mapd picks it up
+
+    with mock.patch.object(osm.OsmState, "delete_maps") as delete_maps:
+      assert self.put("OsmMaps", True)[0] == 200
+      for _ in range(100):
+        if delete_maps.called:
+          break
+        time.sleep(0.01)
+      delete_maps.assert_called_once()
+
+    self.params.put("OSMDownloadLocations", ["TW"], block=True)  # downloading
+    s = self.settings()
+    assert not s["OsmMaps"]["enabled"] and not s["OsmLocationTitle"]["enabled"]
+    assert self.put("OsmLocationTitle", "United States")[0] == 409
+
+  def test_osm_list_unavailable(self):
+    osm.fetch_locations.side_effect = OSError("no internet")
+    s = self.settings()
+    assert not s["OsmLocationTitle"]["enabled"]
+    assert s["OsmLocationTitle"]["disabled_reason"] == osm.FETCH_FAILED
 
   # *** drives ***
 

@@ -68,12 +68,16 @@ opview App 除了即時畫面，也能看行程、下載影片、直接改設定
 | `toggle_item` | `true` / `false` | 開關 |
 | `text_spin_button_item` | 整數，`options` 的索引 | 選項 |
 | `spin_button_item` | 整數，`min_val`～`max_val` | 數值 |
-| `select_item`（TOP） | 字串，`options` 其中之一 | 車型清單（項目多，請用可搜尋的清單） |
+| `select_item`（TOP） | 字串，`options` 其中之一 | 車型、離線地圖國家／州（項目多，請用可搜尋的清單） |
+| `text_item`（TOP） | — | 唯讀文字（Mapd 版本） |
+| `button_item`（TOP） | `true` | 動作：`current_value` 是狀態文字、`button` 是按鈕文字，先用 `confirm`／`confirm_button` 確認再寫入 |
 
 - `description` 是 HTML（`<br>`、`<b>`）。
 - `enabled: false` 表示目前不能從手機改，`disabled_reason` 說明原因（已翻譯）；沒有 `disabled_reason` 是唯讀項目（例如 `dp_dev_opview`，關掉會讓 App 斷線）。
-- 內容與裝置上的 TOP 設定頁、openpilot 常用開關、速限設定一致。
-- 第一次讀可能要幾秒（產生車型清單）。
+- 內容與裝置上的 TOP 設定頁、openpilot 常用開關、速限設定、離線地圖（OSM）頁一致。
+- 離線地圖：`MapdVersion`、`OsmMaps`（刪除地圖）、`OsmDbUpdate`（下載／更新，選好國家才有）、`OsmLocationTitle`（國家）、
+  `OsmStateTitle`（州，國家是美國才有）。國家／州清單由裝置從 mapd 的 GitHub 下載，沒有網路時無法選擇。
+- 第一次讀可能要幾秒（產生車型清單、下載國家清單）。
 
 ### `GET /api/settings/params/{key}`
 
