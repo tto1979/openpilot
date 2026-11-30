@@ -1,6 +1,7 @@
 import errno
 import fcntl
 import os
+import re
 import sys
 import pathlib
 import shutil
@@ -11,6 +12,29 @@ import threading
 
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.params import Params
+
+ROUTE_DIR_RE = re.compile(r"^([0-9a-f]{8})--[0-9a-f]{10}--\d+$")
+
+
+def ensure_route_count_ahead(params: Params, log_root: str) -> int | None:
+  """TOP: loggerd names routes <RouteCount:08x>--<random> and the deleter removes the lowest names first.
+     If RouteCount restarts (params wiped) while older routes are still on disk, every new segment sorts
+     first and is deleted as soon as it's finished, so keep the counter above the highest route on disk.
+     Returns the new RouteCount if it was raised."""
+  try:
+    names = os.listdir(log_root)
+  except OSError:
+    return None
+  highest = max((int(m.group(1), 16) for m in map(ROUTE_DIR_RE.match, names) if m), default=-1)
+  count = params.get("RouteCount", return_default=True)
+  if highest < count:
+    return None
+  new_count = highest + 1
+  params.put("RouteCount", new_count, block=True)
+  # updated compares RouteCount with LastUpdateRouteCount for the no-connectivity alert: keep the difference
+  last_update = params.get("LastUpdateRouteCount", return_default=True)
+  params.put("LastUpdateRouteCount", last_update + new_count - count, block=True)
+  return new_count
 
 def unblock_stdout() -> None:
   # get a non-blocking stdout

@@ -12,7 +12,7 @@ from openpilot.common.utils import atomic_write
 from openpilot.common.params import Params, ParamKeyFlag
 from openpilot.common.text_window import TextWindow
 from openpilot.common.hardware import HARDWARE
-from openpilot.system.manager.helpers import unblock_stdout, save_bootlog
+from openpilot.system.manager.helpers import unblock_stdout, save_bootlog, ensure_route_count_ahead
 from openpilot.system.manager.process import ensure_running
 from openpilot.system.manager.process_config import managed_processes
 from openpilot.system.athena.registration import register, UNREGISTERED_DONGLE_ID
@@ -46,6 +46,10 @@ def manager_init() -> None:
     default_value = params.get_default_value(k)
     if default_value is not None and params.get(k) is None:
       params.put(k, default_value, block=True)
+
+  # TOP: a restarted RouteCount would make the deleter remove new segments before old routes
+  if (route_count := ensure_route_count_ahead(params, Paths.log_root())) is not None:
+    cloudlog.warning(f"RouteCount was behind the routes on disk, raised to {route_count} ({route_count:08x})")
 
   # Create folders needed for msgq
   try:
