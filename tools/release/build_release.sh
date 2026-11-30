@@ -75,7 +75,7 @@ git commit -a -m "$COMMIT_TITLE" -m "$MODEL"
 for policy in /sys/devices/system/cpu/cpufreq/policy*; do
   [ -d "$policy" ] || continue
   hardware_max="$(cat "$policy/cpuinfo_max_freq")"
-  echo "$hardware_max" | sudo tee "$policy/scaling_max_freq" >/dev/null
+  echo "$hardware_max" | sudo tee "$policy/scaling_max_freq" >/dev/null || true
 done
 
 # Build
