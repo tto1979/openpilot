@@ -378,7 +378,9 @@ class LongitudinalMpc:
     if self.toyota_tune and not (self.CP.flags & ToyotaFlags.SMART_DSU):
       stop_distance += 0.5
 
-    if self.smooth_stops:
+    # Smooth Stops stops 0.5 m closer only on sDSU Toyotas, where the approach guard was validated on rlogs.
+    # CP.flags bits are brand-specific, so check the brand before reading a Toyota flag.
+    if self.smooth_stops and self.CP.brand == "toyota" and (self.CP.flags & ToyotaFlags.SMART_DSU):
       stop_distance -= 0.5
 
     lead_xv_0 = self.process_lead(radarstate.leadOne)
