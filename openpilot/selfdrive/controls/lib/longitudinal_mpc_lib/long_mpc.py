@@ -264,6 +264,7 @@ class LongitudinalMpc:
     self.solver = AcadosOcpSolverCython(MODEL_NAME, ACADOS_SOLVER_TYPE, N)
     self.reset()
     self.source = LongitudinalPlanSource.cruise
+    self.smooth_stops = Params().get_bool("SmoothStops")
     self.toyota_tune = Params().get_bool("ToyotaTune")
 
   def reset(self):
@@ -376,6 +377,9 @@ class LongitudinalMpc:
 
     if self.toyota_tune and not (self.CP.flags & ToyotaFlags.SMART_DSU):
       stop_distance += 0.5
+
+    if self.smooth_stops:
+      stop_distance -= 0.5
 
     lead_xv_0 = self.process_lead(radarstate.leadOne)
     lead_xv_1 = self.process_lead(radarstate.leadTwo)
