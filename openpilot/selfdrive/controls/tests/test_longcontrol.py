@@ -110,3 +110,64 @@ class TestStartDebounce(OpenpilotTestCase):
     self._run(loc, False, int(START_WINDOW_TIME / DT_CTRL) + 1)
     self._run(loc, True, 1)
     assert loc.long_control_state == LongCtrlState.stopping
+
+
+class TestSmoothStopsApproachGuard(OpenpilotTestCase):
+  """TOP: Smooth Stops keeps STOP_GAP_MARGIN to a stopped lead on the approach, before should_stop arms the settle"""
+
+  def _loc(self, smooth=True):
+    params = Params()
+    params.put_bool("ToyotaTune", True)
+    params.put_bool("SmoothStops", smooth)
+    CP = car.CarParams.new_message()
+    CP.longitudinalTuning.kiBP = [0.]
+    CP.longitudinalTuning.kiV = [0.]
+    CP.stopAccel = -2.0
+    return LongControl(CP)
+
+  def _step(self, loc, v_ego, a_target, lead_distance, has_lead=True, lead_speed=0.0, frames=1):
+    CS = car.CarState.new_message(vEgo=v_ego, aEgo=a_target, standstill=False)
+    out = 0.
+    for _ in range(frames):
+      out = loc.update(True, CS, a_target, False, (-3.5, 2.0), lead_distance, has_lead, lead_speed)
+    return out
+
+  def test_guard_brakes_harder_than_soft_plan(self):
+    # Prius v rlog, 0.6 s before the driver braked: 2.37 m/s at a 4.0 m gap, plan only asking -1.5
+    loc = self._loc()
+    out = self._step(loc, 2.37, -1.5, 4.0, frames=100)
+    assert loc.long_control_state == LongCtrlState.pid
+    assert out < -2.5
+
+  def test_guard_onset_is_rate_limited(self):
+    loc = self._loc()
+    self._step(loc, 2.37, -1.5, 30.0, frames=10)  # far lead: no guard yet
+    out = self._step(loc, 2.37, -1.5, 4.0)  # lead suddenly close (e.g. radar glitch)
+    assert -1.5 - 0.06 < out < -1.5
+
+  def test_guard_release_is_rate_limited(self):
+    loc = self._loc()
+    braking = self._step(loc, 2.37, -1.5, 4.0, frames=100)
+    assert braking < -2.5
+    out = self._step(loc, 2.37, -1.5, 4.0, has_lead=False)  # lead lost (radar dropout)
+    assert braking < out <= braking + 0.051
+    out = self._step(loc, 2.37, -1.5, 4.0, has_lead=False, frames=100)
+    assert abs(out - -1.5) < 1e-6  # back on the plan once released
+
+  def test_guard_never_softer_than_plan(self):
+    loc = self._loc()
+    out = self._step(loc, 2.0, -3.0, 20.0, frames=50)
+    assert abs(out - -3.0) < 1e-6
+
+  def test_guard_inactive_cases(self):
+    cases = [
+      dict(smooth=False, v_ego=2.37, lead_distance=4.0),                    # toggle off: stock
+      dict(smooth=True, v_ego=2.37, lead_distance=4.0, has_lead=False),     # no lead
+      dict(smooth=True, v_ego=8.0, lead_distance=10.0),                     # above the final-approach speed
+      dict(smooth=True, v_ego=2.37, lead_distance=4.0, lead_speed=2.0),     # lead driving away
+      dict(smooth=True, v_ego=2.0, lead_distance=12.0),                     # plenty of room
+    ]
+    for c in cases:
+      loc = self._loc(smooth=c.pop('smooth'))
+      out = self._step(loc, c.pop('v_ego'), -1.0, c.pop('lead_distance'), frames=50, **c)
+      assert abs(out - -1.0) < 1e-6, c

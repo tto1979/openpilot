@@ -109,8 +109,9 @@ class LongControl:
     # TOP: inside the start window a brief should_stop flicker must not re-enter the hold (ToyotaTune only)
     should_stop = self._debounce_start_stop(should_stop)
 
-    # Smooth Stops toggle flips only take effect between stops (never mid-settle / mid-hold)
-    self.smooth.update_params(can_apply=(self.long_control_state != LongCtrlState.stopping and not self.smooth.settling))
+    # Smooth Stops toggle flips only take effect between stops (never mid-guard / mid-settle / mid-hold)
+    self.smooth.update_params(can_apply=(self.long_control_state != LongCtrlState.stopping and not self.smooth.settling and
+                                         not self.smooth.guarding))
 
     # Smooth Stops owns the final approach: while the plan wants to stop but the car is
     # still rolling, defer the hold clamp and settle in the pid branch below. The clamp
@@ -158,9 +159,14 @@ class LongControl:
         # TOP apply deadzone to experimental mode
         if self.use_deadzone:
           error = apply_deadzone(error, np.interp(CS.vEgo, [0., 6., 7., 20., 30.], [0., .001, .003, .1, .15]))
+        # freeze the integrator while the approach guard overrides the plan, so it doesn't wind against the extra braking
         output_accel = self.pid.update(error, speed=CS.vEgo,
-                                       feedforward=a_target)
-        self.smooth.reset()
+                                       feedforward=a_target, freeze_integrator=self.smooth.guarding)
+        self.smooth.reset(keep_guard=True)
+        if self.smooth.enabled and active:
+          # Smooth Stops' stop margin also holds on the final approach, before should_stop arms the settle
+          output_accel = self.smooth.approach_guard(output_accel, CS.vEgo, lead_distance, has_lead,
+                                                    self.last_output_accel, lead_speed)
 
     self.last_output_accel = float(np.clip(output_accel, accel_limits[0], accel_limits[1]))
     return self.last_output_accel
