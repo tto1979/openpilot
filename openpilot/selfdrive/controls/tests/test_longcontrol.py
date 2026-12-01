@@ -174,12 +174,12 @@ class TestSmoothStopsApproachGuard(OpenpilotTestCase):
 
   def test_guard_inactive_cases(self):
     cases = [
-      dict(smooth=False, v_ego=2.37, lead_distance=4.0),                    # toggle off: stock
-      dict(smooth=True, v_ego=2.37, lead_distance=4.0, has_lead=False),     # no lead
-      dict(smooth=True, v_ego=8.0, lead_distance=10.0),                     # above the final-approach speed
-      dict(smooth=True, v_ego=2.37, lead_distance=4.0, lead_speed=2.0),     # lead nearly as fast: room to match it
-      dict(smooth=True, v_ego=2.0, lead_distance=4.0, lead_speed=2.5),      # lead pulling away
-      dict(smooth=True, v_ego=2.0, lead_distance=12.0),                     # plenty of room
+      {'smooth': False, 'v_ego': 2.37, 'lead_distance': 4.0},                      # toggle off: stock
+      {'smooth': True, 'v_ego': 2.37, 'lead_distance': 4.0, 'has_lead': False},    # no lead
+      {'smooth': True, 'v_ego': 8.0, 'lead_distance': 10.0},                       # above the final-approach speed
+      {'smooth': True, 'v_ego': 2.37, 'lead_distance': 4.0, 'lead_speed': 2.0},    # lead nearly as fast: room to match it
+      {'smooth': True, 'v_ego': 2.0, 'lead_distance': 4.0, 'lead_speed': 2.5},     # lead pulling away
+      {'smooth': True, 'v_ego': 2.0, 'lead_distance': 12.0},                       # plenty of room
     ]
     for c in cases:
       loc = self._loc(smooth=c.pop('smooth'))
