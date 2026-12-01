@@ -14,11 +14,14 @@ TOP port fixes vs. upstream:
      to exit.
   2. Toggle changes are deferred until the car is between stops (never mid-settle or
      mid-hold), so flipping the toggle can't abruptly switch control laws.
-  3. Approach guard: STOP_GAP_MARGIN is also enforced on the final approach, before the
+  3. Approach guard: the stop margin is also enforced on the final approach, before the
      plan says should_stop. should_stop needs v_ego < 0.3 m/s, so the settle's lead floor
-     used to arm only once the margin was already gone (Prius v rlog: 1.2 m/s at a 2.0 m
-     gap, plan still in pid at -1.0 m/s^2, driver had to brake).
+     used to arm only once the margin was already gone (Prius v rlogs: 1.2 m/s at a 2.0 m
+     gap with the driver braking; creeping at 0.35-0.7 m/s down to 1.4 m with no input).
+     Soft 3 m target capped at a comfortable decel, hard 1.5 m floor uncapped.
 """
+import numpy as np
+
 from opendbc.car.interfaces import ACCEL_MIN
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_CTRL
@@ -43,15 +46,23 @@ SETTLE_JERK = 2.5         # m/s^3, smoothness of the settle pressure itself (pla
 HOLD_RELEASE_FRAMES = 10  # frames of should_stop=False required to release the hold (0.1 s)
 SETTLE_RELEASE_FRAMES = 5 # frames of should_stop=False required to leave settle while rolling (0.05 s)
 
-# --- approach guard: the same stop margin, enforced while still rolling (fix #3) ---
-# The plan's start speed (v_desired) integrates its own a_target, so when the car under-delivers the
-# brake request (TSS-P PCM at low speed, LongControl ki=0) the MPC believes the car is slower than it is
-# and eases off. The guard closes the loop on true v_ego and the lead's dRel at control rate.
-APPROACH_MAX_SPEED = 6.0  # m/s, only the final approach; above this the MPC / FCW own collision avoidance
-APPROACH_LEAD_SPEED = 1.0 # m/s, only for a stopped or creeping lead
-APPROACH_DELAY = 0.2      # s, PCM response lookahead: closing distance covered before the extra braking builds
-APPROACH_JERK = 5.0       # m/s^3, rate of the extra braking, both ways (a radar glitch can't slam or snap off the brake)
-
+# --- approach guard: the stop margin, enforced while still rolling (fix #3) ---
+# The plan's start speed (v_desired) integrates its own a_target, so when the car under-delivers the brake request
+# (TSS-P PCM at 2-4 m/s) the MPC believes the car is slower than it is and eases off; at crawl speed the hybrid's
+# creep torque beats the plan's small requests and the car rolls on above should_stop's 0.3 m/s. The guard closes the
+# loop on v_ego and the lead's dRel at control rate, with two levels so ordinary stops stay smooth:
+#   soft: aim to stop APPROACH_MARGIN back (a little outside the settle's STOP_GAP_MARGIN), asking at most a
+#         speed-dependent comfortable decel for it
+#   hard: keep STOP_HARD_MARGIN whatever it takes
+APPROACH_MAX_SPEED = 6.0      # m/s, only the final approach; above this the MPC / FCW own collision avoidance
+APPROACH_MARGIN = 3.5         # m, soft target behind the lead
+APPROACH_COMFORT_BP = [0.5, 2.0]  # m/s
+APPROACH_COMFORT_V = [0.6, 2.0]   # m/s^2, most braking the soft margin may ask for: firm while still rolling, gentle
+                                  # near standstill, where the PCM over-delivers (~1.3x below 1 m/s) and a late stab jolts
+STOP_HARD_MARGIN = 1.0        # m, hard floor behind the lead
+APPROACH_DELAY = 0.4          # s, PCM response lookahead: closing distance covered before the extra braking builds
+APPROACH_JERK = 2.5           # m/s^3, onset / release rate while the soft margin is in charge
+APPROACH_HARD_JERK = 5.0      # m/s^3, onset / release rate once the hard floor is in charge
 
 def read_smooth_stops_params(params: Params) -> bool:
   return bool(params.get_bool("SmoothStops"))
@@ -71,7 +82,7 @@ class SmoothStopController:
     want_hold()    -- request the hold clamp only once v_ego <= STANDSTILL_SPEED.
     arm_hold()     -- fresh release debounce on every entry into `stopping`.
     hold_release() -- debounced hold exit.
-    approach_guard() -- before settle: brake hard enough to keep STOP_GAP_MARGIN to a stopped lead.
+    approach_guard() -- before settle: soft STOP_GAP_MARGIN (comfort-capped), hard STOP_HARD_MARGIN.
   """
   def __init__(self, params: Params | None = None):
     self.params = params if params is not None else Params()
@@ -174,23 +185,32 @@ class SmoothStopController:
     # never brake softer than the plan -- it owns collision avoidance
     return min(a_settle, a_target)
 
+  @staticmethod
+  def _closing_decel(closing: float, lead_distance: float, margin: float) -> float:
+    # constant decel that brings the closing speed to 0 by `margin` behind the lead
+    gap = max(lead_distance - margin - closing * APPROACH_DELAY, MIN_GAP_BUDGET)
+    return -(closing * closing) / (2.0 * gap)
+
   def approach_guard(self, a_cmd: float, v_ego: float, lead_distance: float, has_lead: bool, last_output: float,
                      lead_speed: float = 0.0) -> float:
     # fix #3: the settle's lead floor, applied while still rolling in pid. Only ever adds braking.
     prev = self._guard_out
     a_out = a_cmd
-    closing = v_ego - lead_speed
-    if (has_lead and lead_distance > 0.0 and v_ego <= APPROACH_MAX_SPEED and
-        lead_speed <= APPROACH_LEAD_SPEED and closing > 0.0):
-      gap = max(lead_distance - STOP_GAP_MARGIN - closing * APPROACH_DELAY, MIN_GAP_BUDGET)
-      a_need = max(-(closing * closing) / (2.0 * gap), ACCEL_MIN)
+    jerk = APPROACH_JERK
+    closing = v_ego - max(lead_speed, 0.0)
+    if has_lead and lead_distance > 0.0 and v_ego <= APPROACH_MAX_SPEED and closing > 0.0:
+      comfort = float(np.interp(v_ego, APPROACH_COMFORT_BP, APPROACH_COMFORT_V))
+      a_soft = max(self._closing_decel(closing, lead_distance, APPROACH_MARGIN), -comfort)
+      a_hard = self._closing_decel(closing, lead_distance, STOP_HARD_MARGIN)
+      a_need = max(min(a_soft, a_hard), ACCEL_MIN)
+      if a_hard < a_soft:
+        jerk = APPROACH_HARD_JERK
       if a_need < a_cmd:
-        # rate-limit the onset of the extra braking
-        a_out = max(a_need, min(a_cmd, last_output) - APPROACH_JERK * DT_CTRL)
+        a_out = max(a_need, min(a_cmd, last_output) - jerk * DT_CTRL)
 
-    # ...and its release, so the brake doesn't snap back to the plan's softer request at the margin
+    # release is rate-limited too, so the brake doesn't snap back to the plan's softer request
     if prev is not None and a_out > prev:
-      a_out = min(a_out, prev + APPROACH_JERK * DT_CTRL)
+      a_out = min(a_out, prev + jerk * DT_CTRL)
 
     self.guarding = a_out < a_cmd
     self._guard_out = a_out if self.guarding else None
