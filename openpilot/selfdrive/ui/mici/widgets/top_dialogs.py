@@ -8,7 +8,7 @@ from typing import cast
 import pyray as rl
 
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialogBase
-from openpilot.selfdrive.ui.widgets.footage_dialog import footage_url, make_qr_texture
+from openpilot.selfdrive.ui.widgets.footage_dialog import IP_REFRESH_INTERVAL, footage_url, make_qr_texture
 from openpilot.system.ui.lib.application import gui_app, FontWeight, MouseEvent, MousePos, TextAlignmentVertical
 from openpilot.system.ui.lib.scroll_panel2 import ScrollState
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -37,21 +37,28 @@ def elide_value(text: str, width: int = CARD_VALUE_WIDTH) -> str:
 
 class FootageDialogMici(NavWidget):
   """QR code to the fleetmanager footage page, laid out like the mici pairing dialog."""
-  REFRESH_INTERVAL = 30  # s, the IP can change when switching networks
 
   def __init__(self):
     super().__init__()
     self._qr_texture: rl.Texture | None = None
     self._url = ""
     self._last_refresh = float("-inf")
+    self._regenerate = True
     self._title = UnifiedLabel("scan to watch dashcam footage", 40, font_weight=FontWeight.BOLD,
                                text_color=rl.Color(255, 255, 255, int(255 * 0.9)), line_height=0.9, wrap_text=True)
     self._hint = UnifiedLabel("", 24, font_weight=FontWeight.ROMAN, text_color=rl.Color(255, 255, 255, int(255 * 0.5)), wrap_text=True)
 
+  def show_event(self):
+    super().show_event()
+    # every time the dialog opens: read the current IP and generate a new QR code
+    self._regenerate = True
+    self._last_refresh = float("-inf")
+
   def _refresh(self):
     url = footage_url()
-    if url == self._url and self._hint.text:
+    if url == self._url and self._hint.text and not self._regenerate:
       return
+    self._regenerate = False
     self._url = url
     self._unload()
     if url:
@@ -68,7 +75,7 @@ class FootageDialogMici(NavWidget):
 
   def _render(self, rect: rl.Rectangle) -> int:
     now = time.monotonic()
-    if now - self._last_refresh >= self.REFRESH_INTERVAL:
+    if now - self._last_refresh >= IP_REFRESH_INTERVAL:
       self._refresh()
       self._last_refresh = now
 

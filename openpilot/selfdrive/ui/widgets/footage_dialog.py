@@ -15,6 +15,9 @@ from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.button import IconButton
 
 FLEETMANAGER_PORT = 8082
+# s, how often the IP is re-read while the QR code is on screen: Wi-Fi can connect or change networks after
+# the page opened. Each read runs ifconfig, so not every frame. Opening the page always re-reads it.
+IP_REFRESH_INTERVAL = 3.0
 
 
 def footage_url() -> str:
@@ -33,20 +36,27 @@ def make_qr_texture(data: str, inverted: bool = False) -> "rl.Texture | None":
 
 
 class FootageDialog(Widget):
-  REFRESH_INTERVAL = 30  # s, the IP can change when switching networks
-
   def __init__(self):
     super().__init__()
     self._qr_texture: rl.Texture | None = None
     self._url = ""
     self._last_refresh = float('-inf')
+    self._regenerate = True
     self._close_btn = IconButton(gui_app.texture("icons/close.png", 80, 80))
     self._close_btn.set_click_callback(gui_app.pop_widget)
 
+  def show_event(self):
+    super().show_event()
+    # the settings page keeps this dialog for the whole boot: every time it opens, read the current IP and
+    # generate a new QR code, so it never shows one (or "connect to Wi-Fi") left over from an earlier network
+    self._regenerate = True
+    self._last_refresh = float('-inf')
+
   def _refresh(self):
     url = footage_url()
-    if url == self._url and self._qr_texture is not None:
+    if url == self._url and self._qr_texture is not None and not self._regenerate:
       return
+    self._regenerate = False
     self._url = url
     self._unload()
     if not url:
@@ -63,7 +73,7 @@ class FootageDialog(Widget):
     rl.clear_background(rl.Color(224, 224, 224, 255))
 
     now = time.monotonic()
-    if now - self._last_refresh >= self.REFRESH_INTERVAL:
+    if now - self._last_refresh >= IP_REFRESH_INTERVAL:
       self._refresh()
       self._last_refresh = now
 
