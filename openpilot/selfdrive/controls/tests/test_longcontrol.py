@@ -159,10 +159,14 @@ class TestSmoothStopsApproachGuard(OpenpilotTestCase):
     assert out < -3.4
 
   def test_gentle_near_standstill(self):
-    # creeping at 0.45 m/s just outside the lead hold (Prius v rlog 00000533--1): stop the creep, but gently
+    # slowing at 0.45 m/s close to the lead (still braking, so the lead hold leaves it to the guard): gently
+    loc = self._loc()
+    out = self._step(loc, 0.45, -0.3, 3.2, frames=100)
+    assert -0.61 < out < -0.55
+    # creeping at 0.45 m/s just outside the lead hold (Prius v rlog 00000533--1): aim APPROACH_MARGIN back
     loc = self._loc()
     out = self._step(loc, 0.45, -0.1, 3.6, frames=100)
-    assert -0.61 < out < -0.55
+    assert -0.3 < out < -0.2
 
   def test_guard_onset_is_rate_limited(self):
     loc = self._loc()
@@ -246,6 +250,13 @@ class TestSmoothStopsLeadHold(OpenpilotTestCase):
     out = self._step(loc, 0.5, -0.1, False, 2.9, lead_speed=0.2, frames=100)
     assert loc.smooth.settling
     assert out < -1.0  # closed loop on v_ego: the anti-creep ratchet keeps escalating while the car doesn't slow
+
+  def test_hold_zone_is_wider_than_soft_target(self):
+    # the lead hold zone (3.5 m) is wider than the guard's soft target (3.0 m): a crawl 3.2 m back still settles
+    loc = self._loc()
+    self._step(loc, 2.0, -0.5, False, 20.0, frames=20)
+    self._step(loc, 0.45, -0.1, False, 3.2, frames=20)
+    assert loc.smooth.settling
 
   def test_braking_approach_stays_with_the_guard(self):
     # an ordinary approach is still slowing at this point: no settle, the approach guard's gentler landing stays

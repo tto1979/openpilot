@@ -18,8 +18,8 @@ TOP port fixes vs. upstream:
      plan says should_stop. should_stop needs v_ego < 0.3 m/s, so the settle's lead floor
      used to arm only once the margin was already gone (Prius v rlogs: 1.2 m/s at a 2.0 m
      gap with the driver braking; creeping at 0.35-0.7 m/s down to 1.4 m with no input).
-     Soft 3.5 m target capped at a comfortable decel, hard 1.0 m floor uncapped.
-  4. Lead hold: a (nearly) stopped lead inside APPROACH_MARGIN means stop, whatever the plan's
+     Soft 3.0 m target capped at a comfortable decel, hard 1.0 m floor uncapped.
+  4. Lead hold: a (nearly) stopped lead inside LEAD_HOLD_GAP means stop, whatever the plan's
      own should_stop says. Prius v rlog 00000543--30 on a -3 deg downhill: stopped 2.3 m back,
      the lead crept ~0.6 m, the plan asked +0.15 for under a second, the hold released and the
      car rolled at 0.4-0.6 m/s (gravity + creep beat the plan's small brake requests) from 3.1
@@ -31,6 +31,10 @@ TOP port fixes vs. upstream:
      stops further back there). 00000543--30 stopped 2.3 m back on -4 deg with the guard at its 2.0 cap; replaying
      12 stops on -4 deg, the closest stop went 1.82 -> 2.56 m (with the MPC's +1.0 m) and no case ended inside
      2.5 m. Cost: the weakest-brake cases land firmer (felt -2.1 -> -2.5); flat roads are unchanged.
+  6. The guard's soft target (APPROACH_MARGIN 3.0) and the lead hold zone (LEAD_HOLD_GAP 3.5) are separate. Replaying
+     12 stops, the 3.0 target stops closer (median 3.69 -> 3.25 m) with slightly softer landings and less guard time;
+     the hold keeps 3.5 m so 00000543--30's lead creeping from 2.4 to ~3.05 m still doesn't release the hold.
+     The hard 1.0 m floor is unchanged: no post-release collision in a 162-case seg 30 stress sweep (as with 3.5).
 """
 import numpy as np
 
@@ -63,11 +67,11 @@ SETTLE_RELEASE_FRAMES = 5 # frames of should_stop=False required to leave settle
 # (TSS-P PCM at 2-4 m/s) the MPC believes the car is slower than it is and eases off; at crawl speed the hybrid's
 # creep torque beats the plan's small requests and the car rolls on above should_stop's 0.3 m/s. The guard closes the
 # loop on v_ego and the lead's dRel at control rate, with two levels so ordinary stops stay smooth:
-#   soft: aim to stop APPROACH_MARGIN back (a little outside the settle's STOP_GAP_MARGIN), asking at most a
+#   soft: aim to stop APPROACH_MARGIN back (the same as the settle's STOP_GAP_MARGIN), asking at most a
 #         speed-dependent comfortable decel for it
 #   hard: keep STOP_HARD_MARGIN whatever it takes
 APPROACH_MAX_SPEED = 6.0      # m/s, only the final approach; above this the MPC / FCW own collision avoidance
-APPROACH_MARGIN = 3.5         # m, soft target behind the lead
+APPROACH_MARGIN = 3.0         # m, soft target behind the lead (fix #6)
 APPROACH_COMFORT_BP = [0.5, 2.0]  # m/s
 APPROACH_COMFORT_V = [0.6, 2.0]   # m/s^2, most braking the soft margin may ask for: firm while still rolling, gentle
                                   # near standstill, where the PCM over-delivers (~1.3x below 1 m/s) and a late stab jolts
@@ -79,8 +83,9 @@ APPROACH_JERK = 2.5           # m/s^3, onset / release rate while the soft margi
 APPROACH_HARD_JERK = 5.0      # m/s^3, onset / release rate once the hard floor is in charge
 
 # --- lead hold (fix #4) ---
-LEAD_HOLD_SPEED = 0.5         # m/s, while crawling: a lead slower than this inside APPROACH_MARGIN means stop
-LEAD_RELEASE_SPEED = 0.6      # m/s, while held: keep holding until the lead is faster than this (or past APPROACH_MARGIN).
+LEAD_HOLD_GAP = 3.5           # m, lead hold zone; wider than APPROACH_MARGIN so a lead's small creep doesn't release (fix #6)
+LEAD_HOLD_SPEED = 0.5         # m/s, while crawling: a lead slower than this inside LEAD_HOLD_GAP means stop
+LEAD_RELEASE_SPEED = 0.6      # m/s, while held: keep holding until the lead is faster than this (or past LEAD_HOLD_GAP).
                               # A parked lead reads < 0.05 in vLeadK; 00000543--30's 0.6 m creep peaked at 0.29
 LEAD_STOP_MAX_SPEED = 1.0     # m/s, crawl speeds only; above this the approach guard owns the approach
 LEAD_STOP_NOT_SLOWING = -0.2  # m/s^2, a crawl with aEgo above this isn't slowing (creep / downhill): settle it, latched.
@@ -104,8 +109,8 @@ class SmoothStopController:
     want_hold()    -- request the hold clamp only once v_ego <= STANDSTILL_SPEED.
     arm_hold()     -- fresh release debounce on every entry into `stopping`.
     hold_release() -- debounced hold exit.
-    approach_guard() -- before settle: soft STOP_GAP_MARGIN (comfort-capped), hard STOP_HARD_MARGIN.
-    lead_wants_stop() -- a (nearly) stopped lead inside APPROACH_MARGIN: keep the hold / settle a crawl that isn't slowing.
+    approach_guard() -- before settle: soft APPROACH_MARGIN (comfort-capped), hard STOP_HARD_MARGIN.
+    lead_wants_stop() -- a (nearly) stopped lead inside LEAD_HOLD_GAP: keep the hold / settle a crawl that isn't slowing.
   """
   def __init__(self, params: Params | None = None):
     self.params = params if params is not None else Params()
@@ -212,8 +217,8 @@ class SmoothStopController:
 
   def lead_wants_stop(self, v_ego: float, a_ego: float, lead_distance: float, has_lead: bool, lead_speed: float,
                       holding: bool) -> bool:
-    # fix #4: a (nearly) stopped lead inside the approach margin means stop
-    if not (self.enabled and has_lead and 0.0 < lead_distance < APPROACH_MARGIN) or lead_speed >= LEAD_RELEASE_SPEED:
+    # fix #4: a (nearly) stopped lead inside the hold zone means stop
+    if not (self.enabled and has_lead and 0.0 < lead_distance < LEAD_HOLD_GAP) or lead_speed >= LEAD_RELEASE_SPEED:
       self._lead_stop = False
       return False
     if holding:
