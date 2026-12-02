@@ -96,7 +96,8 @@ class LongControl:
   def reset(self):
     self.pid.reset()
 
-  def update(self, active, CS, a_target, should_stop, accel_limits, lead_distance=0.0, has_lead=False, lead_speed=0.0):
+  def update(self, active, CS, a_target, should_stop, accel_limits, lead_distance=0.0, has_lead=False, lead_speed=0.0,
+             pitch=0.0):
     """Update longitudinal control. This updates the state machine and runs a PID loop"""
     self.pid.neg_limit = accel_limits[0]
     self.pid.pos_limit = accel_limits[1]
@@ -172,7 +173,7 @@ class LongControl:
         if self.smooth.enabled and active:
           # Smooth Stops' stop margin also holds on the final approach, before should_stop arms the settle
           output_accel = self.smooth.approach_guard(output_accel, CS.vEgo, lead_distance, has_lead,
-                                                    self.last_output_accel, lead_speed)
+                                                    self.last_output_accel, lead_speed, pitch)
 
     self.last_output_accel = float(np.clip(output_accel, accel_limits[0], accel_limits[1]))
     return self.last_output_accel

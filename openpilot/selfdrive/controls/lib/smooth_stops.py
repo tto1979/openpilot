@@ -27,6 +27,10 @@ TOP port fixes vs. upstream:
      came back. Now the hold stays while such a lead is close, and a crawl toward it that isn't
      slowing settles (the settle's anti-creep ratchet is closed-loop on v_ego, so a downhill
      can't win).
+  5. Downhill: the approach guard may brake up to APPROACH_DOWNHILL_CAP harder on a downhill (the long MPC also
+     stops further back there). 00000543--30 stopped 2.3 m back on -4 deg with the guard at its 2.0 cap; replaying
+     12 stops on -4 deg, the closest stop went 1.82 -> 2.56 m (with the MPC's +1.0 m) and no case ended inside
+     2.5 m. Cost: the weakest-brake cases land firmer (felt -2.1 -> -2.5); flat roads are unchanged.
 """
 import numpy as np
 
@@ -67,6 +71,8 @@ APPROACH_MARGIN = 3.5         # m, soft target behind the lead
 APPROACH_COMFORT_BP = [0.5, 2.0]  # m/s
 APPROACH_COMFORT_V = [0.6, 2.0]   # m/s^2, most braking the soft margin may ask for: firm while still rolling, gentle
                                   # near standstill, where the PCM over-delivers (~1.3x below 1 m/s) and a late stab jolts
+APPROACH_DOWNHILL_BP = [0.02, 0.06]  # sin(grade): ~1.1 deg .. ~3.4 deg downhill
+APPROACH_DOWNHILL_CAP = 0.5          # m/s^2 added to the cap above 2 m/s on a downhill (fix #5)
 STOP_HARD_MARGIN = 1.0        # m, hard floor behind the lead
 APPROACH_DELAY = 0.4          # s, PCM response lookahead: closing distance covered before the extra braking builds
 APPROACH_JERK = 2.5           # m/s^3, onset / release rate while the soft margin is in charge
@@ -224,14 +230,15 @@ class SmoothStopController:
     return -(closing * closing) / (2.0 * gap)
 
   def approach_guard(self, a_cmd: float, v_ego: float, lead_distance: float, has_lead: bool, last_output: float,
-                     lead_speed: float = 0.0) -> float:
+                     lead_speed: float = 0.0, pitch: float = 0.0) -> float:
     # fix #3: the settle's lead floor, applied while still rolling in pid. Only ever adds braking.
     prev = self._guard_out
     a_out = a_cmd
     jerk = APPROACH_JERK
     closing = v_ego - max(lead_speed, 0.0)
     if has_lead and lead_distance > 0.0 and v_ego <= APPROACH_MAX_SPEED and closing > 0.0:
-      comfort = float(np.interp(v_ego, APPROACH_COMFORT_BP, APPROACH_COMFORT_V))
+      downhill = float(np.interp(-np.sin(pitch), APPROACH_DOWNHILL_BP, [0.0, APPROACH_DOWNHILL_CAP]))
+      comfort = float(np.interp(v_ego, APPROACH_COMFORT_BP, [APPROACH_COMFORT_V[0], APPROACH_COMFORT_V[1] + downhill]))
       a_soft = max(self._closing_decel(closing, lead_distance, APPROACH_MARGIN), -comfort)
       a_hard = self._closing_decel(closing, lead_distance, STOP_HARD_MARGIN)
       a_need = max(min(a_soft, a_hard), ACCEL_MIN)

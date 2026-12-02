@@ -140,8 +140,9 @@ class Controls:
     # all_checks (alive + freq + valid), not just valid: a dead radard would otherwise
     # leave the last lead frozen-but-"valid" forever
     has_lead = bool(radar_lead.present) and self.sm.all_checks(['radarState'])
+    pitch = float(self.calibrated_pose.orientation.xyz[1]) if self.calibrated_pose is not None else 0.0
     actuators.accel = float(self.LoC.update(CC.longActive, CS, long_plan.aTarget, long_plan.shouldStop, pid_accel_limits,
-                                            radar_lead.dRel, has_lead, max(float(radar_lead.vLeadK), 0.0)))
+                                            radar_lead.dRel, has_lead, max(float(radar_lead.vLeadK), 0.0), pitch))
 
     # Steering PID loop and lateral MPC
     # Reset desired curvature to current to avoid violating the limits on engage

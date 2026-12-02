@@ -21,6 +21,11 @@ else:
 from casadi import SX, vertcat
 
 MODEL_NAME = 'long'
+# TOP: downhill adds stop distance, ramped in with the grade. Prius v rlog 00000543--30 stopped 2.3 m back on a
+# -4 deg slope: the PCM delivered the full braking, the plan just aimed close. Closed-loop replays of 12 stops put on
+# a -4 deg slope: median stop gap 3.7 -> 4.0 m, softer typical landings (the plan brakes earlier, the guard less).
+DOWNHILL_STOP_BP = [0.02, 0.06]  # sin(grade): ~1.1 deg .. ~3.4 deg downhill
+DOWNHILL_STOP_DISTANCE = 1.0     # m, added at and beyond the steep end
 LONG_MPC_DIR = os.path.dirname(os.path.abspath(__file__))
 EXPORT_DIR = os.path.join(LONG_MPC_DIR, "c_generated_code")
 JSON_FILE = os.path.join(LONG_MPC_DIR, "acados_ocp_long.json")
@@ -374,6 +379,8 @@ class LongitudinalMpc:
 
     if self.downhill:
       t_follow += 0.5
+
+    stop_distance += float(np.interp(-np.sin(pitch_rad), DOWNHILL_STOP_BP, [0.0, DOWNHILL_STOP_DISTANCE]))
 
     if self.toyota_tune and not (self.CP.flags & ToyotaFlags.SMART_DSU):
       stop_distance += 0.5

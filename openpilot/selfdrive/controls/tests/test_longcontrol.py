@@ -126,11 +126,11 @@ class TestSmoothStopsApproachGuard(OpenpilotTestCase):
     CP.stopAccel = -2.0
     return LongControl(CP)
 
-  def _step(self, loc, v_ego, a_target, lead_distance, has_lead=True, lead_speed=0.0, frames=1):
+  def _step(self, loc, v_ego, a_target, lead_distance, has_lead=True, lead_speed=0.0, frames=1, pitch=0.0):
     CS = car.CarState.new_message(vEgo=v_ego, aEgo=a_target, standstill=False)
     out = 0.
     for _ in range(frames):
-      out = loc.update(True, CS, a_target, False, (-3.5, 2.0), lead_distance, has_lead, lead_speed)
+      out = loc.update(True, CS, a_target, False, (-3.5, 2.0), lead_distance, has_lead, lead_speed, pitch)
     return out
 
   def test_soft_margin_is_comfort_capped(self):
@@ -139,6 +139,18 @@ class TestSmoothStopsApproachGuard(OpenpilotTestCase):
     loc = self._loc()
     out = self._step(loc, 2.37, -1.5, 4.0, frames=100)
     assert loc.long_control_state == LongCtrlState.pid
+    assert -2.0 - 1e-6 <= out < -1.95
+
+  def test_downhill_raises_comfort_cap(self):
+    # same approach on a -4 deg downhill (00000543--30): the cap above 2 m/s goes 2.0 -> 2.5; a mild slope barely moves it
+    loc = self._loc()
+    out = self._step(loc, 2.37, -1.5, 4.0, frames=100, pitch=-0.07)
+    assert -2.5 - 1e-6 <= out < -2.45
+    loc = self._loc()
+    out = self._step(loc, 2.37, -1.5, 4.0, frames=100, pitch=-0.01)
+    assert -2.0 - 1e-6 <= out < -1.95
+    loc = self._loc()
+    out = self._step(loc, 2.37, -1.5, 4.0, frames=100, pitch=0.07)  # uphill: unchanged
     assert -2.0 - 1e-6 <= out < -1.95
 
   def test_hard_margin_brakes_as_hard_as_needed(self):
@@ -260,4 +272,3 @@ class TestSmoothStopsLeadHold(OpenpilotTestCase):
     loc = self._loc()
     self._step(loc, 1.5, -0.1, False, 3.1, lead_speed=0.2, frames=50)  # above crawl speed: the approach guard's job
     assert not loc.smooth.settling
-
