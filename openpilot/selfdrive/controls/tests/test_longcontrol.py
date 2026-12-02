@@ -147,9 +147,9 @@ class TestSmoothStopsApproachGuard(OpenpilotTestCase):
     assert out < -3.4
 
   def test_gentle_near_standstill(self):
-    # creeping at 0.45 m/s inside the soft margin (Prius v rlog 00000533--1): stop the creep, but gently
+    # creeping at 0.45 m/s just outside the lead hold (Prius v rlog 00000533--1): stop the creep, but gently
     loc = self._loc()
-    out = self._step(loc, 0.45, -0.1, 2.9, frames=100)
+    out = self._step(loc, 0.45, -0.1, 3.6, frames=100)
     assert -0.61 < out < -0.55
 
   def test_guard_onset_is_rate_limited(self):
@@ -185,3 +185,79 @@ class TestSmoothStopsApproachGuard(OpenpilotTestCase):
       loc = self._loc(smooth=c.pop('smooth'))
       out = self._step(loc, c.pop('v_ego'), -1.0, c.pop('lead_distance'), frames=50, **c)
       assert abs(out - -1.0) < 1e-6, c
+
+
+class TestSmoothStopsLeadHold(OpenpilotTestCase):
+  """TOP: a (nearly) stopped lead inside the approach margin means stop: keep the hold, settle a crawl toward it.
+  Prius v rlog 00000543--30: held 2.3-3.1 m behind a lead that crept ~0.6 m; the plan asked +0.15 for under a second,
+  the hold released and the car rolled downhill at 0.4-0.6 m/s toward the stopped lead until the driver braked."""
+
+  def _loc(self, smooth=True):
+    params = Params()
+    params.put_bool("ToyotaTune", True)
+    params.put_bool("SmoothStops", smooth)
+    CP = car.CarParams.new_message()
+    CP.longitudinalTuning.kiBP = [0.]
+    CP.longitudinalTuning.kiV = [0.]
+    CP.stopAccel = -2.0
+    return LongControl(CP)
+
+  def _step(self, loc, v_ego, a_target, should_stop, lead_distance, has_lead=True, lead_speed=0.0, frames=1, a_ego=0.):
+    CS = car.CarState.new_message(vEgo=v_ego, aEgo=a_ego, standstill=v_ego < 0.01)
+    out = 0.
+    for _ in range(frames):
+      out = loc.update(True, CS, a_target, should_stop, (-3.5, 2.0), lead_distance, has_lead, lead_speed)
+    return out
+
+  def _held(self, smooth=True):
+    loc = self._loc(smooth)
+    self._step(loc, 0.0, -0.5, True, 2.5, frames=50)
+    assert loc.long_control_state == LongCtrlState.stopping
+    return loc
+
+  def test_hold_kept_for_creeping_close_lead(self):
+    loc = self._held()
+    self._step(loc, 0.0, 0.15, False, 3.1, lead_speed=0.3, frames=200)  # the plan wants to go, the lead barely moved
+    assert loc.long_control_state == LongCtrlState.stopping
+
+  def test_hold_released_once_the_lead_leaves(self):
+    for kw in ({'lead_distance': 3.1, 'lead_speed': 1.2}, {'lead_distance': 4.0, 'lead_speed': 0.3}):
+      loc = self._held()
+      self._step(loc, 0.0, 0.3, False, frames=20, **kw)
+      assert loc.long_control_state == LongCtrlState.pid, kw
+
+  def test_crawl_toward_stopped_lead_settles(self):
+    loc = self._loc()
+    self._step(loc, 2.0, -0.5, False, 20.0, frames=20)
+    assert loc.long_control_state == LongCtrlState.pid and not loc.smooth.settling
+    # rolling at 0.5 m/s toward a lead 2.9 m ahead that reads 0.2 m/s; the plan only asks -0.1 and the car isn't slowing
+    out = self._step(loc, 0.5, -0.1, False, 2.9, lead_speed=0.2, frames=100)
+    assert loc.smooth.settling
+    assert out < -1.0  # closed loop on v_ego: the anti-creep ratchet keeps escalating while the car doesn't slow
+
+  def test_braking_approach_stays_with_the_guard(self):
+    # an ordinary approach is still slowing at this point: no settle, the approach guard's gentler landing stays
+    loc = self._loc()
+    self._step(loc, 2.0, -0.5, False, 20.0, frames=20)
+    self._step(loc, 0.8, -0.8, False, 3.3, lead_speed=0.1, frames=50, a_ego=-0.9)
+    assert not loc.smooth.settling
+
+  def test_crawl_settle_is_latched(self):
+    # once a crawl is caught, the settle's braking (car now slowing) must not hand it straight back
+    loc = self._loc()
+    self._step(loc, 2.0, -0.5, False, 20.0, frames=20)
+    self._step(loc, 0.6, -0.1, False, 2.9, lead_speed=0.2, frames=20, a_ego=0.2)
+    assert loc.smooth.settling
+    self._step(loc, 0.5, -0.1, False, 2.9, lead_speed=0.2, frames=50, a_ego=-0.8)
+    assert loc.smooth.settling
+
+  def test_lead_hold_inactive_cases(self):
+    for kw in ({'smooth': False}, {'has_lead': False}):
+      smooth = kw.pop('smooth', True)
+      loc = self._held(smooth)
+      self._step(loc, 0.0, 0.15, False, 3.1, lead_speed=0.3, frames=20, **kw)
+      assert loc.long_control_state == LongCtrlState.pid, (smooth, kw)
+    loc = self._loc()
+    self._step(loc, 1.5, -0.1, False, 3.1, lead_speed=0.2, frames=50)  # above crawl speed: the approach guard's job
+    assert not loc.smooth.settling
+

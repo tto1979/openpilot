@@ -18,7 +18,15 @@ TOP port fixes vs. upstream:
      plan says should_stop. should_stop needs v_ego < 0.3 m/s, so the settle's lead floor
      used to arm only once the margin was already gone (Prius v rlogs: 1.2 m/s at a 2.0 m
      gap with the driver braking; creeping at 0.35-0.7 m/s down to 1.4 m with no input).
-     Soft 3 m target capped at a comfortable decel, hard 1.5 m floor uncapped.
+     Soft 3.5 m target capped at a comfortable decel, hard 1.0 m floor uncapped.
+  4. Lead hold: a (nearly) stopped lead inside APPROACH_MARGIN means stop, whatever the plan's
+     own should_stop says. Prius v rlog 00000543--30 on a -3 deg downhill: stopped 2.3 m back,
+     the lead crept ~0.6 m, the plan asked +0.15 for under a second, the hold released and the
+     car rolled at 0.4-0.6 m/s (gravity + creep beat the plan's small brake requests) from 3.1
+     to 2.0 m until the driver braked; should_stop needs v_ego < 0.3, so the settle never
+     came back. Now the hold stays while such a lead is close, and a crawl toward it that isn't
+     slowing settles (the settle's anti-creep ratchet is closed-loop on v_ego, so a downhill
+     can't win).
 """
 import numpy as np
 
@@ -64,6 +72,14 @@ APPROACH_DELAY = 0.4          # s, PCM response lookahead: closing distance cove
 APPROACH_JERK = 2.5           # m/s^3, onset / release rate while the soft margin is in charge
 APPROACH_HARD_JERK = 5.0      # m/s^3, onset / release rate once the hard floor is in charge
 
+# --- lead hold (fix #4) ---
+LEAD_HOLD_SPEED = 0.5         # m/s, while crawling: a lead slower than this inside APPROACH_MARGIN means stop
+LEAD_RELEASE_SPEED = 0.6      # m/s, while held: keep holding until the lead is faster than this (or past APPROACH_MARGIN).
+                              # A parked lead reads < 0.05 in vLeadK; 00000543--30's 0.6 m creep peaked at 0.29
+LEAD_STOP_MAX_SPEED = 1.0     # m/s, crawl speeds only; above this the approach guard owns the approach
+LEAD_STOP_NOT_SLOWING = -0.2  # m/s^2, a crawl with aEgo above this isn't slowing (creep / downhill): settle it, latched.
+                              # An ordinary approach is still braking here and stays with the approach guard
+
 def read_smooth_stops_params(params: Params) -> bool:
   return bool(params.get_bool("SmoothStops"))
 
@@ -83,6 +99,7 @@ class SmoothStopController:
     arm_hold()     -- fresh release debounce on every entry into `stopping`.
     hold_release() -- debounced hold exit.
     approach_guard() -- before settle: soft STOP_GAP_MARGIN (comfort-capped), hard STOP_HARD_MARGIN.
+    lead_wants_stop() -- a (nearly) stopped lead inside APPROACH_MARGIN: keep the hold / settle a crawl that isn't slowing.
   """
   def __init__(self, params: Params | None = None):
     self.params = params if params is not None else Params()
@@ -94,6 +111,7 @@ class SmoothStopController:
     self._no_settle_frames = 0
     self.guarding = False
     self._guard_out: float | None = None
+    self._lead_stop = False
     self.reset()
 
   @property
@@ -120,6 +138,7 @@ class SmoothStopController:
     if not keep_guard:
       self.guarding = False
       self._guard_out = None
+      self._lead_stop = False
 
   def want_settle(self, should_stop: bool) -> bool:
     # fix #1: debounce the settle exit while rolling
@@ -171,7 +190,7 @@ class SmoothStopController:
     if v_ego < self._v_min - PROGRESS_EPS:
       self._v_min = v_ego
       self._stall_s = 0.0
-    elif not (has_lead and lead_speed > LEAD_CREEP_SPEED):
+    elif not (has_lead and lead_speed > max(LEAD_CREEP_SPEED, v_ego)):  # stand down only for a lead pulling away
       self._stall_s += DT_CTRL
     self._creep_decel = max(self._creep_decel, creep_rate * self._stall_s)
     a_settle -= self._creep_decel
@@ -184,6 +203,19 @@ class SmoothStopController:
 
     # never brake softer than the plan -- it owns collision avoidance
     return min(a_settle, a_target)
+
+  def lead_wants_stop(self, v_ego: float, a_ego: float, lead_distance: float, has_lead: bool, lead_speed: float,
+                      holding: bool) -> bool:
+    # fix #4: a (nearly) stopped lead inside the approach margin means stop
+    if not (self.enabled and has_lead and 0.0 < lead_distance < APPROACH_MARGIN) or lead_speed >= LEAD_RELEASE_SPEED:
+      self._lead_stop = False
+      return False
+    if holding:
+      return True
+    # rolling: only a crawl that isn't slowing (creep / downhill); latched until stopped or the lead leaves
+    if v_ego < LEAD_STOP_MAX_SPEED and lead_speed < LEAD_HOLD_SPEED and a_ego > LEAD_STOP_NOT_SLOWING:
+      self._lead_stop = True
+    return self._lead_stop
 
   @staticmethod
   def _closing_decel(closing: float, lead_distance: float, margin: float) -> float:
