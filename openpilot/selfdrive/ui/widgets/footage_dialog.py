@@ -16,7 +16,7 @@ from openpilot.system.ui.widgets.button import IconButton
 
 FLEETMANAGER_PORT = 8082
 # s, how often the IP is re-read while the QR code is on screen: Wi-Fi can connect or change networks after
-# the page opened. Each read runs ifconfig, so not every frame. Opening the page always re-reads it.
+# the page opened. Not every frame though. Opening the page always re-reads it.
 IP_REFRESH_INTERVAL = 3.0
 
 

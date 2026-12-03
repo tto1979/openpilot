@@ -1,9 +1,10 @@
 import configparser
+import fcntl
 import glob
 import json
 import os
-import re
 import socket
+import struct
 import subprocess
 import time
 from functools import cached_property, lru_cache
@@ -72,6 +73,21 @@ def wpa_supplicant_cmd(cmd: str, timeout: float = 0.2) -> dict[str, str]:
       if out.startswith("FAIL"):
         return {}
       return dict(l.split("=", 1) for l in out.splitlines() if "=" in l)
+
+SIOCGIFADDR = 0x8915
+
+def wireless_signal_level(iface: str = "wlan0") -> int | None:
+  """signal level in dBm from /proc/net/wireless, None without a reading"""
+  try:
+    with open("/proc/net/wireless") as f:
+      for line in f.readlines()[2:]:
+        name, _, rest = line.partition(":")
+        if name.strip() == iface:
+          level = int(float(rest.split()[2]))
+          return level if level < 0 else None
+  except (OSError, ValueError, IndexError):
+    pass
+  return None
 
 def get_default_route_iface():
   with open("/proc/net/route") as f:
@@ -214,7 +230,13 @@ class HardwareComma(HardwareBase):
       elif network_type == NetworkType.ethernet:
         network_strength = NetworkStrength.great
       elif network_type == NetworkType.wifi:
-        rssi = wpa_supplicant_cmd("SIGNAL_POLL").get("RSSI")
+        rssi = None
+        try:
+          rssi = wpa_supplicant_cmd("SIGNAL_POLL").get("RSSI")
+        except OSError:
+          pass
+        if rssi is None:
+          rssi = wireless_signal_level()  # TOP: the driver's own reading, when wpa_supplicant's socket can't be reached
         if rssi is not None:
           dbm = int(rssi)
           if -100 < dbm <= 0:
@@ -445,11 +467,12 @@ class HardwareComma(HardwareBase):
       time.sleep(0.5)  # TOP: let the dos panda enumerate in DFU over USB
 
   def get_ip_address(self):
+    # TOP: wlan0's IPv4 address from the kernel (SIOCGIFADDR). AGNOS 20 dropped net-tools, so there's no ifconfig
     try:
-      wlan = subprocess.check_output(["ifconfig", "wlan0"], encoding='utf8').strip()
-      match = re.search(r'inet (\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})', wlan)
-      return match.group(1) if match else "--"
-    except Exception:
+      with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        ifreq = fcntl.ioctl(sock.fileno(), SIOCGIFADDR, struct.pack('256s', b'wlan0'))
+      return socket.inet_ntoa(ifreq[20:24])
+    except OSError:
       return "--"
 
 if __name__ == "__main__":
