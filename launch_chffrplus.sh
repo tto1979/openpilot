@@ -30,7 +30,33 @@ function agnos_init {
 function set_tici_hw {
   grep -q "tici" /sys/firmware/devicetree/base/model 2>/dev/null || return 0
   export TICI_HW=1
+  set_tici_display
   set_aux_panda
+}
+
+# The UI draws on the CPU and has the display's rotator (sde_rotator) turn each frame to the panel.
+# On the comma three's kernel (agnos_tici.json's AGNOS 12.8 boot) every rotator job fails with
+# "COMMA: Failed to rotate the frame: Input/output error", so the screen stays dark.
+# tici_rotator.so does those jobs on the CPU instead; preloaded into everything started from here.
+function set_tici_display {
+  local src="$DIR/top/system/hardware/tici_rotator.c"
+  local lib="$DIR/top/system/hardware/tici_rotator.so"
+  [ -f "$src" ] || return 0
+  if [ ! -f "$lib" ] || [ "$src" -nt "$lib" ]; then
+    local cc
+    cc="$(command -v clang || command -v cc)"
+    if [ -z "$cc" ] || ! "$cc" -O2 -fPIC -shared -o "$lib.tmp" "$src" -ldl -lpthread; then
+      echo "tici display: failed to build $lib"
+      rm -f "$lib.tmp"
+      return 0
+    fi
+    mv -f "$lib.tmp" "$lib"
+  fi
+  export LD_PRELOAD="$lib${LD_PRELOAD:+:$LD_PRELOAD}"
+  # touch these to turn the picture around, or to try the hardware rotator again
+  [ -f /data/tici_display_rot180 ] && export TICI_DISPLAY_ROT180=1
+  [ -f /data/tici_hw_rotator ] && export TICI_HW_ROTATOR=1
+  return 0
 }
 
 # The aux USB-C port boots in OTG idle ("none"); a 2nd (external) panda there only enumerates

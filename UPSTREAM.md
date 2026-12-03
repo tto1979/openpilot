@@ -13,3 +13,7 @@
 其他 submodule（msgq、rednose、teleoprtc、tinygrad）直接用官方 master 的 pin。
 
 作法：比照 StarPilot，保留 chill 為預設、實驗模式為開關；官方的 Autospeed（CurveSpeed、AccelBoost）只在實驗模式作用。
+
+## comma three（C3）
+
+官方 UI 改用 CPU 繪圖後（raylib `399a3d3`，openpilot `ed7db706d`），畫面交給顯示旋轉器（sde_rotator）轉成直向；C3 開機用的舊 tici 核心（`agnos_tici.json` 的 AGNOS 12.8 boot）上旋轉器每格都回 EIO，螢幕出不來。`launch_chffrplus.sh` 在 C3 上編譯 `top/system/hardware/tici_rotator.c` 並 `LD_PRELOAD`，改由 CPU 做同樣的旋轉。之後官方再改 raylib 的 COMMA 顯示路徑時要一起檢查。
