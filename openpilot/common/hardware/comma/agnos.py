@@ -89,6 +89,8 @@ TICI_VALIDATED = {
 }
 # a comma three used to validate a new AGNOS touches this to let it through, once it's ready to recover from a boot loop
 TICI_ALLOW_UNVALIDATED = "/data/tici_allow_unvalidated_agnos"
+# agnos.py --check exits with this when this device can't take the manifest (launch_chffrplus.sh: tici_agnos_refused)
+CHECK_REFUSED = 10
 
 
 def tici_validated(update: list[dict]) -> str | None:
@@ -374,6 +376,17 @@ def flash_agnos_update(manifest_path: str, target_slot_number: int, cloudlog, st
   cloudlog.info(f"AGNOS ready on slot {target_slot_number}")
 
 
+def check(manifest_path: str, logger) -> int:
+  """--check: 0 if this device can take manifest_path, CHECK_REFUSED if load_manifest refuses it.
+  A crash before this (python exits 1) isn't a refusal: launch_chffrplus.sh only acts on CHECK_REFUSED"""
+  try:
+    load_manifest(manifest_path)
+  except Exception:
+    logger.exception("this device can't take %s", manifest_path)
+    return CHECK_REFUSED
+  return 0
+
+
 def verify_agnos_update(manifest_path: str, target_slot_number: int) -> bool:
   update = load_manifest(manifest_path)
   return all(verify_partition(target_slot_number, partition) for partition in update)
@@ -396,12 +409,7 @@ if __name__ == "__main__":
   logger = logging.getLogger("agnos")
 
   if args.check:
-    try:
-      load_manifest(args.manifest)
-    except Exception:
-      logger.exception("this device can't take %s", args.manifest)
-      sys.exit(1)
-    sys.exit(0)
+    sys.exit(check(args.manifest, logger))
 
   target_slot_number = get_target_slot_number()
   if args.verify:
