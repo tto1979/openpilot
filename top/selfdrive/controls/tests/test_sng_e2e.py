@@ -19,6 +19,7 @@ def make_sm(v_ego: float, standstill: bool, experimental_mode: bool, lead_d: flo
   lead.vRel = -v_ego
   lead.modelProb = 1.0
   msgs['modelV2'].modelV2.position.x = [float(x) for x in max(v_ego, 0.1) * np.array(ModelConstants.T_IDXS)]
+  msgs['modelV2'].modelV2.position.t = [float(t) for t in ModelConstants.T_IDXS]
   msgs['modelV2'].modelV2.meta.disengagePredictions.gasPressProbs = [1.0] * 6
   msgs['carState'].carState.vEgo = v_ego
   msgs['carState'].carState.standstill = standstill

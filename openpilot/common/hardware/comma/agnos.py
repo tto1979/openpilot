@@ -51,8 +51,10 @@ def load_manifest(manifest_path: str) -> list[dict]:
   missing = set(TICI_PARTITIONS) - set(overrides)
   if missing:
     raise Exception(f"{tici_manifest_path} is missing {sorted(missing)}, refusing to flash AGNOS on tici")
+  # the stock abl is built for the comma 3X/four: whichever AGNOS this is, the tici manifest must not carry it
+  stock_abl = {p.get("hash_raw") for p in update if p["name"] == "abl"}
   update = [overrides.get(p["name"], p) for p in update]
-  bad = [p["name"] for p in update if p["name"] == "abl" and p.get("hash_raw") in INCOMPATIBLE_TICI_ABL]
+  bad = [p["name"] for p in update if p["name"] == "abl" and p.get("hash_raw") in (INCOMPATIBLE_TICI_ABL | stock_abl)]
   if bad:
     raise Exception(f"{bad} would not boot a comma three, refusing to flash AGNOS on tici")
   return update

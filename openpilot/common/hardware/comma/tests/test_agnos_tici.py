@@ -35,7 +35,7 @@ class TestAgnosTici(OpenpilotTestCase):
     with tempfile.TemporaryDirectory() as tmp:
       with open(os.path.join(tmp, "agnos.json"), "w") as f:
         json.dump(stock, f)
-      # a tici manifest that slipped in the stock (19.9) abl
+      # a tici manifest that slipped in the stock abl (built for the comma 3X/four)
       with open(os.path.join(tmp, agnos.TICI_MANIFEST_NAME), "w") as f:
         json.dump([p for p in stock if p["name"] in agnos.TICI_PARTITIONS], f)
       mocker.patch.object(agnos, "is_tici", return_value=True)

@@ -24,6 +24,10 @@ class Maneuver:
     breakpoints = kwargs.get("breakpoints", [0.0, duration])
     v_lead_values = kwargs.get("speed_lead_values", [0.0] * len(breakpoints))
     v_cruise_values = kwargs.get("cruise_values", [50.0] * len(breakpoints))
+    # TOP: the planner reads the car's pitch (downhill stop distance) and the model's gas press probability (chill's
+    # allow_throttle), as the old plant fed them
+    pitch_values = kwargs.get("pitch_values", [0.0] * len(breakpoints))
+    prob_throttle_values = kwargs.get("prob_throttle_values", [1.0] * len(breakpoints))
 
     self.enabled = kwargs.get("enabled", True)
     self.personality = kwargs.get("personality", 0)
@@ -66,6 +70,8 @@ class Maneuver:
     self.prob_lead = np.zeros_like(self.t) if self.only_radar else np.interp(self.t, breakpoints, prob_lead_values)
     self.lead_present = np.logical_and(self.lead_relevancy, np.logical_or(self.only_radar, self.prob_lead > 0.5))
     self.v_cruise = np.interp(self.t, breakpoints, v_cruise_values)
+    self.pitch = np.interp(self.t, breakpoints, pitch_values)
+    self.prob_throttle = np.interp(self.t, breakpoints, prob_throttle_values)
 
   def _make_messages(self, i):
     v_ego = float(self.v_ego[i])
@@ -95,6 +101,7 @@ class Maneuver:
 
     # Model requests more acceleration so the lead policy must handle slowdowns.
     model.action.desiredAcceleration = float(self.a_ego[i] + 0.5)
+    model.meta.disengagePredictions.gasPressProbs = [float(self.prob_throttle[i])] * 6
     return {
       'radarState': radar,
       'modelV2': model,
@@ -103,7 +110,7 @@ class Maneuver:
       'selfdriveState': log.SelfdriveState(personality=self.personality, experimentalMode=self.e2e),
       'vehicleParameters': log.VehicleParameters(),
       # TOP: the planner also reads the car's pitch, and SCC/SLA read these
-      'carControl': car.CarControl(),
+      'carControl': car.CarControl(orientationNED=[0., float(self.pitch[i]), 0.]),
       'carStateTOP': custom.CarStateTOP(),
       'liveMapDataTOP': custom.LiveMapDataTOP(),
       'gpsLocation': log.GpsLocationData(),
