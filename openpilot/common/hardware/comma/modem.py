@@ -358,6 +358,7 @@ class Modem:
     self._sim_change = False
     self._apn = ""  # blank = network-provided via PCO
     self._roaming_allowed = True
+    self._usbnet_tried = False
     self.running = True
     self.S = INITIAL_STATE.copy()
 
@@ -467,6 +468,29 @@ class Modem:
     for c in cmds:
       self._at(c)
 
+  def _ensure_qmi_usbnet(self) -> bool:
+    """TOP: put a comma three's EG25 back in QMI mode. True when it's there (or can't be told), False after a reset.
+
+    AGNOS 20's modem service sets "usbnet" to 1 (ECM) and resets the modem, and the modem keeps that across reboots,
+    slots and AGNOS versions. Back on this branch the EG25 then brings up its own NATed USB Ethernet (usb1,
+    192.168.225.x), NetworkManager puts its default route ahead of Wi-Fi's, and without a working SIM nothing gets
+    out: no internet, no DNS, no time. The QMI data path below needs "usbnet" 0. Done before the identity read, which
+    never finishes without a SIM. Tried once per run, so a modem that won't take it isn't reset over and over.
+    """
+    if "TICI_HW" not in os.environ or self._usbnet_tried:
+      return True
+    v = self._atv('AT+QCFG="usbnet"', "+QCFG:")
+    if v is None:
+      return True
+    if v.split(",")[-1].strip() == "0":
+      return True
+    self._usbnet_tried = True
+    logging.warning(f'modem usbnet is {v}, setting QMI ("usbnet",0) and resetting the modem')
+    self._at('AT+QCFG="usbnet",0')
+    self._at('AT+QCFG="qcautoconnect",0')
+    self._at("AT+CFUN=1,1")
+    return False
+
   def _qmi_mode(self) -> bool:
     # dragonpilot: comma3 (TICI_HW) EG25 can't do *99# PPP -> use QMI on wwan0
     return "TICI_HW" in os.environ and QMISession.available()
@@ -480,6 +504,9 @@ class Modem:
 
     if not self._init_at_channel():
       logging.warning("AT echo still on, retrying")
+      return State.INITIALIZING
+
+    if not self._ensure_qmi_usbnet():
       return State.INITIALIZING
 
     identity = self._read_identity()
