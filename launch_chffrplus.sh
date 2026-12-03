@@ -27,9 +27,7 @@ function tici_back_to_setup {
   while true; do sleep 60; done
 }
 
-# Flash this branch's AGNOS on a comma three without the updater, then boot it. The updater is made for a comma 3X/four
-# on the AGNOS before its own; on a comma three it can't be counted on to come up (main-0.11.2's crashes on AGNOS 20,
-# AGNOS 12.8 has weston instead of the magic display server), and the device would sit at the boot logo with SSH off.
+# Flash this branch's AGNOS on a comma three without a screen, then boot it, when no updater has (tici_agnos_update).
 # Same download, flash, verify and swap as the updater (agnos.py --swap), up or down; the boot logo stays up for the
 # few minutes it takes. If it keeps failing, back to AGNOS setup
 function tici_agnos_flash {
@@ -43,6 +41,49 @@ function tici_agnos_flash {
     sleep 10
   done
   tici_back_to_setup "AGNOS $AGNOS_VERSION couldn't be downloaded and flashed over AGNOS $(< /VERSION) (30 tries): check the network and the clock (date)"
+}
+
+# Change AGNOS on a comma three with the update screen when one can come up, else without one (tici_agnos_flash):
+# - AGNOS 16 and up ship their own updater, built for the AGNOS it's on. From AGNOS 20 its display goes through the
+#   rotator, which fails on the comma three's kernel: tici_rotator.c does that part on the CPU (LD_PRELOAD)
+# - AGNOS 12.8 and 13.1 run weston, for the weston updater
+# The updater waits for Install to be tapped. If it quits, or nothing is flashing after 5 minutes (no picture, or
+# nobody there), tici_agnos_flash carries on without a screen
+function tici_agnos_update {
+  local updater="" preload="${LD_PRELOAD:-}" pid i
+  local weston_updater="$DIR/system/hardware/tici/updater" rotator_src="$DIR/system/hardware/tici/tici_rotator.c"
+  if [ -x /usr/comma/updater ]; then
+    updater=/usr/comma/updater
+    if [ "$(cut -d. -f1 /VERSION)" -ge 20 ] 2>/dev/null && [[ "$preload" != *tici_rotator* ]]; then
+      local cc
+      cc="$(command -v clang || command -v cc)"
+      if [ -n "$cc" ] && [ -f "$rotator_src" ] && "$cc" -O2 -fPIC -shared -o /tmp/tici_rotator.so "$rotator_src" -ldl -lpthread; then
+        preload="/tmp/tici_rotator.so${preload:+:$preload}"
+      fi
+    fi
+  elif systemctl is-active --quiet weston-ready && [ -x "$weston_updater" ]; then
+    updater="$weston_updater"
+  fi
+  if [ -n "$updater" ]; then
+    echo "AGNOS $AGNOS_VERSION over $(< /VERSION): $updater, waiting for Install on the screen"
+    LD_PRELOAD="$preload" "$updater" "$AGNOS_PY" "$MANIFEST" &
+    pid=$!
+    for i in $(seq 1 300); do
+      kill -0 "$pid" 2>/dev/null || break
+      if pgrep -f -- "$AGNOS_PY --swap" > /dev/null; then
+        # flashing on the screen: the updater reboots when it's done, or shows the failure with a reboot button
+        wait "$pid"
+        sleep 30
+        break
+      fi
+      sleep 1
+    done
+    kill "$pid" 2>/dev/null
+    # never two flashes at once: one the updater left behind would write the same slot
+    pkill -f -- "$AGNOS_PY --swap"
+    sleep 2
+  fi
+  tici_agnos_flash
 }
 
 function agnos_init {
@@ -67,9 +108,9 @@ function agnos_init {
     if $AGNOS_PY --verify $MANIFEST; then
       sudo reboot
     fi
-    # TOP: a comma three changes AGNOS without the updater (tici_agnos_flash)
+    # TOP: a comma three changes AGNOS with the updater it can show, or without a screen (tici_agnos_update)
     if grep -q tici /sys/firmware/devicetree/base/model 2>/dev/null; then
-      tici_agnos_flash
+      tici_agnos_update
     fi
     $DIR/system/hardware/tici/updater $AGNOS_PY $MANIFEST
   fi
