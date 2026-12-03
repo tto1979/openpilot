@@ -36,8 +36,29 @@ function agnos_init {
 function set_tici_hw {
   grep -q "tici" /sys/firmware/devicetree/base/model 2>/dev/null || return 0
   export TICI_HW=1
+  set_tici_gpios
   set_tici_display
   set_aux_panda
+}
+
+# AGNOS 20 set up its GPIOs for the comma 3X/four only (boot.sh's setup_gpios). On a comma three the internal
+# panda and the modem sit behind a USB hub that AGNOS 12.x took out of reset at boot (gpio.sh: HUB_RST_N=30 high);
+# without it neither shows up ("panda didn't enter DFU", no IMEI so no registration). pigeond also drives the
+# u-blox's reset and safeboot pins (32, 33), which AGNOS 20 exports on the comma four only.
+function set_tici_gpios {
+  local p d i
+  for p in 30 32 33; do
+    d=/sys/class/gpio/gpio$p
+    [ -d "$d" ] || echo "$p" | sudo tee /sys/class/gpio/export > /dev/null
+    for i in $(seq 1 20); do
+      [ -d "$d" ] && break
+      sleep 0.05
+    done
+    sudo chgrp -f gpio "$d" "$d"/{active_low,direction,edge,value}
+    sudo chmod -f 770 "$d" "$d"/{active_low,direction,edge,value}
+  done
+  # an output that starts high: a hub that's already up isn't reset
+  echo high | sudo tee /sys/class/gpio/gpio30/direction > /dev/null
 }
 
 # The UI draws on the CPU and has the display's rotator (sde_rotator) turn each frame to the panel.
