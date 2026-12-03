@@ -17,6 +17,12 @@ import os
 
 
 UNREGISTERED_DONGLE_ID = "UnregisteredDevice"
+# TOP: a comma three registers with its IMEI, and its modem comes up a while after boot (see top/system/hardware/tici_modem.py)
+# On a retry (every start until it registers) the waits are short, so a comma three without a modem or a network
+# doesn't hold up every drive
+TICI_IMEI_TIMEOUT = 120.
+TICI_IMEI_RETRY_TIMEOUT = 20.
+TICI_RETRY_API_TIMEOUT = 10.
 
 def is_registered_device() -> bool:
   dongle = Params().get("DongleId")
@@ -36,6 +42,11 @@ def register(show_spinner=False) -> str | None:
   params = Params()
 
   dongle_id: str | None = params.get("DongleId")
+  # TOP: a comma three that couldn't register (no IMEI yet, e.g. AGNOS 20 before the USB hub fix) tries again every start
+  tici = not PC and HARDWARE.get_device_type() == "tici"
+  retrying = tici and dongle_id == UNREGISTERED_DONGLE_ID
+  if retrying:
+    dongle_id = None
   if dongle_id is None and Path(Paths.persist_root()+"/comma/dongle_id").is_file():
     # not all devices will have this; added early in comma 3X production (2/28/24)
     with open(Paths.persist_root()+"/comma/dongle_id") as f:
@@ -81,6 +92,21 @@ def register(show_spinner=False) -> str | None:
       if time.monotonic() - start_time > 60 and show_spinner:
         spinner.update(f"registering device - serial: {serial}, IMEI: {imei}")
 
+    # TOP: get_imei() is "" until AGNOS 20's modem service has the IMEI and a SIM. never register a comma three without one
+    if tici and not imei:
+      from openpilot.top.system.hardware.tici_modem import wait_for_imei
+      if show_spinner:
+        spinner.update(f"registering device - serial: {serial}, waiting for the modem")
+      imei = wait_for_imei(HARDWARE.get_imei, TICI_IMEI_RETRY_TIMEOUT if retrying else TICI_IMEI_TIMEOUT)
+      if not imei:
+        cloudlog.error("no IMEI from the modem, registering on the next start")
+        if show_spinner:
+          spinner.close()
+        if not retrying:
+          params.put("DongleId", UNREGISTERED_DONGLE_ID, block=True)
+          set_offroad_alert("Offroad_UnregisteredHardware", True)
+        return UNREGISTERED_DONGLE_ID
+
     backoff = 0
     start_time = time.monotonic()
     while True:
@@ -110,6 +136,10 @@ def register(show_spinner=False) -> str | None:
         spinner.update(f"registering device - serial: {serial}, IMEI: {imei}")
         spinner.close()
         return UNREGISTERED_DONGLE_ID  # TOP: hotfix to prevent an infinite wait for registration
+      if retrying and time.monotonic() - start_time > TICI_RETRY_API_TIMEOUT:
+        if show_spinner:
+          spinner.close()
+        return UNREGISTERED_DONGLE_ID
 
     if show_spinner:
       spinner.close()
