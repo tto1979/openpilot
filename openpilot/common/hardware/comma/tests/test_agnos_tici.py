@@ -30,6 +30,10 @@ class TestAgnosTici(OpenpilotTestCase):
   def teardown_method(self):
     shutil.rmtree(self.tmp)
 
+  def _newer(self) -> list[dict]:
+    # this branch's manifest with a system image no comma three has booted
+    return [{**p, "hash_raw": "0" * 64} if p["name"] == "system" else p for p in load(MANIFESTS[0])]
+
   def _manifest(self, manifest: list[dict], tici: bool = True) -> str:
     # a branch's manifest, with or without agnos_tici.json next to it
     path = os.path.join(self.tmp, "agnos.json")
@@ -65,14 +69,20 @@ class TestAgnosTici(OpenpilotTestCase):
       agnos.load_manifest(path)
 
   @parameterized.expand([(m,) for m in MANIFESTS], names=("manifest",))
-  def test_refuses_unvalidated_agnos(self, manifest, mocker):
-    # the first AGNOS 20.7 flash boot looped a comma three: this branch's manifest must not reach one
+  def test_own_agnos_is_validated(self, manifest, mocker):
+    # this branch's AGNOS 20.7, as it's flashed on a comma three: the setup screen's installer has to boot it
+    mocker.patch.object(agnos, "is_tici", return_value=True)
+    assert agnos.tici_validated(agnos.load_manifest(manifest)) == "20.7 (main-0.11.3-dev)"
+
+  def test_refuses_unvalidated_agnos(self, mocker):
+    # an AGNOS that hasn't booted a comma three (the next one this branch moves to)
+    newer = self._newer()
     mocker.patch.object(agnos, "is_tici", return_value=True)
     with self.assertRaisesRegex(Exception, "hasn't been validated on a comma three"):
-      agnos.load_manifest(manifest)
+      agnos.load_manifest(self._manifest(newer))
     # the comma 3X/four take it as is
     mocker.patch.object(agnos, "is_tici", return_value=False)
-    assert agnos.load_manifest(manifest) == load(manifest)
+    assert agnos.load_manifest(self._manifest(newer)) == newer
 
   @parameterized.expand([(v,) for v in agnos.TICI_VALIDATED], names=("version",))
   def test_takes_validated_agnos(self, version, mocker):
@@ -102,26 +112,27 @@ class TestAgnosTici(OpenpilotTestCase):
     with self.assertRaises(FileNotFoundError):
       agnos.load_manifest(self._manifest(load(MANIFESTS[0]), tici=False))
 
-  @parameterized.expand([(m,) for m in MANIFESTS], names=("manifest",))
-  def test_unvalidated_opt_in(self, manifest, mocker):
-    # a comma three that's validating this AGNOS takes it, still with the tici bootloader and kernel
+  def test_unvalidated_opt_in(self, mocker):
+    # a comma three that's validating a new AGNOS takes it, still with the tici bootloader and kernel
     mocker.patch.object(agnos, "is_tici", return_value=True)
     flag = os.path.join(self.tmp, "tici_allow_unvalidated_agnos")
     mocker.patch.object(agnos, "TICI_ALLOW_UNVALIDATED", flag)
+    path = self._manifest(self._newer())
     with self.assertRaisesRegex(Exception, "hasn't been validated on a comma three"):
-      agnos.load_manifest(manifest)
+      agnos.load_manifest(path)
     open(flag, "w").close()
-    update = {p["name"]: p for p in agnos.load_manifest(manifest)}
+    update = {p["name"]: p for p in agnos.load_manifest(path)}
     tici = {p["name"]: p for p in load(TICI_MANIFEST)}
     for name in agnos.TICI_PARTITIONS:
       assert update[name]["hash_raw"] == tici[name]["hash_raw"]
 
-  @parameterized.expand([(m,) for m in MANIFESTS], names=("manifest",))
-  def test_check(self, manifest, mocker):
+  def test_check(self, mocker):
     # launch_chffrplus.sh sends a comma three back to AGNOS setup on CHECK_REFUSED, and only on it: a crash exits 1
     logger = mocker.MagicMock()
     mocker.patch.object(agnos, "is_tici", return_value=True)
-    assert agnos.check(manifest, logger) == agnos.CHECK_REFUSED != 1
+    for manifest in MANIFESTS:
+      assert agnos.check(manifest, logger) == 0
+    assert agnos.check(self._manifest(self._newer()), logger) == agnos.CHECK_REFUSED != 1
     logger.exception.assert_called_once()
     mocker.patch.object(agnos, "is_tici", return_value=False)
-    assert agnos.check(manifest, logger) == 0
+    assert agnos.check(self._manifest(self._newer()), logger) == 0

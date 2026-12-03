@@ -4,17 +4,17 @@ DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null && pwd )"
 
 source "$DIR/launch_env.sh"
 
-# TOP: this branch's AGNOS can't go on this comma three (agnos.py --check). Don't flash it, and don't wait at the boot
-# logo either: AGNOS turns SSH off once /data/continue.sh exists (its setup key only works during setup) and openpilot
-# never starts to turn it back on, so nothing could be done without a factory reset. Without continue.sh, AGNOS
-# boots into its setup screen instead, where another branch can be installed, and it puts its setup SSH key back
-# itself if no GitHub key is set (private networks only). continue.sh is kept as continue.sh.refused, the reason in
-# /data/tici_agnos_refused
-function tici_agnos_refused {
-  local msg="AGNOS $AGNOS_VERSION isn't validated on a comma three, not updating from AGNOS $(< /VERSION)."
-  msg+=" Install a branch for this AGNOS (e.g. main-0.11.2), or touch /data/tici_allow_unvalidated_agnos to test it"
+# TOP: comma three (tici) AGNOS changes. Every main-* branch carries these, so a comma three installed from the AGNOS
+# setup screen boots whichever branch it gets, from whatever AGNOS it's on.
+
+# Hand a comma three back to AGNOS setup: without /data/continue.sh AGNOS boots into its setup screen, where another
+# branch can be installed, and puts its setup SSH key back itself if no GitHub key is set (private networks only).
+# Waiting here instead would leave no screen and no SSH (AGNOS turns SSH off once continue.sh exists). continue.sh is
+# kept as continue.sh.refused, the reason in /data/tici_agnos_refused; agnos_init removes both once a boot gets past
+function tici_back_to_setup {
+  local msg="$1"
   if [ -f /data/continue.sh ]; then
-    msg+=" (then mv /data/continue.sh.refused /data/continue.sh and reboot)"
+    msg+=" (to try again: mv /data/continue.sh.refused /data/continue.sh and reboot)"
   fi
   echo "$msg"
   echo "$(date -u '+%F %T') $(git -C "$DIR" rev-parse --abbrev-ref HEAD 2>/dev/null) $(git -C "$DIR" rev-parse --short HEAD 2>/dev/null): $msg" > /data/tici_agnos_refused
@@ -27,11 +27,29 @@ function tici_agnos_refused {
   while true; do sleep 60; done
 }
 
+# Flash this branch's AGNOS on a comma three without the updater, then boot it. The updater is made for a comma 3X/four
+# on the AGNOS before its own; on a comma three it can't be counted on to come up (main-0.11.2's crashes on AGNOS 20,
+# AGNOS 12.8 has weston instead of the magic display server), and the device would sit at the boot logo with SSH off.
+# Same download, flash, verify and swap as the updater (agnos.py --swap), up or down; the boot logo stays up for the
+# few minutes it takes. If it keeps failing, back to AGNOS setup
+function tici_agnos_flash {
+  echo "flashing AGNOS $AGNOS_VERSION over $(< /VERSION) without the updater, this takes a few minutes"
+  for i in $(seq 1 30); do
+    if "$AGNOS_PY" --swap "$MANIFEST"; then
+      sudo reboot
+      while true; do sleep 60; done
+    fi
+    echo "AGNOS flash failed ($i/30), retrying in 10s"
+    sleep 10
+  done
+  tici_back_to_setup "AGNOS $AGNOS_VERSION couldn't be downloaded and flashed over AGNOS $(< /VERSION) (30 tries): check the network and the clock (date)"
+}
+
 function agnos_init {
   # TODO: move this to agnos
   sudo rm -f /data/etc/NetworkManager/system-connections/*.nmmeta
   rm -f /data/scons_cache/config.lock
-  # TOP: left from a refused AGNOS (tici_agnos_refused), this boot got past it
+  # TOP: left from tici_back_to_setup, this boot got past it
   rm -f /data/tici_agnos_refused /data/continue.sh.refused
 
   # set success flag for current boot slot
@@ -45,11 +63,15 @@ function agnos_init {
     if [ -n "$TICI_HW" ]; then
       "$AGNOS_PY" --check "$MANIFEST"
       if [ $? -eq 10 ]; then  # CHECK_REFUSED
-        tici_agnos_refused
+        tici_back_to_setup "AGNOS $AGNOS_VERSION isn't validated on a comma three, not updating from AGNOS $(< /VERSION). Install a branch for this AGNOS (e.g. main-0.11.2), or touch /data/tici_allow_unvalidated_agnos to test it"
       fi
     fi
     if "$AGNOS_PY" --verify "$MANIFEST"; then
       sudo reboot
+    fi
+    # TOP: a comma three changes AGNOS without the updater (tici_agnos_flash)
+    if [ -n "$TICI_HW" ]; then
+      tici_agnos_flash
     fi
     while true; do
       "$DIR/openpilot/common/hardware/comma/updater" "$AGNOS_PY" "$MANIFEST"
