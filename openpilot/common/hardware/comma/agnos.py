@@ -27,9 +27,9 @@ INCOMPATIBLE_TICI_ABL = {
 }
 # Every AGNOS that runs on a comma three, exactly as it's flashed there (agnos_tici.json's abl/boot in place): the AGNOS
 # of each comma three branch of this fork. A comma three only gets one of these, every partition matching (xbl, aop,
-# devcfg and system as much as abl/boot). AGNOS 20 was rewritten around the newer kernel (no udev, boot.sh, a new
-# XBL in 20.7), and the first 20.7 flash boot looped a comma three before SSH came up, so a new AGNOS goes in here
-# only after it has booted one.
+# devcfg and system as much as abl/boot), so a new AGNOS goes in here only after it has booted one. AGNOS 20 was
+# rewritten around the newer kernel (no udev, boot.sh, a new XBL in 20.7): its first flash once boot looped a comma
+# three (cause unknown, a factory reset got out of it), a clean install has booted and run main-0.11.3-dev since.
 TICI_VALIDATED = {
   # comma's own last comma three AGNOS: release-tici, flash.comma.ai, and this fork's -c3 branches
   "12.8 (release-tici)": {
@@ -85,6 +85,15 @@ TICI_VALIDATED = {
     "devcfg": "f71df3a86958c093ba3969254c4db025187eef9385427f1ade946742939b43cc",
     "boot": "0191529aa97d90d1fa04b472d80230b777606459e1e1e9e2323c9519839827b4",
     "system": "80d9373348ddff2a5d1f534fab3420383939c96f3eba60baab6b15339fc602c7",
+  },
+  "20.7 (main-0.11.3-dev)": {
+    "xbl": "f289f018c2fd1437f8e530cd6b986850a14078ce110c6c7b2fc18e8e06103729",
+    "xbl_config": "758552ecf92b5569677197783bf0ccb73d7f961685308e45d3276ac9dd974f85",
+    "abl": "32a2174b5f764e95dfc54cf358ba01752943b1b3b90e626149c3da7d5f1830b6",
+    "aop": "78b2287ca219a0811b3004c523fa0f4749e4d1fd92be3aba61699305b7943ad1",
+    "devcfg": "f71df3a86958c093ba3969254c4db025187eef9385427f1ade946742939b43cc",
+    "boot": "0191529aa97d90d1fa04b472d80230b777606459e1e1e9e2323c9519839827b4",
+    "system": "9ddbd5e1cb9b1b0faa9edf1135902500e9641ff4b37eead059e476c108de6fd9",
   },
 }
 # a comma three used to validate a new AGNOS touches this to let it through, once it's ready to recover from a boot loop
