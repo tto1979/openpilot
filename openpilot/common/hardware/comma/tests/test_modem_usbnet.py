@@ -6,16 +6,17 @@ from openpilot.common.hardware.comma.modem import Modem, State
 class FakeModem(Modem):
   """the AT channel of an EG25 whose "usbnet" is set to `usbnet`"""
 
-  def __init__(self, usbnet: str | None):
+  def __init__(self, usbnet: str | None, takes_it: bool = True):
     super().__init__()
     self.usbnet = usbnet
+    self.takes_it = takes_it
     self.sent: list[str] = []
 
   def _at(self, cmd):
     self.sent.append(cmd)
     if cmd == 'AT+QCFG="usbnet"':
       return [] if self.usbnet is None else [f'+QCFG: "usbnet",{self.usbnet}']
-    if cmd.startswith('AT+QCFG="usbnet",'):
+    if cmd.startswith('AT+QCFG="usbnet",') and self.takes_it:
       self.usbnet = cmd.split(",")[-1]
     return []
 
@@ -45,8 +46,7 @@ class TestModemUsbnet(OpenpilotTestCase):
   def test_tried_once(self, mocker):
     # a modem that doesn't take it isn't reset on every pass
     self._env(mocker, tici=True)
-    m = FakeModem("1")
-    m._at = lambda cmd: (m.sent.append(cmd), ['+QCFG: "usbnet",1'] if cmd == 'AT+QCFG="usbnet"' else [])[1]
+    m = FakeModem("1", takes_it=False)
     assert not m._ensure_qmi_usbnet()
     sent = len(m.sent)
     assert m._ensure_qmi_usbnet()
