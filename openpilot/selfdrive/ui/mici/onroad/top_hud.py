@@ -178,10 +178,12 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
     cx = sign_rect.x - 22
     cy = sign_rect.y + SIGN_SIZE / 2 + (bounce if up else -bounce)
     color = rl.Color(255, 255, 255, 230)
+    # raylib_nb binds no draw_triangle: a three point fan is the triangle (counter-clockwise, as raylib wants)
     if up:
-      rl.draw_triangle(rl.Vector2(cx, cy - 12), rl.Vector2(cx - 11, cy + 8), rl.Vector2(cx + 11, cy + 8), color)
+      points = [rl.Vector2(cx, cy - 12), rl.Vector2(cx - 11, cy + 8), rl.Vector2(cx + 11, cy + 8)]
     else:
-      rl.draw_triangle(rl.Vector2(cx - 11, cy - 8), rl.Vector2(cx, cy + 12), rl.Vector2(cx + 11, cy - 8), color)
+      points = [rl.Vector2(cx - 11, cy - 8), rl.Vector2(cx, cy + 12), rl.Vector2(cx + 11, cy - 8)]
+    rl.draw_triangle_fan(points, len(points), color)
 
   # *** smart cruise control ***
 

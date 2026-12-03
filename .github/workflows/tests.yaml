@@ -223,6 +223,8 @@ jobs:
           python3 openpilot/selfdrive/ui/tests/diff/replay.py
           python3 openpilot/selfdrive/ui/tests/diff/replay.py --big
       - name: TOP screenshots
+        env:
+          RAYLIB_BACKEND: headless
         run: |
           python3 openpilot/selfdrive/ui/tests/test_ui/top_mici_screenshots.py
           python3 openpilot/selfdrive/ui/tests/test_ui/top_mici_onroad_screenshots.py

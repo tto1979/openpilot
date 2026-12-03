@@ -36,6 +36,7 @@ def run_cruise_simulation(cruise, e2e, personality, t_end=20.):
                       log.LongitudinalPersonality.schema.enumerants, # personality
                       [5,35])) # speed
 class TestCruiseSpeed(OpenpilotTestCase):
+  e2e: bool
   personality: str
   speed: int
 

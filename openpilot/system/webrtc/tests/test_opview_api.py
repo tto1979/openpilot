@@ -240,8 +240,8 @@ class TestOpviewAPI(OpenpilotTestCase):
     assert self.put("OsmLocationTitle", "United States")[0] == 409
 
   def test_osm_list_unavailable(self):
-    osm.fetch_locations.side_effect = OSError("no internet")
-    s = self.settings()
+    with mock.patch.object(osm, "fetch_locations", side_effect=OSError("no internet")):
+      s = self.settings()
     assert not s["OsmLocationTitle"]["enabled"]
     assert s["OsmLocationTitle"]["disabled_reason"] == osm.FETCH_FAILED
 

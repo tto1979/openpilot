@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <mutex>
 #include <string>
@@ -20,6 +21,12 @@ public:
   virtual void cleanup() = 0;
 
   std::string hw_serial;
+  // TOP: upstream dropped these with SPI's comms_healthy (#39374). only the USB handle clears them: a lost USB device
+  // ends pandad so manager restarts it and it reconnects, the SPI handle leaves both true as upstream
+  std::atomic<bool> connected = true;
+  std::atomic<bool> comms_healthy = true;
+  // can_send's bulk write: SPI waits as upstream, a USB panda with a full CAN TX buffer NAKs until libusb times out
+  virtual unsigned int can_send_timeout() const { return TIMEOUT; }
 
   virtual int control_write(uint8_t request, uint16_t param1, uint16_t param2, unsigned int timeout=TIMEOUT) = 0;
   virtual int control_read(uint8_t request, uint16_t param1, uint16_t param2, unsigned char *data, uint16_t length, unsigned int timeout=TIMEOUT) = 0;
@@ -36,6 +43,7 @@ public:
   int bulk_write(unsigned char endpoint, unsigned char* data, int length, unsigned int timeout=TIMEOUT) override;
   int bulk_read(unsigned char endpoint, unsigned char* data, int length, unsigned int timeout=TIMEOUT) override;
   void cleanup() override;
+  unsigned int can_send_timeout() const override { return 5; }  // ms, then the messages are dropped
 
   static std::vector<std::string> list();
 

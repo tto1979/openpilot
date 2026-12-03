@@ -127,18 +127,13 @@ class TopModelRenderer(ModelRenderer):
 
   def _draw_lead_indicator(self):
     sm = ui_state.sm
-    if sm.recv_frame['modelV2'] >= ui_state.started_frame:
+    if ui_state.received_since_started('modelV2'):
       leads = sm['modelV2'].leadsV3
-      # additive like the Qt UI, where the binding has it (raylib_nb draws on the CPU)
-      additive = hasattr(rl, "begin_blend_mode") and hasattr(rl, "BlendMode")
-      if additive:
-        rl.begin_blend_mode(rl.BlendMode.BLEND_ADDITIVE)
+      # raylib_nb binds no blend modes, the lock-on boxes are alpha blended (the Qt UI added them)
       for i in range(min(len(leads), LOCKON_MAX)):
         point = self._lead_points[i]
         if leads[i].prob > 0.2 and point is not None:
           self._draw_lockon(leads[i], point, i)
-      if additive:
-        rl.end_blend_mode()
 
     for i, lead in enumerate(self._lead_vehicles):
       if not lead.glow or not lead.chevron:

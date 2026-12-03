@@ -52,6 +52,8 @@ public:
 
   cereal::PandaState::PandaType hw_type = cereal::PandaState::PandaType::UNKNOWN;
 
+  bool connected();  // TOP: USB panda, see PandaCommsHandle
+  bool comms_healthy();
   std::string hw_serial();
 
   // Static functions

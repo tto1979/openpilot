@@ -73,13 +73,13 @@ class TopOnroadState:
     sm = ui_state.sm
 
     ss = sm['selfdriveState']
-    self.hide_bottom_icons = sm.recv_frame['selfdriveState'] > ui_state.started_frame and ss.alertSize != 0
+    self.hide_bottom_icons = ui_state.received_since_started('selfdriveState') and ss.alertSize != 0
     self.personality = int(ss.personality.raw)
 
     lmd = sm['liveMapDataTOP']
     self.road_name = lmd.roadName if sm.alive['liveMapDataTOP'] and sm.recv_frame['liveMapDataTOP'] > 0 else ""
 
-    if sm.recv_frame['carState'] < ui_state.started_frame:
+    if not ui_state.received_since_started('carState'):
       self.brake_lights = False
       self.turn_signal_left = self.turn_signal_right = False
       self.blind_spot_left = self.blind_spot_right = False
