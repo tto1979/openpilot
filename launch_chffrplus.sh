@@ -4,10 +4,35 @@ DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null && pwd )"
 
 source "$DIR/launch_env.sh"
 
+# TOP: this branch's AGNOS can't go on this comma three (agnos.py --check). Don't flash it, and don't wait at the boot
+# logo either: AGNOS turns SSH off once /data/continue.sh exists (its setup key only works during setup) and openpilot
+# never starts to turn it back on, so nothing could be done without a factory reset. Without continue.sh, AGNOS
+# boots into its setup screen instead, where another branch can be installed, and it puts its setup SSH key back
+# itself if no GitHub key is set (private networks only). continue.sh is kept as continue.sh.refused, the reason in
+# /data/tici_agnos_refused
+function tici_agnos_refused {
+  local msg="AGNOS $AGNOS_VERSION isn't validated on a comma three, not updating from AGNOS $(< /VERSION)."
+  msg+=" Install a branch for this AGNOS (e.g. main-0.11.2), or touch /data/tici_allow_unvalidated_agnos to test it"
+  if [ -f /data/continue.sh ]; then
+    msg+=" (then mv /data/continue.sh.refused /data/continue.sh and reboot)"
+  fi
+  echo "$msg"
+  echo "$(date -u '+%F %T') $(git -C "$DIR" rev-parse --abbrev-ref HEAD 2>/dev/null) $(git -C "$DIR" rev-parse --short HEAD 2>/dev/null): $msg" > /data/tici_agnos_refused
+  # started by hand (no continue.sh): stay here, the reason is above
+  if [ -f /data/continue.sh ] && mv -f /data/continue.sh /data/continue.sh.refused; then
+    sync
+    echo "going back to AGNOS setup"
+    sudo reboot
+  fi
+  while true; do sleep 60; done
+}
+
 function agnos_init {
   # TODO: move this to agnos
   sudo rm -f /data/etc/NetworkManager/system-connections/*.nmmeta
   rm -f /data/scons_cache/config.lock
+  # TOP: left from a refused AGNOS (tici_agnos_refused), this boot got past it
+  rm -f /data/tici_agnos_refused /data/continue.sh.refused
 
   # set success flag for current boot slot
   sudo abctl --set_success
@@ -16,11 +41,12 @@ function agnos_init {
   if [ "$(< /VERSION)" != "$AGNOS_VERSION" ]; then
     AGNOS_PY="$DIR/openpilot/common/hardware/comma/agnos.py"
     MANIFEST="$DIR/openpilot/system/hardware/comma/agnos.json"
-    # TOP: a comma three only takes an AGNOS that has booted one (TICI_VALIDATED_SYSTEM in agnos.py).
-    # Stay on the current AGNOS and keep SSH up instead of flashing a boot loop
-    if [ -n "$TICI_HW" ] && ! "$AGNOS_PY" --check "$MANIFEST"; then
-      echo "AGNOS $AGNOS_VERSION isn't validated on a comma three, not updating. Use a branch for this AGNOS ($(< /VERSION)), e.g. main-0.11.2, or touch /data/tici_allow_unvalidated_agnos to test it"
-      while true; do sleep 60; done
+    # TOP: a comma three only takes an AGNOS that has booted one (TICI_VALIDATED in agnos.py), anything else can boot loop it
+    if [ -n "$TICI_HW" ]; then
+      "$AGNOS_PY" --check "$MANIFEST"
+      if [ $? -eq 10 ]; then  # CHECK_REFUSED
+        tici_agnos_refused
+      fi
     fi
     if "$AGNOS_PY" --verify "$MANIFEST"; then
       sudo reboot

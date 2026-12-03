@@ -115,3 +115,13 @@ class TestAgnosTici(OpenpilotTestCase):
     tici = {p["name"]: p for p in load(TICI_MANIFEST)}
     for name in agnos.TICI_PARTITIONS:
       assert update[name]["hash_raw"] == tici[name]["hash_raw"]
+
+  @parameterized.expand([(m,) for m in MANIFESTS], names=("manifest",))
+  def test_check(self, manifest, mocker):
+    # launch_chffrplus.sh sends a comma three back to AGNOS setup on CHECK_REFUSED, and only on it: a crash exits 1
+    logger = mocker.MagicMock()
+    mocker.patch.object(agnos, "is_tici", return_value=True)
+    assert agnos.check(manifest, logger) == agnos.CHECK_REFUSED != 1
+    logger.exception.assert_called_once()
+    mocker.patch.object(agnos, "is_tici", return_value=False)
+    assert agnos.check(manifest, logger) == 0
