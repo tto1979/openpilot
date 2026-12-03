@@ -22,7 +22,7 @@ class TestAgnosTici(OpenpilotTestCase):
     is_tici = mocker.patch.object(agnos, "is_tici", return_value=False)
     stock = {p["name"]: p for p in agnos.load_manifest(manifest)}
     # as if this AGNOS had booted a comma three
-    mocker.patch.dict(agnos.TICI_VALIDATED_SYSTEM, {stock["system"]["hash_raw"]: "test"})
+    mocker.patch.object(agnos, "TICI_VALIDATED_SYSTEM", {**agnos.TICI_VALIDATED_SYSTEM, stock["system"]["hash_raw"]: "test"})
     is_tici.return_value = True
     update = {p["name"]: p for p in agnos.load_manifest(manifest)}
 
@@ -41,7 +41,8 @@ class TestAgnosTici(OpenpilotTestCase):
       with open(os.path.join(tmp, agnos.TICI_MANIFEST_NAME), "w") as f:
         json.dump([p for p in stock if p["name"] in agnos.TICI_PARTITIONS], f)
       mocker.patch.object(agnos, "is_tici", return_value=True)
-      mocker.patch.dict(agnos.TICI_VALIDATED_SYSTEM, {p["hash_raw"]: "test" for p in stock if p["name"] == "system"})
+      systems = {p["hash_raw"]: "test" for p in stock if p["name"] == "system"}
+      mocker.patch.object(agnos, "TICI_VALIDATED_SYSTEM", {**agnos.TICI_VALIDATED_SYSTEM, **systems})
       with self.assertRaisesRegex(Exception, "would not boot a comma three"):
         agnos.load_manifest(os.path.join(tmp, "agnos.json"))
 
