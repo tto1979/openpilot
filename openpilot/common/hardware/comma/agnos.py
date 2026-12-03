@@ -16,7 +16,7 @@ SPARSE_CHUNK_FMT = struct.Struct('H2xI4x')
 AGNOS_MANIFEST_FILE = "openpilot/system/hardware/comma/agnos.json"
 
 # comma three (tici) support was dropped from the AGNOS bootloader and kernel after 12.8, but the
-# 13.x userspace still runs fine on top of them. On tici, the partitions listed in agnos_tici.json
+# 13.x-19.9 userspaces still run fine on top of them. On tici, the partitions listed in agnos_tici.json
 # (abl + boot from AGNOS 12.8) replace the ones from agnos.json, everything else is shared.
 # Same approach as dragonpilot (credit: Rick Lan, dragonpilot-community/dragonpilot).
 TICI_MANIFEST_NAME = "agnos_tici.json"
@@ -24,6 +24,13 @@ TICI_PARTITIONS = ("abl", "boot")
 # bootloaders known not to boot a comma three: AGNOS 19.9's abl (it hangs at the logo), never flash these on tici
 INCOMPATIBLE_TICI_ABL = {
   "29fd7ed1c012e599420764840f9f11286d34dbff4adaf102a447f06d8c5e0b35",
+}
+# AGNOS userspaces that have booted a comma three on top of those. AGNOS 20 was rewritten around the
+# newer kernel (no udev, boot.sh, a new XBL), and 20.7 boot loops a comma three before SSH comes up,
+# so a new AGNOS only goes on a comma three once it's been booted on one and added here.
+TICI_VALIDATED_SYSTEM = {
+  "ef0d879302cb29e72110e9c8d3f947c830fd7d37c8192744fc9dbea1af78501f": "18.4",
+  "80d9373348ddff2a5d1f534fab3420383939c96f3eba60baab6b15339fc602c7": "19.9",
 }
 
 
@@ -46,6 +53,11 @@ def load_manifest(manifest_path: str) -> list[dict]:
   tici_manifest_path = os.path.join(os.path.dirname(os.path.realpath(manifest_path)), TICI_MANIFEST_NAME)
   with open(tici_manifest_path) as f:
     overrides = {p["name"]: p for p in json.load(f) if p["name"] in TICI_PARTITIONS}
+
+  # never flash a userspace that hasn't booted a comma three
+  system = [p.get("hash_raw") for p in update if p["name"] == "system"]
+  if any(h not in TICI_VALIDATED_SYSTEM for h in system):
+    raise Exception(f"{manifest_path}'s system hasn't been validated on a comma three, refusing to flash AGNOS on tici")
 
   # never flash a bootloader/kernel that can't boot a comma three
   missing = set(TICI_PARTITIONS) - set(overrides)
@@ -310,11 +322,20 @@ if __name__ == "__main__":
 
   parser.add_argument("--verify", action="store_true", help="Verify and perform swap if update ready")
   parser.add_argument("--swap", action="store_true", help="Verify and perform swap, downloads if necessary")
+  parser.add_argument("--check", action="store_true", help="Only check that this device can take the manifest")
   parser.add_argument("manifest", help="Manifest json")
   args = parser.parse_args()
 
   logging.basicConfig(level=logging.INFO)
   logger = logging.getLogger("agnos")
+
+  if args.check:
+    try:
+      load_manifest(args.manifest)
+    except Exception:
+      logger.exception("this device can't take %s", args.manifest)
+      sys.exit(1)
+    sys.exit(0)
 
   target_slot_number = get_target_slot_number()
   if args.verify:

@@ -16,4 +16,6 @@
 
 ## comma three（C3）
 
-官方 UI 改用 CPU 繪圖後（raylib `399a3d3`，openpilot `ed7db706d`），畫面交給顯示旋轉器（sde_rotator）轉成直向；C3 開機用的舊 tici 核心（`agnos_tici.json` 的 AGNOS 12.8 boot）上旋轉器每格都回 EIO，螢幕出不來。`launch_chffrplus.sh` 在 C3 上編譯 `top/system/hardware/tici_rotator.c` 並 `LD_PRELOAD`，改由 CPU 做同樣的旋轉。之後官方再改 raylib 的 COMMA 顯示路徑時要一起檢查。
+**main-0.11.3-dev 目前不支援 C3，C3 請留在 main-0.11.2（AGNOS 19.9）。** AGNOS 20 以新核心為前提重寫（拿掉 udev、改用 boot.sh、20.7 換新 XBL）；在 C3 上配 `agnos_tici.json` 的 AGNOS 12.8 abl/boot 刷 20.7 後，開機到 SSH 起來前就不斷重啟。`agnos.py` 的 `TICI_VALIDATED_SYSTEM` 只列在 C3 上開機過的 AGNOS（18.4、19.9），其他版本在 C3 上一律拒刷，`launch_chffrplus.sh` 會停在原本的 AGNOS 並保留 SSH。新的 AGNOS 要先在 C3 上實際開機成功，才能加進清單。
+
+官方 UI 改用 CPU 繪圖後（raylib `399a3d3`，openpilot `ed7db706d`），畫面交給顯示旋轉器（sde_rotator）轉成直向；C3 的舊 tici 核心上旋轉器每格都回 EIO，螢幕出不來（AGNOS 20.4 起的 updater 畫面也一樣）。`launch_chffrplus.sh` 在 C3 上編譯 `top/system/hardware/tici_rotator.c` 並 `LD_PRELOAD`，改由 CPU 做同樣的旋轉；已在 C3 上確認 updater 畫面能顯示。之後官方再改 raylib 的 COMMA 顯示路徑時要一起檢查。
