@@ -204,9 +204,12 @@ class TestSmoothStopsApproachGuard(OpenpilotTestCase):
 
 
 class TestSmoothStopsLeadHold(OpenpilotTestCase):
-  """TOP: a (nearly) stopped lead inside the approach margin means stop: keep the hold, settle a crawl toward it.
-  Prius v rlog 00000543--30: held 2.3-3.1 m behind a lead that crept ~0.6 m; the plan asked +0.15 for under a second,
-  the hold released and the car rolled downhill at 0.4-0.6 m/s toward the stopped lead until the driver braked."""
+  """TOP: a (nearly) stopped lead inside the hold zone means stop: keep the hold, settle a crawl toward it.
+  Prius v rlog 00000543--30: held 2.3-3.1 m behind a lead that crept ~0.6 m on a -3 deg downhill; the plan asked +0.15
+  for under a second, the hold released and the car rolled at 0.4-0.6 m/s toward the stopped lead until the driver braked.
+  "Nearly stopped" scales with the downhill grade (fix #7): flat, only a parked lead holds, so launches aren't delayed
+  (0000054f--8: the downhill-sized threshold held a flat launch 0.9 s while the lead drove off)."""
+  DOWNHILL = -0.07  # rad, ~-4 deg (00000543--30)
 
   def _loc(self, smooth=True):
     params = Params()
@@ -218,38 +221,68 @@ class TestSmoothStopsLeadHold(OpenpilotTestCase):
     CP.stopAccel = -2.0
     return LongControl(CP)
 
-  def _step(self, loc, v_ego, a_target, should_stop, lead_distance, has_lead=True, lead_speed=0.0, frames=1, a_ego=0.):
+  def _step(self, loc, v_ego, a_target, should_stop, lead_distance, has_lead=True, lead_speed=0.0, frames=1, a_ego=0., pitch=0.):
     CS = car.CarState.new_message(vEgo=v_ego, aEgo=a_ego, standstill=v_ego < 0.01)
     out = 0.
     for _ in range(frames):
-      out = loc.update(True, CS, a_target, should_stop, (-3.5, 2.0), lead_distance, has_lead, lead_speed)
+      out = loc.update(True, CS, a_target, should_stop, (-3.5, 2.0), lead_distance, has_lead, lead_speed, pitch)
     return out
 
-  def _held(self, smooth=True):
+  def _held(self, smooth=True, pitch=0.):
     loc = self._loc(smooth)
-    self._step(loc, 0.0, -0.5, True, 2.5, frames=50)
+    self._step(loc, 0.0, -0.5, True, 2.5, frames=50, pitch=pitch)
     assert loc.long_control_state == LongCtrlState.stopping
     return loc
 
-  def test_hold_kept_for_creeping_close_lead(self):
-    loc = self._held()
-    self._step(loc, 0.0, 0.15, False, 3.1, lead_speed=0.3, frames=200)  # the plan wants to go, the lead barely moved
+  def test_hold_kept_for_creeping_close_lead_downhill(self):
+    loc = self._held(pitch=self.DOWNHILL)
+    # the plan wants to go, the lead barely moved: on a downhill the hold stays
+    self._step(loc, 0.0, 0.15, False, 3.1, lead_speed=0.3, frames=200, pitch=self.DOWNHILL)
     assert loc.long_control_state == LongCtrlState.stopping
 
+  def test_flat_launch_is_not_held(self):
+    # flat: a lead moving off at 0.3 m/s releases the hold as soon as the plan wants to go (0000054f--8)
+    loc = self._held()
+    self._step(loc, 0.0, 0.2, False, 3.1, lead_speed=0.3, frames=20)
+    assert loc.long_control_state == LongCtrlState.pid
+
+  def test_flat_parked_lead_keeps_hold(self):
+    # flat: a parked lead (vLeadK noise) still keeps the hold through a plan flicker
+    loc = self._held()
+    self._step(loc, 0.0, 0.15, False, 3.1, lead_speed=0.05, frames=200)
+    assert loc.long_control_state == LongCtrlState.stopping
+
+  def test_mild_downhill_ramps_release_speed(self):
+    # -2 deg (sin 0.035): the release speed is between the flat 0.15 and the downhill 0.6 (~0.32 m/s)
+    for lead_speed, state in ((0.25, LongCtrlState.stopping), (0.45, LongCtrlState.pid)):
+      loc = self._held(pitch=-0.035)
+      self._step(loc, 0.0, 0.2, False, 3.1, lead_speed=lead_speed, frames=20, pitch=-0.035)
+      assert loc.long_control_state == state, lead_speed
+
   def test_hold_released_once_the_lead_leaves(self):
-    for kw in ({'lead_distance': 3.1, 'lead_speed': 1.2}, {'lead_distance': 4.0, 'lead_speed': 0.3}):
-      loc = self._held()
-      self._step(loc, 0.0, 0.3, False, frames=20, **kw)
-      assert loc.long_control_state == LongCtrlState.pid, kw
+    for pitch in (0., self.DOWNHILL):
+      for kw in ({'lead_distance': 3.1, 'lead_speed': 1.2}, {'lead_distance': 4.0, 'lead_speed': 0.3}):
+        loc = self._held(pitch=pitch)
+        self._step(loc, 0.0, 0.3, False, frames=20, pitch=pitch, **kw)
+        assert loc.long_control_state == LongCtrlState.pid, (pitch, kw)
 
   def test_crawl_toward_stopped_lead_settles(self):
+    # flat: a parked lead (00000533--1 creep); downhill: a lead that reads 0.2 m/s (00000543--30)
+    for lead_speed, pitch in ((0.0, 0.), (0.2, self.DOWNHILL)):
+      loc = self._loc()
+      self._step(loc, 2.0, -0.5, False, 20.0, frames=20, pitch=pitch)
+      assert loc.long_control_state == LongCtrlState.pid and not loc.smooth.settling
+      # rolling at 0.5 m/s toward a lead 2.9 m ahead; the plan only asks -0.1 and the car isn't slowing
+      out = self._step(loc, 0.5, -0.1, False, 2.9, lead_speed=lead_speed, frames=100, pitch=pitch)
+      assert loc.smooth.settling, (lead_speed, pitch)
+      assert out < -1.0  # closed loop on v_ego: the anti-creep ratchet keeps escalating while the car doesn't slow
+
+  def test_flat_crawl_behind_moving_lead_stays_with_the_guard(self):
+    # flat: following a lead that is itself creeping at 0.2 m/s is the approach guard's job, not a settle
     loc = self._loc()
     self._step(loc, 2.0, -0.5, False, 20.0, frames=20)
-    assert loc.long_control_state == LongCtrlState.pid and not loc.smooth.settling
-    # rolling at 0.5 m/s toward a lead 2.9 m ahead that reads 0.2 m/s; the plan only asks -0.1 and the car isn't slowing
-    out = self._step(loc, 0.5, -0.1, False, 2.9, lead_speed=0.2, frames=100)
-    assert loc.smooth.settling
-    assert out < -1.0  # closed loop on v_ego: the anti-creep ratchet keeps escalating while the car doesn't slow
+    self._step(loc, 0.4, -0.1, False, 3.2, lead_speed=0.2, frames=50)
+    assert not loc.smooth.settling
 
   def test_hold_zone_is_wider_than_soft_target(self):
     # the lead hold zone (3.5 m) is wider than the guard's soft target (3.0 m): a crawl 3.2 m back still settles
@@ -261,17 +294,17 @@ class TestSmoothStopsLeadHold(OpenpilotTestCase):
   def test_braking_approach_stays_with_the_guard(self):
     # an ordinary approach is still slowing at this point: no settle, the approach guard's gentler landing stays
     loc = self._loc()
-    self._step(loc, 2.0, -0.5, False, 20.0, frames=20)
-    self._step(loc, 0.8, -0.8, False, 3.3, lead_speed=0.1, frames=50, a_ego=-0.9)
+    self._step(loc, 2.0, -0.5, False, 20.0, frames=20, pitch=self.DOWNHILL)
+    self._step(loc, 0.8, -0.8, False, 3.3, lead_speed=0.1, frames=50, a_ego=-0.9, pitch=self.DOWNHILL)
     assert not loc.smooth.settling
 
   def test_crawl_settle_is_latched(self):
     # once a crawl is caught, the settle's braking (car now slowing) must not hand it straight back
     loc = self._loc()
-    self._step(loc, 2.0, -0.5, False, 20.0, frames=20)
-    self._step(loc, 0.6, -0.1, False, 2.9, lead_speed=0.2, frames=20, a_ego=0.2)
+    self._step(loc, 2.0, -0.5, False, 20.0, frames=20, pitch=self.DOWNHILL)
+    self._step(loc, 0.6, -0.1, False, 2.9, lead_speed=0.2, frames=20, a_ego=0.2, pitch=self.DOWNHILL)
     assert loc.smooth.settling
-    self._step(loc, 0.5, -0.1, False, 2.9, lead_speed=0.2, frames=50, a_ego=-0.8)
+    self._step(loc, 0.5, -0.1, False, 2.9, lead_speed=0.2, frames=50, a_ego=-0.8, pitch=self.DOWNHILL)
     assert loc.smooth.settling
 
   def test_lead_hold_inactive_cases(self):

@@ -35,6 +35,12 @@ TOP port fixes vs. upstream:
      12 stops, the 3.0 target stops closer (median 3.69 -> 3.25 m) with slightly softer landings and less guard time;
      the hold keeps 3.5 m so 00000543--30's lead creeping from 2.4 to ~3.05 m still doesn't release the hold.
      The hard 1.0 m floor is unchanged: no post-release collision in a 162-case seg 30 stress sweep (as with 3.5).
+  7. The lead hold's speed thresholds scale with the downhill grade. Flat, a lead moving off at 0.15 m/s releases the
+     hold (the PCM takes 1-3 s to move the car after a release, so a brief early release can't roll it); on a
+     downhill (gravity rolls the car at once) it ramps to 0.6 m/s by ~3.4 deg, as before. 0000054f--8 (flat): the
+     0.6 m/s hold waited 0.9 s for the vision lead's speed to climb, the wheels then turned 1.85 s later with the
+     lead 7 m ahead. Replaying 14 logged releases: 5 of 12 normal launches were delayed (up to +0.9 s), now none;
+     00000543--30 (-3 deg) still holds until the lead really leaves.
 """
 import numpy as np
 
@@ -84,9 +90,12 @@ APPROACH_HARD_JERK = 5.0      # m/s^3, onset / release rate once the hard floor 
 
 # --- lead hold (fix #4) ---
 LEAD_HOLD_GAP = 3.5           # m, lead hold zone; wider than APPROACH_MARGIN so a lead's small creep doesn't release (fix #6)
-LEAD_HOLD_SPEED = 0.5         # m/s, while crawling: a lead slower than this inside LEAD_HOLD_GAP means stop
+LEAD_HOLD_SPEED = 0.5         # m/s, while crawling: a lead slower than this inside LEAD_HOLD_GAP means stop (downhill)
 LEAD_RELEASE_SPEED = 0.6      # m/s, while held: keep holding until the lead is faster than this (or past LEAD_HOLD_GAP).
-                              # A parked lead reads < 0.05 in vLeadK; 00000543--30's 0.6 m creep peaked at 0.29
+                              # Downhill value; 00000543--30's 0.6 m creep on -3 deg peaked at 0.29
+LEAD_HOLD_SPEED_FLAT = 0.1    # m/s, the same on a flat road / uphill: only a parked lead (vLeadK reads +-0.08) (fix #7)
+LEAD_RELEASE_SPEED_FLAT = 0.15  # m/s, flat / uphill release: a lead that is moving off. Both ramp to the downhill values
+                                # over APPROACH_DOWNHILL_BP
 LEAD_STOP_MAX_SPEED = 1.0     # m/s, crawl speeds only; above this the approach guard owns the approach
 LEAD_STOP_NOT_SLOWING = -0.2  # m/s^2, a crawl with aEgo above this isn't slowing (creep / downhill): settle it, latched.
                               # An ordinary approach is still braking here and stays with the approach guard
@@ -216,15 +225,19 @@ class SmoothStopController:
     return min(a_settle, a_target)
 
   def lead_wants_stop(self, v_ego: float, a_ego: float, lead_distance: float, has_lead: bool, lead_speed: float,
-                      holding: bool) -> bool:
+                      holding: bool, pitch: float = 0.0) -> bool:
     # fix #4: a (nearly) stopped lead inside the hold zone means stop
-    if not (self.enabled and has_lead and 0.0 < lead_distance < LEAD_HOLD_GAP) or lead_speed >= LEAD_RELEASE_SPEED:
+    # fix #7: "nearly stopped" is grade-dependent -- only a downhill rolls the car the moment the hold lets go
+    downhill = -np.sin(pitch)
+    release_speed = float(np.interp(downhill, APPROACH_DOWNHILL_BP, [LEAD_RELEASE_SPEED_FLAT, LEAD_RELEASE_SPEED]))
+    hold_speed = float(np.interp(downhill, APPROACH_DOWNHILL_BP, [LEAD_HOLD_SPEED_FLAT, LEAD_HOLD_SPEED]))
+    if not (self.enabled and has_lead and 0.0 < lead_distance < LEAD_HOLD_GAP) or lead_speed >= release_speed:
       self._lead_stop = False
       return False
     if holding:
       return True
     # rolling: only a crawl that isn't slowing (creep / downhill); latched until stopped or the lead leaves
-    if v_ego < LEAD_STOP_MAX_SPEED and lead_speed < LEAD_HOLD_SPEED and a_ego > LEAD_STOP_NOT_SLOWING:
+    if v_ego < LEAD_STOP_MAX_SPEED and lead_speed < hold_speed and a_ego > LEAD_STOP_NOT_SLOWING:
       self._lead_stop = True
     return self._lead_stop
 

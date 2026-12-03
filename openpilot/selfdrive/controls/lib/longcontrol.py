@@ -110,10 +110,11 @@ class LongControl:
     # TOP: inside the start window a brief should_stop flicker must not re-enter the hold (ToyotaTune only)
     should_stop = self._debounce_start_stop(should_stop)
 
-    # Smooth Stops fix #4: a (nearly) stopped lead inside the approach margin means stop -- keep the hold while it is
-    # held, settle a crawl toward it that isn't slowing. After the start debounce, so the debounce can't mask it.
+    # Smooth Stops fix #4: a (nearly) stopped lead inside the hold zone means stop -- keep the hold while it is
+    # held, settle a crawl toward it that isn't slowing (thresholds scale with the downhill grade, fix #7).
+    # After the start debounce, so the debounce can't mask it.
     if self.smooth.enabled and active and self.smooth.lead_wants_stop(CS.vEgo, CS.aEgo, lead_distance, has_lead, lead_speed,
-                                                                      self.long_control_state == LongCtrlState.stopping):
+                                                                      self.long_control_state == LongCtrlState.stopping, pitch):
       should_stop = True
 
     # Smooth Stops toggle flips only take effect between stops (never mid-guard / mid-settle / mid-hold)
