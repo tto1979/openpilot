@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import tempfile
 
 from openpilot.common.basedir import BASEDIR
@@ -13,17 +14,39 @@ MANIFESTS = [os.path.join(BASEDIR, "openpilot/system/hardware/comma/agnos.json")
 TICI_MANIFEST = os.path.join(BASEDIR, "openpilot/common/hardware/comma", agnos.TICI_MANIFEST_NAME)
 
 
+def load(path: str) -> list[dict]:
+  with open(path) as f:
+    return json.load(f)
+
+
+def with_hashes(manifest: list[dict], hashes: dict[str, str]) -> list[dict]:
+  return [{**p, "hash_raw": hashes[p["name"]]} if p["name"] in hashes else p for p in manifest]
+
+
 class TestAgnosTici(OpenpilotTestCase):
+  def setup_method(self):
+    self.tmp = tempfile.mkdtemp()
+
+  def teardown_method(self):
+    shutil.rmtree(self.tmp)
+
+  def _manifest(self, manifest: list[dict], tici: bool = True) -> str:
+    # a branch's manifest, with or without agnos_tici.json next to it
+    path = os.path.join(self.tmp, "agnos.json")
+    with open(path, "w") as f:
+      json.dump(manifest, f)
+    if tici:
+      shutil.copy(TICI_MANIFEST, os.path.join(self.tmp, agnos.TICI_MANIFEST_NAME))
+    return path
+
   @parameterized.expand([(m,) for m in MANIFESTS], names=("manifest",))
   def test_tici_overrides(self, manifest, mocker):
-    with open(TICI_MANIFEST) as f:
-      tici = {p["name"]: p for p in json.load(f)}
-
-    is_tici = mocker.patch.object(agnos, "is_tici", return_value=False)
-    stock = {p["name"]: p for p in agnos.load_manifest(manifest)}
+    tici = {p["name"]: p for p in load(TICI_MANIFEST)}
+    stock = {p["name"]: p for p in load(manifest)}
+    flashed = {n: (tici[n] if n in agnos.TICI_PARTITIONS else p)["hash_raw"] for n, p in stock.items()}
     # as if this AGNOS had booted a comma three
-    mocker.patch.object(agnos, "TICI_VALIDATED_SYSTEM", {**agnos.TICI_VALIDATED_SYSTEM, stock["system"]["hash_raw"]: "test"})
-    is_tici.return_value = True
+    mocker.patch.object(agnos, "TICI_VALIDATED", {**agnos.TICI_VALIDATED, "test": flashed})
+    mocker.patch.object(agnos, "is_tici", return_value=True)
     update = {p["name"]: p for p in agnos.load_manifest(manifest)}
 
     assert list(update) == list(stock)
@@ -32,60 +55,62 @@ class TestAgnosTici(OpenpilotTestCase):
     assert update["abl"]["hash_raw"] not in agnos.INCOMPATIBLE_TICI_ABL
 
   def test_refuses_incompatible_abl(self, mocker):
-    with open(MANIFESTS[0]) as f:
-      stock = json.load(f)
-    with tempfile.TemporaryDirectory() as tmp:
-      with open(os.path.join(tmp, "agnos.json"), "w") as f:
-        json.dump(stock, f)
-      # a tici manifest that slipped in the stock abl (built for the comma 3X/four)
-      with open(os.path.join(tmp, agnos.TICI_MANIFEST_NAME), "w") as f:
-        json.dump([p for p in stock if p["name"] in agnos.TICI_PARTITIONS], f)
-      mocker.patch.object(agnos, "is_tici", return_value=True)
-      systems = {p["hash_raw"]: "test" for p in stock if p["name"] == "system"}
-      mocker.patch.object(agnos, "TICI_VALIDATED_SYSTEM", {**agnos.TICI_VALIDATED_SYSTEM, **systems})
-      with self.assertRaisesRegex(Exception, "would not boot a comma three"):
-        agnos.load_manifest(os.path.join(tmp, "agnos.json"))
+    stock = load(MANIFESTS[0])
+    path = self._manifest(stock, tici=False)
+    # a tici manifest that slipped in the stock abl (built for the comma 3X/four)
+    with open(os.path.join(self.tmp, agnos.TICI_MANIFEST_NAME), "w") as f:
+      json.dump([p for p in stock if p["name"] in agnos.TICI_PARTITIONS], f)
+    mocker.patch.object(agnos, "is_tici", return_value=True)
+    with self.assertRaisesRegex(Exception, "would not boot a comma three"):
+      agnos.load_manifest(path)
 
   @parameterized.expand([(m,) for m in MANIFESTS], names=("manifest",))
-  def test_refuses_unvalidated_system(self, manifest, mocker):
-    # AGNOS 20.7 boot loops a comma three: this branch's manifest must not reach one
-    with open(manifest) as f:
-      system = next(p for p in json.load(f) if p["name"] == "system")
-    assert system["hash_raw"] not in agnos.TICI_VALIDATED_SYSTEM
+  def test_refuses_unvalidated_agnos(self, manifest, mocker):
+    # the first AGNOS 20.7 flash boot looped a comma three: this branch's manifest must not reach one
     mocker.patch.object(agnos, "is_tici", return_value=True)
     with self.assertRaisesRegex(Exception, "hasn't been validated on a comma three"):
       agnos.load_manifest(manifest)
     # the comma 3X/four take it as is
     mocker.patch.object(agnos, "is_tici", return_value=False)
-    assert agnos.load_manifest(manifest)
+    assert agnos.load_manifest(manifest) == load(manifest)
+
+  @parameterized.expand([(v,) for v in agnos.TICI_VALIDATED], names=("version",))
+  def test_takes_validated_agnos(self, version, mocker):
+    # each comma three AGNOS, as its branch ships it: the stock abl/boot that agnos_tici.json replaces,
+    # or comma's own comma three image (12.8) as it is
+    parts = agnos.TICI_VALIDATED[version]
+    tici = {p["name"]: p["hash_raw"] for p in load(TICI_MANIFEST)}
+    native = all(parts[n] == tici[n] for n in agnos.TICI_PARTITIONS) and version.startswith("12.8")
+    stock = load(MANIFESTS[0])
+    shipped = with_hashes(stock, parts if native else {n: h for n, h in parts.items() if n not in agnos.TICI_PARTITIONS})
+    mocker.patch.object(agnos, "is_tici", return_value=True)
+    update = agnos.load_manifest(self._manifest(shipped, tici=not native))
+    assert agnos.tici_validated(update) == version
+    assert {p["name"]: p["hash_raw"] for p in update} == parts
+
+  def test_refuses_a_partial_match(self, mocker):
+    # AGNOS 19.9's userspace with AGNOS 20.7's XBL: every partition has to match, not only system
+    parts = {n: h for n, h in agnos.TICI_VALIDATED["19.9 (main-0.11.2)"].items() if n not in ("xbl", *agnos.TICI_PARTITIONS)}
+    mocker.patch.object(agnos, "is_tici", return_value=True)
+    with self.assertRaisesRegex(Exception, "hasn't been validated on a comma three"):
+      agnos.load_manifest(self._manifest(with_hashes(load(MANIFESTS[0]), parts)))
+
+  def test_refuses_without_tici_manifest(self, mocker):
+    # a branch without agnos_tici.json would put the comma 3X/four bootloader on a comma three
+    mocker.patch.object(agnos, "is_tici", return_value=True)
+    with self.assertRaises(FileNotFoundError):
+      agnos.load_manifest(self._manifest(load(MANIFESTS[0]), tici=False))
 
   @parameterized.expand([(m,) for m in MANIFESTS], names=("manifest",))
-  def test_unvalidated_system_opt_in(self, manifest, mocker):
+  def test_unvalidated_opt_in(self, manifest, mocker):
     # a comma three that's validating this AGNOS takes it, still with the tici bootloader and kernel
     mocker.patch.object(agnos, "is_tici", return_value=True)
-    with tempfile.TemporaryDirectory() as tmp:
-      flag = os.path.join(tmp, "tici_allow_unvalidated_agnos")
-      mocker.patch.object(agnos, "TICI_ALLOW_UNVALIDATED", flag)
-      with self.assertRaisesRegex(Exception, "hasn't been validated on a comma three"):
-        agnos.load_manifest(manifest)
-      open(flag, "w").close()
-      update = {p["name"]: p for p in agnos.load_manifest(manifest)}
-    with open(TICI_MANIFEST) as f:
-      tici = {p["name"]: p for p in json.load(f)}
+    flag = os.path.join(self.tmp, "tici_allow_unvalidated_agnos")
+    mocker.patch.object(agnos, "TICI_ALLOW_UNVALIDATED", flag)
+    with self.assertRaisesRegex(Exception, "hasn't been validated on a comma three"):
+      agnos.load_manifest(manifest)
+    open(flag, "w").close()
+    update = {p["name"]: p for p in agnos.load_manifest(manifest)}
+    tici = {p["name"]: p for p in load(TICI_MANIFEST)}
     for name in agnos.TICI_PARTITIONS:
       assert update[name]["hash_raw"] == tici[name]["hash_raw"]
-
-  def test_takes_validated_system(self, mocker):
-    # AGNOS 19.9's userspace, as main-0.11.2 flashes it on a comma three
-    with open(MANIFESTS[0]) as f:
-      stock = json.load(f)
-    validated = next(h for h, v in agnos.TICI_VALIDATED_SYSTEM.items() if v == "19.9")
-    with tempfile.TemporaryDirectory() as tmp:
-      with open(os.path.join(tmp, "agnos.json"), "w") as f:
-        json.dump([{**p, "hash_raw": validated} if p["name"] == "system" else p for p in stock], f)
-      with open(TICI_MANIFEST) as src, open(os.path.join(tmp, agnos.TICI_MANIFEST_NAME), "w") as dst:
-        dst.write(src.read())
-      mocker.patch.object(agnos, "is_tici", return_value=True)
-      update = {p["name"]: p for p in agnos.load_manifest(os.path.join(tmp, "agnos.json"))}
-    assert update["system"]["hash_raw"] == validated
-    assert {update[n]["hash_raw"] for n in agnos.TICI_PARTITIONS}.isdisjoint({p["hash_raw"] for p in stock if p["name"] in agnos.TICI_PARTITIONS})
