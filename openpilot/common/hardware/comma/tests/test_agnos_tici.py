@@ -89,8 +89,9 @@ class TestAgnosTici(OpenpilotTestCase):
     assert {p["name"]: p["hash_raw"] for p in update} == parts
 
   def test_refuses_a_partial_match(self, mocker):
-    # AGNOS 19.9's userspace with AGNOS 20.7's XBL: every partition has to match, not only system
-    parts = {n: h for n, h in agnos.TICI_VALIDATED["19.9 (main-0.11.2)"].items() if n not in ("xbl", *agnos.TICI_PARTITIONS)}
+    # AGNOS 19.9's userspace with a new XBL (20.7 brought one): every partition has to match, not only system
+    parts = {n: h for n, h in agnos.TICI_VALIDATED["19.9 (main-0.11.2)"].items() if n not in agnos.TICI_PARTITIONS}
+    parts["xbl"] = "f" * 64
     mocker.patch.object(agnos, "is_tici", return_value=True)
     with self.assertRaisesRegex(Exception, "hasn't been validated on a comma three"):
       agnos.load_manifest(self._manifest(with_hashes(load(MANIFESTS[0]), parts)))
