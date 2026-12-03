@@ -113,7 +113,8 @@ function set_aux_panda {
 function set_lite_hw {
   grep -q "tici" /sys/firmware/devicetree/base/model 2>/dev/null || return 0
 
-  if [ -z "$(i2cget -y 0 0x10 0x00 2>/dev/null)" ]; then
+  # TOP: AGNOS 20 has no i2cget, see tici_lite.py
+  if ! python3 "$DIR/top/system/hardware/tici_lite.py"; then
     echo "Lite HW"
     export LITE=1
     export DISABLE_DRIVER=1
