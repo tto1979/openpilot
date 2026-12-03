@@ -19,7 +19,7 @@ function agnos_init {
     # TOP: a comma three only takes an AGNOS that has booted one (TICI_VALIDATED_SYSTEM in agnos.py).
     # Stay on the current AGNOS and keep SSH up instead of flashing a boot loop
     if [ -n "$TICI_HW" ] && ! "$AGNOS_PY" --check "$MANIFEST"; then
-      echo "AGNOS $AGNOS_VERSION isn't validated on a comma three, not updating. Use a branch for this AGNOS ($(< /VERSION)), e.g. main-0.11.2"
+      echo "AGNOS $AGNOS_VERSION isn't validated on a comma three, not updating. Use a branch for this AGNOS ($(< /VERSION)), e.g. main-0.11.2, or touch /data/tici_allow_unvalidated_agnos to test it"
       while true; do sleep 60; done
     fi
     if "$AGNOS_PY" --verify "$MANIFEST"; then

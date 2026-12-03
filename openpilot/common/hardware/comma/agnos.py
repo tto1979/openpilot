@@ -28,6 +28,8 @@ INCOMPATIBLE_TICI_ABL = {
 # AGNOS userspaces that have booted a comma three on top of those. AGNOS 20 was rewritten around the
 # newer kernel (no udev, boot.sh, a new XBL), and 20.7 boot loops a comma three before SSH comes up,
 # so a new AGNOS only goes on a comma three once it's been booted on one and added here.
+# a comma three used to validate one touches this to let it through, once it's ready to recover from a boot loop
+TICI_ALLOW_UNVALIDATED = "/data/tici_allow_unvalidated_agnos"
 TICI_VALIDATED_SYSTEM = {
   "ef0d879302cb29e72110e9c8d3f947c830fd7d37c8192744fc9dbea1af78501f": "18.4",
   "80d9373348ddff2a5d1f534fab3420383939c96f3eba60baab6b15339fc602c7": "19.9",
@@ -56,8 +58,9 @@ def load_manifest(manifest_path: str) -> list[dict]:
 
   # never flash a userspace that hasn't booted a comma three
   system = [p.get("hash_raw") for p in update if p["name"] == "system"]
-  if any(h not in TICI_VALIDATED_SYSTEM for h in system):
-    raise Exception(f"{manifest_path}'s system hasn't been validated on a comma three, refusing to flash AGNOS on tici")
+  if any(h not in TICI_VALIDATED_SYSTEM for h in system) and not os.path.exists(TICI_ALLOW_UNVALIDATED):
+    how = f"touch {TICI_ALLOW_UNVALIDATED} to flash it anyway"
+    raise Exception(f"{manifest_path}'s system hasn't been validated on a comma three, refusing to flash AGNOS on tici ({how})")
 
   # never flash a bootloader/kernel that can't boot a comma three
   missing = set(TICI_PARTITIONS) - set(overrides)

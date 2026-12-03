@@ -59,6 +59,22 @@ class TestAgnosTici(OpenpilotTestCase):
     mocker.patch.object(agnos, "is_tici", return_value=False)
     assert agnos.load_manifest(manifest)
 
+  @parameterized.expand([(m,) for m in MANIFESTS], names=("manifest",))
+  def test_unvalidated_system_opt_in(self, manifest, mocker):
+    # a comma three that's validating this AGNOS takes it, still with the tici bootloader and kernel
+    mocker.patch.object(agnos, "is_tici", return_value=True)
+    with tempfile.TemporaryDirectory() as tmp:
+      flag = os.path.join(tmp, "tici_allow_unvalidated_agnos")
+      mocker.patch.object(agnos, "TICI_ALLOW_UNVALIDATED", flag)
+      with self.assertRaisesRegex(Exception, "hasn't been validated on a comma three"):
+        agnos.load_manifest(manifest)
+      open(flag, "w").close()
+      update = {p["name"]: p for p in agnos.load_manifest(manifest)}
+    with open(TICI_MANIFEST) as f:
+      tici = {p["name"]: p for p in json.load(f)}
+    for name in agnos.TICI_PARTITIONS:
+      assert update[name]["hash_raw"] == tici[name]["hash_raw"]
+
   def test_takes_validated_system(self, mocker):
     # AGNOS 19.9's userspace, as main-0.11.2 flashes it on a comma three
     with open(MANIFESTS[0]) as f:
