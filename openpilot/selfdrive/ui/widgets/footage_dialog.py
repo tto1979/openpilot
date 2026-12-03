@@ -3,7 +3,7 @@ QR code to the fleetmanager footage page (raylib port of TOP's Qt MyFootagePopup
 """
 import time
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.common.qrcode import make_texture
 from openpilot.common.swaglog import cloudlog

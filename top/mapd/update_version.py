@@ -8,6 +8,7 @@ See the LICENSE.md file in the root directory for more details.
 import argparse
 import os
 import re
+import sys
 
 from openpilot.top import get_file_hash
 from openpilot.common.basedir import BASEDIR
@@ -82,7 +83,7 @@ if __name__ == "__main__":
     print("Example:")
     print("  python top/mapd/update_version.py --new_ver \"v1.12.0\"")
     print("Current mapd version and hash will not be updated! (aborted)")
-    exit(0)
+    sys.exit(0)
 
   current_ver = get_current_mapd_version(MAPD_VERSION_PATH)
   new_ver = f"{args.new_ver}"
@@ -91,7 +92,7 @@ if __name__ == "__main__":
     confirm = input("Proposed mapd version is the same as the current mapd version. Confirm? (y/n): ").upper().strip()
     if confirm != "Y":
       print("Current mapd version and hash will not be updated! (aborted)")
-      exit(0)
+      sys.exit(0)
 
   update_mapd_version(new_ver, MAPD_VERSION_PATH)
   update_mapd_hash()

@@ -3,7 +3,7 @@ Small list_view extensions for TOP's settings panels.
 """
 from collections.abc import Callable
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.system.ui.lib.application import gui_app, FontWeight, MousePos
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -57,9 +57,10 @@ class ValueStepAction(ItemAction):
       return
     minus, _, plus = self._button_rects(self._rect)
     value = self._get_value()
-    if rl.check_collision_point_rec(mouse_pos, minus):
+    point = rl.Vector2(mouse_pos.x, mouse_pos.y)
+    if rl.check_collision_point_rec(point, minus):
       self._set_value(max(self._min, value - self._step))
-    elif rl.check_collision_point_rec(mouse_pos, plus):
+    elif rl.check_collision_point_rec(point, plus):
       self._set_value(min(self._max, value + self._step))
 
 

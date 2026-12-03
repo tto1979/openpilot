@@ -4,11 +4,12 @@ Screenshots of TOP's comma four (mici) settings pages, saved next to the mici UI
 (selfdrive/ui/tests/diff/report/top) so CI uploads them with it.
 """
 import os
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.layouts.settings.top_common import ERROR_LOG_PATH
 from openpilot.selfdrive.ui.tests.diff.diff import DIFF_OUT_DIR
+from openpilot.selfdrive.ui.tests.test_ui.top_screenshot import save_screen
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.selfdrive.ui.ui_state import ui_state
 
@@ -45,20 +46,17 @@ def main():
   from openpilot.selfdrive.ui.mici.layouts.settings.settings import SettingsLayout
   from openpilot.selfdrive.ui.mici.layouts.settings.top import TopLayoutMici
   from openpilot.selfdrive.ui.mici.layouts.settings.osm import OsmLayoutMici
-  from openpilot.selfdrive.ui.mici.layouts.settings.toggles import TogglesLayoutMici
+  from openpilot.selfdrive.ui.mici.layouts.settings.driving import DrivingLayoutMici
   from openpilot.selfdrive.ui.mici.layouts.settings.device.device_layout import DeviceLayoutMici
   from openpilot.selfdrive.ui.mici.widgets.top_dialogs import FootageDialogMici
 
   setup_params()
   os.makedirs(OUT_DIR, exist_ok=True)
-  rl.set_config_flags(rl.FLAG_WINDOW_HIDDEN)
+  rl.set_config_flags(rl.ConfigFlags.FLAG_WINDOW_HIDDEN)
   gui_app.init_window("top mici screenshots")
-  # draw into an offscreen texture and read it back: reading the window framebuffer mid-frame is unreliable on xvfb
-  if gui_app._render_texture is None:
-    gui_app._render_texture = rl.load_render_texture(gui_app.width, gui_app.height)
   settings = SettingsLayout()
   gui_app.push_widget(settings)
-  top, maps, toggles, device = TopLayoutMici(), OsmLayoutMici(), TogglesLayoutMici(), DeviceLayoutMici()
+  top, maps, toggles, device = TopLayoutMici(), OsmLayoutMici(), DrivingLayoutMici(), DeviceLayoutMici()
 
   def show(panel):
     # back to the settings hub instantly, then slide the panel in
@@ -100,12 +98,7 @@ def main():
     ui_state.update()
     frame += 1
     if frame % FRAMES_PER_STEP == 0:
-      rl.rl_draw_render_batch_active()
-      assert gui_app._render_texture is not None
-      image = rl.load_image_from_texture(gui_app._render_texture.texture)
-      rl.image_flip_vertical(image)
-      rl.export_image(image, os.path.join(OUT_DIR, f"{step:02d}_{steps[step][0]}.png"))
-      rl.unload_image(image)
+      save_screen(os.path.join(OUT_DIR, f"{step:02d}_{steps[step][0]}.png"))
       step += 1
       if step >= len(steps):
         break

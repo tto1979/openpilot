@@ -5,7 +5,7 @@ import time
 from collections.abc import Callable
 from typing import cast
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialogBase
 from openpilot.selfdrive.ui.widgets.footage_dialog import IP_REFRESH_INTERVAL, footage_url, make_qr_texture

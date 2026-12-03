@@ -4,7 +4,7 @@ Speed limit settings (raylib port of TOP's Qt SpeedLimitSettings / SpeedLimitPol
 from collections.abc import Callable
 from enum import IntEnum
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.ui_state import ui_state

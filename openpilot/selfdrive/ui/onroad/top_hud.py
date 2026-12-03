@@ -11,7 +11,7 @@
 import math
 import time
 
-import pyray as rl
+import raylib_nb as rl
 from openpilot.selfdrive.ui.onroad.hud_renderer import HudRenderer, UI_CONFIG, FONT_SIZES, COLORS, CRUISE_DISABLED_CHAR
 from openpilot.selfdrive.ui.onroad.top_state import TopOnroadState, AssistState, SPEED_LIMIT_MODE_OFF, SPEED_LIMIT_MODE_WARNING, \
   nearbyint as _round

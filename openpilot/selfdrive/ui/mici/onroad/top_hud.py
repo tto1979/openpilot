@@ -4,14 +4,14 @@
   red when over the limit in warning mode, the upcoming limit below it and the speed limit assist arrow
 - V-TSC / M-TSC chips next to the sign, blinking while they slow the car down
 - blinker (green) / blind spot (yellow) strips on the left and right edge
-- steering wheel icon in teal while lateral only (ALKA) is active, upstream hides it when disengaged
+- steering wheel icon in teal while lateral only (ALKA) is active, upstream dims it when disengaged
 
 State comes from TopOnroadState, shared with the comma 3/3X HUD.
 """
 import math
 import time
 
-import pyray as rl
+import raylib_nb as rl
 from openpilot.selfdrive.ui.mici.onroad.hud_renderer import HudRenderer
 from openpilot.selfdrive.ui.onroad.top_state import TopOnroadState, AssistState, SPEED_LIMIT_MODE_OFF, SPEED_LIMIT_MODE_WARNING, \
   nearbyint
@@ -101,19 +101,15 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
       super()._draw_steering_wheel(rect)
       return
 
+    # same place and rotation as upstream's wheel (bottom center of rect), in teal and not dimmed: lateral is active
     wheel_txt = self._txt_wheel
-    self._wheel_alpha_filter.update(255 * 0.9)
-    self._wheel_y_filter.update(0)
-    pos_x = int(rect.x + 21 + wheel_txt.width / 2)
-    pos_y = int(rect.y + rect.height - 14 - wheel_txt.height / 2 + self._wheel_y_filter.x)
-
-    turn_intent_margin = 25
-    self._turn_intent.render(rl.Rectangle(pos_x - wheel_txt.width / 2 - turn_intent_margin, pos_y - wheel_txt.height / 2 - turn_intent_margin,
-                                          wheel_txt.width + turn_intent_margin * 2, wheel_txt.height + turn_intent_margin * 2))
-    color = rl.Color(ALKA_TEAL.r, ALKA_TEAL.g, ALKA_TEAL.b, int(self._wheel_alpha_filter.x))
+    pos_x = int(rect.x + rect.width / 2)
+    pos_y = int(rect.y + rect.height - 10 - wheel_txt.height / 2)
+    rotation = -ui_state.sm['carState'].steeringAngleDeg * self._wheel_angle_filter.update(ui_state.started and
+                                                                                            ui_state.received_since_started('carState'))
     rl.draw_texture_pro(wheel_txt, rl.Rectangle(0, 0, wheel_txt.width, wheel_txt.height),
                         rl.Rectangle(pos_x, pos_y, wheel_txt.width, wheel_txt.height),
-                        rl.Vector2(wheel_txt.width / 2, wheel_txt.height / 2), -ui_state.sm['carState'].steeringAngleDeg, color)
+                        rl.Vector2(wheel_txt.width / 2, wheel_txt.height / 2), rotation, ALKA_TEAL)
 
   # *** speed limit ***
 

@@ -4,7 +4,7 @@ OSM offline maps panel (raylib port of TOP's Qt OsmPanel, originally from sunnyp
 import threading
 import time
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.layouts.settings.osm_common import NATIONS_URL, US_STATES_URL, NONE_LOCATION, ALL_STATES, OsmState, \

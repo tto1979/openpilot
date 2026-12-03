@@ -6,7 +6,7 @@ the glyphs a given text needs from a TTF/OTF on the fly and keeps the font until
 """
 from importlib.resources import as_file
 
-import pyray as rl
+import raylib_nb as rl
 from openpilot.system.ui.lib.application import FONT_DIR
 
 ASCII = range(32, 127)
@@ -25,11 +25,9 @@ class RuntimeFont:
       self._unload()
       self._text = text
       codepoints = sorted(set(ASCII) | {ord(c) for c in text})
-      cp_buffer = rl.ffi.new("int[]", codepoints)
-      cp = rl.ffi.cast("int *", cp_buffer)
       with as_file(FONT_DIR.joinpath(self._font_file)) as path:
         if path.exists():
-          font = rl.load_font_ex(path.as_posix(), self._size, cp, len(codepoints))
+          font = rl.load_font_ex(path.as_posix(), self._size, codepoints, len(codepoints))
           if font.texture.id != 0:
             rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
             self._font = font

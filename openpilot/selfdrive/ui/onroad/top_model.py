@@ -9,7 +9,7 @@
 from dataclasses import dataclass
 
 import numpy as np
-import pyray as rl
+import raylib_nb as rl
 from openpilot.selfdrive.ui.onroad.model_renderer import ModelRenderer, LeadVehicle
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app, FontWeight
@@ -129,12 +129,16 @@ class TopModelRenderer(ModelRenderer):
     sm = ui_state.sm
     if sm.recv_frame['modelV2'] >= ui_state.started_frame:
       leads = sm['modelV2'].leadsV3
-      rl.begin_blend_mode(rl.BlendMode.BLEND_ADDITIVE)
+      # additive like the Qt UI, where the binding has it (raylib_nb draws on the CPU)
+      additive = hasattr(rl, "begin_blend_mode") and hasattr(rl, "BlendMode")
+      if additive:
+        rl.begin_blend_mode(rl.BlendMode.BLEND_ADDITIVE)
       for i in range(min(len(leads), LOCKON_MAX)):
         point = self._lead_points[i]
         if leads[i].prob > 0.2 and point is not None:
           self._draw_lockon(leads[i], point, i)
-      rl.end_blend_mode()
+      if additive:
+        rl.end_blend_mode()
 
     for i, lead in enumerate(self._lead_vehicles):
       if not lead.glow or not lead.chevron:

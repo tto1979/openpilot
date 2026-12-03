@@ -41,6 +41,10 @@ def run_following_distance_simulation(v_lead, t_end=100.0, e2e=False, personalit
                        log.LongitudinalPersonality.aggressive],
                       [0,10,35])) # speed
 class TestFollowingDistance(OpenpilotTestCase):
+  e2e: bool
+  personality: int
+  speed: int
+
   def setup_method(self):
     # Ensure ToyotaTune is OFF so stop_distance in MPC matches get_STOP_DISTANCE(personality)
     # without the +0.5 offset, keeping simulation and expected value consistent.

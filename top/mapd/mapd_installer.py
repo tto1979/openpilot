@@ -22,6 +22,8 @@ from openpilot.common.version import is_prebuilt
 from openpilot.top.mapd import MAPD_PATH, MAPD_BIN_DIR
 from openpilot.top.system import crash_log
 
+logger = logging.getLogger(__name__)
+
 VERSION = "v1.12.0"
 URL = f"https://github.com/pfeiferj/openpilot-mapd/releases/download/{VERSION}/mapd"
 
@@ -87,7 +89,7 @@ class MapdInstallManager:
     # Delete temp file if the process was not successful.
     if temp_file.exists():
       temp_file.unlink()
-    logging.error("Failed to download file after all retries")
+    logger.error("Failed to download file after all retries")
 
   def get_installed_version(self) -> str:
     return str(self._params.get("MapdVersion") or "")

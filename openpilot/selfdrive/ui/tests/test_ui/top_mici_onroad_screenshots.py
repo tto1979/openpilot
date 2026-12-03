@@ -6,10 +6,11 @@ Screenshots of TOP's comma four (mici) onroad HUD with fake messages, saved next
 import os
 import sys
 
-import pyray as rl
+import raylib_nb as rl
 from openpilot.cereal import messaging
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.tests.diff.diff import DIFF_OUT_DIR
+from openpilot.selfdrive.ui.tests.test_ui.top_screenshot import save_screen
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.selfdrive.ui.ui_state import ui_state
 
@@ -109,22 +110,14 @@ def render_scene(name: str, metric: bool, scenario: str):
     fake_update()
     view.render(rl.Rectangle(0, 0, gui_app.width, gui_app.height))
     if frame == FRAMES:
-      rl.rl_draw_render_batch_active()
-      assert gui_app._render_texture is not None
-      image = rl.load_image_from_texture(gui_app._render_texture.texture)
-      rl.image_flip_vertical(image)
-      rl.export_image(image, os.path.join(OUT_DIR, f"{name}.png"))
-      rl.unload_image(image)
+      save_screen(os.path.join(OUT_DIR, f"{name}.png"))
       break
 
 
 def main():
   os.makedirs(OUT_DIR, exist_ok=True)
-  rl.set_config_flags(rl.FLAG_WINDOW_HIDDEN)
+  rl.set_config_flags(rl.ConfigFlags.FLAG_WINDOW_HIDDEN)
   gui_app.init_window("top mici onroad screenshots")
-  # draw into an offscreen texture and read it back: reading the window framebuffer mid-frame is unreliable on xvfb
-  if gui_app._render_texture is None:
-    gui_app._render_texture = rl.load_render_texture(gui_app.width, gui_app.height)
 
   scenes = [s for s in SCENES if len(sys.argv) < 2 or s[0] in sys.argv[1:]]
   for name, metric, scenario in scenes:
