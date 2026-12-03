@@ -7,7 +7,7 @@ the amplifier's register 0x00 the same way (an SMBus byte read on /dev/i2c-0) wi
 device that doesn't answer makes a lite unit. If the bus can't be probed at all the unit counts as a full one:
 taking driver monitoring away from a unit that has it is the worse mistake.
 
-Exit status: 0 full unit, 1 lite unit.
+Exit status: LITE_EXIT (10) for a lite unit, anything else (a crash included) is a full unit.
 """
 import ctypes
 import errno
@@ -23,6 +23,8 @@ I2C_SMBUS = 0x0720
 I2C_SMBUS_READ = 1
 I2C_SMBUS_BYTE_DATA = 2
 I2C_SMBUS_BLOCK_MAX = 32
+
+LITE_EXIT = 10
 
 # what a missing device answers with: no ACK for its address
 NO_DEVICE = {errno.ENXIO, errno.EREMOTEIO, errno.EIO, errno.ETIMEDOUT}
@@ -47,7 +49,8 @@ def amplifier_present(bus: str = I2C_BUS, address: int = AMPLIFIER_ADDRESS, regi
     data = ctypes.create_string_buffer(I2C_SMBUS_BLOCK_MAX + 2)
     args = I2cSmbusIoctlData(I2C_SMBUS_READ, register, I2C_SMBUS_BYTE_DATA, ctypes.addressof(data))
     try:
-      fcntl.ioctl(fd, I2C_SMBUS, ctypes.addressof(args))
+      # the struct itself as the buffer: ioctl() would truncate an address passed as an int to a C int
+      fcntl.ioctl(fd, I2C_SMBUS, args)
     except OSError as e:
       return False if e.errno in NO_DEVICE else None
     return True
@@ -59,7 +62,15 @@ def is_lite() -> bool:
   return amplifier_present() is False
 
 
-if __name__ == "__main__":
-  present = amplifier_present()
+def main() -> int:
+  try:
+    present = amplifier_present()
+  except Exception as e:  # never a lite unit on a guess
+    print(f"speaker amplifier probe failed: {e!r}", file=sys.stderr)
+    return 0
   print(f"speaker amplifier at {I2C_BUS} 0x{AMPLIFIER_ADDRESS:02x}: {'not probed' if present is None else present}", file=sys.stderr)
-  sys.exit(1 if present is False else 0)
+  return LITE_EXIT if present is False else 0
+
+
+if __name__ == "__main__":
+  sys.exit(main())

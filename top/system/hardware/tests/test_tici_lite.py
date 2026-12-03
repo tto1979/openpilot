@@ -12,6 +12,8 @@ class TestTiciLite(OpenpilotTestCase):
 
     def ioctl(fd, request, arg):
       calls.append(request)
+      # an address passed as an int overflows ioctl()'s C int: the struct goes in as a buffer
+      assert request != tici_lite.I2C_SMBUS or isinstance(arg, tici_lite.I2cSmbusIoctlData)
       if request == tici_lite.I2C_SLAVE and slave_error is not None:
         raise OSError(slave_error, "slave")
       if request == tici_lite.I2C_SMBUS and read_error is not None:
@@ -58,3 +60,14 @@ class TestTiciLite(OpenpilotTestCase):
     assert tici_lite.ctypes.sizeof(tici_lite.I2cSmbusIoctlData) == 16
     assert tici_lite.I2cSmbusIoctlData.size.offset == 4
     assert tici_lite.I2cSmbusIoctlData.data.offset == 8
+
+  def test_exit_status(self, mocker):
+    mocker.patch.object(tici_lite, "amplifier_present", return_value=False)
+    assert tici_lite.main() == tici_lite.LITE_EXIT
+    for present in (True, None):
+      mocker.patch.object(tici_lite, "amplifier_present", return_value=present)
+      assert tici_lite.main() == 0
+
+  def test_crash_is_a_full_unit(self, mocker):
+    mocker.patch.object(tici_lite, "amplifier_present", side_effect=OverflowError("signed integer is greater than maximum"))
+    assert tici_lite.main() == 0
