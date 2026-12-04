@@ -40,7 +40,9 @@ def load_manifest(manifest_path: str) -> list[dict]:
 
   tici_manifest_path = os.path.join(os.path.dirname(os.path.abspath(manifest_path)), TICI_MANIFEST_NAME)
   with open(tici_manifest_path) as f:
-    overrides = {p["name"]: p for p in json.load(f) if p["name"] in TICI_PARTITIONS}
+    # TOP: every partition in it, so switching to a branch that pins more of the boot chain there
+    # (main-0.11.3-dev: xbl/xbl_config/aop/devcfg too) puts all of it on, not only abl/boot
+    overrides = {p["name"]: p for p in json.load(f)}
 
   # never flash a bootloader/kernel that can't boot a comma three
   missing = set(TICI_PARTITIONS) - set(overrides)
