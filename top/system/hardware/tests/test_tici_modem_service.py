@@ -1,4 +1,5 @@
 import subprocess
+import tempfile
 from pathlib import Path
 
 from openpilot.common.test import OpenpilotTestCase
@@ -102,15 +103,16 @@ class TestTiciModemService(OpenpilotTestCase):
     assert svc.check_agnos_modem(src.replace("DIAL_CID = 1", "DIAL_ID = 1")) == ["no DIAL_CID"]
     assert svc.check_agnos_modem("class Modem(:") != []
 
-  def test_idles_rather_than_run_it(self, mocker, tmp_path):
-    bad = tmp_path / "modem.py"
-    bad.write_text("class Modem:\n  pass\n")
+  def test_idles_rather_than_run_it(self, mocker):
     idle = mocker.patch.object(svc, "_idle", side_effect=SystemExit)
     load = mocker.patch.object(svc, "load_agnos_modem")
-    try:
-      svc.main(str(bad))
-    except SystemExit:
-      pass
+    with tempfile.NamedTemporaryFile("w", suffix=".py") as bad:
+      bad.write("class Modem:\n  pass\n")
+      bad.flush()
+      try:
+        svc.main(bad.name)
+      except SystemExit:
+        pass
     assert idle.call_args[0][1][0] == "no Modem.__init__"
     load.assert_not_called()
 
