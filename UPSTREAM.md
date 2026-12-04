@@ -16,7 +16,7 @@
 
 ## comma three（C3）
 
-**C3 用安裝畫面裝本 fork 的任何 main 分支都要能開機。** C3 上任何 AGNOS 都換成 `agnos_tici.json` 裡 AGNOS 12.8 的 abl/boot（新版 abl 在 C3 上會停在 logo，`INCOMPATIBLE_TICI_ABL` 和 3X/four 原廠的 abl 一律拒刷），本身就帶 12.8 abl 的 AGNOS（release-tici、-c3 分支）照原樣刷。AGNOS 20 以新核心為前提重寫（拿掉 udev、改用 boot.sh、20.7 換新 XBL）；第一次在 C3 上刷 20.7 時曾不斷重啟，原因不明（連點逗號清空後重裝就好；再發生的話，清空後先用 SSH 看 `/sys/fs/pstore` 裡有沒有上一次的核心記錄）。
+**C3 用安裝畫面裝本 fork 的任何 main 分支都要能開機。** C3 的開機鏈跟 main-0.11.2 一樣，寫在 `agnos_tici.json`：xbl、xbl_config、aop、devcfg 用 AGNOS 19.9 的，abl、boot 用 12.8 的（新版 abl 在 C3 上會停在 logo，`INCOMPATIBLE_TICI_ABL` 和 3X/four 原廠的 abl 一律拒刷），只有 system 跟這個分支的 AGNOS（20.7）。兩個分支之間切換只換 system；`agnos.py` 套用 `agnos_tici.json` 裡的每個分區，所以從舊分支用設定切換過來也一樣。本身就帶 12.8 abl 的 AGNOS（release-tici、-c3 分支）照原樣刷。AGNOS 20 以新核心為前提重寫（拿掉 udev、改用 boot.sh）；第一次在 C3 上刷 20.7 時曾不斷重啟，當時用的是 20.7 新的 xbl（f289f018c2fd）配 12.8 的 abl，這個組合現在不會再刷上去（再發生的話，連點逗號清空後先用 SSH 看 `/sys/fs/pstore` 裡有沒有上一次的核心記錄）。
 
 各 main 分支（main、main-0.10.3、main-0.11.0、main-0.11.1、main-0.11.2、main-0.11.3-dev，和 c3）的 `launch_chffrplus.sh` 在 C3 上：
 - 換 AGNOS（升級或退回）時，`tici_agnos_update` 用目前這版 AGNOS 叫得出畫面的 updater，照常顯示「需要更新」、點 Install 後顯示進度：AGNOS 16 起用 AGNOS 自己的 `/usr/comma/updater`（為它自己那版做的；20 起畫面要經過旋轉器，在 C3 上 LD_PRELOAD `tici_rotator.c`），12.8、13.1 用 weston 的 updater（`updater_weston`，舊分支本來就有，新分支加上同一個 LFS 檔）。分支自己的 updater 是給 3X/four 從比自己舊的 AGNOS 跑的，在 C3 上靠不住（main-0.11.2 的在 12.8 上叫不出畫面、在 20.7 上會當掉）。
