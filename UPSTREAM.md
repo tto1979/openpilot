@@ -21,7 +21,7 @@
 各 main 分支（main、main-0.10.3、main-0.11.0、main-0.11.1、main-0.11.2、main-0.11.3-dev，和 c3）的 `launch_chffrplus.sh` 在 C3 上：
 - 換 AGNOS（升級或退回）時，`tici_agnos_update` 用目前這版 AGNOS 叫得出畫面的 updater，照常顯示「需要更新」、點 Install 後顯示進度：AGNOS 16 起用 AGNOS 自己的 `/usr/comma/updater`（為它自己那版做的；20 起畫面要經過旋轉器，在 C3 上 LD_PRELOAD `tici_rotator.c`），12.8、13.1 用 weston 的 updater（`updater_weston`，舊分支本來就有，新分支加上同一個 LFS 檔）。分支自己的 updater 是給 3X/four 從比自己舊的 AGNOS 跑的，在 C3 上靠不住（main-0.11.2 的在 12.8 上叫不出畫面、在 20.7 上會當掉）。
 - updater 當掉，或 5 分鐘內沒人點 Install（看不到畫面或沒人在），改由 `tici_agnos_flash` 不顯示畫面直接 `agnos.py --swap`（期間停在開機 logo 幾分鐘）。較舊分支（main 到 main-0.11.1、c3）的 `agnos.py` 改成用到 casync 時才 import 它，獨立刷寫只要標準庫和 requests，在 20.7 的 Python 上也跑得動。
-- 刷不成（網路、時間不對）時會一直重試，要中止就在開機時連點逗號清空。
+- 某次下載或刷寫失敗（例如剛開機 WiFi 還沒連上）會自動再試，等同 updater 畫面上的重試。
 
 C3 上跑過 AGNOS 20 後，數據機會被 AGNOS 20 的 modem 服務設成 ECM（`usbnet` 1，存在數據機裡）；main-0.11.2 啟動時會自己改回 QMI，更舊的分支還沒有，退回去後行動網路不通（WiFi 正常）。
 

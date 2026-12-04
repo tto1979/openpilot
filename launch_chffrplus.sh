@@ -9,11 +9,12 @@ source "$DIR/launch_env.sh"
 
 # Flash this branch's AGNOS on a comma three without a screen, then boot it, when no updater has (tici_agnos_update).
 # Same download, flash, verify and swap as the updater (agnos.py --swap), up or down; the boot logo stays up for the
-# few minutes it takes. A failed try (network, clock) is tried again
+# few minutes it takes. A try that fails is tried again, as the updater's Retry would (e.g. a download started right
+# after boot, before WiFi is up)
 function tici_agnos_flash {
   echo "flashing AGNOS $AGNOS_VERSION over $(< /VERSION) without the updater, this takes a few minutes"
   until "$AGNOS_PY" --swap "$MANIFEST"; do
-    echo "AGNOS flash failed, retrying in 10s (network? clock?)"
+    echo "AGNOS flash failed, retrying in 10s"
     sleep 10
   done
   sudo reboot
