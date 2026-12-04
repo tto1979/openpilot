@@ -23,7 +23,7 @@
 - updater 當掉，或 5 分鐘內沒人點 Install（看不到畫面或沒人在），改由 `tici_agnos_flash` 不顯示畫面直接 `agnos.py --swap`（期間停在開機 logo 幾分鐘）。較舊分支（main 到 main-0.11.1、c3）的 `agnos.py` 改成用到 casync 時才 import 它，獨立刷寫只要標準庫和 requests，在 20.7 的 Python 上也跑得動。
 - 某次下載或刷寫失敗（例如剛開機 WiFi 還沒連上）會自動再試，等同 updater 畫面上的重試。
 
-C3 上跑過 AGNOS 20 後，數據機會被 AGNOS 20 的 modem 服務設成 ECM（`usbnet` 1，存在數據機裡）；main-0.11.2 啟動時會自己改回 QMI，更舊的分支還沒有，退回去後行動網路不通（WiFi 正常）。
+AGNOS 20 的 modem 服務（`/usr/comma/modem.py`）是為 3X/four 寫的，在 C3 的 EG25 上會留下兩個設定，數據機會一直記著，換 AGNOS 版本也還在：ECM（`usbnet` 1，在較舊的 AGNOS 上 usb1 會搶走 WiFi 的預設路由），和 SIM 偵測（`AT+QSIMDET=1,0`，C3 沒接偵測腳位，數據機會當成 SIM 被拔掉，SIM 讀取都回 `+CME ERROR: 13`）。所以 `set_tici_gpios` 在放開 hub 之前，用 `/run` 裡的 drop-in 讓 modem 服務改跑 `top/system/hardware/tici_modem_service.py`，到下次重開為止：沿用 AGNOS 的 modem.py，只換掉資料連線（QMI、wwan0、raw IP，用 `AT$QCRMCALL` 撥號，跟 main-0.11.2 一樣是 QMI）和這兩個設定。AGNOS 的 modem.py 如果在別的地方也動到這些設定，這個服務就不跑，數據機維持原狀：沒有行動網路，但不會變成 ECM。已經留下的 ECM 和 SIM 偵測，這個服務和 main-0.11.2 啟動時都會改回來；更舊的分支沒有這個處理。換 AGNOS 版本時，要用新的 modem.py 重跑 `top/system/hardware/tests/test_tici_modem_service.py`（測試裡附了 20.7 的原檔）。
 
 AGNOS 20 的 `boot.sh` 只替 3X/four 設定 GPIO：C3 的內建 panda 和數據機接在一顆 USB hub 後面，AGNOS 12.x 開機時會把 hub 的 reset（GPIO 30）拉高，20 沒做，所以 panda 進不了 DFU、數據機沒有 IMEI 而無法註冊。`launch_chffrplus.sh` 的 `set_tici_gpios` 補上 GPIO 30，並 export pigeond 要用的 u-blox 腳位（32、33）。註冊改等數據機的 IMEI（`top/system/hardware/tici_modem.py`），沒插 SIM 時直接問數據機；沒註冊成功的 C3 每次啟動都會再試。
 

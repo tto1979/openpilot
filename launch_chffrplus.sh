@@ -115,8 +115,31 @@ function set_tici_gpios {
     sudo chgrp -f gpio "$d" "$d"/{active_low,direction,edge,value}
     sudo chmod -f 770 "$d" "$d"/{active_low,direction,edge,value}
   done
+  # before the hub lets the modem show up
+  tici_modem_service
   # an output that starts high: a hub that's already up isn't reset
   echo high | sudo tee /sys/class/gpio/gpio30/direction > /dev/null
+}
+
+# AGNOS 20's modem service is written for the comma 3X/four. On a comma three's EG25 it sets ECM mode, whose USB
+# Ethernet takes the default route from Wi-Fi on an older AGNOS, and SIM detection, which the comma three doesn't
+# wire, so the modem takes the SIM for removed. The modem keeps both across reboots and AGNOS versions. Until the next
+# reboot, the service runs ours instead (top/system/hardware/tici_modem_service.py): AGNOS's with QMI data and no SIM
+# detection. If that can't be set up, it doesn't run at all: no cellular, and the modem is left alone.
+function tici_modem_service {
+  [ -f /usr/comma/modem.py ] && systemctl cat modem.service > /dev/null 2>&1 || return 0
+  local svc="$DIR/top/system/hardware/tici_modem_service.py"
+  local d=/run/systemd/system/modem.service.d
+  if ! systemctl show modem.service -p ExecStart --value | grep -qF "$svc"; then
+    sudo mkdir -p "$d"
+    printf '[Service]\nExecStart=\nExecStart=/usr/bin/python3 -u %s\n' "$svc" | sudo tee "$d/tici.conf" > /dev/null
+    sudo systemctl daemon-reload
+    sudo systemctl restart modem.service
+  fi
+  if ! systemctl show modem.service -p ExecStart --value | grep -qF "$svc"; then
+    echo "tici modem: AGNOS's modem service couldn't be replaced, stopping it"
+    sudo systemctl mask --runtime --now modem.service
+  fi
 }
 
 # The UI draws on the CPU and has the display's rotator (sde_rotator) turn each frame to the panel.
