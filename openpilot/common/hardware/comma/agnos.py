@@ -16,10 +16,12 @@ SPARSE_CHUNK_FMT = struct.Struct('H2xI4x')
 AGNOS_MANIFEST_FILE = "openpilot/system/hardware/comma/agnos.json"
 
 # comma three (tici) support was dropped from the AGNOS bootloader and kernel after 12.8, but the
-# newer userspaces run on top of them. On tici, the partitions listed in agnos_tici.json
-# (abl + boot from AGNOS 12.8) replace the ones from agnos.json, everything else is shared.
-# Same approach as dragonpilot (credit: Rick Lan, dragonpilot-community/dragonpilot).
+# newer userspaces run on top of them. On tici, every partition in agnos_tici.json replaces the one from
+# agnos.json: abl + boot from AGNOS 12.8 always, and a branch can pin the rest of the boot chain there too
+# (main-0.11.3-dev keeps xbl/xbl_config/aop/devcfg at main-0.11.2's, AGNOS 19.9's). Only system follows
+# the branch's AGNOS then. Same approach as dragonpilot (credit: Rick Lan, dragonpilot-community/dragonpilot).
 TICI_MANIFEST_NAME = "agnos_tici.json"
+# what agnos_tici.json has to carry at least
 TICI_PARTITIONS = ("abl", "boot")
 # bootloaders known not to boot a comma three: AGNOS 19.9's abl (it hangs at the logo), never flash these on tici
 INCOMPATIBLE_TICI_ABL = {
@@ -51,7 +53,7 @@ def load_manifest(manifest_path: str) -> list[dict]:
   # agnos_tici.json sits next to the real file in openpilot/common/hardware/comma
   tici_manifest_path = os.path.join(os.path.dirname(os.path.realpath(manifest_path)), TICI_MANIFEST_NAME)
   with open(tici_manifest_path) as f:
-    overrides = {p["name"]: p for p in json.load(f) if p["name"] in TICI_PARTITIONS}
+    overrides = {p["name"]: p for p in json.load(f)}
 
   # never flash a bootloader/kernel that can't boot a comma three
   missing = set(TICI_PARTITIONS) - set(overrides)
