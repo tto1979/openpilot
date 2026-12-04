@@ -16,13 +16,12 @@
 
 ## comma three（C3）
 
-**C3 用安裝畫面裝本 fork 的任何 main 分支都要能開機。** AGNOS 20 以新核心為前提重寫（拿掉 udev、改用 boot.sh、20.7 換新 XBL）。第一次在 C3 上配 `agnos_tici.json` 的 AGNOS 12.8 abl/boot 刷 20.7 時曾不斷重啟（原因不明，連點逗號清空後重裝就好），之後乾淨安裝的 20.7 在 C3 上開機並跑過 main-0.11.3-dev。`agnos.py` 的 `TICI_VALIDATED` 列出在 C3 上開機過的 AGNOS（comma 的 12.8，和本 fork 各分支的 13.1、16、17.2、18.4、19.9、20.7，每個分區都要相符），其他版本在 C3 上一律拒刷。
+**C3 用安裝畫面裝本 fork 的任何 main 分支都要能開機。** C3 上任何 AGNOS 都換成 `agnos_tici.json` 裡 AGNOS 12.8 的 abl/boot（新版 abl 在 C3 上會停在 logo，`INCOMPATIBLE_TICI_ABL` 和 3X/four 原廠的 abl 一律拒刷），本身就帶 12.8 abl 的 AGNOS（release-tici、-c3 分支）照原樣刷。AGNOS 20 以新核心為前提重寫（拿掉 udev、改用 boot.sh、20.7 換新 XBL）；第一次在 C3 上刷 20.7 時曾不斷重啟，原因不明（連點逗號清空後重裝就好；再發生的話，清空後先用 SSH 看 `/sys/fs/pstore` 裡有沒有上一次的核心記錄）。
 
 各 main 分支（main、main-0.10.3、main-0.11.0、main-0.11.1、main-0.11.2、main-0.11.3-dev，和 c3）的 `launch_chffrplus.sh` 在 C3 上：
 - 換 AGNOS（升級或退回）時，`tici_agnos_update` 用目前這版 AGNOS 叫得出畫面的 updater，照常顯示「需要更新」、點 Install 後顯示進度：AGNOS 16 起用 AGNOS 自己的 `/usr/comma/updater`（為它自己那版做的；20 起畫面要經過旋轉器，在 C3 上 LD_PRELOAD `tici_rotator.c`），12.8、13.1 用 weston 的 updater（`updater_weston`，舊分支本來就有，新分支加上同一個 LFS 檔）。分支自己的 updater 是給 3X/four 從比自己舊的 AGNOS 跑的，在 C3 上靠不住（main-0.11.2 的在 12.8 上叫不出畫面、在 20.7 上會當掉）。
 - updater 當掉，或 5 分鐘內沒人點 Install（看不到畫面或沒人在），改由 `tici_agnos_flash` 不顯示畫面直接 `agnos.py --swap`（期間停在開機 logo 幾分鐘）。較舊分支（main 到 main-0.11.1、c3）的 `agnos.py` 改成用到 casync 時才 import 它，獨立刷寫只要標準庫和 requests，在 20.7 的 Python 上也跑得動。
-- 拒刷或 30 次都刷不成（網路、時間不對）時，`tici_back_to_setup` 把 `/data/continue.sh` 改名成 `continue.sh.refused` 並重開回 AGNOS 的安裝畫面，不會停在開機 logo（AGNOS 看到 continue.sh 就關掉 SSH，openpilot 又起不來）：可以直接改裝別的分支，沒設 GitHub 金鑰時 AGNOS 會放回設定用的 SSH 金鑰（只限私人網段）；原因寫在 `/data/tici_agnos_refused`。
-- 要在 C3 上測還沒驗證的 AGNOS：`touch /data/tici_allow_unvalidated_agnos`，把 continue.sh 改回來再重開（開機循環的話連點逗號清空，或用 flash.comma.ai 重刷）。
+- 刷不成（網路、時間不對）時會一直重試，要中止就在開機時連點逗號清空。
 
 C3 上跑過 AGNOS 20 後，數據機會被 AGNOS 20 的 modem 服務設成 ECM（`usbnet` 1，存在數據機裡）；main-0.11.2 啟動時會自己改回 QMI，更舊的分支還沒有，退回去後行動網路不通（WiFi 正常）。
 
