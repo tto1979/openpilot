@@ -7,40 +7,17 @@ source "$DIR/launch_env.sh"
 # TOP: comma three (tici) AGNOS changes. Every main-* branch carries these, so a comma three installed from the AGNOS
 # setup screen boots whichever branch it gets, from whatever AGNOS it's on.
 
-# Hand a comma three back to AGNOS setup: without /data/continue.sh AGNOS boots into its setup screen, where another
-# branch can be installed, and puts its setup SSH key back itself if no GitHub key is set (private networks only).
-# Waiting here instead would leave no screen and no SSH (AGNOS turns SSH off once continue.sh exists). continue.sh is
-# kept as continue.sh.refused, the reason in /data/tici_agnos_refused; agnos_init removes both once a boot gets past
-function tici_back_to_setup {
-  local msg="$1"
-  if [ -f /data/continue.sh ]; then
-    msg+=" (to try again: mv /data/continue.sh.refused /data/continue.sh and reboot)"
-  fi
-  echo "$msg"
-  echo "$(date -u '+%F %T') $(git -C "$DIR" rev-parse --abbrev-ref HEAD 2>/dev/null) $(git -C "$DIR" rev-parse --short HEAD 2>/dev/null): $msg" > /data/tici_agnos_refused
-  # started by hand (no continue.sh): stay here, the reason is above
-  if [ -f /data/continue.sh ] && mv -f /data/continue.sh /data/continue.sh.refused; then
-    sync
-    echo "going back to AGNOS setup"
-    sudo reboot
-  fi
-  while true; do sleep 60; done
-}
-
 # Flash this branch's AGNOS on a comma three without a screen, then boot it, when no updater has (tici_agnos_update).
 # Same download, flash, verify and swap as the updater (agnos.py --swap), up or down; the boot logo stays up for the
-# few minutes it takes. If it keeps failing, back to AGNOS setup
+# few minutes it takes. A failed try (network, clock) is tried again
 function tici_agnos_flash {
   echo "flashing AGNOS $AGNOS_VERSION over $(< /VERSION) without the updater, this takes a few minutes"
-  for i in $(seq 1 30); do
-    if "$AGNOS_PY" --swap "$MANIFEST"; then
-      sudo reboot
-      while true; do sleep 60; done
-    fi
-    echo "AGNOS flash failed ($i/30), retrying in 10s"
+  until "$AGNOS_PY" --swap "$MANIFEST"; do
+    echo "AGNOS flash failed, retrying in 10s (network? clock?)"
     sleep 10
   done
-  tici_back_to_setup "AGNOS $AGNOS_VERSION couldn't be downloaded and flashed over AGNOS $(< /VERSION) (30 tries): check the network and the clock (date)"
+  sudo reboot
+  while true; do sleep 60; done
 }
 
 # Change AGNOS on a comma three with the update screen when one can come up, else without one (tici_agnos_flash):
@@ -90,8 +67,6 @@ function agnos_init {
   # TODO: move this to agnos
   sudo rm -f /data/etc/NetworkManager/system-connections/*.nmmeta
   rm -f /data/scons_cache/config.lock
-  # TOP: left from tici_back_to_setup, this boot got past it
-  rm -f /data/tici_agnos_refused /data/continue.sh.refused
 
   # set success flag for current boot slot
   sudo abctl --set_success
@@ -105,13 +80,6 @@ function agnos_init {
   if [ "$(< /VERSION)" != "$AGNOS_VERSION" ]; then
     AGNOS_PY="$DIR/openpilot/common/hardware/comma/agnos.py"
     MANIFEST="$DIR/openpilot/system/hardware/comma/agnos.json"
-    # TOP: a comma three only takes an AGNOS that has booted one (TICI_VALIDATED in agnos.py), anything else can boot loop it
-    if [ -n "$TICI_HW" ]; then
-      "$AGNOS_PY" --check "$MANIFEST"
-      if [ $? -eq 10 ]; then  # CHECK_REFUSED
-        tici_back_to_setup "AGNOS $AGNOS_VERSION isn't validated on a comma three, not updating from AGNOS $(< /VERSION). Install a branch for this AGNOS, or touch /data/tici_allow_unvalidated_agnos to test it"
-      fi
-    fi
     if "$AGNOS_PY" --verify "$MANIFEST"; then
       sudo reboot
     fi

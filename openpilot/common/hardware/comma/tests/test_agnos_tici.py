@@ -19,10 +19,6 @@ def load(path: str) -> list[dict]:
     return json.load(f)
 
 
-def with_hashes(manifest: list[dict], hashes: dict[str, str]) -> list[dict]:
-  return [{**p, "hash_raw": hashes[p["name"]]} if p["name"] in hashes else p for p in manifest]
-
-
 class TestAgnosTici(OpenpilotTestCase):
   def setup_method(self):
     self.tmp = tempfile.mkdtemp()
@@ -43,16 +39,37 @@ class TestAgnosTici(OpenpilotTestCase):
   def test_tici_overrides(self, manifest, mocker):
     tici = {p["name"]: p for p in load(TICI_MANIFEST)}
     stock = {p["name"]: p for p in load(manifest)}
-    flashed = {n: (tici[n] if n in agnos.TICI_PARTITIONS else p)["hash_raw"] for n, p in stock.items()}
-    # as if this AGNOS had booted a comma three
-    mocker.patch.object(agnos, "TICI_VALIDATED", {**agnos.TICI_VALIDATED, "test": flashed})
     mocker.patch.object(agnos, "is_tici", return_value=True)
     update = {p["name"]: p for p in agnos.load_manifest(manifest)}
 
     assert list(update) == list(stock)
     for name, p in update.items():
       assert p == (tici[name] if name in agnos.TICI_PARTITIONS else stock[name])
-    assert update["abl"]["hash_raw"] not in agnos.INCOMPATIBLE_TICI_ABL
+    assert update["abl"]["hash_raw"] == agnos.TICI_ABL
+    # the comma 3X/four take it as is
+    mocker.patch.object(agnos, "is_tici", return_value=False)
+    assert agnos.load_manifest(manifest) == load(manifest)
+
+  def test_any_agnos_gets_the_tici_bootloader(self, mocker):
+    # a newer AGNOS (as after an upstream merge) goes on a comma three too, with the tici abl/boot
+    newer = [{**p, "hash_raw": "0" * 64} if p["name"] in ("xbl", "system") else p for p in load(MANIFESTS[0])]
+    mocker.patch.object(agnos, "is_tici", return_value=True)
+    update = {p["name"]: p["hash_raw"] for p in agnos.load_manifest(self._manifest(newer))}
+    tici = {p["name"]: p["hash_raw"] for p in load(TICI_MANIFEST)}
+    assert all(update[n] == tici[n] for n in agnos.TICI_PARTITIONS)
+    assert update["system"] == update["xbl"] == "0" * 64
+
+  def test_tici_agnos_as_it_is(self, mocker):
+    # comma's own comma three AGNOS (12.8: release-tici, -c3 branches) carries the tici abl/boot already,
+    # and those branches have no agnos_tici.json
+    tici = {p["name"]: p for p in load(TICI_MANIFEST)}
+    native = [tici.get(p["name"], p) for p in load(MANIFESTS[0])]
+    mocker.patch.object(agnos, "is_tici", return_value=True)
+    assert agnos.load_manifest(self._manifest(native, tici=False)) == native
+
+  def test_tici_abl(self):
+    assert {p["hash_raw"] for p in load(TICI_MANIFEST) if p["name"] == "abl"} == {agnos.TICI_ABL}
+    assert agnos.TICI_ABL not in agnos.INCOMPATIBLE_TICI_ABL
 
   def test_refuses_incompatible_abl(self, mocker):
     stock = load(MANIFESTS[0])
@@ -64,71 +81,8 @@ class TestAgnosTici(OpenpilotTestCase):
     with self.assertRaisesRegex(Exception, "would not boot a comma three"):
       agnos.load_manifest(path)
 
-  @parameterized.expand([(m,) for m in MANIFESTS], names=("manifest",))
-  def test_own_agnos_is_validated(self, manifest, mocker):
-    # this branch's AGNOS 19.9, as it's flashed on a comma three
-    mocker.patch.object(agnos, "is_tici", return_value=True)
-    assert agnos.tici_validated(agnos.load_manifest(manifest)) == "19.9 (main-0.11.2)"
-
-  def test_refuses_unvalidated_agnos(self, mocker):
-    # a newer AGNOS (main-0.11.3-dev's 20.7 boot looped a comma three) when switching branches from here
-    stock = load(MANIFESTS[0])
-    newer = [{**p, "hash_raw": "0" * 64} if p["name"] == "system" else p for p in stock]
-    mocker.patch.object(agnos, "is_tici", return_value=True)
-    with self.assertRaisesRegex(Exception, "hasn't been validated on a comma three"):
-      agnos.load_manifest(self._manifest(newer))
-    # the comma 3X/four take it as is
-    mocker.patch.object(agnos, "is_tici", return_value=False)
-    assert agnos.load_manifest(self._manifest(newer)) == newer
-
-  @parameterized.expand([(v,) for v in agnos.TICI_VALIDATED], names=("version",))
-  def test_takes_validated_agnos(self, version, mocker):
-    # each comma three AGNOS, as its branch ships it: the stock abl/boot that agnos_tici.json replaces,
-    # or comma's own comma three image (12.8) as it is
-    parts = agnos.TICI_VALIDATED[version]
-    tici = {p["name"]: p["hash_raw"] for p in load(TICI_MANIFEST)}
-    native = all(parts[n] == tici[n] for n in agnos.TICI_PARTITIONS) and version.startswith("12.8")
-    stock = load(MANIFESTS[0])
-    shipped = with_hashes(stock, parts if native else {n: h for n, h in parts.items() if n not in agnos.TICI_PARTITIONS})
-    mocker.patch.object(agnos, "is_tici", return_value=True)
-    update = agnos.load_manifest(self._manifest(shipped, tici=not native))
-    assert agnos.tici_validated(update) == version
-    assert {p["name"]: p["hash_raw"] for p in update} == parts
-
-  def test_refuses_a_partial_match(self, mocker):
-    # AGNOS 19.9's userspace with a new XBL (20.7 brought one): every partition has to match, not only system
-    parts = {n: h for n, h in agnos.TICI_VALIDATED["19.9 (main-0.11.2)"].items() if n not in agnos.TICI_PARTITIONS}
-    parts["xbl"] = "f" * 64
-    mocker.patch.object(agnos, "is_tici", return_value=True)
-    with self.assertRaisesRegex(Exception, "hasn't been validated on a comma three"):
-      agnos.load_manifest(self._manifest(with_hashes(load(MANIFESTS[0]), parts)))
-
   def test_refuses_without_tici_manifest(self, mocker):
     # a branch without agnos_tici.json would put the comma 3X/four bootloader on a comma three
     mocker.patch.object(agnos, "is_tici", return_value=True)
     with self.assertRaises(FileNotFoundError):
       agnos.load_manifest(self._manifest(load(MANIFESTS[0]), tici=False))
-
-  def test_unvalidated_opt_in(self, mocker):
-    # a comma three that's validating a new AGNOS takes it, still with the tici bootloader and kernel
-    newer = [{**p, "hash_raw": "0" * 64} if p["name"] == "system" else p for p in load(MANIFESTS[0])]
-    path = self._manifest(newer)
-    mocker.patch.object(agnos, "is_tici", return_value=True)
-    flag = os.path.join(self.tmp, "tici_allow_unvalidated_agnos")
-    mocker.patch.object(agnos, "TICI_ALLOW_UNVALIDATED", flag)
-    with self.assertRaisesRegex(Exception, "hasn't been validated on a comma three"):
-      agnos.load_manifest(path)
-    open(flag, "w").close()
-    update = {p["name"]: p for p in agnos.load_manifest(path)}
-    tici = {p["name"]: p for p in load(TICI_MANIFEST)}
-    for name in agnos.TICI_PARTITIONS:
-      assert update[name]["hash_raw"] == tici[name]["hash_raw"]
-
-  def test_check(self, mocker):
-    # launch_chffrplus.sh sends a comma three back to AGNOS setup on CHECK_REFUSED, and only on it: a crash exits 1
-    logger = mocker.MagicMock()
-    mocker.patch.object(agnos, "is_tici", return_value=True)
-    assert agnos.check(MANIFESTS[0], logger) == 0
-    newer = [{**p, "hash_raw": "0" * 64} if p["name"] == "system" else p for p in load(MANIFESTS[0])]
-    assert agnos.check(self._manifest(newer), logger) == agnos.CHECK_REFUSED != 1
-    logger.exception.assert_called_once()
