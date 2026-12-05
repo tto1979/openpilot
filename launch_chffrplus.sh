@@ -127,11 +127,11 @@ function set_tici_gpios {
   echo high | sudo tee /sys/class/gpio/gpio30/direction > /dev/null
 }
 
-# AGNOS 20's modem service is written for the comma 3X/four. On a comma three's EG25 it sets ECM mode, whose USB
-# Ethernet takes the default route from Wi-Fi on an older AGNOS, and SIM detection, which the comma three doesn't
-# wire, so the modem takes the SIM for removed. The modem keeps both across reboots and AGNOS versions. Until the next
-# reboot, the service runs ours instead (top/system/hardware/tici_modem_service.py): AGNOS's with QMI data and no SIM
-# detection. If that can't be set up, it doesn't run at all: no cellular, and the modem is left alone.
+# AGNOS 20's modem service is written for the comma 3X/four. On a comma three's EG25 it turns on SIM detection, which
+# the comma three doesn't wire, so the modem takes the SIM for removed (20.7's also set ECM mode, whose USB Ethernet
+# takes the default route from Wi-Fi on an older AGNOS). The modem keeps both across reboots and AGNOS versions. Until
+# the next reboot, the service runs ours instead (top/system/hardware/tici_modem_service.py): AGNOS's own without SIM
+# detection, undoing what 20.7 left. If that can't be set up, it doesn't run at all: no cellular, the modem left alone.
 function tici_modem_service {
   [ -f /usr/comma/modem.py ] && systemctl cat modem.service > /dev/null 2>&1 || return 0
   local svc="$DIR/top/system/hardware/tici_modem_service.py"

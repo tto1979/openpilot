@@ -2,11 +2,11 @@
 
 每次合併官方後更新這份紀錄。合併方式見各 merge commit 的說明。
 
-## main-0.11.3-dev（2026-12-03）
+## main-0.11.3-dev（2026-12-05）
 
 | repo | TOP 分支 | 跟進的官方 commit | 合併前的 TOP 基底 |
 |---|---|---|---|
-| openpilot | `main-0.11.3-dev` | commaai/openpilot master `21a937c17965e9fdd5197eb27151ade6e0121eba`（2026-12-02，mici: driving personality popup and cleanup of the popups thing #39554），0.11.3 開發中 | `main-0.11.2` `0bdb187526a07e0468046f9349e73a29ac418c63`（官方 v0.11.2 `6939d172e85e3b91f16d90cc8de72e8f938cc196`） |
+| openpilot | `main-0.11.3-dev` | commaai/openpilot master `ad0171a7297ba262bca8b2cc2e9e6b4737180830`（2026-12-04，DM: add lockout for excessive sleep alerts #39584），0.11.3 開發中，AGNOS 20.8 | `main-0.11.2` `0bdb187526a07e0468046f9349e73a29ac418c63`（官方 v0.11.2 `6939d172e85e3b91f16d90cc8de72e8f938cc196`）；依序合併官方 master `8f5859c9`、`21a937c1`（12-03）和 `ad0171a7`（12-05） |
 | opendbc | `top-0.11.3-dev` | commaai/opendbc `66b4002800e30b0ca28f91f73e7dd872da147c76`（2026-11-25，safety: reset heartbeat mismatches on every engagement #4102），即官方 openpilot master 所 pin 的版本 | `top-0.11.2` `a2ad28a5240c75e7be8175ee9de520c7626b7394` |
 | panda | `top-0.11.3-dev` | commaai/panda `2ac5253ddb7f7533b7f082796cb7016ef71fdd1e`（2026-11-27，reflash_internal_panda: support the upstream kernel's GPIO numbering #2494），即官方 openpilot master 所 pin 的版本 | `top-0.11.2` `25250556d28783c7c5b7daf4f453d2d4c144c912` |
 
@@ -16,14 +16,14 @@
 
 ## comma three（C3）
 
-**C3 用安裝畫面裝本 fork 的任何 main 分支都要能開機。** C3 的開機鏈跟 main-0.11.2 一樣，寫在 `agnos_tici.json`：xbl、xbl_config、aop、devcfg 用 AGNOS 19.9 的，abl、boot 用 12.8 的（新版 abl 在 C3 上會停在 logo，`INCOMPATIBLE_TICI_ABL` 和 3X/four 原廠的 abl 一律拒刷），只有 system 跟這個分支的 AGNOS（20.7）。兩個分支之間切換只換 system；`agnos.py` 套用 `agnos_tici.json` 裡的每個分區，所以從舊分支用設定切換過來也一樣。本身就帶 12.8 abl 的 AGNOS（release-tici、-c3 分支）照原樣刷。AGNOS 20 以新核心為前提重寫（拿掉 udev、改用 boot.sh）；第一次在 C3 上刷 20.7 時曾不斷重啟，當時用的是 20.7 新的 xbl（f289f018c2fd）配 12.8 的 abl，這個組合現在不會再刷上去（再發生的話，連點逗號清空後先用 SSH 看 `/sys/fs/pstore` 裡有沒有上一次的核心記錄）。
+**C3 用安裝畫面裝本 fork 的任何 main 分支都要能開機。** C3 的開機鏈跟 main-0.11.2 一樣，寫在 `agnos_tici.json`：xbl、xbl_config、aop、devcfg 用 AGNOS 19.9 的，abl、boot 用 12.8 的（新版 abl 在 C3 上會停在 logo，`INCOMPATIBLE_TICI_ABL` 和 3X/four 原廠的 abl 一律拒刷），只有 system 跟這個分支的 AGNOS（20.8）。兩個分支之間切換只換 system；`agnos.py` 套用 `agnos_tici.json` 裡的每個分區，所以從舊分支用設定切換過來也一樣。本身就帶 12.8 abl 的 AGNOS（release-tici、-c3 分支）照原樣刷。AGNOS 20 以新核心為前提重寫（拿掉 udev、改用 boot.sh）；第一次在 C3 上刷 20.7 時曾不斷重啟，當時用的是 20.7 新的 xbl（f289f018c2fd）配 12.8 的 abl，這個組合現在不會再刷上去（再發生的話，連點逗號清空後先用 SSH 看 `/sys/fs/pstore` 裡有沒有上一次的核心記錄）。
 
 各 main 分支（main、main-0.10.3、main-0.11.0、main-0.11.1、main-0.11.2、main-0.11.3-dev，和 c3）的 `launch_chffrplus.sh` 在 C3 上：
 - 換 AGNOS（升級或退回）時，`agnos_update` 在每種機型上都用目前這版 AGNOS 自己的 updater（`/usr/comma/updater`，AGNOS 16 起內建，為它自己那版做的），照常顯示「需要更新」、點 Install 後顯示進度。updater 不帶自己的 UI 函式庫，只能在做它的那版 AGNOS 上跑：跨過 AGNOS 20（換成 raylib_nb）時，分支自己的 updater 兩個方向都會當掉，例如 3X 從官方較新的 release（20.6）裝回 0.11.2，會出現 `module 'pyray' has no attribute 'GuiTextAlignment'` 並停在逗號。C3 從 20 起畫面要經過旋轉器，LD_PRELOAD `tici_rotator.c`；沒有自己 updater 的舊 AGNOS：C3 在 12.8、13.1 用 weston 的 updater（`updater_weston`，舊分支本來就有，新分支加上同一個 LFS 檔），3X/four 用分支自己的。
-- updater 沒開始刷就結束（當掉），改由 `agnos_flash` 不顯示畫面直接 `agnos.py --swap`（期間停在開機 logo 幾分鐘），不會一直重跑卡在逗號。C3 另外在 5 分鐘內沒人點 Install 時也這樣做（畫面可能是黑的，或沒人在）；3X/four 的畫面正常，會一直等人點。較舊分支（main 到 main-0.11.1、c3）的 `agnos.py` 改成用到 casync 時才 import 它，獨立刷寫只要標準庫和 requests，在 20.7 的 Python 上也跑得動。
+- updater 沒開始刷就結束（當掉），改由 `agnos_flash` 不顯示畫面直接 `agnos.py --swap`（期間停在開機 logo 幾分鐘），不會一直重跑卡在逗號。C3 另外在 5 分鐘內沒人點 Install 時也這樣做（畫面可能是黑的，或沒人在）；3X/four 的畫面正常，會一直等人點。較舊分支（main 到 main-0.11.1、c3）的 `agnos.py` 改成用到 casync 時才 import 它，獨立刷寫只要標準庫和 requests，在 AGNOS 20 的 Python 上也跑得動。
 - 某次下載或刷寫失敗（例如剛開機 WiFi 還沒連上）會自動再試，等同 updater 畫面上的重試。
 
-AGNOS 20 的 modem 服務（`/usr/comma/modem.py`）是為 3X/four 寫的，在 C3 的 EG25 上會留下兩個設定，數據機會一直記著，換 AGNOS 版本也還在：ECM（`usbnet` 1，在較舊的 AGNOS 上 usb1 會搶走 WiFi 的預設路由），和 SIM 偵測（`AT+QSIMDET=1,0`，C3 沒接偵測腳位，數據機會當成 SIM 被拔掉，SIM 讀取都回 `+CME ERROR: 13`）。所以 `set_tici_gpios` 在放開 hub 之前，用 `/run` 裡的 drop-in 讓 modem 服務改跑 `top/system/hardware/tici_modem_service.py`，到下次重開為止：沿用 AGNOS 的 modem.py，只換掉資料連線（QMI、wwan0、raw IP，用 `AT$QCRMCALL` 撥號，跟 main-0.11.2 一樣是 QMI）和這兩個設定。AGNOS 的 modem.py 如果在別的地方也動到這些設定，這個服務就不跑，數據機維持原狀：沒有行動網路，但不會變成 ECM。已經留下的 ECM 和 SIM 偵測，這個服務和 main-0.11.2 啟動時都會改回來；更舊的分支沒有這個處理。換 AGNOS 版本時，要用新的 modem.py 重跑 `top/system/hardware/tests/test_tici_modem_service.py`（測試裡附了 20.7 的原檔）。
+AGNOS 20 的 modem 服務（`/usr/comma/modem.py`）是為 3X/four 寫的，在 C3 的 EG25 上會打開 SIM 偵測（`AT+QSIMDET=1,0`），C3 沒接偵測腳位，數據機會當成 SIM 被拔掉，SIM 讀取都回 `+CME ERROR: 13`；20.7 另外會設成 ECM（`usbnet` 1，在較舊的 AGNOS 上 usb1 會搶走 WiFi 的預設路由，官方在 20.8 已整個退回 PPP）。數據機會一直記著這些設定，換 AGNOS 版本也還在。所以 `set_tici_gpios` 在放開 hub 之前，用 `/run` 裡的 drop-in 讓 modem 服務改跑 `top/system/hardware/tici_modem_service.py`，到下次重開為止：照跑 AGNOS 自己的 modem.py（20.8 是 PPP），只是 `_configure_modem` 不送 SIM 偵測，並在讀 SIM 之前把 20.7 留下的 ECM 和 SIM 偵測改回來（重置一次）。AGNOS 的 modem.py 如果在 `_configure_modem` 以外的地方動到這些設定（像 20.7 的資料設定），這個服務就不跑，數據機維持原狀：沒有行動網路，但不會變成 ECM。main-0.11.2 啟動時也會改回這兩個設定；更舊的分支沒有這個處理。換 AGNOS 版本時，要用新的 modem.py 重跑 `top/system/hardware/tests/test_tici_modem_service.py`（測試裡附了 20.8 的原檔）。
 
 AGNOS 20 的 `boot.sh` 只替 3X/four 設定 GPIO：C3 的內建 panda 和數據機接在一顆 USB hub 後面，AGNOS 12.x 開機時會把 hub 的 reset（GPIO 30）拉高，20 沒做，所以 panda 進不了 DFU、數據機沒有 IMEI 而無法註冊。`launch_chffrplus.sh` 的 `set_tici_gpios` 補上 GPIO 30，並 export pigeond 要用的 u-blox 腳位（32、33）。註冊改等數據機的 IMEI（`top/system/hardware/tici_modem.py`），沒插 SIM 時直接問數據機；沒註冊成功的 C3 每次啟動都會再試。
 
