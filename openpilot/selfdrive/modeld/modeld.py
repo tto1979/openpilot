@@ -47,6 +47,7 @@ from openpilot.selfdrive.modeld.constants import ModelConstants, Plan
 from openpilot.selfdrive.modeld.helpers import MODELS_DIR, chestnut_present, chestnut_compiled, modeld_pkl_path, load_oob, wait_for_chestnut
 from openpilot.top.selfdrive.controls.lib.road_edge_detector import RoadEdgeDetector
 from openpilot.top.selfdrive.modeld.driving_models import ACTIVE_PARAM, ACTIVE_STOCK, compiled_model
+from openpilot.top.selfdrive.modeld.light_warp import LIGHT_INPUT, get_light_warp_matrix
 
 SEND_RAW_PRED = os.getenv('SEND_RAW_PRED')
 
@@ -55,7 +56,7 @@ LONG_SMOOTH_SECONDS = 0.3
 MIN_LAT_CONTROL_SPEED = 0.3
 BIG_MODEL_TIMEOUT = 60
 # TOP: the host inputs ModelState.run fills, any other input of a picked driving model would stay zero
-HOST_INPUTS = {'tfm', 'desire', 'traffic_convention', 'action_t'}
+HOST_INPUTS = {'tfm', 'desire', 'traffic_convention', 'action_t', 'light_tfm'}
 
 
 def get_action_from_model(model_output: dict[str, np.ndarray], prev_action: log.ModelDataV2.Action,
@@ -173,6 +174,13 @@ class ModelState:
     with open(MODELS_DIR / f'{"big_" if chestnut else ""}driving_warp_{cam_w}x{cam_h}_tinygrad.pkl', 'rb') as f:
       self.run_warp = pickle.load(f)['run']
     self.run_warp.captured._linear = lower_and_compile(self.run_warp.captured._linear)
+    # TOP: the traffic light view of sunnypilot's own models (top/selfdrive/modeld/light_warp.py)
+    self.run_light_warp = None
+    self.light_img: Tensor | None = None
+    if LIGHT_INPUT in self.input_shapes:
+      with open(MODELS_DIR / f'{"big_" if chestnut else ""}driving_lightwarp_{cam_w}x{cam_h}_tinygrad.pkl', 'rb') as f:
+        self.run_light_warp = pickle.load(f)['run']
+      self.run_light_warp.captured._linear = lower_and_compile(self.run_light_warp.captured._linear)
     self.run_model = jits['run']
     self.run_model.captured._linear = lower_and_compile(self.run_model.captured._linear)
     self.outputs = {name: Tensor(np.zeros(shape, dtype=dtype), device=device).realize() for name, (shape, dtype, device) in jits['output_specs'].items()}
@@ -187,7 +195,9 @@ class ModelState:
     self.input_queues = {name: Tensor(np.zeros(shape, dtype=dtype), device=self.model_device).realize()
                          for name, (shape, dtype) in self.input_shapes.items() if name in self.state_pairs}
     shapes = {'tfm': (2, 3, 3)} | {name: shape for name, (shape, _) in self.input_shapes.items()
-                                   if name not in self.state_pairs and name != 'new_img'}
+                                   if name not in self.state_pairs and name not in ('new_img', LIGHT_INPUT)}
+    if LIGHT_INPUT in self.input_shapes:
+      shapes['light_tfm'] = (3, 3)  # TOP: the light warp's transform
     npy_size = sum(round_up(math.prod(shape) * 4, 128) for shape in shapes.values())
     self.packed_input = np.zeros(npy_size + 2 * self.frame_copy_size, dtype=np.uint8)
     self.input_host = Tensor(self.packed_input, device='NPY')
@@ -203,6 +213,10 @@ class ModelState:
     self.frames = self.packed_input[npy_size:].reshape(2, self.frame_copy_size)
     self.warp_inputs = {'input_frame': input_view(self.input_device._buffer(), self.frames.shape, dtypes.uint8, npy_size),
                         'M_inv': self.input_queues.pop('tfm')}
+    if LIGHT_INPUT in self.input_shapes:
+      # TOP: the light view is warped from the main camera's frame, the first one
+      self.light_warp_inputs = {'input_frame': input_view(self.input_device._buffer(), (self.frame_copy_size,), dtypes.uint8, npy_size),
+                                'M_inv': self.input_queues.pop('light_tfm')}
 
   def slice_outputs(self, model_outputs: np.ndarray, output_slices: dict[str, slice]) -> dict[str, np.ndarray]:
     return {k: model_outputs[np.newaxis, v] for k,v in output_slices.items()}
@@ -219,9 +233,16 @@ class ModelState:
     self.prev_desire[:] = inputs['desire_pulse']
     self.npy['traffic_convention'][:] = inputs['traffic_convention']
     self.npy['action_t'][:] = inputs['action_t']
+    if self.run_light_warp is not None:
+      self.npy['light_tfm'][:] = transforms['light']
 
     self.copy_inputs()
     self.input_queues['new_img'] = self.run_warp(**self.warp_inputs)
+    if self.run_light_warp is not None:
+      light = self.run_light_warp(**self.light_warp_inputs)
+      if self.light_img is None:  # the warp returns the same output tensor every call
+        self.light_img = input_view(light._buffer(), self.input_shapes[LIGHT_INPUT][0], dtypes.uint8, 0)
+      self.input_queues[LIGHT_INPUT] = self.light_img
     self.run_model(output_buffers=self.outputs, **self.input_queues)
     if self.chestnut and (err := Device[cast(str, self.outputs['outputs'].device)].error_state.host.view(fmt='q')[0]):
       raise RuntimeError(f"chestnut failed with {err}")
@@ -240,7 +261,7 @@ class ModelState:
     dummy_frames = {k: np.zeros(self.frame_copy_size, dtype=np.uint8) for k in self.vision_input_names}
     eye = np.eye(3, dtype=np.float32)
     dims = {'desire_pulse': ModelConstants.DESIRE_LEN, 'traffic_convention': 2, 'action_t': 2}
-    self.run(dummy_frames, dict.fromkeys(self.vision_input_names, eye), {k: np.zeros(v, dtype=np.float32) for k, v in dims.items()})
+    self.run(dummy_frames, dict.fromkeys((*self.vision_input_names, 'light'), eye), {k: np.zeros(v, dtype=np.float32) for k, v in dims.items()})
     self.packed_input[:] = 0
     for key in self.state_pairs:
       self.input_queues[key].assign(0).realize()
@@ -361,6 +382,7 @@ def main(demo=False):
 
   model_transform_main = np.zeros((3, 3), dtype=np.float32)
   model_transform_extra = np.zeros((3, 3), dtype=np.float32)
+  model_transform_light = np.zeros((3, 3), dtype=np.float32)  # TOP: light_img of sunnypilot's models
   extrinsics_calibration_seen = False
   buf_main, buf_extra = None, None
   meta_main = FrameMeta()
@@ -428,6 +450,7 @@ def main(demo=False):
       has_wide_camera = use_extra_client or main_wide_camera
       extra_intrinsics = dc.wide_road.intrinsics if has_wide_camera else dc.narrow_road.intrinsics
       model_transform_extra = get_warp_matrix(device_from_calib_euler, extra_intrinsics, True).astype(np.float32)
+      model_transform_light = get_light_warp_matrix(device_from_calib_euler, main_intrinsics)
       extrinsics_calibration_seen = True
 
     traffic_convention = np.zeros(2)
@@ -449,6 +472,7 @@ def main(demo=False):
 
     bufs = {name: buf_extra if 'big' in name else buf_main for name in model.vision_input_names}
     transforms = {name: model_transform_extra if 'big' in name else model_transform_main for name in model.vision_input_names}
+    transforms['light'] = model_transform_light
     frame_delay = DT_MDL # compensate for time passed since the frame was captured: current_time - timestamp_eof is 50ms on average
     action_delay = DT_MDL / 2 # middle of the interval between model output (current state) and next frame (expected state)
     lat_action_t = lat_delay + frame_delay + action_delay

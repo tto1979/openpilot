@@ -34,3 +34,5 @@ AGNOS 20 的 `boot.sh` 只替 3X/four 設定 GPIO：C3 的內建 panda 和數據
 設定 → TOP 的「駕駛模型」從清單選模型：原廠模型一定在第一個，其他的來自 `models` 分支的 `driving_models.json`（`MANIFEST_URL`；裝置還沒抓到時用 `top/selfdrive/modeld/driving_models.json`）。每一項是一個 ONNX 的下載位址、sha256 和大小；`model_manager` 透過非計量網路下載、用這個分支的 tinygrad 編譯（啟用中暫停），好了以後在車停著且未啟用時重啟 onroad 讓 modeld 載入，載入失敗就用原廠模型。新增模型只要改清單。
 
 合併官方時，如果 modeld 的輸入輸出變了（`parse_model_outputs.py`、`ModelState.run` 填的輸入、warp 尺寸），把 `driving_models.py` 的 `GENERATION` 加一，清單裡只把適用新 modeld 的項目改成新的 generation；舊 generation 的項目在新分支上不會出現，已選的會退回原廠模型。改了 SConscript 的編譯旗標要一起改 `QCOM_COMPILE_FLAGS`（有測試檢查）。
+
+sunnypilot 自家的模型（像 Chronos）多一個 `light_img` 輸入：主相機另外裁一張 512×256 的紅綠燈視角（`top/selfdrive/modeld/light_warp.py`，跟 sunnypilot modeld_v2 的 `light_frame.py` 同一個視角），SConscript 為每種相機多編一組 `driving_lightwarp_*.pkl`，modeld 遇到有這個輸入的模型才會用。模型多出來的遞迴狀態（`state_*` 搭配 `next_state_*` 輸出）modeld 本來就會自動接上。
