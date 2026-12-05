@@ -4,14 +4,15 @@ DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null && pwd )"
 
 source "$DIR/launch_env.sh"
 
-# TOP: comma three (tici) AGNOS changes. Every main-* branch carries these, so a comma three installed from the AGNOS
-# setup screen boots whichever branch it gets, from whatever AGNOS it's on.
+# TOP: AGNOS changes, up or down. Every main-* branch carries these, so a device installed from the AGNOS setup screen
+# boots whichever branch it gets, from whatever AGNOS it's on: a comma three, or a 3X/four coming from a newer AGNOS
+# (another fork, or a newer official release).
 
-# Flash this branch's AGNOS on a comma three without a screen, then boot it, when no updater has (tici_agnos_update).
+# Flash this branch's AGNOS without a screen, then boot it, when no updater has (agnos_update).
 # Same download, flash, verify and swap as the updater (agnos.py --swap), up or down; the boot logo stays up for the
 # few minutes it takes. A try that fails is tried again, as the updater's Retry would (e.g. a download started right
 # after boot, before WiFi is up)
-function tici_agnos_flash {
+function agnos_flash {
   echo "flashing AGNOS $AGNOS_VERSION over $(< /VERSION) without the updater, this takes a few minutes"
   until "$AGNOS_PY" --swap "$MANIFEST"; do
     echo "AGNOS flash failed, retrying in 10s"
@@ -21,37 +22,47 @@ function tici_agnos_flash {
   while true; do sleep 60; done
 }
 
-# Change AGNOS on a comma three with the update screen when one can come up, else without one (tici_agnos_flash):
-# - AGNOS 16 and up ship their own updater, built for the AGNOS it's on. From AGNOS 20 its display goes through the
-#   rotator, which fails on the comma three's kernel: tici_rotator.c does that part on the CPU (LD_PRELOAD)
-# - AGNOS 12.8 and 13.1 run weston, for the weston updater
-# The updater waits for Install to be tapped. If it quits, or nothing is flashing after 5 minutes (no picture, or
-# nobody there), tici_agnos_flash carries on without a screen
-function tici_agnos_update {
-  local updater="" preload="${LD_PRELOAD:-}" pid i
+# Change AGNOS with the update screen when one can come up, else without one (agnos_flash).
+# An updater only runs on the AGNOS it was built with: it brings no UI library of its own. This branch's dies on an AGNOS
+# with another one, either way across AGNOS 20 (raylib_nb): on a 3X/four coming back from a newer official release,
+# "module 'pyray' has no attribute 'GuiTextAlignment'" and the screen stays on the comma logo. So the updater is the
+# running AGNOS's own (/usr/comma/updater, AGNOS 16 and up, built for itself), on every device and either way:
+# - on a comma three from AGNOS 20 its display goes through the rotator, which fails on the comma three's kernel:
+#   tici_rotator.c does that part on the CPU (LD_PRELOAD)
+# - before AGNOS 16: on a comma three, the weston updater on AGNOS 12.8 and 13.1; on a 3X/four, this branch's
+# The updater waits for Install to be tapped. If it quits without flashing, agnos_flash carries on without a screen.
+# So it does on a comma three with nothing flashing after 5 minutes: its screen can stay black, or nobody's there.
+function agnos_update {
+  local updater="" preload="${LD_PRELOAD:-}" waited=0 pid
   local weston_updater="$DIR/openpilot/common/hardware/comma/updater_weston" rotator_src="$DIR/openpilot/common/hardware/comma/tici_rotator.c"
   if [ -x /usr/comma/updater ]; then
     updater=/usr/comma/updater
-    if [ "$(cut -d. -f1 /VERSION)" -ge 20 ] 2>/dev/null && [[ "$preload" != *tici_rotator* ]]; then
+    if [ -n "$TICI_HW" ] && [ "$(cut -d. -f1 /VERSION)" -ge 20 ] 2>/dev/null && [[ "$preload" != *tici_rotator* ]]; then
       local cc
       cc="$(command -v clang || command -v cc)"
       if [ -n "$cc" ] && [ -f "$rotator_src" ] && "$cc" -O2 -fPIC -shared -o /tmp/tici_rotator.so "$rotator_src" -ldl -lpthread; then
         preload="/tmp/tici_rotator.so${preload:+:$preload}"
       fi
     fi
-  elif systemctl is-active --quiet weston-ready && [ -x "$weston_updater" ]; then
-    updater="$weston_updater"
+  elif [ -n "$TICI_HW" ]; then
+    if systemctl is-active --quiet weston-ready && [ -x "$weston_updater" ]; then
+      updater="$weston_updater"
+    fi
+  else
+    updater="$DIR/openpilot/common/hardware/comma/updater"
   fi
   if [ -n "$updater" ]; then
     echo "AGNOS $AGNOS_VERSION over $(< /VERSION): $updater, waiting for Install on the screen"
     LD_PRELOAD="$preload" "$updater" "$AGNOS_PY" "$MANIFEST" &
     pid=$!
-    for i in $(seq 1 300); do
-      kill -0 "$pid" 2>/dev/null || break
+    while kill -0 "$pid" 2>/dev/null; do
       if pgrep -f -- "$AGNOS_PY --swap" > /dev/null; then
         # flashing on the screen: the updater reboots when it's done, or shows the failure with a reboot button
         wait "$pid"
         sleep 30
+        break
+      fi
+      if [ -n "$TICI_HW" ] && [ "$((++waited))" -ge 300 ]; then
         break
       fi
       sleep 1
@@ -61,7 +72,7 @@ function tici_agnos_update {
     pkill -f -- "$AGNOS_PY --swap"
     sleep 2
   fi
-  tici_agnos_flash
+  agnos_flash
 }
 
 function agnos_init {
@@ -84,13 +95,8 @@ function agnos_init {
     if "$AGNOS_PY" --verify "$MANIFEST"; then
       sudo reboot
     fi
-    # TOP: a comma three changes AGNOS with the updater it can show, or without a screen (tici_agnos_update)
-    if [ -n "$TICI_HW" ]; then
-      tici_agnos_update
-    fi
-    while true; do
-      "$DIR/openpilot/common/hardware/comma/updater" "$AGNOS_PY" "$MANIFEST"
-    done
+    # TOP: with the updater this AGNOS can show, or without a screen (agnos_update)
+    agnos_update
   fi
 }
 
