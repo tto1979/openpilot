@@ -2,10 +2,11 @@
 T.O.P settings panel (raylib port of TOP's Qt TimpilotPanel).
 """
 import threading
+import time
 
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, NOT_SELECTED, load_car_list, \
-  apply_toggle, lag_learning_locked, opview_description
+  apply_toggle, lag_learning_locked, opview_description, driving_model_options, driving_model_texts, pick_driving_model
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr
@@ -29,6 +30,14 @@ class TopLayout(Widget):
                                 lambda: tr("Force a car model instead of fingerprinting. Select [-Not selected-] to go back to automatic detection."),
                                 callback=self._open_car_dialog, enabled=lambda: not self._car_list_loading)
 
+    # TOP: driving model list (top/selfdrive/modeld), refreshed a few times a second in _update_state
+    self._model_dialog: MultiOptionDialog | None = None
+    self._model_texts = ("", "", "")
+    self._model_texts_t = 0.
+    self._model_btn = button_item(lambda: tr("Driving Model"), lambda: self._model_texts[1],
+                                  lambda: self._model_texts[2].replace("\n", "<br>"),
+                                  callback=self._open_model_dialog, enabled=lambda: not ui_state.engaged)
+
     self._toggles = {}
     for param, title, desc, icon in TOP_TOGGLES:
       enabled = (lambda: not ui_state.engaged) if param in DISENGAGED_ONLY else True
@@ -37,7 +46,7 @@ class TopLayout(Widget):
       self._toggles[param] = toggle_item(lambda t=title: tr(t), lambda f=desc_fn: f().replace("\n", "<br>"), self._params.get_bool(param),
                                          callback=lambda state, p=param: self._toggle_callback(p, state), icon=icon, enabled=enabled)
 
-    self._scroller = Scroller([self._car_btn, *self._toggles.values()], line_separator=True, spacing=0)
+    self._scroller = Scroller([self._car_btn, self._model_btn, *self._toggles.values()], line_separator=True, spacing=0)
 
   def show_event(self):
     self._scroller.show_event()
@@ -103,7 +112,30 @@ class TopLayout(Widget):
     self._car_dialog = MultiOptionDialog(tr("Select your car"), options, current if current in options else NOT_SELECTED, callback=on_close)
     gui_app.push_widget(self._car_dialog)
 
+  # *** driving model ***
+
+  def _open_model_dialog(self):
+    options = driving_model_options(self._params)
+    names = [name for _, name, _ in options]
+    picked_id = self._model_texts[0] or driving_model_texts(self._params)[0]
+    current = next((name for i, name, _ in options if i == picked_id), names[0])
+
+    def on_close(result: int):
+      if result == DialogResult.CONFIRM and self._model_dialog is not None:
+        entry = next((o for o in options if o[1] == self._model_dialog.selection), None)
+        if entry is not None:
+          pick_driving_model(self._params, entry[2])
+          self._model_texts_t = 0.
+      self._model_dialog = None
+
+    self._model_dialog = MultiOptionDialog(tr("Select a driving model"), names, current, callback=on_close)
+    gui_app.push_widget(self._model_dialog)
+
   def _update_state(self):
+    if time.monotonic() > self._model_texts_t:
+      self._model_texts_t = time.monotonic() + 0.5
+      self._model_texts = driving_model_texts(self._params)
+
     # open the dialog once the background car list load finishes
     if self._pending_open and not self._car_list_loading:
       self._pending_open = False

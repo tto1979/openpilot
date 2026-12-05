@@ -174,6 +174,8 @@ procs = [
   NativeProcess("fleetmanager", "openpilot/system/fleetmanager", ["./fleet_manager.py"], flask_ready_and_second_boot),
   NativeProcess("mapd", Paths.mapd_root(), ["bash", "-c", f"{MAPD_PATH} > /dev/null 2>&1"], mapd_ready),
   PythonProcess("mapd_manager", "openpilot.top.mapd.mapd_manager", always_run),
+  # downloads and compiles the driving model picked in settings (top/selfdrive/modeld)
+  PythonProcess("model_manager", "openpilot.top.selfdrive.modeld.model_manager", always_run),
   NativeProcess("locationd_llk", "top/selfdrive/locationd", ["./locationd"], only_onroad),
 
   # debug procs

@@ -1105,6 +1105,50 @@ msgstr "Asociază dispozitivul cu comma connect (connect.comma.ai) și revendic�
 msgid "Pairing code for settings and drives in the opview app: {}"
 msgstr ""
 
+#: openpilot/selfdrive/ui/layouts/settings/top.py
+msgid "Driving Model"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top.py
+msgid "Select a driving model"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Stock Model"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Pick the model openpilot drives with. Another model is downloaded over Wi-Fi and compiled on the device, which takes a few minutes and pauses while openpilot is engaged. openpilot then restarts to load it once the car is stopped and openpilot isn't engaged. If it doesn't load, openpilot keeps the stock model."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Waiting for Wi-Fi"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Downloading {}%"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Compiling"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Paused While Engaged"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Failed"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Driving with: {}"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Failed, trying again later: {}"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "Pay Attention"
 msgstr ""

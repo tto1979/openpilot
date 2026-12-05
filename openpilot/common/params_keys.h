@@ -160,6 +160,11 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"dp_dev_opview", {PERSISTENT, BOOL, "0"}},
     {"dp_atl", {PERSISTENT, BOOL}},
     {"DrivingPersonalitiesUIWheel", {PERSISTENT, BOOL, "1"}},
+    // driving model picked in settings (top/selfdrive/modeld)
+    {"DrivingModel", {PERSISTENT, JSON}},
+    {"DrivingModelActive", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, STRING}},
+    {"DrivingModelList", {PERSISTENT, JSON}},
+    {"DrivingModelStatus", {CLEAR_ON_MANAGER_START, JSON}},
     {"e2e_link", {PERSISTENT, BOOL, "1"}},
     {"FlaskInstallRequested", {PERSISTENT, BOOL}},
     {"LastGPSPositionLLK", {PERSISTENT, STRING}},

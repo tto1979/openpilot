@@ -5,6 +5,7 @@ import base64
 import ctypes
 import gc
 from functools import cached_property
+from pathlib import Path
 import os
 os.environ['GMMU'] = '0' # for chestnut fast loading, noop for qcom
 os.environ.setdefault('AM_POWER_LIMIT', '100')
@@ -45,6 +46,7 @@ from openpilot.selfdrive.modeld.fill_model_msg import fill_model_msg, fill_drivi
 from openpilot.selfdrive.modeld.constants import ModelConstants, Plan
 from openpilot.selfdrive.modeld.helpers import MODELS_DIR, chestnut_present, chestnut_compiled, modeld_pkl_path, load_oob, wait_for_chestnut
 from openpilot.top.selfdrive.controls.lib.road_edge_detector import RoadEdgeDetector
+from openpilot.top.selfdrive.modeld.driving_models import ACTIVE_PARAM, ACTIVE_STOCK, compiled_model
 
 SEND_RAW_PRED = os.getenv('SEND_RAW_PRED')
 
@@ -52,6 +54,8 @@ LAT_SMOOTH_SECONDS = 0.0
 LONG_SMOOTH_SECONDS = 0.3
 MIN_LAT_CONTROL_SPEED = 0.3
 BIG_MODEL_TIMEOUT = 60
+# TOP: the host inputs ModelState.run fills, any other input of a picked driving model would stay zero
+HOST_INPUTS = {'tfm', 'desire', 'traffic_convention', 'action_t'}
 
 
 def get_action_from_model(model_output: dict[str, np.ndarray], prev_action: log.ModelDataV2.Action,
@@ -152,8 +156,8 @@ def compile_copy(tensor: Tensor) -> Callable[[], Tensor]:
 class ModelState:
   prev_desire: np.ndarray  # for tracking the rising edge of the pulse
 
-  def __init__(self, cam_w: int, cam_h: int, chestnut: bool):
-    jits = load_oob(modeld_pkl_path(chestnut), chestnut)
+  def __init__(self, cam_w: int, cam_h: int, chestnut: bool, pkl_path: Path | None = None):
+    jits = load_oob(pkl_path or modeld_pkl_path(chestnut), chestnut)
     self.model_device = jits['input_specs']['new_img'][2]
     self.input_shapes = {name: (shape, np.dtype(dtype)) for name, (shape, dtype, _) in jits['input_specs'].items()}
     self.state_pairs = {name: f'next_{name}' for name in self.input_shapes if f'next_{name}' in jits['metadata']['output_shapes']}
@@ -243,6 +247,28 @@ class ModelState:
     self.prev_desire[:] = 0
 
 
+def load_small_model(cam_w: int, cam_h: int, params: Params) -> ModelState:
+  # TOP: the driving model picked in settings once model_manager has compiled it, else the stock one
+  if (picked := compiled_model(params)) is not None:
+    entry, pkl = picked
+    model: ModelState | None = None
+    try:
+      model = ModelState(cam_w, cam_h, False, pkl)
+      if unknown := set(model.npy) - HOST_INPUTS:
+        raise ValueError(f"inputs modeld doesn't fill: {sorted(unknown)}")
+      model.warmup()  # other inputs or outputs fail here, not while driving
+      params.put(ACTIVE_PARAM, entry.id)
+      cloudlog.warning(f"driving model {entry.id} loaded")
+      return model
+    except Exception:
+      cloudlog.exception(f"driving model {entry.id} failed to load, using the stock model")
+    # gc is disabled: free the failed model's buffers (the traceback held them until here) before loading the stock one
+    model = None
+    gc.collect()
+  params.put(ACTIVE_PARAM, ACTIVE_STOCK)
+  return ModelState(cam_w, cam_h, False)
+
+
 def main(demo=False):
   cloudlog.warning("modeld init")
 
@@ -308,7 +334,7 @@ def main(demo=False):
     else:
       params.put_bool("ChestnutActive", model is not None)
 
-  small_model = ModelState(cam_w, cam_h, False) if model is None or CHESTNUT else None
+  small_model = load_small_model(cam_w, cam_h, params) if model is None or CHESTNUT else None
   if model is None:
     model = small_model
   assert model is not None

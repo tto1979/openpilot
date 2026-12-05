@@ -1345,6 +1345,50 @@ msgstr "切換 連線/離線 模式"
 msgid "Pairing code for settings and drives in the opview app: {}"
 msgstr "opview App 設定與行程的配對碼：{}"
 
+#: openpilot/selfdrive/ui/layouts/settings/top.py
+msgid "Driving Model"
+msgstr "駕駛模型"
+
+#: openpilot/selfdrive/ui/layouts/settings/top.py
+msgid "Select a driving model"
+msgstr "選擇駕駛模型"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Stock Model"
+msgstr "原廠模型"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Pick the model openpilot drives with. Another model is downloaded over Wi-Fi and compiled on the device, which takes a few minutes and pauses while openpilot is engaged. openpilot then restarts to load it once the car is stopped and openpilot isn't engaged. If it doesn't load, openpilot keeps the stock model."
+msgstr "選擇 openpilot 駕駛用的模型。其他模型會透過 Wi-Fi 下載並在裝置上編譯，約需幾分鐘，openpilot 啟用時會暫停。完成後，等車輛停止且 openpilot 未啟用時會重新啟動以載入新模型。如果無法載入，會繼續使用原廠模型。"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Waiting for Wi-Fi"
+msgstr "等待 Wi-Fi"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Downloading {}%"
+msgstr "下載中 {}%"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Compiling"
+msgstr "編譯中"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Paused While Engaged"
+msgstr "啟用中暫停"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Failed"
+msgstr "失敗"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Driving with: {}"
+msgstr "目前使用：{}"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Failed, trying again later: {}"
+msgstr "失敗，稍後重試：{}"
+
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
 msgid "Percent"

@@ -3,10 +3,11 @@ TOP settings for the comma four (mici) UI. Same params and side effects as the c
 (selfdrive/ui/layouts/settings/top.py), laid out as mici cards.
 """
 import threading
+import time
 
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, load_car_list, apply_toggle, \
-  lag_learning_locked
+  lag_learning_locked, driving_model_options, driving_model_texts, pick_driving_model
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigParamControl
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog
 from openpilot.selfdrive.ui.mici.widgets.top_dialogs import CompactOptionDialog, elide_value
@@ -68,6 +69,13 @@ class TopLayoutMici(NavScroller):
     self._car_btn.set_click_callback(self._open_car_dialog)
     self._car_btn.set_enabled(lambda: not self._car_list_loading)
 
+    # TOP: driving model list (top/selfdrive/modeld), refreshed a few times a second in _update_state
+    self._model_texts = ("", "", "")
+    self._model_texts_t = 0.
+    self._model_btn = BigButton("driving model", "", gui_app.texture("icons/road.png", 64, 64))
+    self._model_btn.set_click_callback(self._open_model_dialog)
+    self._model_btn.set_enabled(lambda: not ui_state.engaged)
+
     self._toggles: dict[str, BigParamControl] = {}
     for param, title, _desc, _icon in TOP_TOGGLES:
       toggle = BigParamControl(MICI_TITLES.get(param, title.lower()), param,
@@ -85,7 +93,7 @@ class TopLayoutMici(NavScroller):
       widgets.append(toggle)
       if param == "dp_dev_opview":
         widgets.append(self._opview_code_btn)
-    self._scroller.add_widgets([self._car_btn, *widgets])
+    self._scroller.add_widgets([self._car_btn, self._model_btn, *widgets])
 
   def show_event(self):
     super().show_event()
@@ -167,8 +175,30 @@ class TopLayoutMici(NavScroller):
                               display={c: car_model_name(c) for c in cars})
     gui_app.push_widget(dlg)
 
+  # *** driving model ***
+
+  def _open_model_dialog(self):
+    options = driving_model_options(self._params)
+    ids = [i for i, _, _ in options]
+    picked_id = self._model_texts[0] or driving_model_texts(self._params)[0]
+    dlg: CompactOptionDialog
+
+    def on_confirm():
+      entry = next((o for o in options if o[0] == dlg.get_selected_option()), None)
+      if entry is not None:
+        pick_driving_model(self._params, entry[2])
+        self._model_texts_t = 0.
+
+    dlg = CompactOptionDialog(ids, picked_id if picked_id in ids else ids[0], right_btn_callback=on_confirm,
+                              display={i: name for i, name, _ in options})
+    gui_app.push_widget(dlg)
+
   def _update_state(self):
     super()._update_state()
+    if time.monotonic() > self._model_texts_t:
+      self._model_texts_t = time.monotonic() + 0.5
+      self._model_texts = driving_model_texts(self._params)
+      self._model_btn.set_value(elide_value(self._model_texts[1]))
     # open the picker once the background car list load finishes
     if self._pending_open and not self._car_list_loading:
       self._pending_open = False

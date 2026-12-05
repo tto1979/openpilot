@@ -12,6 +12,8 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.top.system.opview_api.pairing import pairing_code
+from openpilot.top.selfdrive.modeld.driving_models import ACTIVE_PARAM, ACTIVE_STOCK, SELECTED_PARAM, STATUS_PARAM, DrivingModel, \
+  load_manifest, selected_model
 
 CARS_DIR = os.path.join(BASEDIR, "openpilot", "selfdrive", "car", "top_tmp")
 ALL_CARS_FILE = os.path.join(CARS_DIR, "AllCars")
@@ -163,6 +165,62 @@ def opview_description(params: Params, desc: str) -> Callable[[], str]:
 def lag_learning_locked(params: Params) -> bool:
   """NNFF always runs on a fixed steering delay, so delay learning is forced off while NNFF is on."""
   return bool(params.get_bool("NNFF"))
+
+
+# *** driving model (top/selfdrive/modeld) ***
+
+STOCK_MODEL = tr_noop("Stock Model")
+DRIVING_MODEL_DESC = tr_noop("Pick the model openpilot drives with. Another model is downloaded over Wi-Fi and compiled on the device, " +
+                             "which takes a few minutes and pauses while openpilot is engaged. " +
+                             "openpilot then restarts to load it once the car is stopped and openpilot isn't engaged. " +
+                             "If it doesn't load, openpilot keeps the stock model.")
+
+
+def driving_model_options(params: Params) -> list[tuple[str, str, DrivingModel | None]]:
+  """(id, name, list entry) to pick from: the stock model, the list, and the current pick if it left the list."""
+  models = load_manifest(params)
+  picked = selected_model(params)
+  if picked is not None and all(m.id != picked.id for m in models):
+    models.append(picked)
+  return [(ACTIVE_STOCK, tr(STOCK_MODEL), None)] + [(m.id, m.name, m) for m in models]
+
+
+def pick_driving_model(params: Params, model: DrivingModel | None) -> None:
+  if model is None:
+    params.remove(SELECTED_PARAM)
+  else:
+    params.put(SELECTED_PARAM, model.to_dict())
+
+
+def driving_model_texts(params: Params) -> tuple[str, str, str]:
+  """(picked id, short status for the button, description). Reads params: call it a few times a second, not every frame."""
+  picked = selected_model(params)
+  picked_id, name = (picked.id, picked.name) if picked is not None else (ACTIVE_STOCK, tr(STOCK_MODEL))
+  try:
+    status = params.get(STATUS_PARAM) or {}
+  except Exception:
+    status = {}
+  if status.get("id") != picked_id:
+    status = {}
+  state = str(status.get("state", ""))
+  short = {
+    "waiting_network": tr("Waiting for Wi-Fi"),
+    "downloading": tr("Downloading {}%").format(status.get("progress", 0)),
+    "compiling": tr("Compiling"),
+    "paused": tr("Paused While Engaged"),
+    "failed": tr("Failed"),
+  }.get(state, name)
+
+  lines = [tr(DRIVING_MODEL_DESC)]
+  active = params.get(ACTIVE_PARAM)
+  if active:
+    active_name = tr(STOCK_MODEL) if active == ACTIVE_STOCK else next((n for i, n, _ in driving_model_options(params) if i == active), active)
+    lines.append(tr("Driving with: {}").format(active_name))
+  if state == "failed":
+    lines.append(tr("Failed, trying again later: {}").format(status.get("error", "")))
+  if picked is not None and picked.description:
+    lines.append(picked.description)
+  return picked_id, short, "\n\n".join(lines)
 
 
 # *** device / software actions ***

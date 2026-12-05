@@ -28,3 +28,9 @@ AGNOS 20 的 modem 服務（`/usr/comma/modem.py`）是為 3X/four 寫的，在 
 AGNOS 20 的 `boot.sh` 只替 3X/four 設定 GPIO：C3 的內建 panda 和數據機接在一顆 USB hub 後面，AGNOS 12.x 開機時會把 hub 的 reset（GPIO 30）拉高，20 沒做，所以 panda 進不了 DFU、數據機沒有 IMEI 而無法註冊。`launch_chffrplus.sh` 的 `set_tici_gpios` 補上 GPIO 30，並 export pigeond 要用的 u-blox 腳位（32、33）。註冊改等數據機的 IMEI（`top/system/hardware/tici_modem.py`），沒插 SIM 時直接問數據機；沒註冊成功的 C3 每次啟動都會再試。
 
 官方 UI 改用 CPU 繪圖後（raylib `399a3d3`，openpilot `ed7db706d`），畫面交給顯示旋轉器（sde_rotator）轉成直向；C3 的舊 tici 核心上旋轉器每格都回 EIO，螢幕出不來（AGNOS 20.4 起的 updater 畫面也一樣）。`launch_chffrplus.sh` 在 C3 上編譯 `top/system/hardware/tici_rotator.c` 並 `LD_PRELOAD`，改由 CPU 做同樣的旋轉；已在 C3 上確認 updater 畫面能顯示。之後官方再改 raylib 的 COMMA 顯示路徑時要一起檢查。
+
+## 駕駛模型清單
+
+設定 → TOP 的「駕駛模型」從清單選模型：原廠模型一定在第一個，其他的來自 `models` 分支的 `driving_models.json`（`MANIFEST_URL`；裝置還沒抓到時用 `top/selfdrive/modeld/driving_models.json`）。每一項是一個 ONNX 的下載位址、sha256 和大小；`model_manager` 透過非計量網路下載、用這個分支的 tinygrad 編譯（啟用中暫停），好了以後在車停著且未啟用時重啟 onroad 讓 modeld 載入，載入失敗就用原廠模型。新增模型只要改清單。
+
+合併官方時，如果 modeld 的輸入輸出變了（`parse_model_outputs.py`、`ModelState.run` 填的輸入、warp 尺寸），把 `driving_models.py` 的 `GENERATION` 加一，清單裡只把適用新 modeld 的項目改成新的 generation；舊 generation 的項目在新分支上不會出現，已選的會退回原廠模型。改了 SConscript 的編譯旗標要一起改 `QCOM_COMPILE_FLAGS`（有測試檢查）。
