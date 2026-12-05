@@ -31,6 +31,7 @@ class TestStreamSession(OpenpilotTestCase):
 
     channel = mocker.Mock()
     channel.is_open.return_value = True
+    channel.buffered_amount.return_value = 0
     proxy = CerealOutgoingMessageProxy(["customReservedRawData0"])
     def mocked_update(t):
       proxy.sm.update_msgs(0, [test_msg])
@@ -49,6 +50,7 @@ class TestStreamSession(OpenpilotTestCase):
 
     channel = mocker.Mock()
     channel.is_open.return_value = True
+    channel.buffered_amount.return_value = 0
     proxy = CerealOutgoingMessageProxy(["liveCalibration", "notAService"])
     mocker.patch.object(messaging.SubMaster, "update", side_effect=lambda t: proxy.sm.update_msgs(0, [test_msg.as_reader()]))
     proxy.add_channel(channel)
@@ -58,6 +60,60 @@ class TestStreamSession(OpenpilotTestCase):
     sent = json.loads(channel.send.call_args.args[0])
     assert sent["type"] == "liveCalibration"
     assert sent["data"]["calStatus"] == "calibrated"
+
+  def _proxy(self, mocker, services, msgs):
+    channel = mocker.Mock()
+    channel.is_open.return_value = True
+    channel.buffered_amount.return_value = 0
+    proxy = CerealOutgoingMessageProxy(services)
+    queue = list(msgs)
+    mocker.patch.object(messaging.SubMaster, "update", side_effect=lambda t: proxy.sm.update_msgs(0, [queue.pop(0).as_reader()] if queue else []))
+    proxy.add_channel(channel)
+    return proxy, channel
+
+  def test_outgoing_proxy_rate_limit(self, mocker):
+    # TOP: carState is 100 Hz, sent at most MAX_RATE_HZ; slower services every time
+    msgs = [messaging.new_message("carState") for _ in range(3)] + [messaging.new_message("radarState") for _ in range(2)]
+    proxy, channel = self._proxy(mocker, ["carState", "radarState"], msgs)
+    t = mocker.patch("openpilot.system.webrtc.device.messaging.time.monotonic", return_value=100.0)
+    proxy.update()  # carState
+    t.return_value = 100.01
+    proxy.update()  # carState again 10 ms later: dropped
+    t.return_value = 100.05
+    proxy.update()  # carState after 1 / MAX_RATE_HZ
+    proxy.update()  # radarState (20 Hz)
+    proxy.update()  # radarState right away
+    sent = [json.loads(c.args[0])["type"] for c in channel.send.call_args_list]
+    assert sent == ["carState", "carState", "radarState", "radarState"]
+
+  def test_outgoing_proxy_backed_up_channel(self, mocker):
+    # TOP: a channel that can't keep up gets nothing new, instead of queueing up lag that holds up the video too
+    proxy, channel = self._proxy(mocker, ["radarState"], [messaging.new_message("radarState") for _ in range(2)])
+    channel.buffered_amount.return_value = 1024 * 1024
+    proxy.update()
+    channel.send.assert_not_called()
+    channel.buffered_amount.return_value = 0
+    proxy.update()
+    channel.send.assert_called_once()
+
+  def test_outgoing_proxy_model_for_display(self, mocker):
+    # TOP: modelV2 with only what the app draws, in cm
+    msg = messaging.new_message("modelV2")
+    msg.modelV2.position.x = [1.23456, 2.0]
+    msg.modelV2.position.xStd = [0.5, 0.5]
+    msg.modelV2.init("laneLines", 4)
+    msg.modelV2.init("leadsV3", 1)
+    msg.modelV2.leadsV3[0].prob = 0.9
+    msg.modelV2.leadsV3[0].x = [30.0]
+    msg.modelV2.meta.engagedProb = 0.5
+    proxy, channel = self._proxy(mocker, ["modelV2"], [msg])
+    proxy.update()
+    data = json.loads(channel.send.call_args.args[0])["data"]
+    assert set(data) == {"position", "acceleration", "laneLines", "laneLineProbs", "roadEdges", "roadEdgeStds", "leadsV3"}
+    assert data["position"]["x"] == [1.235, 2.0]
+    assert "xStd" not in data["position"]
+    assert len(data["laneLines"]) == 4 and set(data["laneLines"][0]) == {"x", "y", "z"}
+    assert data["leadsV3"][0]["prob"] == 0.9 and data["leadsV3"][0]["x"] == [30.0]
 
   def test_resolve_services(self):
     assert resolve_services(["carState", "roadCameraState", "liveCalibration", "notAService"]) == {

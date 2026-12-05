@@ -119,3 +119,41 @@ def shared_submaster(services: list[str]) -> tuple[dict[str, list[str]], messagi
       del names[s]
     _shared_submasters[key] = (names, messaging.SubMaster(list(names)))
   return _shared_submasters[key]
+
+
+# The live view's data channel (webrtcd's CerealOutgoingMessageProxy). 0.11.2 sent every message in full: ~20 Mbit/s
+# of JSON next to ~2 Mbit/s of video on the same connection, serialized on the event loop that also sends the video,
+# and parsed by the app: lag and dropped frames. 0.11.1 limited it, the 0.11.2 merge lost that.
+MAX_RATE_HZ = 25.  # per service: carState and friends are 100 Hz, the app draws at 20 Hz
+MAX_BUFFERED_BYTES = 128 * 1024  # a channel with more queued gets nothing new until it drains
+
+
+def rate_limited(service: str) -> bool:
+  return SERVICE_LIST[service].frequency > MAX_RATE_HZ
+
+
+def round_floats(obj, ndigits: int):
+  if isinstance(obj, float):
+    return round(obj, ndigits)
+  if isinstance(obj, list):
+    return [round_floats(v, ndigits) for v in obj]
+  if isinstance(obj, dict):
+    return {k: round_floats(v, ndigits) for k, v in obj.items()}
+  return obj
+
+
+def model_for_display(model) -> dict:
+  """modelV2 with only what the opview app draws, in cm: the rest (meta, orientation, velocity, stds, ...) is most of
+  the message, and modelV2 was most of the data channel."""
+  def xyz(d, keys=("x", "y", "z")):
+    return {k: list(getattr(d, k)) for k in keys}
+
+  return round_floats({
+    "position": xyz(model.position),
+    "acceleration": xyz(model.acceleration, ("x",)),
+    "laneLines": [xyz(line) for line in model.laneLines],
+    "laneLineProbs": list(model.laneLineProbs),
+    "roadEdges": [xyz(edge) for edge in model.roadEdges],
+    "roadEdgeStds": list(model.roadEdgeStds),
+    "leadsV3": [{"prob": lead.prob, "x": list(lead.x), "y": list(lead.y), "a": list(lead.a)} for lead in model.leadsV3],
+  }, 3)

@@ -1,12 +1,13 @@
 import asyncio
 import json
 import logging
+import time
 from typing import Any
 
 import capnp
 
 from openpilot.cereal import messaging
-from openpilot.top.system.opview_api.stream import shared_submaster
+from openpilot.top.system.opview_api.stream import MAX_BUFFERED_BYTES, MAX_RATE_HZ, model_for_display, rate_limited, shared_submaster
 
 
 class CerealOutgoingMessageProxy:
@@ -23,6 +24,7 @@ class CerealOutgoingMessageProxy:
       self.services = list(self.names)
     self.channels = []
     self._enabled = enabled
+    self.next_send: dict[str, float] = {}
 
   def add_channel(self, channel):
     self.channels.append(channel)
@@ -56,18 +58,25 @@ class CerealOutgoingMessageProxy:
 
     # this is blocking in async context...
     self.sm.update(0)
+    # TOP (opview_api/stream.py): each service at most MAX_RATE_HZ, nothing new for a channel that is backed up,
+    # modelV2 only with what the app draws
+    now = time.monotonic()
+    channels = [c for c in self.channels if c.is_open() and c.buffered_amount() <= MAX_BUFFERED_BYTES]
     for service, updated in self.sm.updated.items():
-      if not updated:
+      if not updated or now < self.next_send.get(service, 0.):
+        continue  # the SubMaster is conflated: the next one sent is the newest
+      if rate_limited(service):
+        self.next_send[service] = now + 1. / MAX_RATE_HZ
+      if not channels:
         continue
-      msg_dict = self.to_json(self.sm[service])
+      msg = self.sm[service]
+      msg_dict = model_for_display(msg) if service == "modelV2" else self.to_json(msg)
       mono_time, valid = self.sm.logMonoTime[service], self.sm.valid[service]
       # TOP: as the name the client asked for (the opview app uses pre-0.11.2 names, see RENAMED_SERVICES)
       for name in self.names.get(service, [service]):
         outgoing_msg = {"type": name, "logMonoTime": mono_time, "valid": valid, "data": msg_dict}
         encoded_msg = json.dumps(outgoing_msg).encode()
-        for channel in self.channels:
-          if not channel.is_open():
-            continue
+        for channel in channels:
           channel.send(encoded_msg)
 
   async def run(self):
