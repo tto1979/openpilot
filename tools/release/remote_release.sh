@@ -2,12 +2,14 @@
 # Run from WSL: the comma device compiles the prebuilt release, WSL pushes it to GitHub.
 #
 #   DEVICE=comma@192.168.1.50 ./tools/release/remote_release.sh build
-#     Clones/updates SRC_BRANCH (default: main-x.xx.x from openpilot/common/version.h, e.g. main-0.11.0)
-#     on the device into /data/openpilot_source and builds the
+#     Clones/updates SRC_BRANCH on the device into /data/openpilot_source and builds the
 #     prebuilt into /data/openpilot (replaces what the device currently runs), then
 #     restarts openpilot so you can test the exact build before publishing.
 #     The prebuilt runs on comma 3 / 3X / four whichever of them builds it. Its branch is named
 #     after openpilot/common/version.h: TOP01100 for "0.11.0.0 DEV. - ..." (set RELEASE_BRANCH to override).
+#     SRC_BRANCH defaults to this checkout's branch if SRC_REPO has it (main-0.11.3-dev), else the one named
+#     after openpilot/common/version.h (main-0.11.0 for "0.11.0.0 DEV. - ...").
+#     The device has to be on the AGNOS the branch runs on: install the branch on it first.
 #
 #   DEVICE=comma@192.168.1.50 ./tools/release/remote_release.sh push
 #     Fetches the built commit from the device and force-pushes it to the same branch
@@ -21,9 +23,14 @@ PUSH_REMOTE="${PUSH_REMOTE:-git@github.com:tto1979/openpilot.git}"
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
-# source branch from this checkout's version: "0.11.0.0 DEV. - ..." -> main-0.11.0
+# source branch: this checkout's, if SRC_REPO has it, else from its version: "0.11.0.0 DEV. - ..." -> main-0.11.0
 VERSION_BRANCH=$(awk -F'"' '/COMMA_VERSION/{split($2,a," "); split(a[1],v,"."); print "main-" v[1] "." v[2] "." v[3]}' openpilot/common/version.h)
-SRC_BRANCH="${SRC_BRANCH:-$VERSION_BRANCH}"
+if [ -z "${SRC_BRANCH:-}" ]; then
+  SRC_BRANCH=$(git symbolic-ref --short -q HEAD || true)
+  if [ -z "$SRC_BRANCH" ] || ! git ls-remote --exit-code --heads "$SRC_REPO" "$SRC_BRANCH" > /dev/null; then
+    SRC_BRANCH=$VERSION_BRANCH
+  fi
+fi
 echo "source branch: $SRC_BRANCH"
 
 case "${1:-}" in
@@ -31,20 +38,27 @@ case "${1:-}" in
     if ! ssh "$DEVICE" "SRC_BRANCH='$SRC_BRANCH' RELEASE_BRANCH='$RELEASE_BRANCH' SRC_REPO='$SRC_REPO' bash -s" <<'EOF'
 source /etc/profile
 set -ex
-git lfs version > /dev/null || { echo "git-lfs not found on device"; exit 1; }
 
+# AGNOS 20 has no git-lfs, though its ~/.gitconfig still names it for the LFS filter. Check out with that filter
+# off (as updated.py does), then fill in the LFS files with the branch's own client, lfs.py, or with git-lfs
+NOLFS=(-c filter.lfs.process= -c filter.lfs.required=false)
 SRC=/data/openpilot_source
 if [ ! -d "$SRC/.git" ]; then
-  git clone -b "$SRC_BRANCH" "$SRC_REPO" "$SRC"
+  git "${NOLFS[@]}" clone -b "$SRC_BRANCH" "$SRC_REPO" "$SRC"
 fi
 cd "$SRC"
 git fetch origin "$SRC_BRANCH"
-git checkout -f -B "$SRC_BRANCH" "origin/$SRC_BRANCH"
+git "${NOLFS[@]}" checkout -f -B "$SRC_BRANCH" "origin/$SRC_BRANCH"
 git clean -xdff
 git submodule sync --recursive
-git submodule update --init --recursive --force
-git submodule foreach --recursive "git reset --hard && git clean -xdff"
-git lfs pull
+git "${NOLFS[@]}" submodule update --init --recursive --force
+git "${NOLFS[@]}" submodule foreach --recursive "git reset --hard && git clean -xdff"
+if [ -f lfs.py ]; then
+  ./lfs.py pull
+else
+  git lfs version > /dev/null || { echo "git-lfs not found on device"; exit 1; }
+  git lfs pull
+fi
 
 sudo systemctl stop comma
 RELEASE_BRANCH="$RELEASE_BRANCH" PANDA_DEBUG_BUILD=1 ./tools/release/build_release.sh
