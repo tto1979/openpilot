@@ -14,6 +14,8 @@
 
 作法：比照 StarPilot，保留 chill 為預設、實驗模式為開關；官方的 Autospeed（CurveSpeed、AccelBoost）只在實驗模式作用。
 
+例外：巡航加速的速度誤差，chill 也照官方 #39589 用規劃器的預測車速（`v_desired_filter.x`），轉彎、滑行和加速表的限制仍用實際車速。0.11.2 的巡航算法直接用實際車速，車速的起伏會原樣回到加速命令；Prius v 在 chill、前方沒車、93 km/h 定速時因此以約 1.3 Hz 前後晃（騎馬感）。main-0.11.2 也做了同樣的修正。
+
 ## comma three（C3）
 
 **C3 用安裝畫面裝本 fork 的任何 main 分支都要能開機。** C3 的開機鏈跟 main-0.11.2 一樣，寫在 `agnos_tici.json`：xbl、xbl_config、aop、devcfg 用 AGNOS 19.9 的，abl、boot 用 12.8 的（新版 abl 在 C3 上會停在 logo，`INCOMPATIBLE_TICI_ABL` 和 3X/four 原廠的 abl 一律拒刷），只有 system 跟這個分支的 AGNOS（20.8）。兩個分支之間切換只換 system；`agnos.py` 套用 `agnos_tici.json` 裡的每個分區，所以從舊分支用設定切換過來也一樣。本身就帶 12.8 abl 的 AGNOS（release-tici、-c3 分支）照原樣刷。AGNOS 20 以新核心為前提重寫（拿掉 udev、改用 boot.sh）；第一次在 C3 上刷 20.7 時曾不斷重啟，當時用的是 20.7 新的 xbl（f289f018c2fd）配 12.8 的 abl，這個組合現在不會再刷上去（再發生的話，連點逗號清空後先用 SSH 看 `/sys/fs/pstore` 裡有沒有上一次的核心記錄）。
