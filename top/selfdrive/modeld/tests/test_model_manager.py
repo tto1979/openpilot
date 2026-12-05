@@ -8,7 +8,7 @@ from pathlib import Path
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.top.selfdrive.modeld import driving_models as dm
 from openpilot.top.selfdrive.modeld import model_manager as mm
-from openpilot.top.selfdrive.modeld.tests.test_driving_models import FakeParams, entry, make_model
+from openpilot.top.selfdrive.modeld.tests.test_driving_models import FakeParams, entry, make_model, use_models_dir
 
 DATA = b"onnx" * 1000
 SHA = hashlib.sha256(DATA).hexdigest()
@@ -88,7 +88,7 @@ class TestModelManager(OpenpilotTestCase):
     FakePreparer.started = []
 
   def _manager(self, monkeypatch, models_dir, **params):
-    monkeypatch.setenv("DRIVING_MODELS_ROOT", str(models_dir))
+    use_models_dir(self, models_dir)
     monkeypatch.setattr(mm, "Preparer", FakePreparer)
     self.params = FakeParams(**params)
     return mm.ModelManager(self.params, fetch=lambda: {"models": []})
@@ -171,14 +171,14 @@ class TestModelManager(OpenpilotTestCase):
 
   def test_no_restart_after_failed_load(self, monkeypatch, models_dir):
     # modeld started with the pick already compiled and runs stock: it failed to load it (like after a reboot)
-    monkeypatch.setenv("DRIVING_MODELS_ROOT", str(models_dir))
+    use_models_dir(self, models_dir)
     dm.pkl_path(make()).write_bytes(b"pkl")
     manager = self._manager(monkeypatch, models_dir, DrivingModel=model_entry(), DrivingModelActive="stock")
     self._update(manager, times=3)
     assert FakePreparer.started == [] and "OnroadCycleRequested" not in self.params.values
 
   def test_back_to_stock_restarts(self, monkeypatch, models_dir):
-    monkeypatch.setenv("DRIVING_MODELS_ROOT", str(models_dir))
+    use_models_dir(self, models_dir)
     dm.pkl_path(make()).write_bytes(b"pkl")
     manager = self._manager(monkeypatch, models_dir, DrivingModel=model_entry(), DrivingModelActive="m1")
     self._update(manager)
@@ -222,7 +222,7 @@ class TestModelManager(OpenpilotTestCase):
       assert (self.params.values.get("DrivingModelList") == data) == stored
 
   def test_prune(self, monkeypatch, models_dir):
-    monkeypatch.setenv("DRIVING_MODELS_ROOT", str(models_dir))
+    use_models_dir(self, models_dir)
     picked = make()
     listed = make_model(id="m2", name="Model 2", sha256="cd" * 32)
     keep = [dm.onnx_path(picked), dm.pkl_path(picked), dm.onnx_path(listed), models_dir / mm.COMPILE_LOG]
@@ -235,7 +235,7 @@ class TestModelManager(OpenpilotTestCase):
   # *** compile ***
 
   def _compile(self, monkeypatch, models_dir, script: str, engaged_for: float = 0.) -> mm.Preparer:
-    monkeypatch.setenv("DRIVING_MODELS_ROOT", str(models_dir))
+    use_models_dir(self, models_dir)
     fake = models_dir / "fake_compile.py"
     fake.write_text(script)
     monkeypatch.setattr(mm, "COMPILE_SCRIPT", fake)
@@ -270,7 +270,7 @@ class TestModelManager(OpenpilotTestCase):
     assert self._compile(monkeypatch, models_dir, script).ok
 
   def test_compile_stops_while_engaged(self, monkeypatch, models_dir):
-    monkeypatch.setenv("DRIVING_MODELS_ROOT", str(models_dir))
+    use_models_dir(self, models_dir)
     fake = models_dir / "fake_compile.py"
     fake.write_text("import sys, time; time.sleep(1.5); open(sys.argv[2], 'wb').write(b'pkl')\n")
     monkeypatch.setattr(mm, "COMPILE_SCRIPT", fake)
@@ -290,7 +290,7 @@ class TestModelManager(OpenpilotTestCase):
     assert preparer.ok
 
   def test_download_waits_for_wifi(self, monkeypatch, models_dir):
-    monkeypatch.setenv("DRIVING_MODELS_ROOT", str(models_dir))
+    use_models_dir(self, models_dir)
     fake = models_dir / "fake_compile.py"
     fake.write_text("import sys; open(sys.argv[2], 'wb').write(b'pkl')\n")
     monkeypatch.setattr(mm, "COMPILE_SCRIPT", fake)

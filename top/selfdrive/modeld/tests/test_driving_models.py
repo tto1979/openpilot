@@ -1,6 +1,8 @@
 import json
+import os
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.test import OpenpilotTestCase
@@ -42,6 +44,13 @@ def models_dir():
     yield Path(d)
 
 
+def use_models_dir(test, path: Path) -> None:
+  """Models in path for this test (openpilot's monkeypatch fixture has no setenv)."""
+  patcher = mock.patch.dict(os.environ, {"DRIVING_MODELS_ROOT": str(path)})
+  patcher.start()
+  test.addCleanup(patcher.stop)
+
+
 class TestDrivingModels(OpenpilotTestCase):
   """TOP: the driving model list picked from in settings (top/selfdrive/modeld)"""
 
@@ -81,8 +90,8 @@ class TestDrivingModels(OpenpilotTestCase):
     # a pick made for another modeld (before an update) falls back to the stock model
     assert dm.selected_model(FakeParams(DrivingModel=entry(generation=dm.GENERATION + 1))) is None
 
-  def test_compiled_model(self, monkeypatch, models_dir):
-    monkeypatch.setenv("DRIVING_MODELS_ROOT", str(models_dir))
+  def test_compiled_model(self, models_dir):
+    use_models_dir(self, models_dir)
     params = FakeParams(DrivingModel=entry())
     assert dm.compiled_model(params) is None
     model = make_model()
