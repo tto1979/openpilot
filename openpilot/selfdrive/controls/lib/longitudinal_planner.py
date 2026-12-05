@@ -13,7 +13,7 @@ from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
 from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc, LongitudinalPlanSource
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import T_IDXS as T_IDXS_MPC
-from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan, should_stop, smooth_value
+from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan, should_stop
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.params import Params
@@ -56,8 +56,9 @@ def get_coast_accel(pitch):
   return np.sin(pitch) * -5.65 - 0.3  # fitted from data using xx/projects/allow_throttle/compute_coast_accel.py
 
 # TOP: as StarPilot does, chill (no Experimental mode) keeps the pre-Autospeed cruise law below, with its turn and
-# throttle limits; in Experimental mode the cruise target is smoothed over 1 s like upstream (#39266).
-# Both take upstream's jerk floor from the last output (#39127), so lowering the set speed brakes without a delay.
+# throttle limits; in Experimental mode the caller passes the predicted speed as v_ego, like upstream (#39589, which
+# replaced the 1 s smoothing of #39266). Both take upstream's jerk floor from the last output (#39127), so lowering
+# the set speed brakes without a delay.
 def get_cruise_accel(e2e, v_cruise, v_ego, a_cruise_prev, angle_steers, CP, dt, accel_coast, allow_throttle,
                      max_accel_cruise=None, min_accel_cruise=A_CRUISE_MIN, a_target_prev=None):
   # TOP: max_accel_cruise (Toyota table / accel personality) and min_accel_cruise (accel personality) override the stock limits
@@ -73,8 +74,7 @@ def get_cruise_accel(e2e, v_cruise, v_ego, a_cruise_prev, angle_steers, CP, dt, 
       coast_limit = np.interp(v_ego, [MIN_ALLOW_THROTTLE_SPEED, MIN_ALLOW_THROTTLE_SPEED*2], [max_accel, clipped_accel_coast])
       max_accel = min(max_accel, coast_limit)
 
-  speed_error = smooth_value(v_cruise - v_ego, a_cruise_prev, tau=1.0, dt=dt) if e2e else v_cruise - v_ego
-  target_accel = np.clip(speed_error, min_accel_cruise, max_accel)
+  target_accel = np.clip(v_cruise - v_ego, min_accel_cruise, max_accel)
   j_cruise = np.interp(v_ego, A_CRUISE_MAX_BP, J_CRUISE_VALS)
   decel_start = a_cruise_prev if a_target_prev is None else min(a_cruise_prev, a_target_prev)
   target_accel = float(np.clip(target_accel, decel_start - j_cruise * dt, a_cruise_prev + j_cruise * dt))
@@ -383,7 +383,9 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
     if sm['controlsState'].forceDecel:
       # upstream (#39574): an unresponsive driver (soft disable) keeps full braking, past any of the limits above
       min_accel_cruise = min(min_accel_cruise, a_cruise_min)
-    self.a_cruise = get_cruise_accel(experimental_mode, v_cruise, v_ego,
+    # upstream (#39589): Autospeed's cruise accel follows the predicted speed; chill keeps v_ego
+    v_cruise_ref = self.v_desired_filter.x if experimental_mode else v_ego
+    self.a_cruise = get_cruise_accel(experimental_mode, v_cruise, v_cruise_ref,
                                      self.a_cruise, steer_angle_without_offset, self.CP, self.dt,
                                      accel_coast, self.allow_throttle, max_accel_cruise, min_accel_cruise,
                                      a_target_prev=prev_output_a_target)
