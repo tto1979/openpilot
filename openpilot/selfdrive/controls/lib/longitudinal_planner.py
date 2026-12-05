@@ -32,6 +32,7 @@ A_TOP_TARGET_MIN = -1.2
 A_CRUISE_MAX_VALS_TOYOTA =   [2.0, 1.9, 1.7, 1.42, .95, .83, .61, .54, .45, .38, .15]
 # CRUISE_MAX_BP in kmh =     [0.,  3,   10,  20,    30,  40,  53,  72,  90,  107, 150]
 A_CRUISE_MAX_BP_TOYOTA =     [0.,  1,   3.,  6.,    8.,  11., 16., 20., 25., 30., 55.]
+A_FORCE_DECEL_MIN = -1.2  # unresponsive driver, soft disable
 CONTROL_N_T_IDX = ModelConstants.T_IDXS[:CONTROL_N]
 ALLOW_THROTTLE_THRESHOLD = 0.4
 MIN_ALLOW_THROTTLE_SPEED = 2.5
@@ -287,8 +288,10 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
     experimental_mode = sm['selfdriveState'].experimentalMode
     v_cruise_kph = min(sm['carState'].vCruise, V_CRUISE_MAX)
     v_cruise = v_cruise_kph * CV.KPH_TO_MS
+    a_cruise_min = A_CRUISE_MIN
     if sm['controlsState'].forceDecel:
       v_cruise = 0.0
+      a_cruise_min = A_FORCE_DECEL_MIN
 
     long_control_off = sm['controlsState'].longControlState == LongCtrlState.off
 
@@ -377,6 +380,9 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
     if a_target_top is not None:
       # the SCC/SLA controller's own decel, through upstream's jerk-limited cruise law
       min_accel_cruise = min(min_accel_cruise, max(a_target_top, A_TOP_TARGET_MIN))
+    if sm['controlsState'].forceDecel:
+      # upstream (#39574): an unresponsive driver (soft disable) keeps full braking, past any of the limits above
+      min_accel_cruise = min(min_accel_cruise, a_cruise_min)
     self.a_cruise = get_cruise_accel(experimental_mode, v_cruise, v_ego,
                                      self.a_cruise, steer_angle_without_offset, self.CP, self.dt,
                                      accel_coast, self.allow_throttle, max_accel_cruise, min_accel_cruise,

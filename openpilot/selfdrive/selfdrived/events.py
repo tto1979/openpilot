@@ -298,8 +298,12 @@ def torque_nn_load_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubM
 
 def too_distracted_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
   if sm['driverMonitoringState'].lockout:
-    mins_left = sm['driverMonitoringState'].lockoutMinutesRemaining
-    alert = NoEntryAlert(f"{mins_left} 分鐘後才能啟用", alert_text_1="注意力分散程度過高")
+    if sm['driverMonitoringState'].lockoutUntilRestart:
+      # upstream (#39584): too many sleep alerts lock out until restart
+      alert = NoEntryAlert("重新開機後才能啟用", alert_text_1="注意力分散程度過高")
+    else:
+      mins_left = sm['driverMonitoringState'].lockoutMinutesRemaining
+      alert = NoEntryAlert(f"{mins_left} 分鐘後才能啟用", alert_text_1="注意力分散程度過高")
   else:
     alert = NoEntryAlert("請專注駕駛後再啟用")
   alert.priority = Priority.HIGH
