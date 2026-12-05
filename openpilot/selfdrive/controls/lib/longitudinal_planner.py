@@ -53,9 +53,10 @@ def get_max_accel_toyota(v_ego):
 def get_coast_accel(pitch):
   return np.sin(pitch) * -5.65 - 0.3  # fitted from data using xx/projects/allow_throttle/compute_coast_accel.py
 
-def get_cruise_accel(e2e, v_cruise, v_ego, a_cruise_prev, angle_steers, CP, dt, accel_coast, allow_throttle,
-                     max_accel_cruise=None, min_accel_cruise=A_CRUISE_MIN):
+def get_cruise_accel(e2e, v_cruise, v_ego, v_pred, a_cruise_prev, a_target_prev, angle_steers, CP, dt, accel_coast,
+                     allow_throttle, max_accel_cruise=None, min_accel_cruise=A_CRUISE_MIN):
   # TOP: max_accel_cruise (Toyota table / accel personality) and min_accel_cruise (accel personality) override the stock limits
+  # v_ego (actual) sets the lateral and coast limits; v_pred (the planner's predicted speed) drives the speed error
   max_accel = ACCEL_MAX if e2e else (get_max_accel(v_ego) if max_accel_cruise is None else max_accel_cruise)
 
   if not e2e:
@@ -68,9 +69,12 @@ def get_cruise_accel(e2e, v_cruise, v_ego, a_cruise_prev, angle_steers, CP, dt, 
       coast_limit = np.interp(v_ego, [MIN_ALLOW_THROTTLE_SPEED, MIN_ALLOW_THROTTLE_SPEED*2], [max_accel, clipped_accel_coast])
       max_accel = min(max_accel, coast_limit)
 
-  target_accel = np.clip(v_cruise - v_ego, min_accel_cruise, max_accel)
-  j_cruise = np.interp(v_ego, A_CRUISE_MAX_BP, J_CRUISE_VALS)
-  target_accel = float(np.clip(target_accel, a_cruise_prev - j_cruise * dt, a_cruise_prev + j_cruise * dt))
+  # upstream c06483b (use predicted speed for the cruise accel): a P law on the raw v_ego echoed speed ripple straight
+  # back into aTarget (Prius v: ~1.3 Hz surge at highway set speeds)
+  target_accel = np.clip(v_cruise - v_pred, min_accel_cruise, max_accel)
+  j_cruise = np.interp(v_pred, A_CRUISE_MAX_BP, J_CRUISE_VALS)
+  # upstream 2ab952d (cruise planner: remove delay when lowering set speed)
+  target_accel = float(np.clip(target_accel, min(a_cruise_prev, a_target_prev) - j_cruise * dt, a_cruise_prev + j_cruise * dt))
 
   return target_accel
 
@@ -347,8 +351,8 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
     if a_target_top is not None:
       # the SCC/SLA controller's own decel, through upstream's jerk-limited cruise law
       min_accel_cruise = min(min_accel_cruise, max(a_target_top, A_TOP_TARGET_MIN))
-    self.a_cruise = get_cruise_accel(sm['selfdriveState'].experimentalMode, v_cruise, v_ego,
-                                     self.a_cruise, steer_angle_without_offset, self.CP, self.dt,
+    self.a_cruise = get_cruise_accel(sm['selfdriveState'].experimentalMode, v_cruise, v_ego, self.v_desired_filter.x,
+                                     self.a_cruise, self.output_a_target, steer_angle_without_offset, self.CP, self.dt,
                                      accel_coast, self.allow_throttle, max_accel_cruise, min_accel_cruise)
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
 
