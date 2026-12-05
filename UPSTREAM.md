@@ -6,7 +6,7 @@
 
 | repo | TOP 分支 | 跟進的官方 commit | 合併前的 TOP 基底 |
 |---|---|---|---|
-| openpilot | `main-0.11.3-dev` | commaai/openpilot master `ad0171a7297ba262bca8b2cc2e9e6b4737180830`（2026-12-04，DM: add lockout for excessive sleep alerts #39584），0.11.3 開發中，AGNOS 20.8 | `main-0.11.2` `0bdb187526a07e0468046f9349e73a29ac418c63`（官方 v0.11.2 `6939d172e85e3b91f16d90cc8de72e8f938cc196`）；依序合併官方 master `8f5859c9`、`21a937c1`（12-03）和 `ad0171a7`（12-05） |
+| openpilot | `main-0.11.3-dev` | commaai/openpilot master `c06483b9696e1ba6996c3b4cd52db84259ad91a1`（2026-12-04，use predicted speed for the cruise accel #39589），0.11.3 開發中，AGNOS 20.8 | `main-0.11.2` `0bdb187526a07e0468046f9349e73a29ac418c63`（官方 v0.11.2 `6939d172e85e3b91f16d90cc8de72e8f938cc196`）；依序合併官方 master `8f5859c9`、`21a937c1`（12-03）、`ad0171a7` 和 `c06483b9`（12-05） |
 | opendbc | `top-0.11.3-dev` | commaai/opendbc `66b4002800e30b0ca28f91f73e7dd872da147c76`（2026-11-25，safety: reset heartbeat mismatches on every engagement #4102），即官方 openpilot master 所 pin 的版本 | `top-0.11.2` `a2ad28a5240c75e7be8175ee9de520c7626b7394` |
 | panda | `top-0.11.3-dev` | commaai/panda `2ac5253ddb7f7533b7f082796cb7016ef71fdd1e`（2026-11-27，reflash_internal_panda: support the upstream kernel's GPIO numbering #2494），即官方 openpilot master 所 pin 的版本 | `top-0.11.2` `25250556d28783c7c5b7daf4f453d2d4c144c912` |
 
