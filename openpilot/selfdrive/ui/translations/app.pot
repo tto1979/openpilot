@@ -1685,7 +1685,7 @@ msgid "Begin Training"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
-msgid "Both steering and distance to the lead car will be managed by openpilot until the brake pedal is pressed to disengage."
+msgid "Both steering and distance to the lead car will be managed by openpilot until you press the brake pedal or your car's cancel button."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
@@ -1929,11 +1929,15 @@ msgid "When you are ready to engage openpilot at a comfortable speed, engage the
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
-msgid "When you encounter a potentially unsafe situation or need to exit a highway, disengage openpilot by pressing the brake pedal."
+msgid "While openpilot is engaged, disengage at any time by pressing the brake pedal or your car's cancel button."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
-msgid "While openpilot is engaged, you may keep your hands on the wheel to override steering controls."
+msgid "Read more at docs.comma.ai/limitations."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "While openpilot is engaged, you can override the accelerator and steering at any time."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py

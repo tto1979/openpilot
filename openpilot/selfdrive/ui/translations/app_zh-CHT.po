@@ -1725,8 +1725,8 @@ msgid "Begin Training"
 msgstr "開始訓練"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
-msgid "Both steering and distance to the lead car will be managed by openpilot until the brake pedal is pressed to disengage."
-msgstr "在踩下煞車踏板解除之前，轉向與前車距離都會由 openpilot 控制。"
+msgid "Both steering and distance to the lead car will be managed by openpilot until you press the brake pedal or your car's cancel button."
+msgstr "在踩下煞車踏板或按下車上的取消鍵之前，轉向與前車距離都會由 openpilot 控制。"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "Change lanes with driver assistance."
@@ -1969,12 +1969,16 @@ msgid "When you are ready to engage openpilot at a comfortable speed, engage the
 msgstr "在舒適的車速下準備好啟動 openpilot 時，請開啟巡航控制系統並按下「SET」開始。"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
-msgid "When you encounter a potentially unsafe situation or need to exit a highway, disengage openpilot by pressing the brake pedal."
-msgstr "遇到可能不安全的狀況或需要駛離高速公路時，請踩下煞車踏板解除 openpilot。"
+msgid "While openpilot is engaged, disengage at any time by pressing the brake pedal or your car's cancel button."
+msgstr "openpilot 啟動時，隨時都可以踩下煞車踏板或按下車上的取消鍵解除。"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
-msgid "While openpilot is engaged, you may keep your hands on the wheel to override steering controls."
-msgstr "openpilot 啟動時，您可以將手放在方向盤上，隨時接手轉向。"
+msgid "Read more at docs.comma.ai/limitations."
+msgstr "詳情請見 docs.comma.ai/limitations。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "While openpilot is engaged, you can override the accelerator and steering at any time."
+msgstr "openpilot 啟動時，您隨時可以自己踩油門或轉動方向盤接手。"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "With openpilot engaged, turn on your signal and check your surroundings."
