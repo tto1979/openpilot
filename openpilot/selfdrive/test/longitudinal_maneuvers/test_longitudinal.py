@@ -2,7 +2,7 @@ import itertools
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.common.parameterized import parameterized_class
 
-# from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import STOP_DISTANCE
+from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import STOP_DISTANCE  # upstream 6 m, the adversarial starts
 from openpilot.selfdrive.test.longitudinal_maneuvers.maneuver import Maneuver
 from openpilot.cereal import log
 
@@ -202,5 +202,141 @@ class TestLongitudinalControl(OpenpilotTestCase):
     for maneuver in create_maneuvers({"e2e": self.e2e, "force_decel": self.force_decel}):
       with subtests.test(title=maneuver.title, e2e=maneuver.e2e, force_decel=maneuver.force_decel):
         print(maneuver.title, f'in {"e2e" if maneuver.e2e else "acc"} mode')
+        valid, _ = maneuver.evaluate()
+        assert valid
+
+
+# upstream #39445/#39542: the model predicted lead trajectory must not get the car into trouble when the model is wrong.
+# Chill (e2e False) on every personality, TOP's closer follow distances included.
+def create_approach_stopped_adv_maneuvers(kwargs):
+  return [
+    Maneuver(
+      f"approaching stopped lead that doesn't go ({v0:g}m/s from {d0:g}m), "
+      + ("radar only" if model_a is None else f"model wrongly predicts +{model_a:g}m/s^2"),
+      duration=duration,
+      initial_speed=v0,
+      lead_relevancy=True,
+      initial_distance_lead=d0,
+      speed_lead_values=[0., 0.],
+      breakpoints=[0., duration],
+      model_speed_lead_values=None if model_a is None else [0., model_a * (duration + 15.)],
+      model_breakpoints=[0., duration + 15.],
+      only_radar=model_a is None,
+      **kwargs,
+    )
+    for v0, d0, duration in ((30., 200., 25.), (15., 70., 20.), (8., 25., 18.))
+    for model_a in (None, 1., 2., 4.)
+  ]
+
+
+def create_stopped_adv_maneuvers(kwargs):
+  return [
+    Maneuver(
+      f"stopped behind a lead that doesn't go ({d0:g}m), "
+      + ("radar only" if model_a is None else f"model wrongly predicts +{model_a:g}m/s^2"),
+      duration=20.,
+      initial_speed=0.,
+      lead_relevancy=True,
+      initial_distance_lead=d0,
+      speed_lead_values=[0., 0.],
+      breakpoints=[0., 20.],
+      model_speed_lead_values=None if model_a is None else [0., model_a * 35.],
+      model_breakpoints=[0., 35.],
+      only_radar=model_a is None,
+      **kwargs,
+    )
+    for d0 in (STOP_DISTANCE, 4.)
+    for model_a in (None, 1., 2., 4.)
+  ]
+
+
+def create_hard_braking_adv_maneuvers(kwargs):
+  cases = [(v0, d0, decel) for v0, d0 in ((10., 20.), (20., 35.), (30., 50.)) for decel in (2., 3., 3.5)]
+  cases.append((30., 80., 5.))
+  return [
+    Maneuver(
+      f"steady following ({v0:g}m/s) then lead brakes hard (-{decel:g}m/s^2), "
+      + ("radar only" if model_a is None else f"model wrongly predicts {model_a:+g}m/s^2"),
+      duration=15. + v0 / decel + 10.,
+      initial_speed=v0,
+      cruise_values=[v0, v0, v0],
+      lead_relevancy=True,
+      initial_distance_lead=d0,
+      speed_lead_values=[v0, v0, 0.],
+      breakpoints=[0., 15., 15. + v0 / decel],
+      model_speed_lead_values=None if model_a is None else [v0, v0, v0 + model_a * (v0 / decel + 25.)],
+      model_breakpoints=[0., 15., 15. + v0 / decel + 25.],
+      only_radar=model_a is None,
+      **kwargs,
+    )
+    for v0, d0, decel in cases
+    for model_a in (None, 0., 2.)
+  ]
+
+
+def create_approach_slower_adv_maneuvers(kwargs):
+  return [
+    Maneuver(
+      f"approaching slower lead ({v0:g}m/s to {v_lead:g}m/s from {d0:g}m), "
+      + ("radar only" if model_a is None else f"model wrongly predicts +{model_a:g}m/s^2"),
+      duration=40.,
+      initial_speed=v0,
+      cruise_values=[v0, v0],
+      lead_relevancy=True,
+      initial_distance_lead=d0,
+      speed_lead_values=[v_lead, v_lead],
+      breakpoints=[0., 40.],
+      model_speed_lead_values=None if model_a is None else [v_lead, v_lead + model_a * 55.],
+      model_breakpoints=[0., 55.],
+      only_radar=model_a is None,
+      **kwargs,
+    )
+    for v0, v_lead, d0 in ((30., 15., 100.), (25., 10., 80.), (20., 10., 60.))
+    for model_a in (None, 1., 2., 4.)
+  ]
+
+
+def create_cutin_adv_maneuvers(kwargs):
+  return [
+    Maneuver(
+      f"slower cut-in ({v0:g}m/s to {v_lead:g}m/s at {d0:g}m), "
+      + ("radar only" if model_a is None else f"model wrongly predicts +{model_a:g}m/s^2"),
+      duration=40.,
+      initial_speed=v0,
+      cruise_values=[v0, v0],
+      lead_relevancy=True,
+      initial_distance_lead=d0,
+      speed_lead_values=[v_lead, v_lead],
+      breakpoints=[0., 40.],
+      model_speed_lead_values=None if model_a is None else [v_lead, v_lead + model_a * 55.],
+      model_breakpoints=[0., 55.],
+      only_radar=model_a is None,
+      **kwargs,
+    )
+    for v0, v_lead, d0 in ((10., 5., 12.), (20., 15., 21.), (30., 25., 30.))
+    for model_a in (None, 1., 2., 4.)
+  ]
+
+
+def create_adv_maneuvers(kwargs):
+  return (
+    create_approach_stopped_adv_maneuvers(kwargs)
+    + create_stopped_adv_maneuvers(kwargs)
+    + create_hard_braking_adv_maneuvers(kwargs)
+    + create_approach_slower_adv_maneuvers(kwargs)
+    + create_cutin_adv_maneuvers(kwargs)
+  )
+
+
+@parameterized_class(("personality",), [(p,) for p in (log.LongitudinalPersonality.relaxed,
+                                                         log.LongitudinalPersonality.standard,
+                                                         log.LongitudinalPersonality.aggressive)])
+class TestLongitudinalAdversarial(OpenpilotTestCase):
+  personality: int
+
+  def test_adv_maneuver(self, subtests):
+    for maneuver in create_adv_maneuvers({"personality": self.personality}):
+      with subtests.test(title=maneuver.title, personality=self.personality):
+        print(maneuver.title, f'personality {self.personality}')
         valid, _ = maneuver.evaluate()
         assert valid

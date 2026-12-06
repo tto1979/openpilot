@@ -1,5 +1,10 @@
 import numpy as np
+from openpilot.common.realtime import DT_MDL
+from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.selfdrive.test.longitudinal_maneuvers.plant import Plant
+
+LEAD_T_IDXS = np.asarray(ModelConstants.LEAD_T_IDXS)
+LEAD_FINE_T = np.arange(0., LEAD_T_IDXS[-1] + DT_MDL / 2, DT_MDL)
 
 
 class Maneuver:
@@ -15,6 +20,10 @@ class Maneuver:
     self.prob_throttle_values = kwargs.get("prob_throttle_values", [1.0 for i in range(len(self.breakpoints))])
     self.cruise_values = kwargs.get("cruise_values", [50.0 for i in range(len(self.breakpoints))])
     self.pitch_values = kwargs.get("pitch_values", [0.0 for i in range(len(self.breakpoints))])
+    # model predicted lead (modelV2.leadsV3), known in advance like upstream's maneuver.py: the lead's real future
+    # unless the model is told to be wrong
+    self.model_speed_lead_values = kwargs.get("model_speed_lead_values", None)
+    self.model_breakpoints = kwargs.get("model_breakpoints", self.breakpoints)
 
     self.only_lead2 = kwargs.get("only_lead2", False)
     self.only_radar = kwargs.get("only_radar", False)
@@ -27,6 +36,17 @@ class Maneuver:
 
     self.duration = duration
     self.title = title
+
+  def model_lead(self, t):
+    if self.model_speed_lead_values is None:
+      bp, vals = self.breakpoints, self.speed_lead_values
+    else:
+      bp, vals = self.model_breakpoints, self.model_speed_lead_values
+    v = np.interp(t + LEAD_T_IDXS, bp, vals)
+    a = (v - np.interp(t + LEAD_T_IDXS - DT_MDL, bp, vals)) / DT_MDL
+    v_fine = np.interp(t + LEAD_FINE_T, bp, vals)
+    x_fine = np.concatenate([[0.], np.cumsum((v_fine[1:] + v_fine[:-1]) / 2 * DT_MDL)])
+    return v, a, np.interp(LEAD_T_IDXS, LEAD_FINE_T, x_fine)
 
   def evaluate(self):
     plant = Plant(
@@ -46,11 +66,12 @@ class Maneuver:
     not_starting_t = 0.0
     while plant.current_time < self.duration:
       speed_lead = np.interp(plant.current_time, self.breakpoints, self.speed_lead_values)
-      prob_lead = np.interp(plant.current_time, self.breakpoints, self.prob_lead_values)
+      # radar only: the model sees no lead (upstream's maneuver.py)
+      prob_lead = 0.0 if self.only_radar else np.interp(plant.current_time, self.breakpoints, self.prob_lead_values)
       cruise = np.interp(plant.current_time, self.breakpoints, self.cruise_values)
       pitch = np.interp(plant.current_time, self.breakpoints, self.pitch_values)
       prob_throttle = np.interp(plant.current_time, self.breakpoints, self.prob_throttle_values)
-      log = plant.step(speed_lead, prob_lead, cruise, pitch, prob_throttle)
+      log = plant.step(speed_lead, prob_lead, cruise, pitch, prob_throttle, model_lead=self.model_lead(plant.current_time))
 
       d_rel = log['distance_lead'] - log['distance'] if self.lead_relevancy else 200.
       v_rel = speed_lead - log['speed'] if self.lead_relevancy else 0.

@@ -8,7 +8,7 @@ from openpilot.common.realtime import Ratekeeper, DT_MDL
 from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
-from openpilot.selfdrive.controls.radard import _LEAD_ACCEL_TAU
+from openpilot.selfdrive.controls.radard import KalmanParams, Track
 
 
 class Plant:
@@ -26,7 +26,7 @@ class Plant:
       Plant.plan = messaging.sub_sock('longitudinalPlan')
       Plant.messaging_initialized = True
 
-    self.v_lead_prev = 0.0
+    self.track = None
 
     self.distance = 0.
     self.speed = speed
@@ -57,7 +57,7 @@ class Plant:
   def current_time(self):
     return float(self.rk.frame) / self.rate
 
-  def step(self, v_lead=0.0, prob_lead=1.0, v_cruise=50., pitch=0.0, prob_throttle=1.0):
+  def step(self, v_lead=0.0, prob_lead=1.0, v_cruise=50., pitch=0.0, prob_throttle=1.0, model_lead=None):
     # ******** publish a fake model going straight and fake calibration ********
     # note that this is worst case for MPC, since model will delay long mpc by one time step
     radar = messaging.new_message('radarState')
@@ -70,9 +70,6 @@ class Plant:
     car_state_top = messaging.new_message('carStateTOP')
     live_map_data_top = messaging.new_message('liveMapDataTOP')
     gps_data = messaging.new_message('gpsLocation')
-    a_lead = (v_lead - self.v_lead_prev)/self.ts
-    self.v_lead_prev = v_lead
-
     if self.lead_relevancy:
       d_rel = np.maximum(0., self.distance_lead - self.distance)
       v_rel = v_lead - self.speed
@@ -88,15 +85,19 @@ class Plant:
       prob_lead = 0.0
       status = False
 
+    # radard's own lead filter (Kalman aLeadK, learned aLeadTau), as in upstream's maneuver.py
+    if self.track is None:
+      self.track = Track(0, float(v_lead), KalmanParams(self.ts))
+    self.track.update(float(d_rel), 0.0, float(v_rel), float(v_lead))
+
     lead = log.RadarState.LeadData.new_message()
     lead.dRel = float(d_rel)
     lead.yRel = 0.0
     lead.vRel = float(v_rel)
     lead.vLead = float(v_lead)
-    lead.vLeadK = float(v_lead)
-    lead.aLeadK = float(a_lead)
-    # TODO use real radard logic for this
-    lead.aLeadTau = float(_LEAD_ACCEL_TAU)
+    lead.vLeadK = self.track.vLeadK
+    lead.aLeadK = self.track.aLeadK
+    lead.aLeadTau = float(self.track.aLeadTau.x)
     lead.present = status
     lead.modelProb = float(prob_lead)
     lead.radar = True
@@ -119,6 +120,17 @@ class Plant:
     acceleration.x = [float(x) for x in np.zeros_like(ModelConstants.T_IDXS)]
     model.modelV2.acceleration = acceleration
     model.modelV2.meta.disengagePredictions.gasPressProbs = [float(prob_throttle) for _ in range(6)]
+
+    # model predicted lead trajectory (v, a, distance covered at LEAD_T_IDXS), read by the long MPC (upstream #39445)
+    if model_lead is not None:
+      model_v, model_a, model_dx = model_lead
+      for j, model_lead_j in enumerate(model.modelV2.init('leadsV3', len(ModelConstants.LEAD_T_OFFSETS))):
+        model_lead_j.prob = 0.0 if (self.only_lead2 and j != 1) or not self.lead_relevancy else float(prob_lead)
+        model_lead_j.probTime = ModelConstants.LEAD_T_OFFSETS[j]
+        model_lead_j.t = [float(t) for t in ModelConstants.LEAD_T_IDXS]
+        model_lead_j.x = [float(d_rel + dx) for dx in model_dx]
+        model_lead_j.v = [float(v) for v in model_v]
+        model_lead_j.a = [float(a) for a in model_a]
 
     control.controlsState.longControlState = LongCtrlState.pid if self.enabled else LongCtrlState.off
     ss.selfdriveState.experimentalMode = self.e2e

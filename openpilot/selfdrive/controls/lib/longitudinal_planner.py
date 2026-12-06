@@ -313,12 +313,10 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
     v_cruise, self.output_a_target = LongitudinalPlannerTOP.update_targets(self, sm, self.v_desired_filter.x, self.output_a_target, v_cruise)
     a_target_top = float(self.output_a_target) if self.source != TopLongitudinalPlanSource.cruise else None
 
-    lead_xv_0 = self.mpc.process_lead(sm['radarState'].leadOne)
-    lead_xv_1 = self.mpc.process_lead(sm['radarState'].leadTwo)
-    self.mpc.set_weights(prev_accel_constraint, personality=sm['selfdriveState'].personality,
-                         v_lead0=lead_xv_0[0, 1], v_lead1=lead_xv_1[0, 1])
+    self.mpc.set_weights(prev_accel_constraint, personality=sm['selfdriveState'].personality)
     self.mpc.set_cur_state(self.v_desired_filter.x, self.output_a_target)
-    self.mpc.update(sm['radarState'], personality=sm['selfdriveState'].personality,
+    # model predicted lead trajectory in chill and experimental alike (upstream #39445)
+    self.mpc.update(sm['modelV2'], sm['radarState'], personality=sm['selfdriveState'].personality,
                     dynamic_follow=self.dynamic_follow, pitch_rad=pitch_rad)
 
     self.v_desired_trajectory = np.interp(CONTROL_N_T_IDX, T_IDXS_MPC, self.mpc.v_solution)
