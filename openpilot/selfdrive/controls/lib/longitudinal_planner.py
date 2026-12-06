@@ -328,11 +328,7 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
     v_cruise, self.output_a_target = LongitudinalPlannerTOP.update_targets(self, sm, self.v_desired_filter.x, self.output_a_target, v_cruise)
     a_target_top = float(self.output_a_target) if self.source != TopLongitudinalPlanSource.cruise else None
 
-    # KRKeegan's jerk weights only need the leads' current speeds, the radar estimate is enough for that
-    lead_xv_0 = self.mpc.process_lead(None, sm['radarState'].leadOne)
-    lead_xv_1 = self.mpc.process_lead(None, sm['radarState'].leadTwo)
-    self.mpc.set_weights(prev_accel_constraint, personality=personality,
-                         v_lead0=lead_xv_0[0, 1], v_lead1=lead_xv_1[0, 1])
+    self.mpc.set_weights(prev_accel_constraint, personality=personality)
     if self.CP.openpilotLongitudinalControl:
       self.mpc.set_cur_state(self.v_desired_filter.x, self.output_a_target)
       # TOP: upstream's model predicted lead trajectory (#39445) in chill too. A lead that pulls away no longer gets
