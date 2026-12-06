@@ -70,7 +70,11 @@ MIN_X_LEAD_FACTOR = 0.5
 RADAR_RESIDUAL_DECAY_T = 2.0
 RADAR_RESIDUAL_W = np.exp(-T_IDXS / RADAR_RESIDUAL_DECAY_T)
 CLIP_MODEL_LEAD_ACCEL = 2.0
-LEAD_FALLBACK_RANGE = [2.5, 3.5]
+# TOP: upstream falls back to the radar trajectory from 2.5 m/s^2 of required braking ([2.5, 3.5]). TOP follows closer
+# (standard 1.35 s / 5 m vs 1.45 s / 6 m), and upstream's adversarial case "30 m/s, lead brakes at -5 m/s^2, model
+# wrongly predicts +2 m/s^2" closed to 0.16 m on standard in a replica of the maneuver test (upstream's own margin
+# there: 0.8 m). Falling back from 2.0 m/s^2 leaves 1.3 m and doesn't change the stop-and-go sims.
+LEAD_FALLBACK_RANGE = [2.0, 3.0]
 
 def get_jerk_factor(personality=log.LongitudinalPersonality.standard):
   if personality==log.LongitudinalPersonality.relaxed:

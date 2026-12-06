@@ -335,10 +335,10 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
                          v_lead0=lead_xv_0[0, 1], v_lead1=lead_xv_1[0, 1])
     if self.CP.openpilotLongitudinalControl:
       self.mpc.set_cur_state(self.v_desired_filter.x, self.output_a_target)
-      # TOP: upstream's model predicted lead trajectory (#39445) was tuned on upstream's follow distances, with TOP's
-      # closer standard it lets a hard braking lead the model misreads get too close. it's Experimental mode's to tune,
-      # chill extrapolates the radar lead as in 0.11.2
-      self.mpc.update(sm['modelV2'] if experimental_mode else None, sm['radarState'], personality=personality,
+      # TOP: upstream's model predicted lead trajectory (#39445) in chill too. A lead that pulls away no longer gets
+      # extrapolated as accelerating forever, which ended stop-and-go catch-ups with a hard brake. Its radar fallback
+      # starts earlier for TOP's closer follow distances, see LEAD_FALLBACK_RANGE
+      self.mpc.update(sm['modelV2'], sm['radarState'], personality=personality,
                       dynamic_follow=self.dynamic_follow, pitch_rad=pitch_rad)
     else:
       self.mpc.set_cur_state(v_ego, sm['carState'].aEgo)
