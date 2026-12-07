@@ -31,13 +31,18 @@ AGNOS 20 的 modem 服務（`/usr/comma/modem.py`）是為 3X/four 寫的，在 
 
 AGNOS 20 的 `boot.sh` 只替 3X/four 設定 GPIO：C3 的內建 panda 和數據機接在一顆 USB hub 後面，AGNOS 12.x 開機時會把 hub 的 reset（GPIO 30）拉高，20 沒做，所以 panda 進不了 DFU、數據機沒有 IMEI 而無法註冊。`launch_chffrplus.sh` 的 `set_tici_gpios` 補上 GPIO 30，並 export pigeond 要用的 u-blox 腳位（32、33）。註冊改等數據機的 IMEI（`top/system/hardware/tici_modem.py`），沒插 SIM 時直接問數據機；沒註冊成功的 C3 每次啟動都會再試。
 
-官方 UI 改用 CPU 繪圖後（raylib `399a3d3`，openpilot `ed7db706d`），畫面交給顯示旋轉器（sde_rotator）轉成直向；C3 的舊 tici 核心上旋轉器每格都回 EIO，螢幕出不來（AGNOS 20.4 起的 updater 畫面也一樣）。`launch_chffrplus.sh` 在 C3 上編譯 `top/system/hardware/tici_rotator.c` 並 `LD_PRELOAD`，改由 CPU 做同樣的旋轉；已在 C3 上確認 updater 畫面能顯示。之後官方再改 raylib 的 COMMA 顯示路徑時要一起檢查。
+官方 UI 改用 CPU 繪圖後（raylib `399a3d3`，openpilot `ed7db706d`），畫面交給顯示旋轉器（sde_rotator）轉成直向；C3 的舊 tici 核心上旋轉器曾經每格都回 EIO，螢幕出不來（AGNOS 20.4 起的 updater 畫面也一樣），到 AGNOS 20.8 同一台 C3 的旋轉器又能用了。`launch_chffrplus.sh` 在 C3 上編譯 `top/system/hardware/tici_rotator.c` 並 `LD_PRELOAD`：
+- 預設交給旋轉器。msgq 每送一則訊息就用 SIGUSR2 叫醒訂閱的執行緒（UI 每秒幾百次），落在等旋轉完成的期間，核心就記一行 `<SDEROT_ERR> fail dqbuf ... r:-512` 再重等，每秒約 90 行，journald 吃掉約 10% 的核心、rlog 每分鐘多約 5 MB；等待期間先擋住 SIGUSR2，等完馬上送達。
+- 旋轉器有一格失敗（raylib 丟掉那一格並重啟佇列），之後就改由 CPU 做同樣的旋轉，螢幕照樣出得來。實測 C3 用旋轉器時 UI 每格省約 12 ms CPU（87% → 70%）。
+- `/data/tici_cpu_rotator` 一律用 CPU；`/data/tici_hw_rotator` 只用旋轉器、失敗也不換（測試用）；`/data/tici_display_rot180` 畫面再轉 180 度。
+
+之後官方再改 raylib 的 COMMA 顯示路徑時要一起檢查。
 
 ## 開機時的保護（參考 ajouatom/openpilot carrot-wip）
 
 - 時間下限（`clock_floor`）：斷電後裝置可能從很舊的時間開機（C3 從 AGNOS 映像的時間），在 NTP 連上前 HTTPS（AGNOS 下載、git）會把憑證當成「尚未生效」，SCons 也會看到「未來的檔案」。開機時如果時間比目前程式碼最後一個 commit 還早，就調到那個 commit 的時間，只會往前，不會往回；之後交給 NTP。
 - 編譯中斷復原（`build_openpilot`）：安裝後第一次在車機上編譯要好幾分鐘，途中熄火斷電，SCons 放進快取（`/data/scons_cache`）的檔案可能只寫了一部分，之後每次都會拿來用。編譯期間 `/data/top_build.interrupted` 存在；下次開機若還在，就刪掉它之後寫進快取的檔案和 `.sconsign.dblite`，用其餘的快取重新編譯（時間被往回撥過就整個快取重來）。
-- 沒有照搬的：port 6999 的復原網頁終端機（沒有認證、對所有網路開放）、強制開 SSH 並放入公開的 setup 金鑰、開機時從網路 pip 安裝套件、不詢問就刷 AGNOS。C3 的效能調整（鏡頭前處理移到內建 GPU、UI 核心）在我們這裡不適用：沒有外接 eGPU 時前處理本來就在內建 GPU，UI 也已由官方固定在自己的核心，C3 多出的是 `tici_rotator.c` 的旋轉，要先量測再調。
+- 沒有照搬的：port 6999 的復原網頁終端機（沒有認證、對所有網路開放）、強制開 SSH 並放入公開的 setup 金鑰、開機時從網路 pip 安裝套件、不詢問就刷 AGNOS。C3 的效能調整（鏡頭前處理移到內建 GPU、UI 核心）在我們這裡不適用：沒有外接 eGPU 時前處理本來就在內建 GPU，UI 也已由官方固定在自己的核心，C3 多出的是 `tici_rotator.c` 的 CPU 旋轉，量過之後改成預設交給旋轉器（見上）。
 
 ## 駕駛模型清單
 

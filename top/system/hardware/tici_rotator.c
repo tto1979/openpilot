@@ -1,21 +1,29 @@
-// TOP: the comma three (tici) display, rotated on the CPU.
+// TOP: the comma three (tici) display's rotator, with the CPU to fall back on.
 //
 // raylib's COMMA backend draws the UI on the CPU into a landscape target and has the display's rotator
 // (sde_rotator, a v4l2 mem2mem device) turn it into one of two portrait panel buffers to flip to.
-// On the comma three's kernel (the AGNOS 12.8 boot image of agnos_tici.json) every rotator job fails
-// ("COMMA: Failed to rotate the frame: Input/output error") and nothing reaches the screen.
+// On some comma three boots (the AGNOS 12.8 boot image of agnos_tici.json, on earlier AGNOS 20 releases)
+// every rotator job failed ("COMMA: Failed to rotate the frame: Input/output error") and nothing reached the
+// screen. On 20.8 the same comma three's rotator works, and spares the UI's core ~12 ms a frame.
 //
-// launch_chffrplus.sh builds this on a comma three and LD_PRELOADs it. It wraps ioctl(): on the rotator
-// it lets the driver take the formats and controls as before, but does the jobs itself, with the same
-// transform the rotator would apply, so raylib still flips the same panel buffers. Every other ioctl,
-// and every other device, goes straight to libc.
+// launch_chffrplus.sh builds this on a comma three and LD_PRELOADs it. It wraps ioctl() on the rotator:
+// - the hardware does the jobs. msgq wakes a subscriber's thread with SIGUSR2 for every message (hundreds a
+//   second on the UI's), and each one landing in the driver's wait for a job logged "<SDEROT_ERR> fail dqbuf
+//   ... r:-512" (the wait restarts, so nothing else showed): ~90 kernel lines a second, 10% of a core in
+//   journald and 5 MB a minute in the rlog. SIGUSR2 is held off for the wait and delivered right after.
+// - if a job fails, the CPU does them from then on (raylib drops that frame and restarts the rotator's queues),
+//   with the same transform the rotator would apply, into the same panel buffers raylib flips. The driver
+//   still takes the formats and controls, which are kept for that.
+// Every other ioctl, and every other device, goes straight to libc.
 //
-//   TICI_HW_ROTATOR=1      leave the rotator alone (to test the hardware)
+//   TICI_CPU_ROTATOR=1     the CPU does the jobs from the start
+//   TICI_HW_ROTATOR=1      the hardware only, even when its jobs fail (to test it)
 //   TICI_DISPLAY_ROT180=1  turn the picture by another 180 degrees
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -37,7 +45,9 @@
 
 typedef int (*ioctl_fn)(int, unsigned long, ...);
 static ioctl_fn real_ioctl;
-static int enabled;
+enum { MODE_AUTO, MODE_HW, MODE_CPU };
+static int mode;
+static int cpu_jobs;  // the CPU does the jobs: from the start (TICI_CPU_ROTATOR), or since one failed on the hardware
 static int extra_rotation;
 
 static int call_real(int fd, unsigned long request, void *arg) {
@@ -45,12 +55,20 @@ static int call_real(int fd, unsigned long request, void *arg) {
   return (int)syscall(SYS_ioctl, fd, request, arg);
 }
 
+static int env_set(const char *name) {
+  const char *value = getenv(name);
+  return value && strcmp(value, "1") == 0;
+}
+
+static void read_settings(void) {
+  mode = env_set("TICI_CPU_ROTATOR") ? MODE_CPU : env_set("TICI_HW_ROTATOR") ? MODE_HW : MODE_AUTO;
+  cpu_jobs = mode == MODE_CPU;
+  extra_rotation = env_set("TICI_DISPLAY_ROT180") ? 180 : 0;
+}
+
 __attribute__((constructor)) static void init(void) {
   real_ioctl = (ioctl_fn)dlsym(RTLD_NEXT, "ioctl");
-  const char *hw = getenv("TICI_HW_ROTATOR");
-  const char *rot180 = getenv("TICI_DISPLAY_ROT180");
-  enabled = !(hw && strcmp(hw, "1") == 0);
-  extra_rotation = rot180 && strcmp(rot180, "1") == 0 ? 180 : 0;
+  read_settings();
 }
 
 typedef struct {
@@ -86,7 +104,7 @@ static struct {
   // only once. raylib's buffers change only with a new setup, which starts with VIDIOC_REQBUFS
   mapping maps[MAX_MAPPINGS];
   int next_map;
-  int announced, warned;
+  int announced, warned, hw_announced;
 } rot;
 
 static void forget_mappings(void) {
@@ -321,6 +339,43 @@ static int rotator_ioctl(int fd, unsigned long request, void *arg) {
   }
 }
 
+static const char *mode_name(void) {
+  return mode == MODE_HW ? "hardware only" : "the CPU takes over if a job fails";
+}
+
+// a job on the hardware: QBUF, or DQBUF waiting for it with SIGUSR2 held off. Called without the lock: the wait
+// can take a frame. A failed one (other than EAGAIN/EINTR) hands the jobs to the CPU, unless TICI_HW_ROTATOR
+static int hardware_job(int fd, unsigned long request, struct v4l2_buffer *b) {
+  int ret, saved;
+  if (request == VIDIOC_DQBUF) {
+    sigset_t usr2, old;
+    sigemptyset(&usr2);
+    sigaddset(&usr2, SIGUSR2);
+    pthread_sigmask(SIG_BLOCK, &usr2, &old);
+    ret = call_real(fd, request, b);
+    saved = errno;
+    pthread_sigmask(SIG_SETMASK, &old, NULL);  // a SIGUSR2 that came in the meantime is delivered here
+  } else {
+    ret = call_real(fd, request, b);
+    saved = errno;
+  }
+  int failed = ret ? (saved != EAGAIN && saved != EINTR) : (request == VIDIOC_DQBUF && (b->flags & V4L2_BUF_FLAG_ERROR));
+
+  pthread_mutex_lock(&lock);
+  if (failed && mode == MODE_AUTO && !cpu_jobs) {
+    cpu_jobs = 1;
+    forget_queues();
+    fprintf(stderr, "tici_rotator: the display's rotator failed a job (%s), the CPU rotates from now on\n",
+            ret ? strerror(saved) : "error flag");
+  } else if (!failed && !ret && request == VIDIOC_DQBUF && b->type == V4L2_BUF_TYPE_VIDEO_CAPTURE && !rot.hw_announced) {
+    fprintf(stderr, "tici_rotator: the display's rotator turns the frames (%s)\n", mode_name());
+    rot.hw_announced = 1;
+  }
+  pthread_mutex_unlock(&lock);
+  errno = saved;
+  return ret;
+}
+
 int ioctl(int fd, unsigned long request, ...) {
   va_list ap;
   va_start(ap, request);
@@ -334,18 +389,26 @@ int ioctl(int fd, unsigned long request, ...) {
     case VIDIOC_S_CTRL:
     case VIDIOC_REQBUFS:
     case VIDIOC_STREAMOFF:
-      if (enabled && arg) break;
+      if (arg) break;
       return call_real(fd, request, arg);
     default:
       return call_real(fd, request, arg);
   }
 
+  int job = request == VIDIOC_QBUF || request == VIDIOC_DQBUF;
   pthread_mutex_lock(&lock);
   int rotator = is_rotator(fd);
-  int ret = rotator ? rotator_ioctl(fd, request, arg) : 0;
+  int on_hardware = rotator && job && !cpu_jobs;
+  // the CPU's jobs, and the formats, controls and queue resets either way (the driver takes those too)
+  int ret = rotator && !on_hardware ? rotator_ioctl(fd, request, arg) : 0;
   int saved = errno;
   pthread_mutex_unlock(&lock);
   if (!rotator) return call_real(fd, request, arg);
+  if (on_hardware) {
+    struct v4l2_buffer *b = arg;
+    if (b->type != V4L2_BUF_TYPE_VIDEO_OUTPUT && b->type != V4L2_BUF_TYPE_VIDEO_CAPTURE) return call_real(fd, request, arg);
+    return hardware_job(fd, request, b);
+  }
   errno = saved;
   return ret;
 }

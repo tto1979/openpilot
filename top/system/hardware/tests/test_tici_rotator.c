@@ -1,9 +1,90 @@
-// tests for ../tici_rotator.c: the transform, raylib's call sequence, passthrough. run by test_tici_rotator.py
+// tests for ../tici_rotator.c: the transform, raylib's call sequence, passthrough, the hardware's jobs with
+// msgq's SIGUSR2 coming in, the fallback to the CPU and the settings. run by test_tici_rotator.py
 #include "tici_rotator.c"
 
 #include <assert.h>
 #include <fcntl.h>
 #include <sys/mman.h>
+
+// a stand-in sde_rotator for the hardware's jobs: real_ioctl points here
+static int fake_fd = -1;
+static struct {
+  int qbuf, dqbuf, other, interrupted, fail;
+  int out_queued, cap_queued, cap_index;
+} drv;
+
+static int fake_driver(int fd, unsigned long request, ...) {
+  va_list ap;
+  va_start(ap, request);
+  void *arg = va_arg(ap, void *);
+  va_end(ap);
+  if (fd != fake_fd) {
+    errno = ENOTTY;
+    return -1;
+  }
+  struct v4l2_buffer *b = arg;
+  switch (request) {
+    case VIDIOC_QBUF:
+      drv.qbuf++;
+      if (b->type == V4L2_BUF_TYPE_VIDEO_OUTPUT) {
+        drv.out_queued = 1;
+      } else {
+        drv.cap_queued = 1;
+        drv.cap_index = (int)b->index;
+      }
+      return 0;
+    case VIDIOC_DQBUF:
+      drv.dqbuf++;
+      if (b->type == V4L2_BUF_TYPE_VIDEO_CAPTURE) {
+        if (!drv.out_queued || !drv.cap_queued) {
+          errno = EAGAIN;
+          return -1;
+        }
+        // the job takes 4 ms. a signal let through cuts the driver's wait short: the kernel logs
+        // "fail dqbuf ... r:-512" and waits again
+        struct timespec left = {0, 4000000};
+        while (nanosleep(&left, &left) == -1 && errno == EINTR) drv.interrupted++;
+        drv.cap_queued = 0;
+        b->index = (uint32_t)drv.cap_index;
+        b->flags = drv.fail ? V4L2_BUF_FLAG_ERROR : 0;
+        return 0;
+      }
+      if (!drv.out_queued) {
+        errno = EAGAIN;
+        return -1;
+      }
+      drv.out_queued = 0;
+      b->index = 0;
+      b->flags = 0;
+      return 0;
+    case VIDIOC_STREAMOFF:
+      if (*(int *)arg == V4L2_BUF_TYPE_VIDEO_OUTPUT) drv.out_queued = 0;
+      else drv.cap_queued = 0;
+      return 0;
+    default:  // S_FMT, S_CTRL, STREAMON, REQBUFS
+      drv.other++;
+      return 0;
+  }
+}
+
+// msgq: a SIGUSR2 to the subscriber's thread for every message, with std::signal's handler (SA_RESTART)
+static volatile sig_atomic_t usr2_seen;
+static volatile int signalling;
+static pid_t main_tid;
+
+static void on_usr2(int signal) {
+  (void)signal;
+  usr2_seen++;
+}
+
+static void *publisher(void *unused) {
+  (void)unused;
+  while (signalling) {
+    syscall(SYS_tkill, main_tid, SIGUSR2);
+    usleep(100);
+  }
+  return NULL;
+}
 
 static int make_buffer(size_t size, uint8_t **map) {
   int fd = memfd_create("buf", 0);
@@ -51,7 +132,41 @@ static int dqbuf(int fd, int type, struct v4l2_buffer *out) {
   return ioctl(fd, VIDIOC_DQBUF, out);
 }
 
+// raylib's display_rotate: queue the target and a panel buffer, wait for the capture, then the output.
+// 0, or < 0 after restarting the queues as raylib does when a job fails
+static int raylib_frame(int fd, int target_fd, size_t target_size, int back, int panel_fd, size_t panel_size) {
+  struct v4l2_buffer done;
+  int ret = qbuf(fd, V4L2_BUF_TYPE_VIDEO_OUTPUT, 0, target_fd, target_size);
+  if (!ret) ret = qbuf(fd, V4L2_BUF_TYPE_VIDEO_CAPTURE, back, panel_fd, panel_size);
+  if (!ret) ret = dqbuf(fd, V4L2_BUF_TYPE_VIDEO_CAPTURE, &done) ? -1 : (done.flags & V4L2_BUF_FLAG_ERROR) ? -2 : 0;
+  if (!ret) assert(done.index == (uint32_t)back);
+  if (!ret) ret = dqbuf(fd, V4L2_BUF_TYPE_VIDEO_OUTPUT, &done) ? -1 : (done.flags & V4L2_BUF_FLAG_ERROR) ? -2 : 0;
+  if (ret) {
+    int output = V4L2_BUF_TYPE_VIDEO_OUTPUT, capture = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    ioctl(fd, VIDIOC_STREAMOFF, &output);
+    ioctl(fd, VIDIOC_STREAMOFF, &capture);
+    ioctl(fd, VIDIOC_STREAMON, &output);
+    ioctl(fd, VIDIOC_STREAMON, &capture);
+  }
+  return ret;
+}
+
+// 90 + vflip of the bottom-up target: the panel's row r, column c is the target's row c, column r
+static void check_transpose(const uint8_t *panel) {
+  for (int r = 0; r < 2160; r += 7) {
+    for (int c = 0; c < 1080; c += 5) {
+      uint32_t got;
+      memcpy(&got, panel + (size_t)r * rot.dest.bytesperline + (size_t)c * 4, 4);
+      assert(got == (uint32_t)(c * 2160 + r));
+    }
+  }
+}
+
 int main(void) {
+  // the transform tests below are the CPU's jobs
+  mode = MODE_CPU;
+  cpu_jobs = 1;
+
   // a stand-in rotator: a character device whose number is the rotator's
   int rotator = open("/dev/null", O_RDWR);
   struct stat st;
@@ -129,14 +244,7 @@ int main(void) {
   clock_gettime(CLOCK_MONOTONIC, &t1);
   double ms = ((double)(t1.tv_sec - t0.tv_sec) * 1e3 + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6) / frames;
 
-  // 90 + vflip is a transpose of the bottom-up target: the panel's row r, column c is the target's row c, column r
-  for (int r = 0; r < 2160; r += 7) {
-    for (int c = 0; c < 1080; c += 5) {
-      uint32_t got;
-      memcpy(&got, panel[0] + (size_t)r * rot.dest.bytesperline + (size_t)c * 4, 4);
-      assert(got == (uint32_t)(c * 2160 + r));
-    }
-  }
+  check_transpose(panel[0]);
   printf("raylib sequence ok, %.2f ms per 2160x1080 frame on this machine\n", ms);
 
   // a frame that doesn't fit the formats comes back as an error, which raylib reports
@@ -165,9 +273,98 @@ int main(void) {
   assert(ioctl(pipefd[0], FIONREAD, &avail) == 0 && avail == 0);
   printf("passthrough ok\n");
 
-  // TICI_HW_ROTATOR=1 leaves the rotator to the driver
-  enabled = 0;
-  assert(qbuf(rotator, V4L2_BUF_TYPE_VIDEO_OUTPUT, 0, target_fd, target_size) == -1 && errno == ENOTTY);
-  printf("hardware opt-out ok\n");
+  // ---- the hardware does the jobs (the default) ----
+  real_ioctl = (ioctl_fn)fake_driver;
+  fake_fd = rotator;
+  unsetenv("TICI_CPU_ROTATOR");
+  unsetenv("TICI_HW_ROTATOR");
+  read_settings();
+  assert(mode == MODE_AUTO && !cpu_jobs);
+  forget_mappings();
+  forget_queues();
+  memset(&drv, 0, sizeof(drv));
+
+  // raylib's setup goes to the driver, and what the CPU would need is kept
+  rot.have_source = rot.have_dest = rot.rotate = rot.vflip = rot.hflip = 0;
+  struct v4l2_format out_fmt = {.type = V4L2_BUF_TYPE_VIDEO_OUTPUT};
+  out_fmt.fmt.pix = (struct v4l2_pix_format){.width = 2160, .height = 1080, .pixelformat = 0x34324241,
+                                             .bytesperline = 2160 * 4, .sizeimage = 2160 * 1080 * 4};
+  struct v4l2_format cap_fmt = {.type = V4L2_BUF_TYPE_VIDEO_CAPTURE};
+  cap_fmt.fmt.pix = (struct v4l2_pix_format){.width = 1080, .height = 2160, .pixelformat = 0x34324241,
+                                             .bytesperline = 1080 * 4, .sizeimage = 1080 * 2160 * 4};
+  struct v4l2_control rotate = {.id = V4L2_CID_ROTATE, .value = 90}, vflip = {.id = V4L2_CID_VFLIP, .value = 1};
+  assert(ioctl(rotator, VIDIOC_S_FMT, &out_fmt) == 0 && ioctl(rotator, VIDIOC_S_FMT, &cap_fmt) == 0);
+  assert(ioctl(rotator, VIDIOC_S_CTRL, &rotate) == 0 && ioctl(rotator, VIDIOC_S_CTRL, &vflip) == 0);
+  assert(drv.other == 4 && rot.have_source && rot.have_dest && rot.rotate == 90 && rot.vflip && !rot.hflip);
+
+  // msgq's SIGUSR2 coming in all along, as on the UI's thread
+  main_tid = (pid_t)syscall(SYS_gettid);
+  signal(SIGUSR2, on_usr2);
+  signalling = 1;
+  pthread_t publisher_thread;
+  assert(pthread_create(&publisher_thread, NULL, publisher, NULL) == 0);
+
+  // as it was: the driver's wait, with SIGUSR2 let through
+  struct v4l2_buffer b1 = {.type = V4L2_BUF_TYPE_VIDEO_OUTPUT, .memory = V4L2_MEMORY_USERPTR};
+  struct v4l2_buffer b2 = {.type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .memory = V4L2_MEMORY_USERPTR};
+  assert(fake_driver(rotator, VIDIOC_QBUF, &b1) == 0 && fake_driver(rotator, VIDIOC_QBUF, &b2) == 0);
+  assert(fake_driver(rotator, VIDIOC_DQBUF, &b2) == 0 && fake_driver(rotator, VIDIOC_DQBUF, &b1) == 0);
+  int cut_before = drv.interrupted;
+  assert(cut_before > 0);
+
+  memset(&drv, 0, sizeof(drv));
+  usr2_seen = 0;
+  for (int f = 0; f < 20; f++) assert(raylib_frame(rotator, target_fd, target_size, f & 1, panel_fd[f & 1], panel_size) == 0);
+  int seen = usr2_seen;
+  signalling = 0;
+  pthread_join(publisher_thread, NULL);
+  assert(drv.qbuf == 40 && drv.dqbuf == 40 && !cpu_jobs);  // every job on the hardware
+  assert(drv.interrupted == 0);                             // no wait cut short, so nothing for the kernel to log
+  assert(seen > 0);                                          // and msgq's signals still get there, after each wait
+  sigset_t mask;
+  pthread_sigmask(SIG_BLOCK, NULL, &mask);
+  assert(!sigismember(&mask, SIGUSR2));
+  // not the rotator: straight to the driver, mask untouched
+  int other_dev = open("/dev/zero", O_RDWR);
+  assert(dqbuf(other_dev, V4L2_BUF_TYPE_VIDEO_CAPTURE, &done) == -1 && errno == ENOTTY);
+  printf("hardware jobs ok: SIGUSR2 cut one job's wait %d times before, none in 20 frames now (%d delivered after the waits)\n",
+         cut_before, seen);
+
+  // ---- a job fails on the hardware: the CPU takes over, raylib loses that one frame ----
+  memset(panel[0], 0, panel_size);
+  memset(&drv, 0, sizeof(drv));
+  drv.fail = 1;
+  assert(raylib_frame(rotator, target_fd, target_size, 0, panel_fd[0], panel_size) == -2);
+  assert(cpu_jobs && drv.qbuf == 2 && drv.dqbuf == 1);
+  for (int f = 0; f < 3; f++) assert(raylib_frame(rotator, target_fd, target_size, 0, panel_fd[0], panel_size) == 0);
+  assert(drv.qbuf == 2 && drv.dqbuf == 1);  // the driver no longer gets the jobs
+  check_transpose(panel[0]);
+  printf("fallback ok\n");
+
+  // ---- the settings ----
+  setenv("TICI_HW_ROTATOR", "1", 1);
+  read_settings();
+  assert(mode == MODE_HW && !cpu_jobs);
+  memset(&drv, 0, sizeof(drv));
+  drv.fail = 1;
+  assert(raylib_frame(rotator, target_fd, target_size, 0, panel_fd[0], panel_size) == -2);
+  assert(raylib_frame(rotator, target_fd, target_size, 0, panel_fd[0], panel_size) == -2);
+  assert(!cpu_jobs && drv.qbuf == 4);  // hardware only: its failures stay with it
+
+  setenv("TICI_CPU_ROTATOR", "1", 1);  // wins over TICI_HW_ROTATOR
+  read_settings();
+  assert(mode == MODE_CPU && cpu_jobs);
+  memset(panel[1], 0, panel_size);
+  memset(&drv, 0, sizeof(drv));
+  assert(raylib_frame(rotator, target_fd, target_size, 1, panel_fd[1], panel_size) == 0);
+  assert(drv.qbuf == 0 && drv.dqbuf == 0);
+  check_transpose(panel[1]);
+
+  unsetenv("TICI_CPU_ROTATOR");
+  unsetenv("TICI_HW_ROTATOR");
+  setenv("TICI_DISPLAY_ROT180", "1", 1);
+  read_settings();
+  assert(mode == MODE_AUTO && !cpu_jobs && extra_rotation == 180);
+  printf("settings ok\n");
   return 0;
 }

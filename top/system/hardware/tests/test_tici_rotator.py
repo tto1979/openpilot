@@ -12,7 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "the comma three's display shim is Linux only")
 class TestTiciRotator(OpenpilotTestCase):
-  """TOP: the comma three rotates the UI's frames on the CPU, in place of the display's rotator"""
+  """TOP: the comma three's display rotator, with msgq's SIGUSR2 held off its waits and the CPU to fall back on"""
 
   def test_shim(self):
     cc = os.environ.get("CC") or shutil.which("clang") or shutil.which("cc")
@@ -23,7 +23,8 @@ class TestTiciRotator(OpenpilotTestCase):
       subprocess.run([cc, "-O2", "-Wall", "-Wextra", "-Werror", "-I", os.path.dirname(HERE), "-o", binary,
                       os.path.join(HERE, "test_tici_rotator.c"), "-ldl", "-lpthread"], check=True)
       out = subprocess.run([binary], check=True, capture_output=True, text=True).stdout
-    for check in ("transforms ok", "raylib sequence ok", "errors and restarts ok", "passthrough ok", "hardware opt-out ok"):
+    for check in ("transforms ok", "raylib sequence ok", "errors and restarts ok", "passthrough ok", "hardware jobs ok",
+                  "fallback ok", "settings ok"):
       self.assertIn(check, out)
 
   def test_library_builds(self):

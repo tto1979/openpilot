@@ -27,8 +27,8 @@ function agnos_flash {
 # with another one, either way across AGNOS 20 (raylib_nb): on a 3X/four coming back from a newer official release,
 # "module 'pyray' has no attribute 'GuiTextAlignment'" and the screen stays on the comma logo. So the updater is the
 # running AGNOS's own (/usr/comma/updater, AGNOS 16 and up, built for itself), on every device and either way:
-# - on a comma three from AGNOS 20 its display goes through the rotator, which fails on the comma three's kernel:
-#   tici_rotator.c does that part on the CPU (LD_PRELOAD)
+# - on a comma three from AGNOS 20 its display goes through the rotator, whose jobs failed on some comma three boots:
+#   tici_rotator.c (LD_PRELOAD) has the CPU take them over if they do
 # - before AGNOS 16: on a comma three, the weston updater on AGNOS 12.8 and 13.1; on a 3X/four, this branch's
 # The updater waits for Install to be tapped. If it quits without flashing, agnos_flash carries on without a screen.
 # So it does on a comma three with nothing flashing after 5 minutes: its screen can stay black, or nobody's there.
@@ -149,9 +149,11 @@ function tici_modem_service {
 }
 
 # The UI draws on the CPU and has the display's rotator (sde_rotator) turn each frame to the panel.
-# On the comma three's kernel (agnos_tici.json's AGNOS 12.8 boot) every rotator job fails with
-# "COMMA: Failed to rotate the frame: Input/output error", so the screen stays dark.
-# tici_rotator.so does those jobs on the CPU instead; preloaded into everything started from here.
+# On some comma three boots (agnos_tici.json's AGNOS 12.8 boot, on earlier AGNOS 20 releases) every rotator job failed
+# with "COMMA: Failed to rotate the frame: Input/output error", so the screen stayed dark; on 20.8 it works.
+# tici_rotator.so, preloaded into everything started from here, leaves the jobs to the rotator, keeps msgq's
+# SIGUSR2 off its waits (each one interrupted logged a kernel error line, ~90 a second), and has the CPU do
+# the jobs from the first one that fails.
 function set_tici_display {
   local src="$DIR/top/system/hardware/tici_rotator.c"
   local lib="$DIR/top/system/hardware/tici_rotator.so"
@@ -167,8 +169,10 @@ function set_tici_display {
     mv -f "$lib.tmp" "$lib"
   fi
   export LD_PRELOAD="$lib${LD_PRELOAD:+:$LD_PRELOAD}"
-  # touch these to turn the picture around, or to try the hardware rotator again
+  # touch these to turn the picture around, to have the CPU do every job, or to keep them on the rotator even
+  # when they fail (to test it)
   [ -f /data/tici_display_rot180 ] && export TICI_DISPLAY_ROT180=1
+  [ -f /data/tici_cpu_rotator ] && export TICI_CPU_ROTATOR=1
   [ -f /data/tici_hw_rotator ] && export TICI_HW_ROTATOR=1
   return 0
 }
