@@ -93,7 +93,9 @@ class Controls:
     x = max(lp.stiffnessFactor, 0.1)
     sr = max(lp.steerRatio, 0.1)
     self.VM.update_params(x, sr)
-    self.live_torque = self.params.get_bool("NNFF")
+    # a file read: once a second, not every 10 ms on the busy controls core (it only changes while disengaged)
+    if self.sm.frame % int(1. / DT_CTRL) == 0:
+      self.live_torque = self.params.get_bool("NNFF")
 
     steer_angle_without_offset = math.radians(CS.steeringAngleDeg - lp.angleOffsetDeg)
     self.curvature = -self.VM.calc_curvature(steer_angle_without_offset, CS.vEgo, lp.roll)

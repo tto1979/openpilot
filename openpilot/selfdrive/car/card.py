@@ -208,7 +208,7 @@ class Car:
     self.v_cruise_helper = VCruiseHelper(self.CP)
 
     self.is_metric = self.params.get_bool("IsMetric")
-    self.reverse_acc_change = False
+    self.reverse_acc_change = self.params.get_bool("ReverseAccChange")
     self.initial_cruise_speed = self.params.get("InitialCruiseSpeedKph", return_default=True)
 
     # card is driven by can recv, expected at 100Hz
@@ -320,8 +320,6 @@ class Car:
 
     self.state_publish(CS, RD)
 
-    self.reverse_acc_change = self.params.get_bool("ReverseAccChange")
-
     initialized = (not any(e.name == EventName.selfdriveInitializing for e in self.sm['onroadEvents']) and
                    self.sm.seen['onroadEvents'])
     if not self.CP.passive and initialized:
@@ -333,6 +331,8 @@ class Car:
   def params_thread(self, evt):
     while not evt.is_set():
       self.is_metric = self.params.get_bool("IsMetric")
+      # read here at 10 Hz, not in step() at 100 Hz on the busy controls core
+      self.reverse_acc_change = self.params.get_bool("ReverseAccChange")
       self.initial_cruise_speed = self.params.get("InitialCruiseSpeedKph", return_default=True)
       time.sleep(0.1)
 
