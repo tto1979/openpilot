@@ -33,6 +33,12 @@ AGNOS 20 的 `boot.sh` 只替 3X/four 設定 GPIO：C3 的內建 panda 和數據
 
 官方 UI 改用 CPU 繪圖後（raylib `399a3d3`，openpilot `ed7db706d`），畫面交給顯示旋轉器（sde_rotator）轉成直向；C3 的舊 tici 核心上旋轉器每格都回 EIO，螢幕出不來（AGNOS 20.4 起的 updater 畫面也一樣）。`launch_chffrplus.sh` 在 C3 上編譯 `top/system/hardware/tici_rotator.c` 並 `LD_PRELOAD`，改由 CPU 做同樣的旋轉；已在 C3 上確認 updater 畫面能顯示。之後官方再改 raylib 的 COMMA 顯示路徑時要一起檢查。
 
+## 開機時的保護（參考 ajouatom/openpilot carrot-wip）
+
+- 時間下限（`clock_floor`）：斷電後裝置可能從很舊的時間開機（C3 從 AGNOS 映像的時間），在 NTP 連上前 HTTPS（AGNOS 下載、git）會把憑證當成「尚未生效」，SCons 也會看到「未來的檔案」。開機時如果時間比目前程式碼最後一個 commit 還早，就調到那個 commit 的時間，只會往前，不會往回；之後交給 NTP。
+- 編譯中斷復原（`build_openpilot`）：安裝後第一次在車機上編譯要好幾分鐘，途中熄火斷電，SCons 放進快取（`/data/scons_cache`）的檔案可能只寫了一部分，之後每次都會拿來用。編譯期間 `/data/top_build.interrupted` 存在；下次開機若還在，就刪掉它之後寫進快取的檔案和 `.sconsign.dblite`，用其餘的快取重新編譯（時間被往回撥過就整個快取重來）。
+- 沒有照搬的：port 6999 的復原網頁終端機（沒有認證、對所有網路開放）、強制開 SSH 並放入公開的 setup 金鑰、開機時從網路 pip 安裝套件、不詢問就刷 AGNOS。C3 的效能調整（鏡頭前處理移到內建 GPU、UI 核心）在我們這裡不適用：沒有外接 eGPU 時前處理本來就在內建 GPU，UI 也已由官方固定在自己的核心，C3 多出的是 `tici_rotator.c` 的旋轉，要先量測再調。
+
 ## 駕駛模型清單
 
 設定 → TOP 的「駕駛模型」從清單選模型：原廠模型一定在第一個，其他的來自 `models` 分支的 `driving_models.json`（`MANIFEST_URL`；裝置還沒抓到時用 `top/selfdrive/modeld/driving_models.json`）。每一項是一個 ONNX 的下載位址、sha256 和大小；`model_manager` 透過非計量網路下載、用這個分支的 tinygrad 編譯（啟用中暫停），好了以後在車停著且未啟用時重啟 onroad 讓 modeld 載入，載入失敗就用原廠模型。新增模型只要改清單。

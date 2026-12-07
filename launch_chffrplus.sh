@@ -238,6 +238,45 @@ function mount_nvme {
   fi
 }
 
+# TOP: after a power cut the device can start from a time long gone (the comma three from its AGNOS image's), and until
+# NTP gets through, HTTPS (the AGNOS download, git) can refuse certificates as "not yet valid" and SCons sees files
+# from the future. A clock behind this checkout's last commit is certainly wrong: move it up to the commit, never
+# back; NTP takes it from there. As ajouatom/openpilot's build_time.py does.
+function clock_floor {
+  local floor
+  floor="$(git -C "$DIR" show -s --format=%ct HEAD 2> /dev/null)"
+  [[ "$floor" =~ ^[0-9]+$ ]] || return 0
+  if [ "$(date +%s)" -lt "$floor" ]; then
+    echo "clock $(date -u '+%F %T') is behind this checkout's commit, moving it up to $(date -u -d "@$floor" '+%F %T')"
+    sudo date -u -s "@$((floor + 1))" > /dev/null
+  fi
+}
+
+# TOP: the first build after an install takes many minutes on the device, and the car may switch off in the middle.
+# SCons renames files into its cache without flushing them, so one cut by the power can be partly written, and later
+# builds take it from the cache as it is. BUILD_MARKER is up while building. Still there on the next boot, the cache
+# files written since it went up go, with SCons's record of the tree, and the build starts over from the rest of the
+# cache (all of it goes if the clock has gone back since). As ajouatom/openpilot's launch_chffrplus.sh does.
+BUILD_MARKER=/data/top_build.interrupted
+SCONS_CACHE=/data/scons_cache
+function build_openpilot {
+  if [ -f "$BUILD_MARKER" ]; then
+    echo "the last build didn't finish (power cut?): dropping what it put in $SCONS_CACHE, building again"
+    if [ "$(stat -c %Y "$BUILD_MARKER")" -le "$(date +%s)" ]; then
+      [ -d "$SCONS_CACHE" ] && find "$SCONS_CACHE" -type f \( -cnewer "$BUILD_MARKER" -o -name '*.tmp*' \) -delete
+    else
+      rm -rf "$SCONS_CACHE"
+    fi
+    rm -f "$DIR/.sconsign.dblite"
+  fi
+  touch "$BUILD_MARKER" && sync
+  if ./build.py; then
+    sync
+    rm -f "$BUILD_MARKER"
+    sync
+  fi
+}
+
 function launch {
   # Remove orphaned git lock if it exists on boot
   [ -f "$DIR/.git/index.lock" ] && rm -f "$DIR/.git/index.lock"
@@ -292,6 +331,7 @@ function launch {
 
   # hardware specific init
   if [ -f /AGNOS ]; then
+    clock_floor
     set_tici_hw
     set_lite_hw
     mount_nvme
@@ -318,7 +358,7 @@ function launch {
   # start manager
   cd openpilot/system/manager
   if [ ! -f "$DIR/prebuilt" ]; then
-    ./build.py
+    build_openpilot
   fi
   ./manager.py
 
