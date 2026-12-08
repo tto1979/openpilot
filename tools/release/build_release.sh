@@ -58,6 +58,9 @@ cd "$BUILD_DIR"
 rm -f panda/board/obj/panda.bin.signed
 rm -f panda/board/obj/panda_h7.bin.signed
 
+# a plain version in the root common/version.h, or a comma four's setup won't install the branch
+echo "[-] common/version.h: $("$DIR/root_version.sh" "$BUILD_DIR") T=$SECONDS"
+
 # make sure LFS objects were pulled, not just pointer files (models, fonts, icons, sounds, acados libs)
 LFS_POINTERS="$(find . -type f -not -path './.git/*' -size -200c -exec grep -l '^version https://git-lfs.github.com/spec/v1' {} + || true)"
 if [ -n "$LFS_POINTERS" ]; then

@@ -16,6 +16,8 @@
 
 例外：前車的未來軌跡，chill 也照官方 #39445（加上 #39542、#39558）用模型預測的前車加速度加雷達殘差，不再把雷達量到的前車加速度一直外推下去；走走停停時前車加速離開後又煞車，原本會一路追加速再急煞。TOP 的跟車距離比官方近，改從需要 2.0 m/s²（官方 2.5）的煞車就退回雷達軌跡（`LEAD_FALLBACK_RANGE`）。main-0.11.2 也做了同樣的修正。兩個分支都拿掉了 KRKeegan 的起步虛擬車距和 jerk 降權（sDSU 起步前饋已經負責起步加速）。
 
+例外：根目錄的 `common/version.h`。官方 #39536 放的是連到 `openpilot/common/version.h` 的 symlink，TOP 改成一般檔案，只寫基底版本（`"0.11.3"`），由 `tools/release/root_version.sh` 從 `openpilot/common/version.h` 產生，`build_release.sh` 每次重寫。comma four 的 setup 向 installer.comma.ai 下載安裝程式，伺服器讀這個檔案，版本不是單純的 x.y.z（TOP 的 `0.11.3.0 DEV. - ... (CH3 Model)`）或沒有這個檔案就回 409「Incompatible openpilot version.」；comma 3/3X 不檢查。編譯（SConstruct 先找 `#openpilot`）、UI 和 updated 讀的仍是 `openpilot/common/version.h`。main-0.11.2 也一樣（`"0.11.2"`）。
+
 例外：巡航加速的速度誤差，chill 也照官方 #39589 用規劃器的預測車速（`v_desired_filter.x`），轉彎、滑行和加速表的限制仍用實際車速。0.11.2 的巡航算法直接用實際車速，車速的起伏會原樣回到加速命令；Prius v 在 chill、前方沒車、93 km/h 定速時因此以約 1.3 Hz 前後晃（騎馬感）。main-0.11.2 也做了同樣的修正。
 
 ## comma three（C3）
