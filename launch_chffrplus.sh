@@ -35,19 +35,29 @@ function agnos_flash {
 function agnos_update {
   local updater="" preload="${LD_PRELOAD:-}" waited=0 pid
   local weston_updater="$DIR/openpilot/common/hardware/comma/updater_weston" rotator_src="$DIR/openpilot/common/hardware/comma/tici_rotator.c"
-  if [ -x /usr/comma/updater ]; then
-    updater=/usr/comma/updater
-    if [ -n "$TICI_HW" ] && [ "$(cut -d. -f1 /VERSION)" -ge 20 ] 2>/dev/null && [[ "$preload" != *tici_rotator* ]]; then
-      local cc
-      cc="$(command -v clang || command -v cc)"
-      if [ -n "$cc" ] && [ -f "$rotator_src" ] && "$cc" -O2 -fPIC -shared -o /tmp/tici_rotator.so "$rotator_src" -ldl -lpthread; then
-        preload="/tmp/tici_rotator.so${preload:+:$preload}"
+  # which updater shows this AGNOS on the screen:
+  # - comma 3X/four: this branch's own, as upstream. AGNOS's /usr/comma/updater only where this branch's can't run: one
+  #   for AGNOS 19 (a pyray zipapp) on AGNOS 20 (raylib_nb). AGNOS's own before 20.2 is an older openpilot that also
+  #   imports from /data/pythonpath, i.e. from this branch
+  # - comma three: AGNOS's (from AGNOS 20 with the CPU rotator), or weston's
+  local installed target
+  installed="$(cut -d. -f1 /VERSION)"
+  target="${AGNOS_VERSION%%.*}"
+  if [ -n "$TICI_HW" ]; then
+    if [ -x /usr/comma/updater ]; then
+      updater=/usr/comma/updater
+      if [ "$installed" -ge 20 ] 2>/dev/null && [[ "$preload" != *tici_rotator* ]]; then
+        local cc
+        cc="$(command -v clang || command -v cc)"
+        if [ -n "$cc" ] && [ -f "$rotator_src" ] && "$cc" -O2 -fPIC -shared -o /tmp/tici_rotator.so "$rotator_src" -ldl -lpthread; then
+          preload="/tmp/tici_rotator.so${preload:+:$preload}"
+        fi
       fi
-    fi
-  elif [ -n "$TICI_HW" ]; then
-    if systemctl is-active --quiet weston-ready && [ -x "$weston_updater" ]; then
+    elif systemctl is-active --quiet weston-ready && [ -x "$weston_updater" ]; then
       updater="$weston_updater"
     fi
+  elif [ "$target" -lt 20 ] 2>/dev/null && [ "$installed" -ge 20 ] 2>/dev/null && [ -x /usr/comma/updater ]; then
+    updater=/usr/comma/updater
   else
     updater="$DIR/openpilot/common/hardware/comma/updater"
   fi
