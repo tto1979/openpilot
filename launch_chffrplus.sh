@@ -75,6 +75,20 @@ function agnos_update {
   agnos_flash
 }
 
+function device_model {
+  tr -d '\0' < /sys/firmware/devicetree/base/model 2> /dev/null
+}
+
+# TOP (as StarPilot): this branch's AGNOS goes only on a comma three, 3X or four. On any other device (no model, a comma
+# device after the four) the bootloaders and kernel could be anything: it keeps the AGNOS it has and starts on it.
+# agnos.py refuses the same (check_hardware), for the updater and updated too
+function known_hardware {
+  case "$(device_model)" in
+    "comma tici"|"comma tizi"|"comma mici") return 0 ;;
+  esac
+  return 1
+}
+
 function agnos_init {
   # TODO: move this to agnos
   sudo rm -f /data/etc/NetworkManager/system-connections/*.nmmeta
@@ -84,7 +98,9 @@ function agnos_init {
   sudo abctl --set_success
 
   # Check if AGNOS update is required
-  if [ "$(< /VERSION)" != "$AGNOS_VERSION" ]; then
+  if [ "$(< /VERSION)" != "$AGNOS_VERSION" ] && ! known_hardware; then
+    echo "AGNOS $AGNOS_VERSION is for a comma three, 3X or four, this is '$(device_model)': keeping AGNOS $(< /VERSION)"
+  elif [ "$(< /VERSION)" != "$AGNOS_VERSION" ]; then
     AGNOS_PY="$DIR/openpilot/common/hardware/comma/agnos.py"
     MANIFEST="$DIR/openpilot/system/hardware/comma/agnos.json"
     if "$AGNOS_PY" --verify "$MANIFEST"; then

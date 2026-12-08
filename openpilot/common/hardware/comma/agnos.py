@@ -31,16 +31,36 @@ INCOMPATIBLE_TICI_ABL = {
 # AGNOS (release-tici, flash.comma.ai, this fork's -c3 branches) and is flashed as it is
 TICI_ABL = "32a2174b5f764e95dfc54cf358ba01752943b1b3b90e626149c3da7d5f1830b6"
 
+AGNOS_MARKER = "/AGNOS"
+DEVICE_MODEL = "/sys/firmware/devicetree/base/model"
+# the devices whose bootloaders and kernels these manifests are for: comma three, 3X, four
+KNOWN_MODELS = ("comma tici", "comma tizi", "comma mici")
+
+
+def device_model() -> str:
+  try:
+    with open(DEVICE_MODEL) as f:
+      return f.read().strip("\x00").strip()
+  except OSError:
+    return ""
+
 
 def is_tici() -> bool:
-  try:
-    with open("/sys/firmware/devicetree/base/model") as f:
-      return f.read().strip("\x00").strip().split("comma ")[-1] == "tici"
-  except OSError:
-    return False
+  return device_model().split("comma ")[-1] == "tici"
+
+
+def check_hardware() -> None:
+  # TOP (as StarPilot): on any other AGNOS device (no model, a comma device after the four) the boot chain could be
+  # anything, so no AGNOS from here. launch_chffrplus.sh keeps the AGNOS it has. A PC (no /AGNOS) goes on: tests, tools
+  if not os.path.isfile(AGNOS_MARKER):
+    return
+  model = device_model()
+  if model not in KNOWN_MODELS:
+    raise Exception(f"unknown hardware ({model or 'no model'}), not a comma three, 3X or four: refusing to flash AGNOS")
 
 
 def load_manifest(manifest_path: str) -> list[dict]:
+  check_hardware()
   with open(manifest_path) as f:
     update: list[dict] = json.load(f)
   if not is_tici():

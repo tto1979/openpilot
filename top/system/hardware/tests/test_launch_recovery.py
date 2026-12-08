@@ -125,3 +125,55 @@ class TestBuildRecovery(OpenpilotTestCase):
     self._build("exit 0")
     assert not old.exists()
     assert not self.marker.exists()
+
+
+class TestKnownHardware(OpenpilotTestCase):
+  """TOP (as StarPilot): this branch's AGNOS goes only on a comma three, 3X or four, any other device keeps its own"""
+
+  def setup_method(self):
+    self.tmp = tempfile.TemporaryDirectory()
+    t = Path(self.tmp.name)
+    self.dir, self.bin, self.log = t / "op", t / "bin", t / "log"
+    agnos_py = self.dir / "openpilot/common/hardware/comma/agnos.py"
+    agnos_py.parent.mkdir(parents=True)
+    self.bin.mkdir()
+    # agnos.py --verify: not flashed yet, so the updater runs
+    agnos_py.write_text(f'#!/bin/bash\necho "agnos.py $*" >> {self.log}\nexit 1\n')
+    (self.bin / "sudo").write_text(f'#!/bin/bash\necho "sudo $*" >> {self.log}\n')
+    for f in (agnos_py, self.bin / "sudo"):
+      f.chmod(0o755)
+
+  def teardown_method(self):
+    self.tmp.cleanup()
+
+  def _boot(self, model: str | None, installed: str = "20.6", wanted: str = "20.8") -> tuple[str, str]:
+    t = Path(self.tmp.name)
+    (t / "VERSION").write_text(installed)
+    if model is not None:
+      (t / "model").write_bytes(model.encode() + b"\0")
+    script = "".join(launch_function(f) for f in ("device_model", "known_hardware", "agnos_init"))
+    script = script.replace("/sys/firmware/devicetree/base/model", str(t / "model")).replace("/VERSION", str(t / "VERSION"))
+    script = script.replace("/data/", f"{t}/data/")
+    script += f'function agnos_update {{ echo "agnos_update" >> {self.log}; }}\nagnos_init\n'
+    env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "DIR": str(self.dir), "AGNOS_VERSION": wanted}
+    out = subprocess.run(["bash", "-c", script], check=True, env=env, capture_output=True, text=True).stdout
+    return out, self.log.read_text() if self.log.exists() else ""
+
+  def test_known(self):
+    for model in ("comma tici", "comma tizi", "comma mici"):
+      self.log.unlink(missing_ok=True)
+      out, log = self._boot(model)
+      assert "agnos.py --verify" in log and "agnos_update" in log, model
+      assert "keeping AGNOS" not in out
+
+  def test_unknown(self):
+    for model in ("", "comma", "comma tici extra", "comma five", None):
+      self.log.unlink(missing_ok=True)
+      out, log = self._boot(model)
+      assert "agnos.py" not in log and "agnos_update" not in log, model
+      assert "keeping AGNOS 20.6" in out
+      assert "sudo abctl --set_success" in log  # the rest of agnos_init still runs
+
+  def test_same_version(self):
+    out, log = self._boot("comma five", installed="20.8")
+    assert "keeping AGNOS" not in out and "agnos.py" not in log

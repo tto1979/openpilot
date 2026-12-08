@@ -42,6 +42,7 @@ AGNOS 20 的 `boot.sh` 只替 3X/four 設定 GPIO：C3 的內建 panda 和數據
 
 - 時間下限（`clock_floor`）：斷電後裝置可能從很舊的時間開機（C3 從 AGNOS 映像的時間），在 NTP 連上前 HTTPS（AGNOS 下載、git）會把憑證當成「尚未生效」，SCons 也會看到「未來的檔案」。開機時如果時間比目前程式碼最後一個 commit 還早，就調到那個 commit 的時間，只會往前，不會往回；之後交給 NTP。
 - 編譯中斷復原（`build_openpilot`）：安裝後第一次在車機上編譯要好幾分鐘，途中熄火斷電，SCons 放進快取（`/data/scons_cache`）的檔案可能只寫了一部分，之後每次都會拿來用。編譯期間 `/data/top_build.interrupted` 存在；下次開機若還在，就刪掉它之後寫進快取的檔案和 `.sconsign.dblite`，用其餘的快取重新編譯（時間被往回撥過就整個快取重來）。
+- 認不出機型就不刷 AGNOS（參考 StarPilot testing 的 `AGNOS_UPDATE_POLICY=retain`）：裝置型號（`/sys/firmware/devicetree/base/model`）不是 `comma tici`、`comma tizi`、`comma mici` 時，`launch_chffrplus.sh` 保留現有的 AGNOS 照常啟動；`agnos.py` 的 `load_manifest` 也會在讀寫任何分區之前拒絕（`check_hardware`），所以 updater、`updated` 的背景下載、切換分支都不會刷。沒有 `/AGNOS` 的 PC 不受影響。
 - 沒有照搬的：port 6999 的復原網頁終端機（沒有認證、對所有網路開放）、強制開 SSH 並放入公開的 setup 金鑰、開機時從網路 pip 安裝套件、不詢問就刷 AGNOS。C3 的效能調整（鏡頭前處理移到內建 GPU、UI 核心）在我們這裡不適用：沒有外接 eGPU 時前處理本來就在內建 GPU，UI 也已由官方固定在自己的核心，C3 多出的是 `tici_rotator.c` 的 CPU 旋轉，量過之後改成預設交給旋轉器（見上）。
 
 ## 駕駛模型清單

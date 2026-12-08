@@ -116,3 +116,55 @@ class TestAgnosTici(OpenpilotTestCase):
     mocker.patch.object(agnos, "is_tici", return_value=True)
     with self.assertRaises(FileNotFoundError):
       agnos.load_manifest(self._manifest(load(MANIFESTS[0]), tici=False))
+
+
+class TestUnknownHardware(OpenpilotTestCase):
+  """TOP (as StarPilot): no AGNOS on an AGNOS device that isn't a comma three, 3X or four"""
+
+  def setup_method(self):
+    self.tmp = tempfile.mkdtemp()
+    self.marker = os.path.join(self.tmp, "AGNOS")
+    self.model = os.path.join(self.tmp, "model")
+
+  def teardown_method(self):
+    shutil.rmtree(self.tmp)
+
+  def _device(self, mocker, model: str | None, agnos_device: bool = True) -> None:
+    if agnos_device:
+      open(self.marker, "w").close()
+    if model is not None:
+      with open(self.model, "wb") as f:
+        f.write(model.encode() + b"\0")
+    mocker.patch.object(agnos, "AGNOS_MARKER", self.marker)
+    mocker.patch.object(agnos, "DEVICE_MODEL", self.model)
+
+  @parameterized.expand([("comma tizi",), ("comma mici",)], names=("model",))
+  def test_3x_and_four(self, model, mocker):
+    self._device(mocker, model)
+    assert agnos.load_manifest(MANIFESTS[0]) == load(MANIFESTS[0])
+
+  def test_three(self, mocker):
+    self._device(mocker, "comma tici")
+    update = {p["name"]: p["hash_raw"] for p in agnos.load_manifest(MANIFESTS[0])}
+    assert update["abl"] == agnos.TICI_ABL
+
+  @parameterized.expand([("",), ("comma",), ("comma tici extra",), ("comma pc",), ("comma five",), (None,)], names=("model",))
+  def test_unknown(self, model, mocker):
+    self._device(mocker, model)
+    with self.assertRaisesRegex(Exception, "unknown hardware"):
+      agnos.load_manifest(MANIFESTS[0])
+    # before any partition is read or written
+    verify = mocker.patch.object(agnos, "verify_partition")
+    flash = mocker.patch.object(agnos, "flash_partition")
+    for run in (lambda: agnos.verify_agnos_update(MANIFESTS[0], 0), lambda: agnos.swap(MANIFESTS[0], 0, None),
+                lambda: agnos.flash_agnos_update(MANIFESTS[0], 0, None)):
+      with self.assertRaisesRegex(Exception, "unknown hardware"):
+        run()
+    verify.assert_not_called()
+    flash.assert_not_called()
+
+  @parameterized.expand([("",), ("unknown",), (None,)], names=("model",))
+  def test_pc(self, model, mocker):
+    # no /AGNOS: tests and tools read the manifests as they are
+    self._device(mocker, model, agnos_device=False)
+    assert agnos.load_manifest(MANIFESTS[0]) == load(MANIFESTS[0])
