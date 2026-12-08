@@ -47,12 +47,12 @@ def run(tici: bool, installed: str, target: str, agnos_updater: bool, weston: bo
     script = agnos_update_source().replace("/usr/comma/updater", usr_updater).replace("/VERSION", os.path.join(t, "VERSION"))
     script = script.replace("/tmp/tici_rotator.so", os.path.join(t, "tici_rotator.so"))
     script += f'function agnos_flash {{ echo "agnos_flash" >> {log}; }}\nagnos_update\n'
-    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "DIR": os.path.join(t, "op"), "AGNOS_VERSION": target,
-           "AGNOS_PY": "agnos.py", "MANIFEST": "agnos.json", "LD_PRELOAD": ""}
-    env.pop("TICI_HW", None)
+    env: dict[str, str] = {k: v for k, v in os.environ.items() if k != "TICI_HW"}
+    env.update(PATH=f"{bin_dir}:{os.environ['PATH']}", DIR=os.path.join(t, "op"), AGNOS_VERSION=target,
+               AGNOS_PY="agnos.py", MANIFEST="agnos.json", LD_PRELOAD="")
     if tici:
       env["TICI_HW"] = "1"
-    subprocess.run(["bash", "-c", script], env=env, check=True, capture_output=True)
+    subprocess.run(["bash", "-c", script], check=True, env=env, capture_output=True, text=True)
     with open(log) as f:
       return f.read().replace(t, "")
 
