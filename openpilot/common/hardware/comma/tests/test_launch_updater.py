@@ -4,10 +4,10 @@ import re
 import stat
 import subprocess
 import tempfile
-
-import pytest
+import unittest
 
 from openpilot.common.basedir import BASEDIR
+from openpilot.common.parameterized import parameterized
 
 
 def agnos_update_source() -> str:
@@ -57,29 +57,29 @@ def run(tici: bool, installed: str, target: str, agnos_updater: bool, weston: bo
       return f.read().replace(t, "")
 
 
-@pytest.mark.parametrize("installed,target,agnos_updater,expected", [
-  # a comma four coming from sunnypilot (AGNOS 18.4): this branch's updater, as upstream, not AGNOS 18.4's
-  ("18.4", "19.9", True, "/op/openpilot/common/hardware/comma/updater"),
-  ("18.4", "20.8", True, "/op/openpilot/common/hardware/comma/updater"),
-  ("19.9", "20.8", True, "/op/openpilot/common/hardware/comma/updater"),
-  # from AGNOS 20 to 19.9: AGNOS's own, the 19.9 updater (pyray) can't run on raylib_nb
-  ("20.8", "19.9", True, "/usr_comma_updater"),
-  ("20.8", "19.9", False, "/op/openpilot/common/hardware/comma/updater"),
-  ("20.6", "20.8", True, "/op/openpilot/common/hardware/comma/updater"),
-])
-def test_3x_and_four(installed, target, agnos_updater, expected):
-  log = run(False, installed, target, agnos_updater).splitlines()
-  assert log[0].split()[0] == expected and log[0].split()[1] == "preload=", log
-  assert log[0].endswith("agnos.py agnos.json") and log[-1] == "agnos_flash"
+class TestLaunchUpdater(unittest.TestCase):
+  @parameterized.expand([
+    # a comma four coming from sunnypilot (AGNOS 18.4): this branch's updater, as upstream, not AGNOS 18.4's
+    ("18.4", "19.9", True, "/op/openpilot/common/hardware/comma/updater"),
+    ("18.4", "20.8", True, "/op/openpilot/common/hardware/comma/updater"),
+    ("19.9", "20.8", True, "/op/openpilot/common/hardware/comma/updater"),
+    # from AGNOS 20 to 19.9: AGNOS's own, the 19.9 updater (pyray) can't run on raylib_nb
+    ("20.8", "19.9", True, "/usr_comma_updater"),
+    ("20.8", "19.9", False, "/op/openpilot/common/hardware/comma/updater"),
+    ("20.6", "20.8", True, "/op/openpilot/common/hardware/comma/updater"),
+  ])
+  def test_3x_and_four(self, installed, target, agnos_updater, expected):
+    log = run(False, installed, target, agnos_updater).splitlines()
+    assert log[0].split()[0] == expected and log[0].split()[1] == "preload=", log
+    assert log[0].endswith("agnos.py agnos.json") and log[-1] == "agnos_flash"
 
-
-def test_three():
-  # AGNOS's, with the CPU rotator from AGNOS 20
-  log = run(True, "20.8", "20.8", True).splitlines()
-  assert log[0].startswith("/usr_comma_updater preload=/tici_rotator.so ")
-  log = run(True, "19.9", "20.8", True).splitlines()
-  assert log[0].startswith("/usr_comma_updater preload= ")
-  # weston's where AGNOS has none, else the headless flash only
-  log = run(True, "12.8", "19.9", False, weston=True).splitlines()
-  assert log[0].startswith("/op/openpilot/common/hardware/comma/updater_weston ")
-  assert run(True, "12.8", "19.9", False, weston=False).splitlines() == ["agnos_flash"]
+  def test_three(self):
+    # AGNOS's, with the CPU rotator from AGNOS 20
+    log = run(True, "20.8", "20.8", True).splitlines()
+    assert log[0].startswith("/usr_comma_updater preload=/tici_rotator.so ")
+    log = run(True, "19.9", "20.8", True).splitlines()
+    assert log[0].startswith("/usr_comma_updater preload= ")
+    # weston's where AGNOS has none, else the headless flash only
+    log = run(True, "12.8", "19.9", False, weston=True).splitlines()
+    assert log[0].startswith("/op/openpilot/common/hardware/comma/updater_weston ")
+    assert run(True, "12.8", "19.9", False, weston=False).splitlines() == ["agnos_flash"]
