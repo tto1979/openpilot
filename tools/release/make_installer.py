@@ -26,6 +26,8 @@ GENERIC_REPO = "https://github.com/commaai/openpilot.git"
 GENERIC_BRANCH = "release3"  # the branch SConscript builds installer_openpilot with
 ELF_MAGIC = b"\x7fELF"
 BRANCH_RE = re.compile(r"[A-Za-z0-9._-]+")
+# installer.cc's branchMigration() swaps these for comma's own branches on a comma three, 3X or four
+MIGRATED_BRANCHES = ("release3", "release3-staging", "release-tici", "nightly", "nightly-dev", "master")
 SSH_RE = re.compile(r"git@github\.com:([^/]+/[^/]+?)(?:\.git)?")
 
 
@@ -57,6 +59,8 @@ def make_installer(generic: bytes, repo: str, branch: str) -> bytes:
     raise ValueError("not an ELF binary")
   if not BRANCH_RE.fullmatch(branch):
     raise ValueError(f"{branch!r}: branch names here are limited to letters, digits, '.', '_' and '-'")
+  if branch in MIGRATED_BRANCHES:
+    raise ValueError(f"{branch!r}: the installer would clone comma's branch instead (branchMigration() in installer.cc)")
   return fill(fill(generic, GENERIC_REPO, clone_url(repo)), GENERIC_BRANCH, branch)
 
 
