@@ -111,6 +111,7 @@ class TestMakeInstaller(unittest.TestCase):
   @unittest.skipUnless(sys.platform.startswith("linux") and CXX, "needs a C++ compiler that makes ELF binaries")
   def test_compiled_literals(self):
     # installer.cc's own literals, compiled with SConstruct's flags: the filled binary must print the new values
+    assert CXX is not None
     src = read(INSTALLER_DIR, "installer.cc")
     literals = src[src.index("std::string get_str("):src.index("#define GIT_SSH_URL")]
     with tempfile.TemporaryDirectory() as tmp:
