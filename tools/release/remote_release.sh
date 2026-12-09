@@ -19,6 +19,11 @@
 #
 #   RELEASE_BRANCH=TOP01030 ./tools/release/remote_release.sh installer
 #     Publishes the installer of a branch already pushed, without building it again (no DEVICE needed).
+#
+#   ./tools/release/remote_release.sh publish TOP01130 TOP01120
+#     After testing them from PUSH_REMOTE (tto1979), puts the branches on PUBLIC_REMOTE (ct921, the repo users
+#     install from) as they are, with their installers on its GitHub Pages: tools/release/mirror_release.sh.
+#     GitHub Pages has to be turned on for PUBLIC_REMOTE's gh-pages too, once. No DEVICE needed.
 set -euo pipefail
 
 DEVICE="${DEVICE:-}"
@@ -26,6 +31,7 @@ need_device() { [ -n "$DEVICE" ] || { echo "set DEVICE, e.g. DEVICE=comma@192.16
 RELEASE_BRANCH="${RELEASE_BRANCH:-}"  # empty: build_release.sh names it after openpilot/common/version.h
 SRC_REPO="${SRC_REPO:-https://github.com/tto1979/openpilot.git}"
 PUSH_REMOTE="${PUSH_REMOTE:-git@github.com:tto1979/openpilot.git}"
+PUBLIC_REMOTE="${PUBLIC_REMOTE:-git@github.com:ct921/openpilot.git}"
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
@@ -86,12 +92,17 @@ EOF
     fi
     rm -f "$GENERIC"
     ;;
+  publish)
+    shift
+    [ $# -gt 0 ] || { echo "usage: $0 publish BRANCH..., e.g. $0 publish TOP01130 TOP01120" >&2; exit 1; }
+    ./tools/release/mirror_release.sh "$PUSH_REMOTE" "$PUBLIC_REMOTE" "$@"
+    ;;
   installer)
     [ -n "$RELEASE_BRANCH" ] || { echo "set RELEASE_BRANCH, e.g. RELEASE_BRANCH=TOP01030" >&2; exit 1; }
     ./tools/release/publish_installers.sh "$PUSH_REMOTE" "$RELEASE_BRANCH"
     ;;
   *)
-    echo "usage: DEVICE=comma@<device-ip> $0 build|push, or RELEASE_BRANCH=<branch> $0 installer"
+    echo "usage: DEVICE=comma@<device-ip> $0 build|push, RELEASE_BRANCH=<branch> $0 installer, or $0 publish <branch>..."
     exit 1
     ;;
 esac

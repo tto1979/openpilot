@@ -208,5 +208,86 @@ class TestPublishInstallers(unittest.TestCase):
     self.assertIn("generic installer's name", proc.stderr)
 
 
+class TestMirrorRelease(unittest.TestCase):
+  # tools/release/mirror_release.sh: branches tested on one repo (tto1979) go to another (ct921) with installers
+  def setUp(self):
+    self.tmp = tempfile.mkdtemp()
+    self.addCleanup(shutil.rmtree, self.tmp)
+    self.env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+                "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    self.test_repo = os.path.join(self.tmp, "tto1979.git")
+    self.public = os.path.join(self.tmp, "ct921.git")
+    self.repo = os.path.join(self.tmp, "home")
+    for bare in (self.test_repo, self.public):
+      self.git("init", "-q", "--bare", bare)
+    self.git("init", "-q", self.repo)
+    os.makedirs(os.path.join(self.repo, "tools", "release"))
+    for script in ("mirror_release.sh", "publish_installers.sh", "make_installer.py"):
+      shutil.copy(os.path.join(BASEDIR, "tools", "release", script), os.path.join(self.repo, "tools", "release"))
+    # the test repo: two release branches, and gh-pages with the generic installer (pushed by remote_release.sh)
+    self.heads = {}
+    for branch in ("TOP01130", "TOP01120"):
+      self.git("-C", self.repo, "commit", "-q", "--allow-empty", "-m", f"Update to {branch}")
+      self.heads[branch] = self.git("-C", self.repo, "rev-parse", "HEAD").strip()
+      self.git("-C", self.repo, "push", "-q", self.test_repo, f"HEAD:refs/heads/{branch}")
+    generic_path = os.path.join(self.tmp, "installer_openpilot")
+    with open(generic_path, "wb") as f:
+      f.write(generic())
+    self.publish_generic = lambda: self.run_script("publish_installers.sh", "-g", generic_path, self.test_repo, "TOP01130")
+
+  def git(self, *args: str) -> str:
+    return subprocess.check_output(["git", *args], env=self.env, text=True)
+
+  def run_script(self, script: str, *args: str) -> subprocess.CompletedProcess:
+    path = os.path.join(self.repo, "tools", "release", script)
+    return subprocess.run(["bash", path, *args], env=self.env, capture_output=True, text=True)
+
+  def mirror(self, *branches: str) -> subprocess.CompletedProcess:
+    return self.run_script("mirror_release.sh", self.test_repo, self.public, *branches)
+
+  def public_branches(self) -> dict[str, str]:
+    out = self.git("--git-dir", self.public, "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads/")
+    return dict(line.split() for line in out.splitlines())
+
+  def test_branches_and_installers_land_on_the_public_repo(self):
+    self.assertEqual(self.publish_generic().returncode, 0)
+    proc = self.mirror("TOP01130", "TOP01120")
+    self.assertEqual(proc.returncode, 0, proc.stderr)
+    branches = self.public_branches()
+    self.assertEqual(branches["TOP01130"], self.heads["TOP01130"])
+    self.assertEqual(branches["TOP01120"], self.heads["TOP01120"])
+    for branch in ("TOP01130", "TOP01120"):
+      served = subprocess.check_output(["git", "--git-dir", self.public, "show", f"gh-pages:{branch}"], env=self.env)
+      self.assertEqual(served, mi.make_installer(generic(), self.public, branch))  # clones from the public repo
+    generic_served = subprocess.check_output(["git", "--git-dir", self.public, "show", "gh-pages:installer_openpilot"],
+                                             env=self.env)
+    self.assertEqual(generic_served, generic())
+    self.assertEqual(self.git("-C", self.repo, "for-each-ref", "refs/top-mirror/").strip(), "")  # scratch refs gone
+
+  def test_a_new_build_replaces_the_public_branch(self):
+    self.assertEqual(self.publish_generic().returncode, 0)
+    self.assertEqual(self.mirror("TOP01120").returncode, 0)
+    self.git("-C", self.repo, "commit", "-q", "--allow-empty", "-m", "Update to TOP01120, again")
+    rebuilt = self.git("-C", self.repo, "rev-parse", "HEAD").strip()
+    self.git("-C", self.repo, "push", "-q", "-f", self.test_repo, "HEAD:refs/heads/TOP01120")
+    proc = self.mirror("TOP01120")
+    self.assertEqual(proc.returncode, 0, proc.stderr)
+    self.assertEqual(self.public_branches()["TOP01120"], rebuilt)
+    self.assertIn("already has", proc.stdout)  # same installer: nothing to change on gh-pages
+
+  def test_nothing_is_pushed_when_a_branch_is_missing(self):
+    self.assertEqual(self.publish_generic().returncode, 0)
+    proc = self.mirror("TOP01130", "TOP09999")
+    self.assertEqual(proc.returncode, 1)
+    self.assertIn("doesn't have all of", proc.stderr)
+    self.assertEqual(self.public_branches(), {})
+
+  def test_nothing_is_pushed_without_a_generic_installer(self):
+    proc = self.mirror("TOP01130")
+    self.assertEqual(proc.returncode, 1)
+    self.assertIn("no generic installer", proc.stderr)
+    self.assertEqual(self.public_branches(), {})
+
+
 if __name__ == "__main__":
   unittest.main()
