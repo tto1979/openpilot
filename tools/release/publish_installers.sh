@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# TOP: put an installer for each BRANCH on REMOTE's gh-pages, where GitHub Pages serves it as
+# https://<owner>.github.io/<repo>/<branch>. A comma three on AGNOS 14+ can't use installer.comma.ai's,
+# which no longer knows a comma three. Each installer clones its branch from REMOTE.
+#
+#   tools/release/publish_installers.sh [-g GENERIC] REMOTE BRANCH...
+#
+# Every branch's installer is filled in (make_installer.py) from one generic installer_openpilot, kept on
+# gh-pages next to them; -g replaces it with a new one. It comes from a main-0.11.3-dev release build
+# (build_release.sh, remote_release.sh push): that tree's installer needs no libzmq and draws on the CPU,
+# like comma's own for AGNOS 14+, so it runs on any AGNOS from 14 on, whichever branch it installs.
+# An installer built from main-0.11.2 wouldn't start on AGNOS 20, which has no libzmq.
+#
+# REMOTE is a remote's name or URL. What's on gh-pages for other branches is kept. Nothing is checked
+# out: the commit is built in a scratch index on top of REMOTE's gh-pages.
+set -euo pipefail
+
+usage="usage: $0 [-g GENERIC] REMOTE BRANCH..."
+GENERIC=""
+while getopts g: opt; do
+  case "$opt" in
+    g) GENERIC="$(realpath "$OPTARG")" ;;
+    *) echo "$usage" >&2; exit 2 ;;
+  esac
+done
+shift $((OPTIND - 1))
+[ $# -ge 2 ] || { echo "$usage" >&2; exit 2; }
+REMOTE="$1"
+shift
+for branch in "$@"; do
+  if [ "$branch" = installer_openpilot ]; then
+    echo "installer_openpilot is the generic installer's name on gh-pages, not a branch to publish" >&2
+    exit 1
+  fi
+done
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+cd "$HERE/../.."
+url="$(git remote get-url "$REMOTE" 2>/dev/null || echo "$REMOTE")"
+
+scratch="$(mktemp -d)"
+trap 'rm -rf "$scratch"' EXIT
+export GIT_INDEX_FILE="$scratch/index"
+
+parent=""
+if git fetch -q "$REMOTE" gh-pages 2>/dev/null; then
+  parent="$(git rev-parse FETCH_HEAD)"
+  git read-tree "$parent"
+fi
+
+if [ -n "$GENERIC" ]; then
+  git update-index --add --cacheinfo "100755,$(git hash-object -w "$GENERIC"),installer_openpilot"
+elif [ -n "$parent" ] && git cat-file -e "$parent:installer_openpilot" 2>/dev/null; then
+  GENERIC="$scratch/installer_openpilot"
+  git cat-file blob "$parent:installer_openpilot" > "$GENERIC"
+else
+  echo "$url has no generic installer on gh-pages yet: push a main-0.11.3-dev release first, it brings one" >&2
+  exit 1
+fi
+
+python3 "$HERE/make_installer.py" "$GENERIC" "$scratch/site" "$@" --repo "$url"
+
+empty="$(git hash-object -w --stdin < /dev/null)"
+git update-index --add --cacheinfo "100644,$empty,.nojekyll"  # serve files as they are
+for branch in "$@"; do
+  git update-index --add --cacheinfo "100755,$(git hash-object -w "$scratch/site/$branch"),$branch"
+done
+
+tree="$(git write-tree)"
+if [ -n "$parent" ] && [ "$tree" = "$(git rev-parse "$parent^{tree}")" ]; then
+  echo "gh-pages already has these installers"
+else
+  parents=()
+  if [ -n "$parent" ]; then
+    parents=(-p "$parent")
+  fi
+  commit="$(git commit-tree "$tree" "${parents[@]}" -m "installers: $*")"
+  git push "$REMOTE" "$commit:refs/heads/gh-pages"
+fi
+
+if [[ "$url" =~ github\.com[:/]([^/]+)/([^/.]+)(\.git)?$ ]]; then
+  for branch in "$@"; do
+    echo "Install URL (comma three on AGNOS 14+): ${BASH_REMATCH[1],,}.github.io/${BASH_REMATCH[2]}/$branch"
+  done
+fi

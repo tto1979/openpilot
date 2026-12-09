@@ -41,6 +41,9 @@ source "$DIR/identity.sh"
 
 echo "[-] Setting up repo T=$SECONDS"
 rm -rf "$BUILD_DIR"
+# TOP: the generic installer comes from main-0.11.3-dev builds (it needs no libzmq, which AGNOS 20 lacks), so
+# remote_release.sh push takes it from gh-pages for this branch, not one an earlier build left on this device
+rm -rf /data/top_installer
 mkdir -p "$BUILD_DIR"
 cd "$BUILD_DIR"
 git init
