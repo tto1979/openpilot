@@ -19,8 +19,13 @@ public:
   }
 
   static cereal::InitData::DeviceType get_device_type() {
+    // TOP: KEEP the "tici" line below when merging upstream, whatever the conflict looks like. Upstream dropped the
+    // comma three from this map (3b4077d31b). Without it everything that asks for the device type aborts on a comma
+    // three at startup: openpilot's C++ processes, and the installer TOP serves on GitHub Pages
+    // (tools/release/make_installer.py), the only way left for a comma three on AGNOS 14+ to install TOP, since
+    // installer.comma.ai's aborts there. openpilot/common/hardware/comma/tests/test_device_map.py checks it.
     static const std::map<std::string, cereal::InitData::DeviceType> device_map = {
-      {"tici", cereal::InitData::DeviceType::TICI},  // TOP: comma three, dropped upstream in 0.11.2
+      {"tici", cereal::InitData::DeviceType::TICI},  // TOP: comma three, dropped upstream in 0.11.2. KEEP (see above)
       {"tizi", cereal::InitData::DeviceType::TIZI},
       {"mici", cereal::InitData::DeviceType::MICI}
     };

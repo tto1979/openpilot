@@ -2,6 +2,11 @@
 
 每次合併官方後更新這份紀錄。合併方式見各 merge commit 的說明。
 
+## 合併時一定要保留的
+
+- **`openpilot/common/hardware/comma/hardware.h` 的 `{"tici", cereal::InitData::DeviceType::TICI}`**（`get_device_type()` 的對照表，上面有 TOP 的說明）。官方在 3b4077d31b（2026-06-20）把 comma three 從對照表拿掉；少了這行，openpilot 的 C++ 程式和 TOP 自己的安裝程式在 comma three 上一啟動就中止。AGNOS 14 以後的 comma three 只能用 TOP 的安裝程式（installer.comma.ai 給的那支在 comma three 上會中止），所以這行一掉，這些 comma three 就裝不了 TOP。這個檔案合併時有衝突，一律保留這行。`openpilot/common/hardware/comma/tests/test_device_map.py` 會檢查。
+- **TOP 的安裝程式**：`tools/release/make_installer.py` 照 `openpilot/selfdrive/ui/installer/installer.cc` 預留的字串（`"?"` 後面 64 個空白）填入 repo 和分支。官方改了這段，`openpilot/selfdrive/ui/installer/tests/test_make_installer.py` 會失敗，要跟著改腳本。通用版只從這個分支（不用 libzmq）的 release 編出來，發佈流程見 `tools/release/remote_release.sh` 開頭的說明。
+
 ## main-0.11.3-dev（2026-12-05）
 
 | repo | TOP 分支 | 跟進的官方 commit | 合併前的 TOP 基底 |
