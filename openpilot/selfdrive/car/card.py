@@ -128,6 +128,15 @@ class Car:
       if self.params.get_bool("topsng"):
         top_params |= structs.TopFlags.ToyotaTSSPSNG
 
+      # sng-t experiment (sDSU Prius v): which standstill handshake bits to send, 0 = off (as main-0.11.3-dev)
+      sng_test_mode = self.params.get("SngTestMode", return_default=True) or 0
+      if sng_test_mode & 1:
+        top_params |= structs.TopFlags.ToyotaSngTestRS
+      if sng_test_mode & 2:
+        top_params |= structs.TopFlags.ToyotaSngTestLVS
+      if sng_test_mode & 4:
+        top_params |= structs.TopFlags.ToyotaSngTestEarly
+
       if self.params.get_bool("toyota_bsm"):
         top_params |= structs.TopFlags.ToyotaBSM
 

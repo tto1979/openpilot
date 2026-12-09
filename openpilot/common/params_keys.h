@@ -185,6 +185,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"StandstillMode", {PERSISTENT, BOOL}},
     {"TimSignals", {PERSISTENT, BOOL, "1"}},
     {"topsng", {PERSISTENT, BOOL}},
+    // sng-t experiment, Toyota sDSU standstill handshake (bits): 1 RELEASE_STANDSTILL, 2 LEAD_VEHICLE_STOPPED, 4 early
+    {"SngTestMode", {PERSISTENT, INT, "3"}},
     {"toyotaautolock", {PERSISTENT, BOOL, "1"}},
     {"toyotaautounlock", {PERSISTENT, BOOL, "1"}},
     {"toyota_bsm", {PERSISTENT, BOOL}},
