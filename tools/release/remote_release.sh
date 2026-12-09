@@ -13,10 +13,18 @@
 #
 #   DEVICE=comma@192.168.1.50 ./tools/release/remote_release.sh push
 #     Fetches the built commit from the device and force-pushes it to the same branch
-#     name using WSL's GitHub credentials.
+#     name using WSL's GitHub credentials, then publishes the branch's installer on PUSH_REMOTE's GitHub Pages:
+#     https://<owner>.github.io/<repo>/<branch>, for a comma three on AGNOS 14+, where installer.comma.ai's
+#     no longer knows it. It clones the branch from PUSH_REMOTE. A main-0.11.3-dev build also brings the
+#     generic installer every branch's is filled in from (tools/release/publish_installers.sh).
+#     GitHub Pages has to be turned on for gh-pages, once.
+#
+#   RELEASE_BRANCH=TOP01030 ./tools/release/remote_release.sh installer
+#     Publishes the installer of a branch already pushed, without building it again (no DEVICE needed).
 set -euo pipefail
 
-DEVICE="${DEVICE:?set DEVICE, e.g. DEVICE=comma@192.168.1.50}"
+DEVICE="${DEVICE:-}"
+need_device() { [ -n "$DEVICE" ] || { echo "set DEVICE, e.g. DEVICE=comma@192.168.1.50" >&2; exit 1; }; }
 RELEASE_BRANCH="${RELEASE_BRANCH:-}"  # empty: build_release.sh names it after openpilot/common/version.h
 SRC_REPO="${SRC_REPO:-https://github.com/tto1979/openpilot.git}"
 PUSH_REMOTE="${PUSH_REMOTE:-git@github.com:tto1979/openpilot.git}"
@@ -35,6 +43,7 @@ echo "source branch: $SRC_BRANCH"
 
 case "${1:-}" in
   build)
+    need_device
     if ! ssh "$DEVICE" "SRC_BRANCH='$SRC_BRANCH' RELEASE_BRANCH='$RELEASE_BRANCH' SRC_REPO='$SRC_REPO' bash -s" <<'EOF'
 source /etc/profile
 set -ex
@@ -72,16 +81,31 @@ EOF
     echo "Build done ($BUILT_BRANCH), device is running the new build. After testing it, run: $0 push"
     ;;
   push)
+    need_device
     if [ -z "$RELEASE_BRANCH" ]; then
       RELEASE_BRANCH=$(ssh "$DEVICE" "git -C /data/openpilot rev-parse --abbrev-ref HEAD")
     fi
     git fetch "$DEVICE:/data/openpilot" "+refs/heads/$RELEASE_BRANCH:refs/remotes/device/$RELEASE_BRANCH"
     git push -f "$PUSH_REMOTE" "refs/remotes/device/$RELEASE_BRANCH:refs/heads/$RELEASE_BRANCH"
-    echo "Pushed: https://github.com/tto1979/openpilot/tree/$RELEASE_BRANCH"
-    echo "Install URL: installer.comma.ai/tto1979/$RELEASE_BRANCH"
+    if [[ "$PUSH_REMOTE" =~ github\.com[:/]([^/]+)/([^/.]+)(\.git)?$ ]]; then
+      echo "Pushed: https://github.com/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}/tree/$RELEASE_BRANCH"
+      echo "Install URL: installer.comma.ai/${BASH_REMATCH[1]}/$RELEASE_BRANCH"
+    fi
+    # TOP: the branch's installer on GitHub Pages, with the generic one a main-0.11.3-dev build made
+    GENERIC="$(mktemp)"
+    if scp -q "$DEVICE:/data/top_installer/installer_openpilot" "$GENERIC" 2>/dev/null; then
+      ./tools/release/publish_installers.sh -g "$GENERIC" "$PUSH_REMOTE" "$RELEASE_BRANCH" || echo "Installer not published, see above"
+    else
+      ./tools/release/publish_installers.sh "$PUSH_REMOTE" "$RELEASE_BRANCH" || echo "Installer not published, see above"
+    fi
+    rm -f "$GENERIC"
+    ;;
+  installer)
+    [ -n "$RELEASE_BRANCH" ] || { echo "set RELEASE_BRANCH, e.g. RELEASE_BRANCH=TOP01030" >&2; exit 1; }
+    ./tools/release/publish_installers.sh "$PUSH_REMOTE" "$RELEASE_BRANCH"
     ;;
   *)
-    echo "usage: DEVICE=comma@<device-ip> $0 build|push"
+    echo "usage: DEVICE=comma@<device-ip> $0 build|push, or RELEASE_BRANCH=<branch> $0 installer"
     exit 1
     ;;
 esac

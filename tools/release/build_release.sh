@@ -93,6 +93,22 @@ else
   scons -j"$(nproc)" panda/
 fi
 
+# TOP: the generic installer, which remote_release.sh push fills in for this branch and keeps on gh-pages for the
+# others (publish_installers.sh): installer.comma.ai's no longer knows a comma three on AGNOS 14 and up. Built
+# from this tree, which needs no libzmq and draws on the CPU, it runs on any AGNOS from 14 on. Kept out of the
+# release. A failure leaves the release without one, said at the end.
+INSTALLER_DIR=/data/top_installer
+GENERIC_INSTALLER=openpilot/selfdrive/ui/installer/installers/installer_openpilot
+INSTALLER_NOTE="not built, see the installer step above"
+rm -rf "$INSTALLER_DIR"
+if scons --installers "$GENERIC_INSTALLER" && mkdir -p "$INSTALLER_DIR" && cp "$GENERIC_INSTALLER" "$INSTALLER_DIR/"; then
+  INSTALLER_NOTE="$INSTALLER_DIR/installer_openpilot, for remote_release.sh push"
+  if MISSING="$(ldd "$INSTALLER_DIR/installer_openpilot" | grep 'not found')"; then
+    INSTALLER_NOTE="$INSTALLER_NOTE, but it can't start on this AGNOS: $MISSING"
+  fi
+fi
+rm -rf openpilot/selfdrive/ui/installer/installers
+
 # Ensure no submodules in release
 # (git submodule--helper list was removed in git 2.38)
 if [ -n "$(git ls-files -s | awk '$1 == "160000"')" ]; then
@@ -140,4 +156,5 @@ if [ -n "$PUSH" ]; then
   git push -f origin "$RELEASE_BRANCH:$RELEASE_BRANCH"
 fi
 
+echo "[-] generic installer: $INSTALLER_NOTE"
 echo "[-] done T=$SECONDS"
