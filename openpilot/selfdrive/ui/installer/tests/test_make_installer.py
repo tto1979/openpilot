@@ -1,6 +1,7 @@
 """TOP: tools/release/make_installer.py fills the repo and branch into the generic installer_openpilot"""
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -41,6 +42,24 @@ class TestMakeInstaller(unittest.TestCase):
     sconscript = read(INSTALLER_DIR, "..", "SConscript")
     self.assertIn(f'release = "{mi.GENERIC_BRANCH}"', sconscript)
     self.assertIn('("openpilot", release)', sconscript)
+
+  def test_any_top_branch_name(self):
+    # names to come work the same: the installer only carries the name
+    for branch in ("TOP99999", "TOP01130-C3", "c4-test", "main-0.11.3-dev"):
+      with self.subTest(branch):
+        self.assertIn(b"\0" + branch.encode() + b"?", mi.make_installer(generic(), TOP_REPO, branch))
+
+  def test_migrated_branch_names_are_refused(self):
+    # every name installer.cc's branchMigration() rewrites, read from the source, is refused
+    src = read(INSTALLER_DIR, "installer.cc")
+    listed = re.search(r"tici_prebuilt_branches = \{(.*?)\};", src)
+    assert listed is not None
+    migrated = set(re.findall(r'"([^"]+)"', listed.group(1))) | set(re.findall(r'BRANCH_STR == "([^"]+)"', src))
+    self.assertTrue(migrated)
+    self.assertLessEqual(migrated, set(mi.MIGRATED_BRANCHES))
+    for branch in migrated:
+      with self.subTest(branch), self.assertRaises(ValueError):
+        mi.make_installer(generic(), TOP_REPO, branch)
 
   def test_fills_repo_and_branch(self):
     data = generic()
@@ -125,7 +144,7 @@ class TestMakeInstaller(unittest.TestCase):
         data = f.read()
       self.assertEqual(subprocess.check_output([binary], text=True).split(), [mi.GENERIC_REPO, mi.GENERIC_BRANCH])
 
-      for branch in ("TOP01130", "c4-test", "main-0.11.3-dev"):
+      for branch in ("TOP01130", "TOP99999", "c4-test", "main-0.11.3-dev"):
         filled = os.path.join(tmp, branch)
         with open(filled, "wb") as f:
           f.write(mi.make_installer(data, TOP_REPO, branch))
@@ -274,6 +293,15 @@ class TestMirrorRelease(unittest.TestCase):
     self.assertEqual(proc.returncode, 0, proc.stderr)
     self.assertEqual(self.public_branches()["TOP01120"], rebuilt)
     self.assertIn("already has", proc.stdout)  # same installer: nothing to change on gh-pages
+
+  def test_a_future_branch_name(self):
+    self.assertEqual(self.publish_generic().returncode, 0)
+    self.git("-C", self.repo, "push", "-q", self.test_repo, "HEAD:refs/heads/TOP99999")
+    proc = self.mirror("TOP99999")
+    self.assertEqual(proc.returncode, 0, proc.stderr)
+    self.assertIn("TOP99999", self.public_branches())
+    served = subprocess.check_output(["git", "--git-dir", self.public, "show", "gh-pages:TOP99999"], env=self.env)
+    self.assertEqual(served, mi.make_installer(generic(), self.public, "TOP99999"))
 
   def test_nothing_is_pushed_when_a_branch_is_missing(self):
     self.assertEqual(self.publish_generic().returncode, 0)
