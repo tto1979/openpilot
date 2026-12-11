@@ -12,7 +12,7 @@ from openpilot.common.basedir import BASEDIR
 
 INSTALLER_DIR = os.path.join(BASEDIR, "openpilot", "selfdrive", "ui", "installer")
 SCRIPT = os.path.join(BASEDIR, "tools", "release", "make_installer.py")
-TOP_REPO = "https://github.com/tto1979/openpilot.git"
+TOP_REPO = "https://github.com/test-owner/openpilot.git"
 
 _spec = importlib.util.spec_from_file_location("make_installer", SCRIPT)
 assert _spec is not None and _spec.loader is not None
@@ -72,7 +72,7 @@ class TestMakeInstaller(unittest.TestCase):
 
   def test_push_url_becomes_clone_url(self):
     # remote_release.sh passes its push remote: the installer clones it over https, without keys
-    for repo in ("git@github.com:tto1979/openpilot.git", "git@github.com:tto1979/openpilot", TOP_REPO):
+    for repo in ("git@github.com:test-owner/openpilot.git", "git@github.com:test-owner/openpilot", TOP_REPO):
       with self.subTest(repo):
         self.assertEqual(mi.clone_url(repo), TOP_REPO)
         self.assertIn(TOP_REPO.encode() + b"?", mi.make_installer(generic(), repo, "TOP01130"))
@@ -228,14 +228,14 @@ class TestPublishInstallers(unittest.TestCase):
 
 
 class TestMirrorRelease(unittest.TestCase):
-  # tools/release/mirror_release.sh: branches tested on one repo (tto1979) go to another (ct921) with installers
+  # tools/release/mirror_release.sh: branches tested on one repo (the test one) go to another (the public one) with installers
   def setUp(self):
     self.tmp = tempfile.mkdtemp()
     self.addCleanup(shutil.rmtree, self.tmp)
     self.env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
                 "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
-    self.test_repo = os.path.join(self.tmp, "tto1979.git")
-    self.public = os.path.join(self.tmp, "ct921.git")
+    self.test_repo = os.path.join(self.tmp, "test.git")
+    self.public = os.path.join(self.tmp, "public.git")
     self.repo = os.path.join(self.tmp, "home")
     for bare in (self.test_repo, self.public):
       self.git("init", "-q", "--bare", bare)
@@ -302,6 +302,43 @@ class TestMirrorRelease(unittest.TestCase):
     self.assertIn("TOP99999", self.public_branches())
     served = subprocess.check_output(["git", "--git-dir", self.public, "show", "gh-pages:TOP99999"], env=self.env)
     self.assertEqual(served, mi.make_installer(generic(), self.public, "TOP99999"))
+
+  def push_model_list(self) -> str:
+    tree = subprocess.check_output(["git", "-C", self.repo, "mktree"], input="", env=self.env, text=True).strip()
+    commit = self.git("-C", self.repo, "commit-tree", tree, "-m", "driving model list").strip()
+    self.git("-C", self.repo, "push", "-q", self.test_repo, f"{commit}:refs/heads/models")
+    return commit
+
+  def test_the_model_list_goes_along(self):
+    # devices fetch the driving model list from the repo they were installed from (top/selfdrive/modeld)
+    self.assertEqual(self.publish_generic().returncode, 0)
+    models = self.push_model_list()
+    proc = self.mirror("TOP01130")
+    self.assertEqual(proc.returncode, 0, proc.stderr)
+    branches = self.public_branches()
+    self.assertEqual(branches["models"], models)
+    self.assertEqual(branches["TOP01130"], self.heads["TOP01130"])
+    pages = self.git("--git-dir", self.public, "ls-tree", "--name-only", "gh-pages").split()
+    self.assertNotIn("models", pages)  # the list isn't a release: no installer for it
+
+  def test_only_the_model_list(self):
+    models = self.push_model_list()
+    proc = self.mirror()  # no generic installer needed, no branch or installer pushed
+    self.assertEqual(proc.returncode, 0, proc.stderr)
+    self.assertEqual(self.public_branches(), {"models": models})
+
+  def test_no_model_list_and_no_branch(self):
+    proc = self.mirror()
+    self.assertEqual(proc.returncode, 1)
+    self.assertIn("no models branch", proc.stderr)
+    self.assertEqual(self.public_branches(), {})
+
+  def test_models_is_not_a_release_branch(self):
+    self.push_model_list()
+    proc = self.mirror("models")
+    self.assertEqual(proc.returncode, 1)
+    self.assertIn("not a release branch", proc.stderr)
+    self.assertEqual(self.public_branches(), {})
 
   def test_nothing_is_pushed_when_a_branch_is_missing(self):
     self.assertEqual(self.publish_generic().returncode, 0)
