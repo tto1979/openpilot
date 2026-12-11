@@ -9,6 +9,8 @@ from openpilot.common.basedir import BASEDIR
 
 REPO = BASEDIR  # the repo root (openpilot/ is inside it)
 SCRIPT = os.path.join(REPO, "tools", "release", "root_version.sh")
+# build_release.sh leaves tools/release/ out of release branches: the script's tests are for the main branches
+needs_script = unittest.skipUnless(os.path.isfile(SCRIPT), "tools/release/ isn't in release branches")
 
 
 def comma_version(path: str) -> str:
@@ -44,6 +46,7 @@ class TestRootVersion(unittest.TestCase):
     with open(root) as f:
       assert f.read() == f'#define COMMA_VERSION "{plain}"\n'
 
+  @needs_script
   def test_writes_plain_version(self):
     for version, plain in (("0.11.2.0 DEV. - 2026.12.05 (CH3 Model)", "0.11.2"), ("0.11.3.0 DEV._C3 - 2026.12.04", "0.11.3"),
                            ("0.11.3", "0.11.3"), ("1.2.3.4", "1.2.3")):
@@ -53,6 +56,7 @@ class TestRootVersion(unittest.TestCase):
         with open(os.path.join(tmp, "common", "version.h")) as f:
           assert f.read() == f'#define COMMA_VERSION "{plain}"\n'
 
+  @needs_script
   def test_replaces_upstream_symlink_without_touching_its_target(self):
     with tempfile.TemporaryDirectory() as tmp:
       make_repo(tmp, "0.11.3.0 DEV. - 2026.12.04 (CH3 Model)", root_symlink=True)
@@ -61,6 +65,7 @@ class TestRootVersion(unittest.TestCase):
       assert comma_version(os.path.join(tmp, "common", "version.h")) == "0.11.3"
       assert comma_version(os.path.join(tmp, "openpilot", "common", "version.h")) == "0.11.3.0 DEV. - 2026.12.04 (CH3 Model)"
 
+  @needs_script
   def test_refuses_without_a_plain_version(self):
     for version in ("DEV", "0.11", "2025.11.26-0254", ""):
       with tempfile.TemporaryDirectory() as tmp:
