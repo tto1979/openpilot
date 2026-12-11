@@ -25,7 +25,7 @@ from openpilot.common.basedir import BASEDIR
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.top.selfdrive.modeld.driving_models import ACTIVE_PARAM, ACTIVE_STOCK, COMPILE_ENV, COMPILE_SCRIPT, LIST_PARAM, \
-  MANIFEST_URL, STATUS_PARAM, TINYGRAD_DIR, DrivingModel, load_manifest, models_root, onnx_path, parse_manifest, pkl_path, \
+  STATUS_PARAM, TINYGRAD_DIR, DrivingModel, load_manifest, manifest_url, models_root, onnx_path, parse_manifest, pkl_path, \
   selected_model
 
 MANIFEST_DELAY = 10            # first fetch after start
@@ -224,7 +224,7 @@ class Preparer(threading.Thread):
 class ModelManager:
   def __init__(self, params, fetch: Callable[[], Any] | None = None):
     self.params = params
-    self._fetch = fetch or (lambda: requests.get(MANIFEST_URL, timeout=15).json())
+    self._fetch = fetch or self._fetch_manifest
     self.preparer: Preparer | None = None
     self.retry_at: dict[str, float] = {}     # model id -> when to try again after a failure
     self.last_status: dict[str, Any] = {}
@@ -237,6 +237,12 @@ class ModelManager:
     self.prune()
 
   # *** model list ***
+
+  def _fetch_manifest(self) -> Any:
+    url = manifest_url(self.params.get("GitRemote"))
+    if url is None:
+      raise ValueError("not installed from a GitHub repo, no model list to fetch")
+    return requests.get(url, timeout=15).json()
 
   def _refresh_manifest(self, now: float) -> None:
     # the fetch runs in a thread, params are written here

@@ -1,6 +1,7 @@
 """
 TOP: driving models to pick from in settings. The stock model ships with the branch, the others are listed in a JSON
-on GitHub (MANIFEST_URL, with a copy in driving_models.json for a device that hasn't fetched it yet). Each entry points
+on the models branch of the GitHub repo the device was installed from (manifest_url(), with a copy in
+driving_models.json for a device that hasn't fetched it yet). Each entry points
 at an ONNX file: model_manager.py downloads the picked one and compiles it with this branch's tinygrad, and modeld
 loads it the next time it starts.
 
@@ -22,7 +23,11 @@ from openpilot.common.basedir import BASEDIR
 from openpilot.common.hardware import AGNOS, PC
 from openpilot.common.hardware.hw import Paths
 
-MANIFEST_URL = "https://raw.githubusercontent.com/tto1979/openpilot/models/driving_models.json"
+# the list is on the models branch of the repo the device was installed from (GitRemote), so devices installed from the
+# public repo fetch its list and test devices the test repo's, and no repo is written in the code
+MANIFEST_BRANCH = "models"
+MANIFEST_FILE = "driving_models.json"
+GITHUB_REMOTE_RE = re.compile(r"^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?$")
 BUNDLED_MANIFEST = Path(__file__).with_name("driving_models.json")
 
 # the inputs and outputs of this branch's modeld: upstream's combined driving model (supercombo) with action_t
@@ -32,7 +37,7 @@ GENERATION = 1
 SELECTED_PARAM = "DrivingModel"         # the picked entry (JSON), removed for the stock model
 ACTIVE_PARAM = "DrivingModelActive"     # what modeld loaded this drive: an entry id or ACTIVE_STOCK
 STATUS_PARAM = "DrivingModelStatus"     # model_manager's progress for the settings panel
-LIST_PARAM = "DrivingModelList"         # the last list fetched from MANIFEST_URL
+LIST_PARAM = "DrivingModelList"         # the last list fetched from manifest_url()
 ACTIVE_STOCK = "stock"
 
 TINYGRAD_DIR = Path(BASEDIR) / "tinygrad_repo"
@@ -63,6 +68,12 @@ class DrivingModel:
 
   def to_dict(self) -> dict[str, Any]:
     return asdict(self) | {"urls": list(self.urls)}
+
+
+def manifest_url(remote: str | None) -> str | None:
+  """The list on the models branch of the GitHub repo at remote (GitRemote), None if it isn't one."""
+  m = GITHUB_REMOTE_RE.match(remote or "")
+  return f"https://raw.githubusercontent.com/{m[1]}/{m[2]}/{MANIFEST_BRANCH}/{MANIFEST_FILE}" if m else None
 
 
 def parse_model(entry: Any) -> DrivingModel | None:

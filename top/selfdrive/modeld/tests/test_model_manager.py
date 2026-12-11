@@ -221,6 +221,24 @@ class TestModelManager(OpenpilotTestCase):
       manager.update(False, False, True)
       assert (self.params.values.get("DrivingModelList") == data) == stored
 
+  def test_list_from_the_installed_repo(self, monkeypatch, models_dir):
+    self._manager(monkeypatch, models_dir)
+    fetched: list[str] = []
+
+    class Response:
+      def json(self):
+        return {"models": []}
+
+    monkeypatch.setattr(mm.requests, "get", lambda url, timeout: fetched.append(url) or Response())
+    for remote, owner in (("https://github.com/public-owner/openpilot.git", "public-owner"), ("git@github.com:test-owner/openpilot.git", "test-owner")):
+      manager = mm.ModelManager(FakeParams(GitRemote=remote))
+      assert manager._fetch() == {"models": []}
+      assert fetched[-1] == f"https://raw.githubusercontent.com/{owner}/openpilot/models/driving_models.json"
+    manager = mm.ModelManager(FakeParams(GitRemote="/data/openpilot"))
+    with self.assertRaises(ValueError):  # not installed from GitHub: the bundled or last fetched list stays
+      manager._fetch()
+    assert len(fetched) == 2
+
   def test_prune(self, monkeypatch, models_dir):
     use_models_dir(self, models_dir)
     picked = make()

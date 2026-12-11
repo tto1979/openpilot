@@ -27,6 +27,7 @@
 #     After testing them from PUSH_REMOTE (tto1979), puts the branches on PUBLIC_REMOTE (ct921, the repo users
 #     install from) as they are, with their installers on its GitHub Pages: tools/release/mirror_release.sh.
 #     GitHub Pages has to be turned on for PUBLIC_REMOTE's gh-pages too, once. No DEVICE needed.
+#     The models branch (the driving model list) goes along; `publish` with no branch mirrors only the list.
 set -euo pipefail
 
 DEVICE="${DEVICE:-}"
@@ -109,7 +110,6 @@ EOF
     ;;
   publish)
     shift
-    [ $# -gt 0 ] || { echo "usage: $0 publish BRANCH..., e.g. $0 publish TOP01130 TOP01120" >&2; exit 1; }
     ./tools/release/mirror_release.sh "$PUSH_REMOTE" "$PUBLIC_REMOTE" "$@"
     ;;
   installer)
@@ -117,7 +117,7 @@ EOF
     ./tools/release/publish_installers.sh "$PUSH_REMOTE" "$RELEASE_BRANCH"
     ;;
   *)
-    echo "usage: DEVICE=comma@<device-ip> $0 build|push, RELEASE_BRANCH=<branch> $0 installer, or $0 publish <branch>..."
+    echo "usage: DEVICE=comma@<device-ip> $0 build|push, RELEASE_BRANCH=<branch> $0 installer, or $0 publish [<branch>...]"
     exit 1
     ;;
 esac

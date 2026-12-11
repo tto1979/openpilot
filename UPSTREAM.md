@@ -24,7 +24,7 @@
 
 例外：根目錄的 `common/version.h`。官方 #39536 放的是連到 `openpilot/common/version.h` 的 symlink，TOP 改成一般檔案，只寫基底版本（`"0.11.3"`），由 `tools/release/root_version.sh` 從 `openpilot/common/version.h` 產生，`build_release.sh` 每次重寫。comma four 的 setup 向 installer.comma.ai 下載安裝程式，伺服器讀這個檔案，版本不是單純的 x.y.z（TOP 的 `0.11.3.0 DEV. - ... (CH3 Model)`）或沒有這個檔案就回 409「Incompatible openpilot version.」；comma 3/3X 不檢查。編譯（SConstruct 先找 `#openpilot`）、UI 和 updated 讀的仍是 `openpilot/common/version.h`。main-0.11.2 也一樣（`"0.11.2"`）。
 
-例外：`.lfsconfig` 保留 TOP 的 `url`/`pushurl`（指向 comma 的 Hugging Face），其餘跟官方 #39591 一樣，包括 `fetchexclude = *`。`.lfsconfig` 沒有指向外部的 LFS 伺服器時，GitHub 會要求每個新的 LFS pointer 的物件都在 tto1979/openpilot 的 GitHub LFS 上，否則拒收 push（GH008）；官方模型只放在 Hugging Face 的 bucket，例如 Springbock 的 `big_driving_tinygrad.pkl`（730 MB）。`fetchexclude = *` 讓一般的 git lfs 一個 LFS 檔都不抓、只留 pointer：少了它，電腦上用一般 git lfs 的 clone 在 `git pull` 時會向舊位址要 bucket 才有的物件，404 之後 checkout 停在一半（2026-12-11 的合併就這樣）。LFS 檔一律由分支自己的 `tools/lfs.sh`（`lfs.py`，只讀 git config，不讀 `.lfsconfig` 的 `fetchexclude`）從 bucket 抓：updated、安裝程式、op.sh、`remote_release.sh` 本來就這樣，電腦上的 clone 跑一次 `./tools/lfs.sh pull`。從 TOP01120 以前的 release 用舊 updater 直接切到開發分支時，LFS 檔會是 pointer，要再跑 `./tools/lfs.sh pull`；沒有 `fetchexclude` 時，同樣的切換會在 bucket 才有的檔案 404。合併官方時這個檔案保留 TOP 的 `url`/`pushurl`，其餘跟官方。
+例外：`.lfsconfig` 保留 TOP 的 `url`/`pushurl`（指向 comma 的 Hugging Face），其餘跟官方 #39591 一樣，包括 `fetchexclude = *`。`.lfsconfig` 沒有指向外部的 LFS 伺服器時，GitHub 會要求每個新的 LFS pointer 的物件都在這個 repo 的 GitHub LFS 上，否則拒收 push（GH008）；官方模型只放在 Hugging Face 的 bucket，例如 Springbock 的 `big_driving_tinygrad.pkl`（730 MB）。`fetchexclude = *` 讓一般的 git lfs 一個 LFS 檔都不抓、只留 pointer：少了它，電腦上用一般 git lfs 的 clone 在 `git pull` 時會向舊位址要 bucket 才有的物件，404 之後 checkout 停在一半（2026-12-11 的合併就這樣）。LFS 檔一律由分支自己的 `tools/lfs.sh`（`lfs.py`，只讀 git config，不讀 `.lfsconfig` 的 `fetchexclude`）從 bucket 抓：updated、安裝程式、op.sh、`remote_release.sh` 本來就這樣，電腦上的 clone 跑一次 `./tools/lfs.sh pull`。從 TOP01120 以前的 release 用舊 updater 直接切到開發分支時，LFS 檔會是 pointer，要再跑 `./tools/lfs.sh pull`；沒有 `fetchexclude` 時，同樣的切換會在 bucket 才有的檔案 404。合併官方時這個檔案保留 TOP 的 `url`/`pushurl`，其餘跟官方。
 
 例外：設定裡駕駛個性的說明（`toggles.py`、`top/system/opview_api/settings.py`）。官方 #39585 改成「Relaxed 跟 Standard 同距離、只是加速較緩」，因為官方的 Relaxed 和 Standard 都是 1.45 s；TOP 的 Relaxed 是 1.8 s、Standard 1.35 s，仍保留「Relaxed 離前車較遠」的原說明。
 
@@ -59,7 +59,7 @@ AGNOS 20 的 `boot.sh` 只替 3X/four 設定 GPIO：C3 的內建 panda 和數據
 
 ## 駕駛模型清單
 
-設定 → TOP 的「駕駛模型」從清單選模型：原廠模型一定在第一個，其他的來自 `models` 分支的 `driving_models.json`（`MANIFEST_URL`；裝置還沒抓到時用 `top/selfdrive/modeld/driving_models.json`）。每一項是一個 ONNX 的下載位址、sha256 和大小；`model_manager` 透過非計量網路下載、用這個分支的 tinygrad 編譯（啟用中暫停），好了以後在車停著且未啟用時重啟 onroad 讓 modeld 載入，載入失敗就用原廠模型。新增模型只要改清單。
+設定 → TOP 的「駕駛模型」從清單選模型：原廠模型一定在第一個，其他的來自裝置安裝來源 repo（`GitRemote`）的 `models` 分支上的 `driving_models.json`（`manifest_url()`；裝置還沒抓到時用 `top/selfdrive/modeld/driving_models.json`）：從公開 repo 裝的抓公開 repo 的清單，測試機抓測試 repo 的，程式碼裡不寫帳號。`remote_release.sh publish` 會把測試 repo 的 `models` 分支一起推到公開 repo，只更新清單時用 `remote_release.sh publish`（不帶分支）。每一項是一個 ONNX 的下載位址、sha256 和大小；`model_manager` 透過非計量網路下載、用這個分支的 tinygrad 編譯（啟用中暫停），好了以後在車停著且未啟用時重啟 onroad 讓 modeld 載入，載入失敗就用原廠模型。新增模型只要改清單。
 
 合併官方時，如果 modeld 的輸入輸出變了（`parse_model_outputs.py`、`ModelState.run` 填的輸入、warp 尺寸），把 `driving_models.py` 的 `GENERATION` 加一，清單裡只把適用新 modeld 的項目改成新的 generation；舊 generation 的項目在新分支上不會出現，已選的會退回原廠模型。改了 SConscript 的編譯旗標要一起改 `QCOM_COMPILE_FLAGS`（有測試檢查）。
 

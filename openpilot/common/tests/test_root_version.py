@@ -34,7 +34,7 @@ def make_repo(tmp: str, version: str, root_symlink: bool = False) -> str:
 
 class TestRootVersion(unittest.TestCase):
   def test_committed_matches_openpilot_version(self):
-    # the branch itself is installed too (installer.comma.ai/tto1979/main-x.y.z): its root file has to be the plain
+    # the branch itself is installed too (installer.comma.ai/<owner>/main-x.y.z): its root file has to be the plain
     # version of openpilot/common/version.h, as release builds write it
     root = os.path.join(REPO, "common", "version.h")
     assert os.path.isfile(root) and not os.path.islink(root)

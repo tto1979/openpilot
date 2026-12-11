@@ -1,4 +1,4 @@
-# 給 Claude：TOP（tto1979/openpilot）
+# 給 Claude：TOP（這個 openpilot fork）
 
 ## 合併官方 commaai/openpilot
 

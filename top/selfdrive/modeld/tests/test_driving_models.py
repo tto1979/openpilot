@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import tempfile
 from pathlib import Path
 from unittest import mock
@@ -73,6 +74,20 @@ class TestDrivingModels(OpenpilotTestCase):
     not_lists: list[object] = [None, [], {"models": {}}, "x"]
     for data in not_lists:
       assert dm.parse_manifest(data) is None
+
+  def test_manifest_url_follows_the_installed_repo(self):
+    # devices installed from the public repo fetch its list, test devices the test repo's: no repo in the code
+    for remote in ("https://github.com/owner-1/openpilot.git", "https://github.com/owner-1/openpilot",
+                   "git@github.com:owner-1/openpilot.git", "ssh://git@github.com/owner-1/openpilot.git"):
+      assert dm.manifest_url(remote) == "https://raw.githubusercontent.com/owner-1/openpilot/models/driving_models.json", remote
+    assert dm.manifest_url("https://github.com/a/op.fork.git") == "https://raw.githubusercontent.com/a/op.fork/models/driving_models.json"
+    for remote in (None, "", "/data/openpilot", "https://gitlab.com/a/openpilot.git", "https://github.com/a",
+                   "https://github.com/a/b/c", "https://github.com/a b/openpilot.git", "https://github.com.evil/a/openpilot"):
+      assert dm.manifest_url(remote) is None, remote
+
+  def test_no_repo_in_the_code(self):
+    # the only list URL is the one made from GitRemote
+    assert re.findall(r"githubusercontent\.com/[^{]", Path(dm.__file__).read_text()) == []
 
   def test_bundled_list(self):
     data = json.loads(dm.BUNDLED_MANIFEST.read_text())
