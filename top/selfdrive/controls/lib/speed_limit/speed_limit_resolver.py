@@ -21,6 +21,12 @@ SpeedLimitSource = custom.LongitudinalPlanTOP.SpeedLimit.Source
 ALL_SOURCES = tuple(SpeedLimitSource.schema.enumerants.values())
 
 
+def gps_fix_age(gps_data) -> float:
+  """TOP: how old the fix is. Its time is GPS (Unix) time, which timed keeps the clock on: against time.monotonic()
+  (time since boot) every fix looked fresh, map data never expired and the limit ahead never came."""
+  return time.time() - gps_data.unixTimestampMillis * 1e-3  # noqa: TID251 - GPS time is Unix time
+
+
 class SpeedLimitResolver:
   limit_solutions: dict[custom.LongitudinalPlanTOP.SpeedLimit.Source, float]
   distance_solutions: dict[custom.LongitudinalPlanTOP.SpeedLimit.Source, float]
@@ -118,8 +124,8 @@ class SpeedLimitResolver:
     gps_data = sm[self._gps_location_service]
     map_data = sm['liveMapDataTOP']
 
-    gps_fix_age = time.monotonic() - gps_data.unixTimestampMillis * 1e-3
-    if gps_fix_age > LIMIT_MAX_MAP_DATA_AGE:
+    # TOP: without a fix, mapd's position is old; a clock off from GPS time can't tell the fix's age
+    if not gps_data.hasFix or abs(gps_fix_age(gps_data)) > LIMIT_MAX_MAP_DATA_AGE:
       return
 
     speed_limit = map_data.speedLimit if map_data.speedLimitValid else 0.
@@ -131,7 +137,7 @@ class SpeedLimitResolver:
     gps_data = sm[self._gps_location_service]
     map_data = sm['liveMapDataTOP']
 
-    distance_since_fix = self.v_ego * (time.monotonic() - gps_data.unixTimestampMillis * 1e-3)
+    distance_since_fix = self.v_ego * max(0., gps_fix_age(gps_data))
     distance_to_speed_limit_ahead = max(0., map_data.speedLimitAheadDistance - distance_since_fix)
 
     self.limit_solutions[SpeedLimitSource.map] = speed_limit

@@ -19,6 +19,10 @@ from openpilot.common.test import OpenpilotTestCase
 SpeedLimitSource = custom.LongitudinalPlanTOP.SpeedLimit.Source
 
 
+def gps_now() -> float:
+  return time.time()  # noqa: TID251 - GPS time is Unix time
+
+
 def create_mock(properties, mocker):
   mock = mocker.MagicMock()
   for _property, value in properties.items():
@@ -46,7 +50,8 @@ def setup_sm_mock(mocker):
     'speedLimitAheadDistance': 0.,
   }, mocker)
   gps_data = create_mock({
-    'unixTimestampMillis': time.monotonic() * 1e3,
+    'unixTimestampMillis': gps_now() * 1e3,  # GPS (Unix) time
+    'hasFix': True,
   }, mocker)
   sm_mock = mocker.MagicMock()
   sm_mock.__getitem__.side_effect = lambda key: {
@@ -141,7 +146,40 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
     resolver = resolver_class()
     resolver.policy = policy
     sm_mock = mocker.MagicMock()
-    sm_mock['gpsLocation'].unixTimestampMillis = (time.monotonic() - 2 * LIMIT_MAX_MAP_DATA_AGE) * 1e3
+    sm_mock['gpsLocation'].unixTimestampMillis = (gps_now() - 2 * LIMIT_MAX_MAP_DATA_AGE) * 1e3
     resolver._get_from_map_data(sm_mock)
     assert resolver.limit_solutions[SpeedLimitSource.map] == 0.
     assert resolver.distance_solutions[SpeedLimitSource.map] == 0.
+
+  # TOP: the fix's GPS (Unix) time against the clock, not time since boot
+  @staticmethod
+  def _map_sm(mocker, fix_time: float, has_fix: bool = True, ahead_distance: float = 0.):
+    map_data = create_mock({'speedLimit': 25., 'speedLimitValid': True, 'speedLimitAhead': 15., 'speedLimitAheadValid': True,
+                            'speedLimitAheadDistance': ahead_distance}, mocker)
+    gps = create_mock({'unixTimestampMillis': fix_time * 1e3, 'hasFix': has_fix}, mocker)
+    sm_mock = mocker.MagicMock()
+    sm_mock.__getitem__.side_effect = lambda key: {'liveMapDataTOP': map_data, 'gpsLocation': gps, 'gpsLocationExternal': gps}[key]
+    return sm_mock
+
+  def test_limit_ahead_from_a_fresh_fix(self, resolver_class, mocker):
+    # 25 m/s, 15 m/s 100 m ahead of a fix 1 s old: 75 m left, within the 200 m it takes at LIMIT_ADAPT_ACC
+    resolver = resolver_class()
+    resolver.v_ego = 25.
+    resolver._get_from_map_data(self._map_sm(mocker, gps_now() - 1., ahead_distance=100.))
+    assert resolver.limit_solutions[SpeedLimitSource.map] == 15.
+    assert 74. < resolver.distance_solutions[SpeedLimitSource.map] <= 75.
+
+  def test_limit_ahead_too_far(self, resolver_class, mocker):
+    resolver = resolver_class()
+    resolver.v_ego = 25.
+    resolver._get_from_map_data(self._map_sm(mocker, gps_now() - 1., ahead_distance=1000.))
+    assert resolver.limit_solutions[SpeedLimitSource.map] == 25.
+    assert resolver.distance_solutions[SpeedLimitSource.map] == 0.
+
+  def test_map_data_without_a_fix_or_time_ignored(self, resolver_class, mocker):
+    resolver = resolver_class()
+    resolver.v_ego = 25.
+    for fix_time, has_fix in ((gps_now(), False), (gps_now() + 2 * LIMIT_MAX_MAP_DATA_AGE, True),
+                              (time.monotonic(), True)):  # no fix, the clock off, a time since boot
+      resolver._get_from_map_data(self._map_sm(mocker, fix_time, has_fix))
+      assert resolver.limit_solutions[SpeedLimitSource.map] == 0., (fix_time, has_fix)
