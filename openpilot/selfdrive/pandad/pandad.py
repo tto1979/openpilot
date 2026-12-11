@@ -64,6 +64,7 @@ def flash_usb_pandas() -> bool:
 def flash_panda() -> None:
   """Reflash bootstub + app from the ST bootloader. Works from any state the panda can be in."""
   cloudlog.warning("flashing panda")
+  # TOP: keep through upstream merges, the comma three's dos panda can't enter DFU with the car on (see flash_usb_pandas)
   if HARDWARE.get_device_type() == "tici" and flash_usb_pandas():
     cloudlog.warning("done flashing panda")
     return
