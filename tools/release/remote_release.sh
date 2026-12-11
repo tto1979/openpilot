@@ -7,6 +7,7 @@
 #     restarts openpilot so you can test the exact build before publishing.
 #     The prebuilt runs on comma 3 / 3X / four whichever of them builds it. Its branch is named
 #     after openpilot/common/version.h: TOP01100 for "0.11.0.0 DEV. - ..." (set RELEASE_BRANCH to override).
+#     Its commit message ends with "Install URL:" and https://bit.ly/top01100 (set INSTALL_URL for another link).
 #     SRC_BRANCH defaults to this checkout's branch if SRC_REPO has it (main-0.11.3-dev), else the one named
 #     after openpilot/common/version.h (main-0.11.0 for "0.11.0.0 DEV. - ...").
 #     The device has to be on the AGNOS the branch runs on: install the branch on it first.
@@ -50,7 +51,7 @@ echo "source branch: $SRC_BRANCH"
 case "${1:-}" in
   build)
     need_device
-    if ! ssh "$DEVICE" "SRC_BRANCH='$SRC_BRANCH' RELEASE_BRANCH='$RELEASE_BRANCH' SRC_REPO='$SRC_REPO' bash -s" <<'EOF'
+    if ! ssh "$DEVICE" "SRC_BRANCH='$SRC_BRANCH' RELEASE_BRANCH='$RELEASE_BRANCH' INSTALL_URL='${INSTALL_URL:-}' SRC_REPO='$SRC_REPO' bash -s" <<'EOF'
 source /etc/profile
 set -ex
 
@@ -76,7 +77,7 @@ else
 fi
 
 sudo systemctl stop comma
-RELEASE_BRANCH="$RELEASE_BRANCH" PANDA_DEBUG_BUILD=1 ./tools/release/build_release.sh
+RELEASE_BRANCH="$RELEASE_BRANCH" INSTALL_URL="$INSTALL_URL" PANDA_DEBUG_BUILD=1 ./tools/release/build_release.sh
 sudo systemctl start comma
 EOF
     then
