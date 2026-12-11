@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 
 from openpilot.common.basedir import BASEDIR
@@ -14,10 +15,16 @@ INSTALLER_DIR = os.path.join(BASEDIR, "openpilot", "selfdrive", "ui", "installer
 SCRIPT = os.path.join(BASEDIR, "tools", "release", "make_installer.py")
 TOP_REPO = "https://github.com/test-owner/openpilot.git"
 
-_spec = importlib.util.spec_from_file_location("make_installer", SCRIPT)
-assert _spec is not None and _spec.loader is not None
-mi = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(mi)
+# build_release.sh leaves tools/release/ out of release branches: these tests are for the main branches
+RELEASE_TOOLS = os.path.isfile(SCRIPT)
+NO_RELEASE_TOOLS = "tools/release/ isn't in release branches"
+if RELEASE_TOOLS:
+  _spec = importlib.util.spec_from_file_location("make_installer", SCRIPT)
+  assert _spec is not None and _spec.loader is not None
+  mi = importlib.util.module_from_spec(_spec)
+  _spec.loader.exec_module(mi)
+else:
+  mi = types.ModuleType("make_installer")
 
 CXX = shutil.which("clang++") or shutil.which("c++")
 
@@ -32,6 +39,7 @@ def generic() -> bytes:
           mi.placeholder(mi.GENERIC_BRANCH) + b"\0release3\0tail")
 
 
+@unittest.skipUnless(RELEASE_TOOLS, NO_RELEASE_TOOLS)
 class TestMakeInstaller(unittest.TestCase):
   def test_placeholders_match_installer_source(self):
     # the script only works while installer.cc and SConscript keep these exact literals
@@ -152,6 +160,7 @@ class TestMakeInstaller(unittest.TestCase):
         self.assertEqual(subprocess.check_output([filled], text=True).split(), [TOP_REPO, branch])
 
 
+@unittest.skipUnless(RELEASE_TOOLS, NO_RELEASE_TOOLS)
 class TestPublishInstallers(unittest.TestCase):
   # tools/release/publish_installers.sh, run from a scratch repo with a local bare remote
   def setUp(self):
@@ -227,6 +236,7 @@ class TestPublishInstallers(unittest.TestCase):
     self.assertIn("generic installer's name", proc.stderr)
 
 
+@unittest.skipUnless(RELEASE_TOOLS, NO_RELEASE_TOOLS)
 class TestMirrorRelease(unittest.TestCase):
   # tools/release/mirror_release.sh: branches tested on one repo (the test one) go to another (the public one) with installers
   def setUp(self):
