@@ -269,7 +269,12 @@ class ModelState:
 
 def load_small_model(cam_w: int, cam_h: int, params: Params) -> ModelState:
   # TOP: the driving model picked in settings once model_manager has compiled it, else the stock one
-  if (picked := compiled_model(params)) is not None:
+  try:
+    picked = compiled_model(params)
+  except Exception:  # e.g. reading tinygrad's files for the compile key: the stock model, not a crash loop
+    cloudlog.exception("driving model check failed, using the stock model")
+    picked = None
+  if picked is not None:
     entry, pkl = picked
     model: ModelState | None = None
     try:

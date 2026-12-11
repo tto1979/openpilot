@@ -105,6 +105,15 @@ class TestDrivingModels(OpenpilotTestCase):
     # a pick made for another modeld (before an update) falls back to the stock model
     assert dm.selected_model(FakeParams(DrivingModel=entry(generation=dm.GENERATION + 1))) is None
 
+  def test_empty_compiled_file_isnt_ready(self, models_dir):
+    use_models_dir(self, models_dir)
+    model = make_model()
+    assert not dm.is_compiled(model)
+    dm.pkl_path(model).write_bytes(b"")
+    assert not dm.is_compiled(model) and dm.compiled_model(FakeParams(DrivingModel=entry())) is None
+    dm.pkl_path(model).write_bytes(b"x")
+    assert dm.is_compiled(model)
+
   def test_compiled_model(self, models_dir):
     use_models_dir(self, models_dir)
     params = FakeParams(DrivingModel=entry())

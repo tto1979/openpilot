@@ -158,9 +158,18 @@ def compile_key() -> str:
   return h.hexdigest()[:16]
 
 
+def is_compiled(model: DrivingModel) -> bool:
+  """model_manager compiled model for this tinygrad: the file is there and not empty. model_manager and modeld both go
+  by this, so an empty file (e.g. a write cut short) is compiled again instead of counting as ready but never loaded."""
+  path = pkl_path(model)
+  try:
+    return path.is_file() and path.stat().st_size > 0
+  except OSError:
+    return False
+
+
 def compiled_model(params) -> tuple[DrivingModel, Path] | None:
   """The picked model and its compiled file, if model_manager has compiled it for this tinygrad."""
   if (model := selected_model(params)) is None:
     return None
-  path = pkl_path(model)
-  return (model, path) if path.is_file() and path.stat().st_size > 0 else None
+  return (model, pkl_path(model)) if is_compiled(model) else None

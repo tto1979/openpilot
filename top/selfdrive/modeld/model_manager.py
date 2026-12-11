@@ -25,8 +25,8 @@ from openpilot.common.basedir import BASEDIR
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.top.selfdrive.modeld.driving_models import ACTIVE_PARAM, ACTIVE_STOCK, COMPILE_ENV, COMPILE_SCRIPT, LIST_PARAM, \
-  STATUS_PARAM, TINYGRAD_DIR, DrivingModel, load_manifest, manifest_url, models_root, onnx_path, parse_manifest, pkl_path, \
-  selected_model
+  STATUS_PARAM, TINYGRAD_DIR, DrivingModel, is_compiled, load_manifest, manifest_url, models_root, onnx_path, parse_manifest, \
+  pkl_path, selected_model
 
 MANIFEST_DELAY = 10            # first fetch after start
 MANIFEST_INTERVAL = 60 * 60
@@ -53,6 +53,18 @@ def file_sha256(path: Path, cancelled: threading.Event) -> str:
   return h.hexdigest()
 
 
+def durable_replace(tmp: Path, dest: Path) -> None:
+  """os.replace that a power cut right after (the car turned off) doesn't undo or leave empty: data, then rename, on disk."""
+  with open(tmp, "rb") as f:
+    os.fsync(f.fileno())
+  os.replace(tmp, dest)
+  fd = os.open(dest.parent, os.O_RDONLY)
+  try:
+    os.fsync(fd)
+  finally:
+    os.close(fd)
+
+
 def download(model: DrivingModel, dest: Path, progress: Callable[[int], None], cancelled: threading.Event, get=requests.get) -> None:
   """The model's ONNX to dest, trying its urls in order. Only a file with the listed size and sha256 ends up at dest."""
   tmp = dest.with_name(f"{dest.name}.{threading.get_ident()}.part")
@@ -74,7 +86,7 @@ def download(model: DrivingModel, dest: Path, progress: Callable[[int], None], c
             progress(size * 100 // model.size)
       if size != model.size or h.hexdigest() != model.sha256:
         raise ValueError(f"got {size} bytes with sha256 {h.hexdigest()[:12]}, the list says {model.size} and {model.sha256[:12]}")
-      os.replace(tmp, dest)
+      durable_replace(tmp, dest)
       return
     except Cancelled:
       tmp.unlink(missing_ok=True)
@@ -218,7 +230,7 @@ class Preparer(threading.Thread):
     if proc.returncode != 0:
       tmp.unlink(missing_ok=True)
       raise RuntimeError(f"compile exited with {proc.returncode}: {last_line(log_path)}")
-    os.replace(tmp, pkl)
+    durable_replace(tmp, pkl)
 
 
 class ModelManager:
@@ -311,7 +323,7 @@ class ModelManager:
       self.preparer = None
       self.prune()
 
-    ready = model is None or pkl_path(model).is_file()
+    ready = model is None or is_compiled(model)
     if model is not None and not ready and self.preparer is None and now >= self.retry_at.get(model.id, 0):
       cloudlog.warning(f"driving model {model.id}: preparing")
       self.preparer = Preparer(model)
@@ -327,7 +339,7 @@ class ModelManager:
           self.retry_at[self.preparer.model.id] = now + RETRY_AFTER_FAILURE
         self.preparer = None
         self.prune()
-        ready = model is None or pkl_path(model).is_file()
+        ready = model is None or is_compiled(model)
     elif not ready:
       status = self.last_status if self.last_status.get("id") == picked else {"id": picked, "state": "failed"}
     if status != self.last_status:

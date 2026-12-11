@@ -1,9 +1,11 @@
 import hashlib
+import os
 import sys
 import tempfile
 import threading
 import time
 from pathlib import Path
+from unittest import mock
 
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.top.selfdrive.modeld import driving_models as dm
@@ -147,6 +149,28 @@ class TestModelManager(OpenpilotTestCase):
     # modeld didn't load it (fell back to stock): no restart loop
     self._update(manager, times=3)
     assert "OnroadCycleRequested" not in self.params.values
+
+  def test_empty_compiled_file_compiled_again(self, monkeypatch, models_dir):
+    # a compile cut short by a power loss: modeld wouldn't load it, so it isn't ready
+    use_models_dir(self, models_dir)
+    dm.pkl_path(make()).write_bytes(b"")
+    manager = self._manager(monkeypatch, models_dir, DrivingModel=model_entry(), DrivingModelActive="stock")
+    self._update(manager, times=3)
+    assert FakePreparer.started == ["m1"]
+    assert dm.pkl_path(make()).read_bytes() == b"pkl"
+
+  def test_download_written_durably(self, models_dir):
+    synced: list[str] = []
+    real_fsync = os.fsync
+
+    def fsync(fd):
+      synced.append(os.readlink(f"/proc/self/fd/{fd}"))
+      real_fsync(fd)
+
+    dest = models_dir / "x.onnx"
+    with mock.patch.object(mm.os, "fsync", fsync):
+      mm.download(make(), dest, lambda p: None, threading.Event(), get=lambda url, **kw: FakeResponse(DATA))
+    assert synced[0].endswith(".part") and synced[1] == str(models_dir.resolve()), synced  # the data, then the rename
 
   def test_restart_waits(self, monkeypatch, models_dir):
     # modeld started this drive with stock, the picked model gets ready meanwhile
