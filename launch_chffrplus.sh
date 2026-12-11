@@ -289,6 +289,30 @@ function clock_floor {
 # cache (all of it goes if the clock has gone back since). As ajouatom/openpilot's launch_chffrplus.sh does.
 BUILD_MARKER=/data/top_build.interrupted
 SCONS_CACHE=/data/scons_cache
+
+# TOP: .lfsconfig's fetchexclude = * (as upstream's) has stock git-lfs leave every LFS file as a pointer, so a switch
+# to this branch by an updater that checks out with it (TOP01120's and older) comes up without the models, fonts and
+# sounds, and the build fails. Before building, whatever is still a pointer is fetched from comma's bucket with this
+# branch's own client, as updated.py does after its own checkouts.
+function lfs_pointers_left {
+  # LFS files under 1 KiB whose first line is a pointer's (only small files are read: a model is hundreds of MB)
+  # shellcheck disable=SC2016
+  (cd "$DIR" && git ls-files -z ':(attr:filter=lfs)' |
+    xargs -0 -r sh -c 'find "$@" -maxdepth 0 -type f -size -1024c -print0 2>/dev/null' sh |
+    xargs -0 -r grep -l -m1 -x 'version https://git-lfs.github.com/spec/v1' | grep -q .)
+}
+
+function fetch_lfs {
+  lfs_pointers_left || return 0
+  local i
+  for i in 1 2 3; do
+    echo "LFS files left as pointers, fetching them ($i/3)"
+    "$DIR/tools/lfs.sh" pull && return 0
+    sleep 10
+  done
+  echo "couldn't fetch the LFS files, the build will fail without them"
+}
+
 function build_openpilot {
   if [ -f "$BUILD_MARKER" ]; then
     echo "the last build didn't finish (power cut?): dropping what it put in $SCONS_CACHE, building again"
@@ -388,6 +412,7 @@ function launch {
   # start manager
   cd openpilot/system/manager
   if [ ! -f "$DIR/prebuilt" ]; then
+    fetch_lfs
     build_openpilot
   fi
   ./manager.py

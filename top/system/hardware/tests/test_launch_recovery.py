@@ -127,6 +127,76 @@ class TestBuildRecovery(OpenpilotTestCase):
     assert not self.marker.exists()
 
 
+POINTER = "version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize 2048\n".format("0" * 64)
+
+
+class TestFetchLfs(OpenpilotTestCase):
+  """TOP: LFS files an older updater's stock git-lfs left as pointers (.lfsconfig's fetchexclude) are fetched before the build"""
+
+  def setup_method(self):
+    self.tmp = tempfile.TemporaryDirectory()
+    t = Path(self.tmp.name)
+    self.dir, self.bin, self.log = t / "op", t / "bin", t / "log"
+    (self.dir / "tools").mkdir(parents=True)
+    self.bin.mkdir()
+    subprocess.run(["git", "init", "-q", str(self.dir)], check=True)
+    (self.dir / ".gitattributes").write_text("*.onnx filter=lfs diff=lfs merge=lfs -text\n")
+    self.model, self.small = self.dir / "model.onnx", self.dir / "small.onnx"
+    self.model.write_bytes(os.urandom(2048))
+    self.small.write_bytes(b"a real file under 1 KiB")
+    (self.dir / "notes.txt").write_text(POINTER)  # not an LFS file, whatever it says
+    subprocess.run(["git", "-C", str(self.dir), "-c", "filter.lfs.process=", "-c", "filter.lfs.clean=", "-c", "filter.lfs.required=false",
+                    "add", "-A"], check=True)
+    (self.bin / "sleep").write_text(f'#!/bin/bash\necho "sleep $*" >> {self.log}\n')
+    (self.bin / "sleep").chmod(0o755)
+
+  def teardown_method(self):
+    self.tmp.cleanup()
+
+  def _fetch(self, fails: int = 0) -> list[str]:
+    """fetch_lfs with tools/lfs.sh failing the first `fails` pulls, then filling in model.onnx"""
+    lfs_sh = self.dir / "tools/lfs.sh"
+    lfs_sh.write_text(f"""#!/bin/bash
+echo "lfs.sh $*" >> {self.log}
+[ "$(grep -c '^lfs.sh' {self.log})" -gt {fails} ] || exit 1
+head -c 2048 /dev/urandom > {self.model}
+""")
+    lfs_sh.chmod(0o755)
+    script = launch_function("lfs_pointers_left") + launch_function("fetch_lfs") + "fetch_lfs\n"
+    subprocess.run(["bash", "-c", script], check=True, capture_output=True,
+                   env={**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "DIR": str(self.dir)})
+    return self.log.read_text().splitlines() if self.log.exists() else []
+
+  def test_nothing_left(self):
+    # an LFS file under 1 KiB that isn't a pointer, and a pointer-looking file that isn't an LFS file
+    assert self._fetch() == []
+
+  def test_pointer_fetched(self):
+    self.model.write_text(POINTER)
+    assert self._fetch() == ["lfs.sh pull"]
+    assert self.model.stat().st_size == 2048
+
+  def test_retries(self):
+    self.model.write_text(POINTER)
+    assert self._fetch(fails=2) == ["lfs.sh pull", "sleep 10", "lfs.sh pull", "sleep 10", "lfs.sh pull"]
+    assert self.model.stat().st_size == 2048
+
+  def test_gives_up(self):
+    # no network: three tries, then on to the build
+    self.model.write_text(POINTER)
+    assert self._fetch(fails=9) == ["lfs.sh pull", "sleep 10"] * 3
+
+  def test_deleted_lfs_file(self):
+    self.model.unlink()
+    assert self._fetch() == []
+
+  def test_no_lfs_files(self):
+    # a release branch
+    (self.dir / ".gitattributes").write_text("")
+    self.model.write_text(POINTER)
+    assert self._fetch() == []
+
+
 class TestKnownHardware(OpenpilotTestCase):
   """TOP (as StarPilot): this branch's AGNOS goes only on a comma three, 3X or four, any other device keeps its own"""
 
