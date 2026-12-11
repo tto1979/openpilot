@@ -7,11 +7,11 @@
 - **`openpilot/common/hardware/comma/hardware.h` 的 `{"tici", cereal::InitData::DeviceType::TICI}`**（`get_device_type()` 的對照表，上面有 TOP 的說明）。官方在 3b4077d31b（2026-06-20）把 comma three 從對照表拿掉；少了這行，openpilot 的 C++ 程式和 TOP 自己的安裝程式在 comma three 上一啟動就中止。AGNOS 14 以後的 comma three 只能用 TOP 的安裝程式（installer.comma.ai 給的那支在 comma three 上會中止），所以這行一掉，這些 comma three 就裝不了 TOP。這個檔案合併時有衝突，一律保留這行。`openpilot/common/hardware/comma/tests/test_device_map.py` 會檢查。
 - **TOP 的安裝程式**：`tools/release/make_installer.py` 照 `openpilot/selfdrive/ui/installer/installer.cc` 預留的字串（`"?"` 後面 64 個空白）填入 repo 和分支。官方改了這段，`openpilot/selfdrive/ui/installer/tests/test_make_installer.py` 會失敗，要跟著改腳本。通用版只從這個分支（不用 libzmq）的 release 編出來，發佈流程見 `tools/release/remote_release.sh` 開頭的說明。
 
-## main-0.11.3-dev（2026-12-05）
+## main-0.11.3-dev（2026-12-11）
 
 | repo | TOP 分支 | 跟進的官方 commit | 合併前的 TOP 基底 |
 |---|---|---|---|
-| openpilot | `main-0.11.3-dev` | commaai/openpilot master `c06483b9696e1ba6996c3b4cd52db84259ad91a1`（2026-12-04，use predicted speed for the cruise accel #39589），0.11.3 開發中，AGNOS 20.8 | `main-0.11.2` `0bdb187526a07e0468046f9349e73a29ac418c63`（官方 v0.11.2 `6939d172e85e3b91f16d90cc8de72e8f938cc196`）；依序合併官方 master `8f5859c9`、`21a937c1`（12-03）、`ad0171a7` 和 `c06483b9`（12-05） |
+| openpilot | `main-0.11.3-dev` | commaai/openpilot master `4f3eb3f8fe76d8359ff7c14a57489bf269998250`（2026-12-10，mici DMoji: retune pose bias #39611），0.11.3 開發中，AGNOS 20.8，Springbock 模型 | `main-0.11.2` `0bdb187526a07e0468046f9349e73a29ac418c63`（官方 v0.11.2 `6939d172e85e3b91f16d90cc8de72e8f938cc196`）；依序合併官方 master `8f5859c9`、`21a937c1`（12-03）、`ad0171a7`、`c06483b9`（12-05）和 `4f3eb3f8`（12-11） |
 | opendbc | `top-0.11.3-dev` | commaai/opendbc `66b4002800e30b0ca28f91f73e7dd872da147c76`（2026-11-25，safety: reset heartbeat mismatches on every engagement #4102），即官方 openpilot master 所 pin 的版本 | `top-0.11.2` `a2ad28a5240c75e7be8175ee9de520c7626b7394` |
 | panda | `top-0.11.3-dev` | commaai/panda `2ac5253ddb7f7533b7f082796cb7016ef71fdd1e`（2026-11-27，reflash_internal_panda: support the upstream kernel's GPIO numbering #2494），即官方 openpilot master 所 pin 的版本 | `top-0.11.2` `25250556d28783c7c5b7daf4f453d2d4c144c912` |
 
@@ -22,6 +22,10 @@
 例外：前車的未來軌跡，chill 也照官方 #39445（加上 #39542、#39558）用模型預測的前車加速度加雷達殘差，不再把雷達量到的前車加速度一直外推下去；走走停停時前車加速離開後又煞車，原本會一路追加速再急煞。TOP 的跟車距離比官方近，改從需要 2.0 m/s²（官方 2.5）的煞車就退回雷達軌跡（`LEAD_FALLBACK_RANGE`）。main-0.11.2 也做了同樣的修正。兩個分支都拿掉了 KRKeegan 的起步虛擬車距和 jerk 降權（sDSU 起步前饋已經負責起步加速）。
 
 例外：根目錄的 `common/version.h`。官方 #39536 放的是連到 `openpilot/common/version.h` 的 symlink，TOP 改成一般檔案，只寫基底版本（`"0.11.3"`），由 `tools/release/root_version.sh` 從 `openpilot/common/version.h` 產生，`build_release.sh` 每次重寫。comma four 的 setup 向 installer.comma.ai 下載安裝程式，伺服器讀這個檔案，版本不是單純的 x.y.z（TOP 的 `0.11.3.0 DEV. - ... (CH3 Model)`）或沒有這個檔案就回 409「Incompatible openpilot version.」；comma 3/3X 不檢查。編譯（SConstruct 先找 `#openpilot`）、UI 和 updated 讀的仍是 `openpilot/common/version.h`。main-0.11.2 也一樣（`"0.11.2"`）。
+
+例外：`.lfsconfig` 保留 TOP 的版本（`url`/`pushurl` 指向 comma 的 Hugging Face），不跟官方 #39591（拿掉 url、加 `fetchexclude = *`）。`.lfsconfig` 沒有指向外部的 LFS 伺服器時，GitHub 會要求每個新的 LFS pointer 的物件都在 tto1979/openpilot 的 GitHub LFS 上，否則拒收 push（GH008）；官方模型只放在 Hugging Face 的 bucket，例如 Springbock 的 `big_driving_tinygrad.pkl`（730 MB）。TOP 的 updated、安裝程式和 op.sh 本來就用分支自己的 `tools/lfs.sh` 從 bucket 抓，不受影響；不加 `fetchexclude`，從 TOP01120 以前的 release 用舊 updater 切到開發分支時，一般 git lfs 的行為跟以前一樣。合併官方時這個檔案一律保留 TOP 的版本。
+
+例外：設定裡駕駛個性的說明（`toggles.py`、`top/system/opview_api/settings.py`）。官方 #39585 改成「Relaxed 跟 Standard 同距離、只是加速較緩」，因為官方的 Relaxed 和 Standard 都是 1.45 s；TOP 的 Relaxed 是 1.8 s、Standard 1.35 s，仍保留「Relaxed 離前車較遠」的原說明。
 
 例外：巡航加速的速度誤差，chill 也照官方 #39589 用規劃器的預測車速（`v_desired_filter.x`），轉彎、滑行和加速表的限制仍用實際車速。0.11.2 的巡航算法直接用實際車速，車速的起伏會原樣回到加速命令；Prius v 在 chill、前方沒車、93 km/h 定速時因此以約 1.3 Hz 前後晃（騎馬感）。main-0.11.2 也做了同樣的修正。
 
