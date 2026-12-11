@@ -20,7 +20,7 @@ from opendbc.car.fw_versions import ObdCallback
 from opendbc.car.car_helpers import get_car, interfaces
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
-from opendbc.car.toyota.values import ToyotaFlags
+from opendbc.car.toyota.values import auto_brakehold_supported
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
 
@@ -59,6 +59,13 @@ def can_comm_callbacks(logcan: messaging.SubSocket, sendcan: messaging.PubSocket
     sendcan.send(can_list_to_can_capnp(msgs, msgtype='sendcan'))
 
   return can_recv, can_send
+
+
+def auto_brakehold_enabled(params, CP) -> bool:
+  """TOP: AleSato's automatic brakehold tells panda to allow openpilot's 0x344 (ALLOW_AEB) on the same cars where
+  opendbc's carstate holds and carcontroller sends it: TSS2 hybrids. This used to require a non-hybrid, so on hybrids
+  panda didn't block the camera's AEB and on other TSS2 cars nothing replaced the AEB message it blocked."""
+  return params.get_bool("AleSato_AutomaticBrakeHold") and CP.brand == "toyota" and auto_brakehold_supported(CP.flags)
 
 
 class Car:
@@ -156,9 +163,7 @@ class Car:
     if top_params & structs.TopFlags.LateralALKA:
       self.CP.alternativeExperience |= ALTERNATIVE_EXPERIENCE.ALKA
 
-    auto_brakehold = (self.params.get_bool("AleSato_AutomaticBrakeHold") and bool(self.CP.flags & ToyotaFlags.TSS2) and
-                      not (self.CP.flags & ToyotaFlags.HYBRID.value))
-    if auto_brakehold:
+    if auto_brakehold_enabled(self.params, self.CP):
       self.CP.alternativeExperience |= ALTERNATIVE_EXPERIENCE.ALLOW_AEB
 
     openpilot_enabled_toggle = self.params.get_bool("OpenpilotEnabledToggle")
