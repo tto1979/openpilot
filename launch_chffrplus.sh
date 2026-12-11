@@ -250,13 +250,15 @@ function launch {
 
   python ./force_car_recognition.py
 
-  cat /etc/resolv.conf
-  echo "nameserver 8.8.8.8" | sudo tee /etc/resolv.conf
-  echo "nameserver 8.8.4.4" | sudo tee -a /etc/resolv.conf
-  sudo systemctl restart network-manager
-  sudo apt update
-  sudo "$(which pip3)" install --upgrade pip
-  sudo "$(which pip3)" install flask
+  # TOP: fleetmanager needs flask, which AGNOS doesn't ship: install it only when it's missing, with a time limit. This
+  # used to rewrite resolv.conf, restart NetworkManager, apt update and upgrade pip as root on every boot, which can
+  # break captive portals and local DNS, drops the WiFi for a moment and slows every boot without internet.
+  if ! python3 -c "import flask" 2> /dev/null; then
+    pip3_bin="$(command -v pip3 || true)"
+    if [ -n "$pip3_bin" ]; then
+      timeout 120 sudo "$pip3_bin" install flask || echo "flask install failed, fleetmanager stays off"
+    fi
+  fi
 
   # start manager
   cd openpilot/system/manager
