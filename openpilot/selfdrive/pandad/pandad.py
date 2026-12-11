@@ -36,9 +36,37 @@ def panda_ready() -> bool:
     return False
 
 
+def flash_usb_pandas() -> bool:
+  """TOP: update the comma three's USB pandas from their bootstub, the way pandad did before #39089.
+
+  With the car on, the GPIOs don't put the comma three's dos panda (F4, on USB) in the ST bootloader: in READY,
+  TOP01130 (AGNOS 20.8) and TOP01120 both failed every retry with "panda didn't enter DFU" (the relay clicking
+  at each reset), with the car off the same panda entered DFU. Its app jumps to the bootstub on request instead, which
+  worked in READY, and the bootstub writes the new app. A bootstub that can't start the new app switches to
+  the ST bootloader itself to rewrite both, which may hit the same problem with the car on. False when there's
+  no USB panda, e.g. it doesn't come up at all.
+  """
+  serials = Panda.usb_list()
+  if not serials:
+    return False
+  for serial in serials:
+    with Panda(serial, cli=False) as p:
+      if not p.bootstub and p.up_to_date():
+        continue
+      cloudlog.warning(f"flashing panda {serial} over USB, version {p.get_version()}")
+      p.flash()
+      if p.bootstub:
+        cloudlog.warning(f"panda {serial} not booting after flashing, recovering from its bootstub")
+        assert p.recover(), "panda didn't enter DFU from its bootstub"
+  return True
+
+
 def flash_panda() -> None:
   """Reflash bootstub + app from the ST bootloader. Works from any state the panda can be in."""
   cloudlog.warning("flashing panda")
+  if HARDWARE.get_device_type() == "tici" and flash_usb_pandas():
+    cloudlog.warning("done flashing panda")
+    return
   HARDWARE.recover_internal_panda()
   assert Panda.wait_for_dfu(None, timeout=5), "panda didn't enter DFU"
   with PandaDFU(None) as dfu:
