@@ -1,102 +1,53 @@
 #!/usr/bin/env python3
+"""
+TOP: "Flash Panda" in settings (run_flash_panda in openpilot/selfdrive/ui/layouts/settings/top_common.py).
 
+Asks pandad.py to reflash the panda even if its firmware is up to date (PandaFlashRequest), stops ./pandad so that
+pandad.py's loop gets to it, and waits for its answer (PandaFlashResult). Exits 0 only when pandad.py reflashed the
+panda and it came back running the firmware we ship.
+"""
 import subprocess
 import sys
 import time
 
 from openpilot.common.params import Params
 
+FLASH_REQUEST = "PandaFlashRequest"  # the same names as in openpilot/selfdrive/pandad/pandad.py
+FLASH_RESULT = "PandaFlashResult"
+TIMEOUT = 120.  # s: pandad.py waits for the panda, flashes it (a few seconds over USB) and checks it
 
-def trigger_panda_flash():
-  """
-  Trigger pandad to reflash pandas by:
-  1. Clearing PandaSignatures to force signature mismatch
-  2. Sending SIGHUP to pandad to restart its connection loop
-  """
-  params = Params()
 
-  print("Triggering Panda reflash via pandad...")
-  print("")
+def stop_pandad() -> bool:
+  """SIGINT to ./pandad (pandad.py's child): it closes the relay and exits, pandad.py loops and sees the request."""
+  result = subprocess.run(["pkill", "-INT", "-f", "^./pandad$"], capture_output=True, text=True)
+  return result.returncode == 0
 
-  # Step 1: Clear PandaSignatures to force reflash
-  print("[Step 1/2] Clearing PandaSignatures...")
-  params.remove("PandaSignatures")
-  time.sleep(1)
-  print("✓ PandaSignatures cleared")
-  print("")
 
-  # Step 2: Find pandad process
-  print("[Step 2/2] Signaling pandad to reconnect...")
-  result = subprocess.run(
-    ["pgrep", "-f", "^./pandad"],
-    capture_output=True,
-    text=True,
-    cwd="/data/openpilot/selfdrive/pandad"
-  )
-
-  if result.returncode == 0 and result.stdout.strip():
-    pandad_pid = result.stdout.strip().split('\n')[0]
-    try:
-      # Send SIGINT to gracefully stop pandad
-      # Manager will restart it, and it will reflash due to missing signatures
-      print(f"Sending SIGINT to pandad (PID: {pandad_pid})...")
-      subprocess.run(["kill", "-INT", pandad_pid], check=True)
-      print("✓ Signal sent")
-      print("")
-      print("Waiting for pandad to restart and reflash Panda...")
-      print("This may take 30-60 seconds...")
-
-      # Wait for pandad to restart and complete flash
-      time.sleep(5)
-
-      # Check if PandaSignatures was restored (meaning flash completed)
-      max_wait = 60
-      while max_wait > 0:
-        sigs = params.get("PandaSignatures")
-        if sigs:
-          print("")
-          print("✓ Panda reflashed successfully!")
-          return True
-        time.sleep(1)
-        max_wait -= 1
-
-        # Show progress
-        if max_wait % 10 == 0:
-          print(f"  Still waiting... ({60 - max_wait}s elapsed)")
-
-      print("")
-      print("⚠ Timeout waiting for flash completion")
-      print("Panda may still be flashing, please wait...")
-      return False
-
-    except Exception as e:
-      print(f"Error signaling pandad: {e}")
-      return False
+def trigger_panda_flash(params=None, timeout: float = TIMEOUT) -> bool:
+  params = params or Params()
+  params.remove(FLASH_RESULT)
+  params.put_bool(FLASH_REQUEST, True)
+  print("Asked pandad to reflash the panda")
+  if stop_pandad():
+    print("Stopped ./pandad")
   else:
-    print("⚠ pandad not found")
-    print("Manager will start pandad and it will reflash automatically")
-    return True
+    print("./pandad isn't running, pandad.py takes the request when it gets to the panda")
+
+  deadline = time.monotonic() + timeout
+  while time.monotonic() < deadline:
+    result = params.get(FLASH_RESULT)
+    if result:
+      if result == "ok":
+        print("Panda reflashed")
+        return True
+      print(f"Flashing failed: {result}")
+      return False
+    time.sleep(0.5)
+
+  params.remove(FLASH_REQUEST)
+  print(f"No answer from pandad in {timeout:.0f} s")
+  return False
 
 
 if __name__ == "__main__":
-  try:
-    print("=" * 50)
-    print("Panda Flash via pandad")
-    print("=" * 50)
-    print("")
-
-    success = trigger_panda_flash()
-
-    print("")
-    print("=" * 50)
-    if success:
-      print("Flash trigger completed successfully")
-    else:
-      print("Flash trigger completed (please check system status)")
-    print("=" * 50)
-
-    sys.exit(0 if success else 1)
-
-  except Exception as e:
-    print(f"Fatal error: {e}")
-    sys.exit(1)
+  sys.exit(0 if trigger_panda_flash() else 1)

@@ -147,7 +147,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"Version", {PERSISTENT, STRING}},
 
     // TOP
-    {"PandaSignatures", {CLEAR_ON_MANAGER_START, BYTES}},  // upstream dropped it in 0.11.1, TOP's pandad.py + "Flash Panda" use it
+    {"PandaFlashRequest", {CLEAR_ON_MANAGER_START, BOOL}},  // "Flash Panda" in settings asks pandad.py to reflash
+    {"PandaFlashResult", {CLEAR_ON_MANAGER_START, STRING}},  // pandad.py's answer: "ok" or what failed
     {"OpviewPairingCode", {PERSISTENT | DONT_LOG, STRING}},  // opview app API (top/system/opview_api)
     {"AccelPersonality", {PERSISTENT, INT}},
     {"AleSato_AutomaticBrakeHold", {PERSISTENT, BOOL}},

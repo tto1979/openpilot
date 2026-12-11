@@ -36,7 +36,7 @@ def panda_ready() -> bool:
     return False
 
 
-def flash_usb_pandas() -> bool:
+def flash_usb_pandas(force: bool = False) -> bool:
   """TOP: update the comma three's USB pandas from their bootstub, the way pandad did before #39089.
 
   With the car on, the GPIOs don't put the comma three's dos panda (F4, on USB) in the ST bootloader: in READY,
@@ -44,14 +44,14 @@ def flash_usb_pandas() -> bool:
   at each reset), with the car off the same panda entered DFU. Its app jumps to the bootstub on request instead, which
   worked in READY, and the bootstub writes the new app. A bootstub that can't start the new app switches to
   the ST bootloader itself to rewrite both, which may hit the same problem with the car on. False when there's
-  no USB panda, e.g. it doesn't come up at all.
+  no USB panda, e.g. it doesn't come up at all. force: flash up-to-date pandas too ("Flash Panda" in settings).
   """
   serials = Panda.usb_list()
   if not serials:
     return False
   for serial in serials:
     with Panda(serial, cli=False) as p:
-      if not p.bootstub and p.up_to_date():
+      if not force and not p.bootstub and p.up_to_date():
         continue
       cloudlog.warning(f"flashing panda {serial} over USB, version {p.get_version()}")
       p.flash()
@@ -61,11 +61,11 @@ def flash_usb_pandas() -> bool:
   return True
 
 
-def flash_panda() -> None:
+def flash_panda(force: bool = False) -> None:
   """Reflash bootstub + app from the ST bootloader. Works from any state the panda can be in."""
   cloudlog.warning("flashing panda")
   # TOP: keep through upstream merges, the comma three's dos panda can't enter DFU with the car on (see flash_usb_pandas)
-  if HARDWARE.get_device_type() == "tici" and flash_usb_pandas():
+  if HARDWARE.get_device_type() == "tici" and flash_usb_pandas(force):
     cloudlog.warning("done flashing panda")
     return
   HARDWARE.recover_internal_panda()
@@ -77,6 +77,23 @@ def flash_panda() -> None:
   with Panda(cli=False) as p:
     p.flash()
   cloudlog.warning("done flashing panda")
+
+
+# TOP: "Flash Panda" in settings (top/system/flash_panda.py) sets FLASH_REQUEST and stops ./pandad; this reflashes
+# even an up-to-date panda and answers in FLASH_RESULT
+FLASH_REQUEST = "PandaFlashRequest"
+FLASH_RESULT = "PandaFlashResult"
+
+
+def forced_flash(params) -> None:
+  params.remove(FLASH_REQUEST)  # once, even if it fails: the button asks again
+  try:
+    flash_panda(force=True)
+    assert panda_ready(), "panda not ready after flashing"
+  except Exception as e:
+    params.put(FLASH_RESULT, f"{type(e).__name__}: {e}")
+    raise
+  params.put(FLASH_RESULT, "ok")
 
 
 def main() -> None:
@@ -103,6 +120,7 @@ def main() -> None:
   except Exception:
     cloudlog.exception("pandad.uncaught_exception")
 
+  params = Params()
   count = 0
   while not do_exit:
     try:
@@ -110,7 +128,9 @@ def main() -> None:
       count += 1
 
       HARDWARE.reset_internal_panda()
-      if not panda_ready():
+      if params.get_bool(FLASH_REQUEST):
+        forced_flash(params)
+      elif not panda_ready():
         flash_panda()
         assert panda_ready(), "panda not ready after flashing"
 
