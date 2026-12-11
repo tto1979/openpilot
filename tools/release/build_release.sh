@@ -27,13 +27,16 @@ fi
 # TOP: one prebuilt for comma 3 / 3X / four (a build from any of them runs on all three, like upstream
 # pushing its tizi build to release-mici), named after openpilot/common/version.h:
 #   "0.11.0.0 DEV. - 2026.11.26 (CH Model)" -> branch TOP01100, commit "Update to T.O.P v0.11.0.0 DEV. - 2026.11.26" / "CH Model"
+#   / "Install URL:" and https://bit.ly/top01100 (the branch in lower case; INSTALL_URL=... for another link)
 #   a suffix in the version's second word names the branch too: "DEV._C3" -> TOP01100-C3
 VERSION=$(cat "$SOURCE_DIR/openpilot/common/version.h" | awk -F'"' '{print $2}' | awk -F'(' '{print $1}' | sed 's/ *$//')
 MODEL=$(cat "$SOURCE_DIR/openpilot/common/version.h" | awk -F'"' '{print $2}' | awk -F'[()]' '{print $2}')
 BRANCH=$(awk -F'"' '/COMMA_VERSION/{split($2,a," "); v=a[1]; gsub(/[^0-9]/,"",v); s=""; if (index(a[2],"_")) {s=a[2]; sub(/.*_/,"",s); s="-"s}; print v s}' "$SOURCE_DIR/openpilot/common/version.h")
 RELEASE_BRANCH="${RELEASE_BRANCH:-TOP$BRANCH}"
 COMMIT_TITLE="Update to T.O.P v$VERSION"
-echo "[-] $RELEASE_BRANCH: \"$COMMIT_TITLE\" / \"$MODEL\""
+INSTALL_URL="${INSTALL_URL:-https://bit.ly/${RELEASE_BRANCH,,}}"
+COMMIT_MESSAGE=(-m "$COMMIT_TITLE" -m "$MODEL" -m "Install URL:"$'\n'"$INSTALL_URL")
+echo "[-] $RELEASE_BRANCH: \"$COMMIT_TITLE\" / \"$MODEL\" / $INSTALL_URL"
 
 
 # set git identity
@@ -74,7 +77,7 @@ fi
 
 echo "[-] committing version $VERSION T=$SECONDS"
 git add -f .
-git commit -a -m "$COMMIT_TITLE" -m "$MODEL"
+git commit -a "${COMMIT_MESSAGE[@]}"
 
 # use the full CPU available for speeding up the build.
 # openpilot resets the CPU frequencies when it starts.
@@ -121,7 +124,7 @@ touch prebuilt
 
 # Add built files to git
 git add -f .
-git commit --amend -m "$COMMIT_TITLE" -m "$MODEL"
+git commit --amend "${COMMIT_MESSAGE[@]}"
 
 # GitHub rejects files over 100MB
 BIG_FILES="$(find . -type f -not -path './.git/*' -size +95M)"
