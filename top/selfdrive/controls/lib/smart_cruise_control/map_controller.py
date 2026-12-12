@@ -30,6 +30,22 @@ TARGET_OFFSET = 1.0  # seconds - This controls how soon before the curve you rea
                      # target velocity.
 
 
+def parse_velocities(raw) -> list[dict]:
+  """TOP: mapd's MapTargetVelocities, a list of {latitude, longitude, velocity}. [] for anything else: a bad value
+  used to crash plannerd (json.loads, or a missing key further on)"""
+  try:
+    velocities = json.loads(raw) if isinstance(raw, (str, bytes)) else raw
+  except ValueError:
+    return []
+  if not isinstance(velocities, list):
+    return []
+  for v in velocities:
+    if not isinstance(v, dict) or not all(isinstance(v.get(k), (int, float)) and not isinstance(v.get(k), bool) and
+                                          math.isfinite(v[k]) for k in ("latitude", "longitude", "velocity")):
+      return []
+  return velocities
+
+
 def velocities_from_param(param: str, params: Params):
   if params is None:
     params = Params()
@@ -38,9 +54,7 @@ def velocities_from_param(param: str, params: Params):
   if json_str is None:
     return None
 
-  velocities = json.loads(json_str)
-
-  return velocities
+  return parse_velocities(json_str)
 
 
 def calculate_accel(t, target_jerk, a_ego):
@@ -89,7 +103,16 @@ class SmartCruiseControlMap:
     # as sunnypilot: position from plannerd's GPS subscription, not a /dev/shm param read every frame
     self.gps_location_service = get_gps_location_service(self.params)
     self.last_position = Coordinate(0.0, 0.0)
-    self.target_velocities = velocities_from_param("MapTargetVelocities", self.mem_params) or []
+    self._velocities_raw: str | bytes | None = None
+    self.target_velocities: list[dict] = []
+    self._read_target_velocities()
+
+  def _read_target_velocities(self) -> None:
+    # TOP: parsed again only when mapd wrote something new, not every frame
+    raw = self.mem_params.get("MapTargetVelocities")
+    if raw != self._velocities_raw:
+      self._velocities_raw = raw
+      self.target_velocities = parse_velocities(raw) if raw is not None else []
 
   def get_v_target_from_control(self) -> float:
     if self.is_active:
@@ -113,9 +136,9 @@ class SmartCruiseControlMap:
     lat = self.last_position.latitude
     lon = self.last_position.longitude
 
-    self.target_velocities = velocities_from_param("MapTargetVelocities", self.mem_params) or []
+    self._read_target_velocities()
 
-    if self.last_position is None or self.target_velocities is None:
+    if self.last_position is None:
       return
 
     min_dist = 1000
@@ -260,7 +283,9 @@ class SmartCruiseControlMap:
     self.v_cruise = v_cruise
 
     self.update_params()
-    self.update_calculations(sm)
+    # TOP: nothing to read or work out while it's off
+    if self.enabled:
+      self.update_calculations(sm)
 
     self.is_enabled, self.is_active = self._update_state_machine()
 

@@ -8,6 +8,7 @@ import json
 import math
 import platform
 from types import SimpleNamespace
+from unittest import mock
 from unittest.mock import MagicMock
 
 from openpilot.cereal import custom
@@ -49,6 +50,36 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
       self.scc_m.update(self.sm, True, False, 0., 0., 0.)
     assert self.scc_m.state == VisionState.disabled
     assert not self.scc_m.is_active
+
+  def test_bad_target_velocities(self):
+    # TOP (M10): whatever mapd left there, plannerd goes on with no map targets instead of crashing
+    for raw in ("not json", "[1, 2]", '[{"latitude": 1.0}]', '[{"latitude": 1, "longitude": 2, "velocity": "fast"}]',
+                '[{"latitude": 1, "longitude": 2, "velocity": NaN}]', '{"a": 1}', "null", ""):
+      self.mem_params.put("MapTargetVelocities", raw, block=True)
+      self.scc_m.update(self.sm, True, False, 20., 0., 30.)
+      assert self.scc_m.target_velocities == [], raw
+    good = [{"latitude": 1.0, "longitude": 2.0, "velocity": 10.0}]
+    self.mem_params.put("MapTargetVelocities", json.dumps(good), block=True)
+    self.scc_m.update(self.sm, True, False, 20., 0., 30.)
+    assert self.scc_m.target_velocities == good
+
+  def test_off_reads_nothing(self):
+    # TOP (M10): turned off, no param read or JSON parse every frame
+    self.params.put_bool("SmartCruiseControlMap", False, block=True)
+    self.scc_m.enabled = False
+    self.scc_m.frame = 1  # not a params update frame
+    with mock.patch.object(self.scc_m.mem_params, "get") as get:
+      for _ in range(10):
+        self.scc_m.update(self.sm, True, False, 20., 0., 30.)
+    get.assert_not_called()
+
+  def test_parsed_once(self):
+    # TOP (M10): the same value isn't parsed again every frame
+    self.mem_params.put("MapTargetVelocities", json.dumps([{"latitude": 1.0, "longitude": 2.0, "velocity": 10.0}]), block=True)
+    with mock.patch("openpilot.top.selfdrive.controls.lib.smart_cruise_control.map_controller.json.loads", wraps=json.loads) as loads:
+      for _ in range(10):
+        self.scc_m.update(self.sm, True, False, 20., 0., 30.)
+    assert loads.call_count == 1
 
   def test_disabled(self):
     for _ in range(int(10. / DT_MDL)):
