@@ -391,8 +391,8 @@ def hardware_thread(end_event, hw_queue) -> None:
     # TODO: this should move to COMMA_HARDWARE.initialize_hardware, but we currently can't import params there
     if COMMA_HARDWARE and HARDWARE.get_device_type() == "tici" and not os.getenv("LITE"):
       if not os.path.isfile("/persist/comma/living-in-the-moment"):
-        if not Path("/data/media").is_mount():
-          set_offroad_alert_if_changed("Offroad_StorageMissing", True)
+        # TOP: and cleared once it's mounted (launch_chffrplus.sh can mount it after hardwared started)
+        set_offroad_alert_if_changed("Offroad_StorageMissing", not Path("/data/media").is_mount())
 
     # Handle offroad/onroad transition
     should_start = not params.get_bool("dp_device_offroad") and all(onroad_conditions.values())
