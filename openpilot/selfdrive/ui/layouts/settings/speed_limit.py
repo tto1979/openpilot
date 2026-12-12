@@ -54,11 +54,11 @@ OFFSET_DESCRIPTIONS: dict[int, str] = {
 }
 
 SOURCE_DESCRIPTIONS: dict[int, str] = {
-  SpeedLimitSourcePolicy.CAR_ONLY: tr_noop("⦿ Car Only: Use Speed Limit data only from Car"),
-  SpeedLimitSourcePolicy.MAP_ONLY: tr_noop("⦿ Map Only: Use Speed Limit data only from OpenStreetMaps"),
-  SpeedLimitSourcePolicy.CAR_FIRST: tr_noop("⦿ Car First: Use Speed Limit data from Car if available, else use from OpenStreetMaps"),
-  SpeedLimitSourcePolicy.MAP_FIRST: tr_noop("⦿ Map First: Use Speed Limit data from OpenStreetMaps if available, else use from Car"),
-  SpeedLimitSourcePolicy.COMBINED: tr_noop("⦿ Combined: Use combined Speed Limit data from Car & OpenStreetMaps"),
+  SpeedLimitSourcePolicy.CAR_ONLY: tr_noop("• Car Only: Use Speed Limit data only from Car"),
+  SpeedLimitSourcePolicy.MAP_ONLY: tr_noop("• Map Only: Use Speed Limit data only from OpenStreetMaps"),
+  SpeedLimitSourcePolicy.CAR_FIRST: tr_noop("• Car First: Use Speed Limit data from Car if available, else use from OpenStreetMaps"),
+  SpeedLimitSourcePolicy.MAP_FIRST: tr_noop("• Map First: Use Speed Limit data from OpenStreetMaps if available, else use from Car"),
+  SpeedLimitSourcePolicy.COMBINED: tr_noop("• Combined: Use combined Speed Limit data from Car & OpenStreetMaps"),
 }
 
 

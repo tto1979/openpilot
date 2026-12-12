@@ -535,7 +535,7 @@ msgstr "遠端存取"
 
 #: openpilot/selfdrive/ui/widgets/prime.py
 msgid "Remote snapshots"
-msgstr "遠端擷圖"
+msgstr "遠端截圖"
 
 #: openpilot/selfdrive/ui/widgets/ssh_key.py
 msgid "Request timed out"
@@ -1613,7 +1613,7 @@ msgid ""
 "Use Twilsonco's Neural Network Feedforward torque system for more precise lateral control.\n"
 "Changing this setting will restart openpilot."
 msgstr ""
-"使用 Twilsonco 的神經網路前饋（NNFF）扭力系統，讓橫向控制更精準。\n"
+"使用 Twilsonco 的 NNFF（Neural Network Feedforward）神經網路扭力系統，讓橫向控制更精準。\n"
 "變更此設定會重新啟動 openpilot。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
@@ -1768,31 +1768,31 @@ msgstr "秒"
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
 msgid ""
-"⦿ Car First: Use Speed Limit data from Car if available, else use from "
+"• Car First: Use Speed Limit data from Car if available, else use from "
 "OpenStreetMaps"
-msgstr "⦿ 車資優先：優先使用車輛速限資料，若無則使用 OpenStreetMaps 資料"
+msgstr "• 車資優先：優先使用車輛速限資料，若無則使用 OpenStreetMaps 資料"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
-msgid "⦿ Car Only: Use Speed Limit data only from Car"
-msgstr "⦿ 僅用車資：僅使用來自車輛的速限資料"
+msgid "• Car Only: Use Speed Limit data only from Car"
+msgstr "• 僅用車資：僅使用來自車輛的速限資料"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
-msgid "⦿ Combined: Use combined Speed Limit data from Car & OpenStreetMaps"
-msgstr "⦿ 合併資料：使用結合車輛與 OpenStreetMaps 的速限資料"
+msgid "• Combined: Use combined Speed Limit data from Car & OpenStreetMaps"
+msgstr "• 合併資料：使用結合車輛與 OpenStreetMaps 的速限資料"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
 msgid ""
-"⦿ Map First: Use Speed Limit data from OpenStreetMaps if available, else use"
+"• Map First: Use Speed Limit data from OpenStreetMaps if available, else use"
 " from Car"
-msgstr "⦿ 圖資優先：優先使用 OpenStreetMaps 速限資料，若無則使用車輛資料"
+msgstr "• 圖資優先：優先使用 OpenStreetMaps 速限資料，若無則使用車輛資料"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
-msgid "⦿ Map Only: Use Speed Limit data only from OpenStreetMaps"
-msgstr "⦿ 僅用圖資：僅使用來自地圖的速限資料"
+msgid "• Map Only: Use Speed Limit data only from OpenStreetMaps"
+msgstr "• 僅用圖資：僅使用來自地圖的速限資料"
 
 #: openpilot/selfdrive/ui/widgets/setup.py
 msgid "🔥 Firehose Mode 🔥"

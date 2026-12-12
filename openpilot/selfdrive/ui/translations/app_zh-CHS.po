@@ -1768,31 +1768,31 @@ msgstr "秒"
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
 msgid ""
-"⦿ Car First: Use Speed Limit data from Car if available, else use from "
+"• Car First: Use Speed Limit data from Car if available, else use from "
 "OpenStreetMaps"
-msgstr "⦿ 车资优先：优先使用车辆速限资料，若无则使用 OpenStreetMaps 资料"
+msgstr "• 车资优先：优先使用车辆速限资料，若无则使用 OpenStreetMaps 资料"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
-msgid "⦿ Car Only: Use Speed Limit data only from Car"
-msgstr "⦿ 仅用车资：仅使用来自车辆的速限资料"
+msgid "• Car Only: Use Speed Limit data only from Car"
+msgstr "• 仅用车资：仅使用来自车辆的速限资料"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
-msgid "⦿ Combined: Use combined Speed Limit data from Car & OpenStreetMaps"
-msgstr "⦿ 合并资料：使用结合车辆与 OpenStreetMaps 的速限资料"
+msgid "• Combined: Use combined Speed Limit data from Car & OpenStreetMaps"
+msgstr "• 合并资料：使用结合车辆与 OpenStreetMaps 的速限资料"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
 msgid ""
-"⦿ Map First: Use Speed Limit data from OpenStreetMaps if available, else use"
+"• Map First: Use Speed Limit data from OpenStreetMaps if available, else use"
 " from Car"
-msgstr "⦿ 图资优先：优先使用 OpenStreetMaps 速限资料，若无则使用车辆资料"
+msgstr "• 图资优先：优先使用 OpenStreetMaps 速限资料，若无则使用车辆资料"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
-msgid "⦿ Map Only: Use Speed Limit data only from OpenStreetMaps"
-msgstr "⦿ 仅用图资：仅使用来自地图的速限资料"
+msgid "• Map Only: Use Speed Limit data only from OpenStreetMaps"
+msgstr "• 仅用图资：仅使用来自地图的速限资料"
 
 #: openpilot/selfdrive/ui/widgets/setup.py
 msgid "🔥 Firehose Mode 🔥"

@@ -779,7 +779,8 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
 
   EventName.pedalPressed: {
     ET.USER_DISABLE: EngagementAlert(AudibleAlert.disengage),
-    ET.NO_ENTRY: NoEntryAlert("踩下油門",
+    # TOP: brake, gas (with disengage on accelerator) or regen, so not "the gas" (upstream: "Pedal Pressed")
+    ET.NO_ENTRY: NoEntryAlert("踏板已踩下",
                               visual_alert=VisualAlert.brakePressed),
   },
 
@@ -790,7 +791,7 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
 
   EventName.preEnableStandstill: {
     ET.PRE_ENABLE: Alert(
-      "釋放油門以介入操控",
+      "放開煞車以啟用",  # TOP: brakePressed at standstill (upstream: "Release Brake to Engage"), not the gas
       "",
       AlertStatus.normal, AlertSize.small,
       Priority.LOWEST, VisualAlert.none, AudibleAlert.none, .1, creation_delay=1.),
