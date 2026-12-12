@@ -110,11 +110,10 @@ class SpeedLimitAssist:
     return bool(self.v_cruise_cluster_conv == self.target_set_speed_conv)
 
   def get_v_target_from_control(self) -> float:
-    if self._has_speed_limit:
-      if self.pcm_op_long and self.is_enabled:
-        return self._speed_limit_final_last
-      if not self.pcm_op_long and self.is_active:
-        return self._speed_limit_final_last
+    # TOP (H5): only once active, on PCM cars too: preActive waits for the driver to confirm (the set speed to the max),
+    # and the planner slowed down to the limit before that
+    if self._has_speed_limit and self.is_active:
+      return self._speed_limit_final_last
 
     # Fallback
     return V_CRUISE_UNSET
