@@ -12,6 +12,7 @@ from openpilot.common.realtime import config_realtime_process, DT_MDL
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.locationd.helpers import PointBuckets, ParameterEstimator, PoseCalibrator, Pose
+from openpilot.top.selfdrive.car.car_params_top import get_car_params_top, nnff_active
 
 HISTORY = 5  # secs
 POINTS_PER_BUCKET = 1500
@@ -97,9 +98,12 @@ class TorqueEstimator(ParameterEstimator):
 
     # try to restore cached params
     params = Params()
+    # TOP: frozen while NNFF's NN path drives the car (nnff_active, as lagd): it needs an NN model for this car. The NNFF
+    # toggle alone froze it, also on a car without a model, which then ran the official controller on unlearned values
+    self.nnff = nnff_active(CP, get_car_params_top(params))
     params_cache = params.get("CarParamsPrevRoute")
     torque_cache = params.get("LiveTorqueParameters")
-    if params_cache is not None and torque_cache is not None and not params.get_bool("NNFF"):
+    if params_cache is not None and torque_cache is not None and not self.nnff:
       try:
         with log.Event.from_bytes(torque_cache) as log_evt:
           cache_ltp = log_evt.lateralTorqueParameters
@@ -159,7 +163,7 @@ class TorqueEstimator(ParameterEstimator):
     return slope, offset, friction_coeff
 
   def update_params(self, params):
-    if Params().get_bool("NNFF"):
+    if self.nnff:
       return
 
     self.decay = min(self.decay + DT_MDL, MAX_FILTER_DECAY)
