@@ -17,13 +17,15 @@ from openpilot.top.selfdrive.controls.lib.accel_personality.accel_profiles impor
 AccelPersonality = custom.LongitudinalPlanTOP.AccelerationPersonality
 
 class AccelController:
-  def __init__(self):
+  def __init__(self, brand: str = ""):
     self.params = Params()
     self.personality = AccelPersonality.stock
     self.frame = 0
     self.accel_profile_init = False
     self.prev_car_accel_profile = None
-    self.toyota_drive_mode_enabled = self.params.get_bool("ToyotaDriveMode")
+    # TOP: only a Toyota's carstate fills carStateTOP.accelProfile from its drive mode button. Elsewhere it stays 0, which
+    # is sport: the toggle on another brand used to put the car in sport and save it to AccelPersonality
+    self.toyota_drive_mode_enabled = brand == "toyota" and self.params.get_bool("ToyotaDriveMode")
 
   def update_from_carstate(self, carstate):
     if (self.toyota_drive_mode_enabled and hasattr(carstate, 'accelProfile') and carstate.accelProfile is not None):
