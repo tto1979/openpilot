@@ -289,6 +289,7 @@ class Car:
     cs_top_send.valid = CS.canValid
     cs_top_send.carStateTOP.brakeholdGovernor = CS_TOP.brakeholdGovernor
     cs_top_send.carStateTOP.accelProfile = int(CS_TOP.accelProfile)
+    cs_top_send.carStateTOP.speedLimit = float(CS_TOP.speedLimit)  # TOP: the sign the car recognized, the speed limit's car source
     cs_top_send.carStateTOP.steeringWheelCar = self.CP.brand == "toyota"
     self.pm.send('carStateTOP', cs_top_send)
 
