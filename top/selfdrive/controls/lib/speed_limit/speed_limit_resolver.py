@@ -22,6 +22,18 @@ SpeedLimitSource = custom.LongitudinalPlanTOP.SpeedLimit.Source
 ALL_SOURCES = tuple(SpeedLimitSource.schema.enumerants.values())
 
 
+# TOP (F-15): the offset range the settings offer (km/h or mph, or %)
+OFFSET_RANGE = (-30, 30)
+
+
+def _enum(cls, value, default):
+  """value as a member of cls, else default: a param holding what the settings can't make (corrupt, another fork's)"""
+  try:
+    return cls(value)
+  except (ValueError, TypeError):
+    return default
+
+
 def gps_fix_age(gps_data) -> float:
   """TOP: how old the fix is. Its time is GPS (Unix) time, which timed keeps the clock on: against time.monotonic()
   (time since boot) every fix looked fresh, map data never expired and the limit ahead never came."""
@@ -48,7 +60,7 @@ class SpeedLimitResolver:
     self.limit_solutions = {}  # Store for speed limit solutions from different sources
     self.distance_solutions = {}  # Store for distance to current speed limit start for different sources
 
-    self.policy = self.params.get("SpeedLimitPolicy", return_default=True)
+    self._read_params()
     self._policy_to_sources_map = {
       Policy.car_state_only: [SpeedLimitSource.car],
       Policy.map_data_only: [SpeedLimitSource.map],
@@ -59,13 +71,6 @@ class SpeedLimitResolver:
     self.source = SpeedLimitSource.none
     for source in ALL_SOURCES:
       self._reset_limit_sources(source)
-
-    self.is_metric = self.params.get_bool("IsMetric")
-    self.offset_type = self.params.get("SpeedLimitOffsetType", return_default=True)
-    try:
-      self.offset_value = int(self.params.get("SpeedLimitValueOffset", return_default=True))
-    except (ValueError, TypeError):
-      self.offset_value = 0
 
     self.speed_limit = 0.
     self.speed_limit_last = 0.
@@ -102,15 +107,21 @@ class SpeedLimitResolver:
   def speed_limit_last_valid(self) -> bool:
     return self.speed_limit_last > 0.
 
+  def _read_params(self) -> None:
+    # TOP (F-15): what the settings can't make falls back to the default: an unknown policy or offset type raised in
+    # plannerd (KeyError, NotImplementedError) on every frame, even with the speed limit only shown
+    self.policy = _enum(Policy, self.params.get("SpeedLimitPolicy", return_default=True), Policy.map_data_priority)
+    self.is_metric = self.params.get_bool("IsMetric")
+    self.offset_type = _enum(OffsetType, self.params.get("SpeedLimitOffsetType", return_default=True), OffsetType.off)
+    try:
+      offset = int(self.params.get("SpeedLimitValueOffset", return_default=True))
+    except (ValueError, TypeError, OverflowError):
+      offset = 0
+    self.offset_value = min(max(offset, OFFSET_RANGE[0]), OFFSET_RANGE[1])
+
   def update_params(self):
     if self.frame % int(PARAMS_UPDATE_PERIOD / DT_MDL) == 0:
-      self.policy = self.params.get("SpeedLimitPolicy", return_default=True)
-      self.is_metric = self.params.get_bool("IsMetric")
-      self.offset_type = self.params.get("SpeedLimitOffsetType", return_default=True)
-      try:
-        self.offset_value = int(self.params.get("SpeedLimitValueOffset", return_default=True))
-      except (ValueError, TypeError):
-        self.offset_value = 0
+      self._read_params()
 
   def _get_speed_limit_offset(self) -> float:
     if self.offset_type == OffsetType.off:

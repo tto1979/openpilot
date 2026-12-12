@@ -13,8 +13,9 @@ from openpilot.cereal import custom
 from openpilot.common.realtime import DT_MDL
 from openpilot.top.selfdrive.controls.lib.speed_limit import LIMIT_LAST_MAX_DISTANCE, LIMIT_MAX_MAP_DATA_AGE, LIMIT_MIN_SPEED
 
-from openpilot.top.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver, ALL_SOURCES
-from openpilot.top.selfdrive.controls.lib.speed_limit.common import Policy
+from openpilot.common.params import Params
+from openpilot.top.selfdrive.controls.lib.speed_limit.speed_limit_resolver import OFFSET_RANGE, SpeedLimitResolver, ALL_SOURCES
+from openpilot.top.selfdrive.controls.lib.speed_limit.common import OffsetType, Policy
 from openpilot.common.test import OpenpilotTestCase
 
 SpeedLimitSource = custom.LongitudinalPlanTOP.SpeedLimit.Source
@@ -246,3 +247,23 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
     self._drive(resolver, 0., 15., LIMIT_LAST_MAX_DISTANCE - 50.)
     assert resolver.speed_limit_last == 70 / 3.6
 
+  def test_settings_it_cant_use(self, resolver_class):
+    # TOP (F-15): an unknown policy or offset type raised in plannerd (KeyError, NotImplementedError) on every frame
+    params = Params()
+    for policy, offset_type, offset, expected_offset in ((9, 7, 500, OFFSET_RANGE[1]), (-1, -1, -500, OFFSET_RANGE[0])):
+      params.put("SpeedLimitPolicy", policy, block=True)
+      params.put("SpeedLimitOffsetType", offset_type, block=True)
+      params.put("SpeedLimitValueOffset", offset, block=True)
+      resolver = resolver_class()
+      assert (resolver.policy, resolver.offset_type, resolver.offset_value) == (Policy.map_data_priority, OffsetType.off, expected_offset)
+      resolver.speed_limit = 20.
+      assert resolver._get_speed_limit_offset() == 0
+      resolver.limit_solutions = dict.fromkeys(ALL_SOURCES, 0.) | {SpeedLimitSource.car: 20.}
+      assert resolver._get_source_solution_according_to_policy() == SpeedLimitSource.car
+    # read again while driving, the same way
+    resolver.frame = 0
+    params.put("SpeedLimitPolicy", int(Policy.combined), block=True)
+    params.put("SpeedLimitOffsetType", int(OffsetType.fixed), block=True)
+    params.put("SpeedLimitValueOffset", 5, block=True)
+    resolver.update_params()
+    assert (resolver.policy, resolver.offset_type, resolver.offset_value) == (Policy.combined, OffsetType.fixed, 5)
