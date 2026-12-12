@@ -256,7 +256,10 @@ void camerad_thread() {
   // *** per-cam init ***
   std::vector<std::unique_ptr<CameraState>> cams;
   for (const auto &config : ALL_CAMERA_CONFIGS) {
-    if (!config.enabled) continue;
+    // TOP: only a comma three lite's driver camera is skipped, it has none to probe. Any other camera goes through
+    // camera_open even when disabled (DISABLE_ROAD, DISABLE_WIDE_ROAD), as upstream: it probes and sets up the sensor
+    // (and the strobe pin) before it checks enabled
+    if (config.stream_type == VISION_STREAM_CABIN && getenv("LITE")) continue;
     auto cam = std::make_unique<CameraState>(&m, config);
     cam->init(&v);
     cams.emplace_back(std::move(cam));
