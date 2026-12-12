@@ -36,5 +36,7 @@ class TestToyotaTuneStopDistance(OpenpilotTestCase):
 
   def test_other_brands_unchanged(self):
     off = stop_gap(0.0)
-    Params().put_bool("ToyotaTune", True)
+    params = Params()
+    params.put_bool("ToyotaTune", True, block=True)  # on disk before the MPC reads it
+    assert params.get_bool("ToyotaTune")
     assert abs(stop_gap(0.0) - off) < 0.05
