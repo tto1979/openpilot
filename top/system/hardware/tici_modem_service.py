@@ -19,6 +19,7 @@ import importlib.machinery
 import importlib.util
 import logging
 import os
+import re
 import signal
 import time
 from typing import NoReturn
@@ -65,14 +66,24 @@ def _folded(node: ast.AST) -> str | None:
   return None
 
 
+# what may be sent of SETTINGS: reading them, and turning them off as this service does. Whole commands only
+SETTINGS_ALLOWED = re.compile(r'AT\+QCFG="(USBNET|QCAUTOCONNECT)"(,0)?|AT\+QSIMSTAT(\?|=\?|=0)|AT\+QSIMDET(\?|=\?|=0,[01])')
+
+
 def sends_setting(cmd: str) -> bool:
-  """True for a command that turns one of SETTINGS on. Reading them, and turning them off as this service does, go."""
-  c = cmd.upper().replace(" ", "")
+  """True for a command that turns one of SETTINGS on, or might. Reading them, and turning them off as this service
+  does, go. TOP (F-36): each command in it on its own: one string can carry several (AT+A;+B, or lines), and
+  "AT+QSIMDET=0,0;+QSIMDET=1,0" went through as one that turns detection off."""
+  c = cmd.upper().replace(" ", "").replace("\t", "")
   if not _mentions_setting(c):
     return False
-  if c.endswith("?") or c in ('AT+QCFG="USBNET"', 'AT+QCFG="QCAUTOCONNECT"'):
-    return False
-  return c not in ('AT+QCFG="USBNET",0', 'AT+QCFG="QCAUTOCONNECT",0', "AT+QSIMSTAT=0") and not c.startswith("AT+QSIMDET=0,")
+  for part in re.split(r"[;\r\n]+", c):
+    if not part:
+      continue
+    part = part if part.startswith("AT") else "AT" + part
+    if _mentions_setting(part) and not SETTINGS_ALLOWED.fullmatch(part):
+      return True
+  return False
 
 
 def check_agnos_modem(src: str) -> list[str]:

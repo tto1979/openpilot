@@ -179,6 +179,16 @@ class TestTiciModemService(OpenpilotTestCase):
       m._at(cmd)
     assert len(eg25.sent) == 7
 
+  def test_chained_commands(self):
+    # TOP (F-36): one string, several commands: each one is looked at, "turn it off" in front doesn't let one through
+    for cmd in ("AT+QSIMDET=0,0;+QSIMDET=1,0", "AT+QSIMSTAT=0;+QSIMSTAT=1", 'AT+QCFG="usbnet",0;+QCFG="usbnet",1',
+                "AT+QSIMDET=0,0\rAT+QSIMDET=1,0", "AT+QSIMDET=0,0\nAT+QSIMSTAT=1", "AT+CGSN;+QSIMDET=1,0",
+                "AT+QSIMDET=0,0,1", "AT+QSIMDET=0,2", "AT+QSIMSTAT=01", 'AT+QCFG="usbnet",0,1'):
+      assert svc.sends_setting(cmd), cmd
+    for cmd in ("AT+QSIMDET=0,0;+QSIMSTAT=0", 'AT+QCFG="usbnet",0;+QCFG="qcautoconnect",0', "AT+QSIMDET?;+QSIMSTAT?",
+                "AT+QSIMDET=0,1\r", "AT+QSIMDET=?", "AT+CGSN;+CIMI", 'AT+QCFG="usbnet"'):
+      assert not svc.sends_setting(cmd), cmd
+
   def test_at_restored_after_configure(self, mocker):
     eg25 = FakeEG25()
     _, m = self._modem(mocker, eg25)
