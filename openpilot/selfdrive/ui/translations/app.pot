@@ -1384,27 +1384,27 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
-msgid "⦿ Car Only: Use Speed Limit data only from Car"
+msgid "• Car Only: Use Speed Limit data only from Car"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
-msgid "⦿ Map Only: Use Speed Limit data only from OpenStreetMaps"
+msgid "• Map Only: Use Speed Limit data only from OpenStreetMaps"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
-msgid "⦿ Car First: Use Speed Limit data from Car if available, else use from OpenStreetMaps"
+msgid "• Car First: Use Speed Limit data from Car if available, else use from OpenStreetMaps"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
-msgid "⦿ Map First: Use Speed Limit data from OpenStreetMaps if available, else use from Car"
+msgid "• Map First: Use Speed Limit data from OpenStreetMaps if available, else use from Car"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
-msgid "⦿ Combined: Use combined Speed Limit data from Car & OpenStreetMaps"
+msgid "• Combined: Use combined Speed Limit data from Car & OpenStreetMaps"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
