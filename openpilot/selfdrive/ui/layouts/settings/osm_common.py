@@ -75,12 +75,19 @@ class OsmState:
         progress = json.loads(progress)
       except ValueError:
         progress = {}
-    return int(progress.get("total_files", 0) or 0), int(progress.get("downloaded_files", 0) or 0)
+    # TOP: mapd writes {"total_files": n, "downloaded_files": n}; anything else is no progress, not a crashed UI
+    if not isinstance(progress, dict):
+      return 0, 0
+    try:
+      return int(progress.get("total_files", 0) or 0), int(progress.get("downloaded_files", 0) or 0)
+    except (TypeError, ValueError, OverflowError):
+      return 0, 0
 
   def last_downloaded(self) -> float | None:
     try:
       ts = float(self.params.get("OsmDownloadedDate") or 0)
-    except (TypeError, ValueError):
+      datetime.datetime.fromtimestamp(ts)  # TOP: inf, nan or out of range can't be shown: none
+    except (TypeError, ValueError, OverflowError, OSError):
       return None
     return ts if ts > 0 else None
 

@@ -27,16 +27,22 @@ mem_params = Params("/dev/shm/params") if platform.system() != "Darwin" else par
 # }} PFEIFER - MAPD
 
 
+def old_osm_data() -> list[str]:
+  """TOP: what older mapd versions left in the OSM folder (db, v*); mapd keeps its maps in <root>/offline. Globbed: "v*"
+  is a pattern, which os.path.exists never matched, so those were never cleaned up nor asked to be updated."""
+  return sorted(glob.glob(f"{Paths.mapd_root()}/db") + glob.glob(f"{Paths.mapd_root()}/v*"))
+
+
+def osm_update_required() -> bool:
+  """For the offroad alert, every second: only the top level, not every file in it."""
+  return bool(old_osm_data()) or not os.path.isfile(MAPD_PATH)
+
+
 def get_files_for_cleanup() -> list[str]:
-  paths = [
-    f"{Paths.mapd_root()}/db",
-    f"{Paths.mapd_root()}/v*"
-  ]
   files_to_remove = []
-  for path in paths:
-    if os.path.exists(path):
-      files = glob.glob(path + '/**', recursive=True)
-      files_to_remove.extend(files)
+  for path in old_osm_data():
+    files_to_remove.append(path)
+    files_to_remove.extend(glob.glob(path + '/**', recursive=True))
   # check for version and mapd files
   if not os.path.isfile(MAPD_PATH):
     files_to_remove.append(MAPD_PATH)
@@ -135,7 +141,7 @@ def main_thread():
     cloudlog.exception(f"mapd: failed to make {Paths.mapd_root()}")
 
   while True:
-    show_alert = get_files_for_cleanup() and params.get_bool("OsmLocal")
+    show_alert = osm_update_required() and params.get_bool("OsmLocal")
     set_offroad_alert("Offroad_OSMUpdateRequired", show_alert, "This alert will be cleared when new maps are downloaded.")
 
     update_osm_db()
