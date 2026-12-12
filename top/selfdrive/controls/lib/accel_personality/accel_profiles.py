@@ -69,7 +69,9 @@ def hermite_interpolate(x, xp, yp, slopes, mode):
   h11 = t**3 - t**2
 
   interpolated = (h00 * y0) + (h10 * (x1 - x0) * m0) + (h01 * y1) + (h11 * (x1 - x0) * m1)
-  return interpolated
+  # TOP (F-19): within the segment's two values. The slopes are set at the points, so the curve overshot them: normal's
+  # min accel reached -1.49 m/s^2 at 27 m/s (the table: -1.2 to -1.22), the max 2.02
+  return np.clip(interpolated, np.minimum(y0, y1), np.maximum(y0, y1))
 
 # Final functions to call
 def get_max_accel_hermite(v_ego: float, mode: str = "normal") -> float:
