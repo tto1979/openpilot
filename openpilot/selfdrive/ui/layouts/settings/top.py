@@ -5,7 +5,7 @@ import threading
 import time
 
 from openpilot.common.params import Params
-from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, NOT_SELECTED, load_car_list, \
+from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, NOT_SELECTED, load_car_list, restart_locked, \
   apply_toggle, lag_learning_locked, opview_description, driving_model_options, driving_model_texts, pick_driving_model
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
@@ -15,6 +15,11 @@ from openpilot.system.ui.widgets.confirm_dialog import alert_dialog
 from openpilot.system.ui.widgets.list_view import button_item, toggle_item
 from openpilot.system.ui.widgets.option_dialog import MultiOptionDialog
 from openpilot.system.ui.widgets.scroller_tici import Scroller
+
+
+def steering() -> bool:
+  # TOP: openpilot steers, engaged or with ALKA alone
+  return restart_locked(ui_state.engaged, ui_state.alka_active)
 
 
 class TopLayout(Widget):
@@ -40,7 +45,7 @@ class TopLayout(Widget):
 
     self._toggles = {}
     for param, title, desc, icon in TOP_TOGGLES:
-      enabled = (lambda: not ui_state.engaged) if param in DISENGAGED_ONLY else True
+      enabled = (lambda: not steering()) if param in DISENGAGED_ONLY else True
       # descriptions are rendered as HTML: newlines need <br>
       desc_fn = opview_description(self._params, desc) if param == "dp_dev_opview" else (lambda d=desc: tr(d))
       self._toggles[param] = toggle_item(lambda t=title: tr(t), lambda f=desc_fn: f().replace("\n", "<br>"), self._params.get_bool(param),
@@ -68,7 +73,8 @@ class TopLayout(Widget):
     if nnff_on:
       self._params.put_bool("DisableLateralLagLearning", True)
       lag.action_item.set_state(True)
-    lag.action_item.set_enabled(not nnff_on)
+    # TOP: and, as the other restart toggles, not while openpilot steers (a plain bool here dropped that lock)
+    lag.action_item.set_enabled(lambda: not nnff_on and not steering())
 
   def _toggle_callback(self, param: str, state: bool):
     apply_toggle(self._params, param, state)

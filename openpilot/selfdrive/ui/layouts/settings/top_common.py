@@ -113,7 +113,7 @@ TOP_TOGGLES: list[tuple[str, str, str, str]] = [
    "acc_change.png"),
 ]
 
-# can't be changed while engaged: flipping these restarts openpilot. NNFF swaps the lateral controller; the others are
+# can't be changed while openpilot steers (restart_locked): flipping these restarts openpilot. NNFF swaps the lateral controller; the others are
 # read once when openpilot starts (card, controlsd, plannerd, modeld, radard), so without a restart a change onroad did
 # nothing until the next drive (TOP)
 DISENGAGED_ONLY = {"NNFF", "dp_atl", "LaneCentering", "DisableLateralLagLearning", "topsng", "sng_e2e", "ToyotaTune",
@@ -138,6 +138,12 @@ def load_car_list() -> list[str]:
       return [line.strip() for line in f if line.strip()]
   except OSError:
     return []
+
+
+def restart_locked(engaged: bool, alka_active: bool) -> bool:
+  """TOP: no restart toggle while openpilot steers, engaged or with ALKA alone (not engaged): the restart would drop the
+  steering mid drive"""
+  return engaged or alka_active
 
 
 def apply_toggle(params: Params, param: str, state: bool, block: bool = False) -> None:

@@ -7,7 +7,7 @@ import time
 
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, load_car_list, apply_toggle, \
-  lag_learning_locked, driving_model_options, driving_model_texts, pick_driving_model, NOT_SELECTED
+  lag_learning_locked, driving_model_options, driving_model_texts, pick_driving_model, NOT_SELECTED, restart_locked
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigParamControl
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog
 from openpilot.selfdrive.ui.mici.widgets.top_dialogs import CompactOptionDialog, elide_value
@@ -47,6 +47,11 @@ AUTO_DETECT = "auto detect"
 HIDDEN_BRANDS = {"MOCK"}
 
 
+def steering() -> bool:
+  # TOP: openpilot steers, engaged or with ALKA alone
+  return restart_locked(ui_state.engaged, ui_state.alka_active)
+
+
 def car_brand(car: str) -> str:
   return car.split("_", 1)[0]
 
@@ -81,7 +86,7 @@ class TopLayoutMici(NavScroller):
       toggle = BigParamControl(MICI_TITLES.get(param, title.lower()), param,
                                toggle_callback=lambda checked, p=param: self._toggle_callback(p, checked))
       if param in DISENGAGED_ONLY:
-        toggle.set_enabled(lambda: not ui_state.engaged)
+        toggle.set_enabled(lambda: not steering())
       self._toggles[param] = toggle
 
     # the opview app asks for this code once (settings and drives), shown while opview is on
@@ -112,7 +117,8 @@ class TopLayoutMici(NavScroller):
       locked = lag_learning_locked(self._params)
     if locked:
       lag.set_checked(True)
-    lag.set_enabled(not locked)
+    # TOP: and, as the other restart toggles, not while openpilot steers (a plain bool here dropped that lock)
+    lag.set_enabled(lambda: not locked and not steering())
 
   def _toggle_callback(self, param: str, checked: bool):
     # BigParamControl writes the param right after this, apply_toggle writes it too (with the side effects)
