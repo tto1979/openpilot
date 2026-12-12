@@ -65,8 +65,14 @@ def durable_replace(tmp: Path, dest: Path) -> None:
     os.close(fd)
 
 
-def download(model: DrivingModel, dest: Path, progress: Callable[[int], None], cancelled: threading.Event, get=requests.get) -> None:
-  """The model's ONNX to dest, trying its urls in order. Only a file with the listed size and sha256 ends up at dest."""
+class Metered(Exception):
+  """TOP: the network turned metered (cellular) during a download: wait for Wi-Fi and start over"""
+
+
+def download(model: DrivingModel, dest: Path, progress: Callable[[int], None], cancelled: threading.Event, get=requests.get,
+             metered: threading.Event | None = None) -> None:
+  """The model's ONNX to dest, trying its urls in order. Only a file with the listed size and sha256 ends up at dest.
+  Stops with Metered as soon as metered is set: ~100 MB not over cellular."""
   tmp = dest.with_name(f"{dest.name}.{threading.get_ident()}.part")
   errors = []
   for url in model.urls:
@@ -78,6 +84,8 @@ def download(model: DrivingModel, dest: Path, progress: Callable[[int], None], c
           for chunk in r.iter_content(CHUNK):
             if cancelled.is_set():
               raise Cancelled
+            if metered is not None and metered.is_set():
+              raise Metered
             size += len(chunk)
             if size > model.size:
               raise ValueError("bigger than the list says")
@@ -86,9 +94,11 @@ def download(model: DrivingModel, dest: Path, progress: Callable[[int], None], c
             progress(size * 100 // model.size)
       if size != model.size or h.hexdigest() != model.sha256:
         raise ValueError(f"got {size} bytes with sha256 {h.hexdigest()[:12]}, the list says {model.size} and {model.sha256[:12]}")
+      if cancelled.is_set():  # not put back after the manager gave up waiting for this one and pruned
+        raise Cancelled
       durable_replace(tmp, dest)
       return
-    except Cancelled:
+    except (Cancelled, Metered):
       tmp.unlink(missing_ok=True)
       raise
     except Exception as e:
@@ -96,6 +106,14 @@ def download(model: DrivingModel, dest: Path, progress: Callable[[int], None], c
       errors.append(str(e))
   tmp.unlink(missing_ok=True)
   raise RuntimeError("download failed: " + "; ".join(errors))
+
+
+def signal_group(pid: int, sig: int) -> None:
+  """TOP: a compile that just exited is no error: ProcessLookupError used to replace the Cancelled being raised"""
+  try:
+    os.killpg(pid, sig)
+  except ProcessLookupError:
+    pass
 
 
 def set_affinity(pid: int, cores: set[int]) -> None:
@@ -159,13 +177,18 @@ class Preparer(threading.Thread):
       models_root().mkdir(parents=True, exist_ok=True)
       onnx = onnx_path(self.model)
       if not (onnx.is_file() and onnx.stat().st_size == self.model.size and file_sha256(onnx, self._cancel) == self.model.sha256):
-        while self._metered.is_set():  # ~100 MB: not over cellular
-          if self._cancel.is_set():
-            raise Cancelled
-          self._set("waiting_network")
-          time.sleep(1)
-        self._set("downloading")
-        download(self.model, onnx, lambda p: self._set("downloading", p), self._cancel)
+        while True:
+          while self._metered.is_set():  # ~100 MB: not over cellular
+            if self._cancel.is_set():
+              raise Cancelled
+            self._set("waiting_network")
+            time.sleep(1)
+          self._set("downloading")
+          try:
+            download(self.model, onnx, lambda p: self._set("downloading", p), self._cancel, metered=self._metered)
+            break
+          except Metered:
+            cloudlog.warning(f"driving model {self.model.id}: on cellular now, waiting for Wi-Fi")
       self._compile(onnx)
       self.ok = True
       self._set("ready", 100)
@@ -209,7 +232,7 @@ class Preparer(threading.Thread):
             raise Cancelled
           if self._engaged.is_set() != paused:
             paused = not paused
-            os.killpg(proc.pid, signal.SIGSTOP if paused else signal.SIGCONT)
+            signal_group(proc.pid, signal.SIGSTOP if paused else signal.SIGCONT)
             self._set("paused" if paused else "compiling")
           if (new_cores := self._cores()) != cores:
             cores = new_cores
@@ -223,13 +246,16 @@ class Preparer(threading.Thread):
           time.sleep(0.5)
       finally:
         if proc.poll() is None:
-          os.killpg(proc.pid, signal.SIGKILL)  # stopped or not
+          signal_group(proc.pid, signal.SIGKILL)  # stopped or not
           proc.wait()
           tmp.unlink(missing_ok=True)
 
     if proc.returncode != 0:
       tmp.unlink(missing_ok=True)
       raise RuntimeError(f"compile exited with {proc.returncode}: {last_line(log_path)}")
+    if self._cancel.is_set():  # as in download: nothing put back once cancelled
+      tmp.unlink(missing_ok=True)
+      raise Cancelled
     durable_replace(tmp, pkl)
 
 
@@ -238,6 +264,7 @@ class ModelManager:
     self.params = params
     self._fetch = fetch or self._fetch_manifest
     self.preparer: Preparer | None = None
+    self.stopping: list[Preparer] = []      # cancelled, not finished yet: no pruning until they are
     self.retry_at: dict[str, float] = {}     # model id -> when to try again after a failure
     self.last_status: dict[str, Any] = {}
     self.picked: str | None = None
@@ -289,7 +316,7 @@ class ModelManager:
   def prune(self) -> None:
     """Drop files of models no longer listed or picked, compiles for another tinygrad, and leftovers."""
     root = models_root()
-    if self.preparer is not None or not root.is_dir():
+    if self.preparer is not None or self.stopping or not root.is_dir():
       return
     models = load_manifest(self.params)
     if (picked := selected_model(self.params)) is not None:
@@ -320,8 +347,13 @@ class ModelManager:
     if self.preparer is not None and self.preparer.model != model:
       self.preparer.cancel()
       self.preparer.join(timeout=10)
+      self.stopping.append(self.preparer)
       self.preparer = None
-      self.prune()
+    # TOP: prune once the cancelled ones finished, a download or compile still running could write after it
+    if self.stopping:
+      self.stopping = [p for p in self.stopping if p.is_alive()]
+      if not self.stopping:
+        self.prune()
 
     ready = model is None or is_compiled(model)
     if model is not None and not ready and self.preparer is None and now >= self.retry_at.get(model.id, 0):

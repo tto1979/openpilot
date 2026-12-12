@@ -131,6 +131,74 @@ class TestModelManager(OpenpilotTestCase):
       mm.download(model, models_dir / "x.onnx", lambda p: None, cancelled, get=lambda url, **kw: FakeResponse(DATA))
     assert list(models_dir.iterdir()) == []
 
+  def test_download_stops_on_cellular(self, models_dir):
+    # TOP (M21): metered checked all along the download, not only before it
+    model = make()
+    metered = threading.Event()
+
+    def get(url, **kw):
+      response = FakeResponse(DATA)
+      chunks = response.iter_content
+
+      def iter_content(size):
+        for i, chunk in enumerate(chunks(size)):
+          if i == 3:
+            metered.set()  # the phone's hotspot took over from Wi-Fi
+          yield chunk
+      response.iter_content = iter_content
+      return response
+    with self.assertRaises(mm.Metered):
+      mm.download(model, models_dir / "x.onnx", lambda p: None, threading.Event(), get=get, metered=metered)
+    assert list(models_dir.iterdir()) == []
+
+  def test_cancelled_download_not_put_back(self, models_dir):
+    # TOP (M21): cancelled after the last chunk (the manager gave up waiting and pruned): the file doesn't appear
+    model = make()
+    cancelled = threading.Event()
+
+    def get(url, **kw):
+      response = FakeResponse(DATA)
+      chunks = response.iter_content
+
+      def iter_content(size):
+        yield from chunks(size)
+        cancelled.set()
+      response.iter_content = iter_content
+      return response
+    with self.assertRaises(mm.Cancelled):
+      mm.download(model, models_dir / "x.onnx", lambda p: None, cancelled, get=get)
+    assert list(models_dir.iterdir()) == []
+
+  def test_preparer_waits_for_wifi_again(self, monkeypatch, models_dir):
+    # TOP (M21): on cellular mid download, back to waiting, then the whole download once on Wi-Fi
+    use_models_dir(self, models_dir)
+    fake = models_dir / "fake_compile.py"
+    fake.write_text("import sys; open(sys.argv[2], 'wb').write(b'pkl')\n")
+    monkeypatch.setattr(mm, "COMPILE_SCRIPT", fake)
+    calls = []
+
+    def download(model, dest, progress, cancelled, metered=None):
+      calls.append(metered)
+      if len(calls) == 1:
+        assert metered is not None
+        metered.set()
+        raise mm.Metered
+      dest.write_bytes(DATA)
+    monkeypatch.setattr(mm, "download", download)
+    preparer = mm.Preparer(make())
+    preparer.set_state(False, False)
+    preparer.start()
+    time.sleep(1.5)
+    assert preparer.status["state"] == "waiting_network" and len(calls) == 1
+    preparer.set_state(False, False, metered=False)
+    preparer.join(timeout=30)
+    assert preparer.ok and len(calls) == 2 and calls[1] is calls[0]
+
+  def test_signal_group_exited(self):
+    # TOP (M21): the compile exited between poll and the signal: no ProcessLookupError in place of Cancelled
+    with mock.patch.object(mm.os, "killpg", side_effect=ProcessLookupError):
+      mm.signal_group(12345, 9)
+
   # *** main loop ***
 
   def test_stock(self, monkeypatch, models_dir):
@@ -234,6 +302,24 @@ class TestModelManager(OpenpilotTestCase):
     manager.update(False, False, True)
     assert preparer.cancelled and FakePreparer.started == ["m1", "m2"]
 
+  def test_prune_after_cancelled_finished(self, monkeypatch, models_dir):
+    # TOP (M21): a cancelled preparer still running could write its file after a prune: pruned once it finished
+    manager = self._manager(monkeypatch, models_dir, DrivingModel=model_entry())
+    manager.update(False, False, True)
+    old = manager.preparer
+    assert old is not None
+    vars(old).update(is_alive=lambda: True)  # still running after the join timed out
+    old_onnx = dm.onnx_path(old.model)
+    self.params.values["DrivingModel"] = model_entry(id="m2", name="Model 2", sha256="cd" * 32)
+    manager.update(False, False, True)
+    assert manager.stopping == [old]
+    old_onnx.write_bytes(b"late")  # what it put there after the cancel
+    manager.update(False, False, True)
+    assert old_onnx.exists(), "not pruned while it may still write"
+    vars(old).update(is_alive=lambda: False)
+    manager.update(False, False, True)
+    assert manager.stopping == [] and not old_onnx.exists()
+
   def test_list_fetch(self, monkeypatch, models_dir):
     manager = self._manager(monkeypatch, models_dir)
     for data, stored in (({"models": [entry()]}, True), ({"oops": 1}, False)):
@@ -336,7 +422,7 @@ class TestModelManager(OpenpilotTestCase):
     fake = models_dir / "fake_compile.py"
     fake.write_text("import sys; open(sys.argv[2], 'wb').write(b'pkl')\n")
     monkeypatch.setattr(mm, "COMPILE_SCRIPT", fake)
-    monkeypatch.setattr(mm, "download", lambda model, dest, progress, cancelled: dest.write_bytes(DATA))
+    monkeypatch.setattr(mm, "download", lambda model, dest, progress, cancelled, **kw: dest.write_bytes(DATA))
     preparer = mm.Preparer(make())
     preparer.set_state(False, False, metered=True)
     preparer.start()
