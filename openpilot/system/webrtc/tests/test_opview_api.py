@@ -14,7 +14,7 @@ from opendbc.car.structs import car
 from openpilot.common.params import Params
 from openpilot.common.parameterized import parameterized
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.system.webrtc.webrtcd import WebrtcdHandler, WebrtcdHTTPServer
+from openpilot.system.webrtc.webrtcd import WebrtcdHandler, WebrtcdHTTPServer, watch_opview_host
 from openpilot.top.system.opview_api import osm, server
 from openpilot.top.system.opview_api.pairing import pairing_code
 from openpilot.top.system.opview_api.settings import SettingsAPI
@@ -82,6 +82,30 @@ class TestOpviewAPI(OpenpilotTestCase):
 
   def put(self, key, value):
     return self.json("POST", f"/api/settings/params/{key}", json={"value": value})
+
+  # *** opview off ***
+
+  def test_lan_needs_opview_on(self):
+    # TOP (M1): webrtcd runs on for livestream or notcar with opview off: nothing for the LAN then, on every request
+    with mock.patch("openpilot.system.webrtc.webrtcd.lan_client", return_value=True):
+      self.params.put_bool("dp_dev_opview", False, block=True)
+      for method, path in (("GET", "/api/settings"), ("GET", f"/download/{ROUTE}--2/qcamera.ts"), ("POST", "/stream"),
+                           ("GET", "/schema"), ("GET", "/api/init")):
+        assert self.request(method, path)[0].status == 403, path
+      self.params.put_bool("dp_dev_opview", True, block=True)
+      assert self.request("GET", "/api/settings")[0].status == 200
+    # this device itself (athenad, comma connect) with it off
+    self.params.put_bool("dp_dev_opview", False, block=True)
+    assert self.request("GET", "/api/settings")[0].status == 200
+
+  def test_host_follows_opview(self):
+    # TOP (M1): webrtcd ends (manager starts it again) once its address doesn't match the toggle
+    for opview, host, ends in ((True, "0.0.0.0", False), (False, "0.0.0.0", True), (False, "127.0.0.1", False),
+                               (True, "127.0.0.1", True)):
+      self.params.put_bool("dp_dev_opview", opview, block=True)
+      shutdown = mock.Mock()
+      assert watch_opview_host(host, self.params, shutdown) == ends, (opview, host)
+      assert shutdown.called == ends
 
   # *** pairing ***
 

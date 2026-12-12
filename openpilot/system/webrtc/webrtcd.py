@@ -21,7 +21,7 @@ from openpilot.system.webrtc.schema import generate_field
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.cereal import messaging, log
-from openpilot.top.system.opview_api.stream import lan_answer_builder, lan_client, opview_enabled
+from openpilot.top.system.opview_api.stream import bind_host, lan_answer_builder, lan_client, opview_enabled
 
 SESSION_TIMEOUT_SECONDS = 300
 
@@ -367,6 +367,11 @@ class WebrtcdHandler(BaseHTTPRequestHandler):
   def _dispatch_request(self) -> None:
     assert isinstance(self.server, WebrtcdHTTPServer)
     parsed = urlparse(self.path)
+    # TOP (M1): nothing for the LAN with opview off (the API, drives, downloads, /stream), checked on every request:
+    # webrtcd runs on for livestream or notcar when the toggle goes off, until it's back on 127.0.0.1
+    if lan_client(self.client_address[0]) and not opview_enabled(self.server.params or Params()):
+      self._send(*_json_response({"error": "opview is off"}, status=403))
+      return
     # TOP: the opview app's settings, drives and downloads, see top/system/opview_api
     opview_api = getattr(self.server, "opview_api", None)
     if opview_api is not None and opview_api.handles(parsed.path):
@@ -431,6 +436,7 @@ class WebrtcdHTTPServer(ThreadingHTTPServer):
   state: ServerState
   loop: asyncio.AbstractEventLoop
   opview_api: Any = None  # TOP
+  params: Any = None  # TOP: for the opview check, a new Params() when not set
 
 
 async def _shutdown(server: WebrtcdHTTPServer, state: ServerState, loop: asyncio.AbstractEventLoop) -> None:
@@ -448,7 +454,18 @@ def prewarm_stream_session_imports() -> None:
   assert WebRTCAnswerBuilder
 
 
-def webrtcd_thread(host: str, port: int):
+def watch_opview_host(host: str, params, shutdown) -> bool:
+  """TOP (M1): webrtcd's address follows the opview toggle. It runs on for livestream or notcar when the toggle
+  changes: bound to 127.0.0.1 the app can't reach it, on 0.0.0.0 the LAN still could. Then it ends, and manager
+  starts it again (restart_if_crash) on the address bind_host gives. True when it ended it."""
+  if bind_host(params) != host:
+    logging.getLogger("webrtcd").info(f"opview {'on' if opview_enabled(params) else 'off'}: restarting off {host}")
+    shutdown()
+    return True
+  return False
+
+
+def webrtcd_thread(host: str, port: int, follow_opview: bool = False):
   logging.basicConfig(level=logging.INFO, handlers=[logging.StreamHandler()])
   prewarm_start = time.monotonic()
   prewarm_stream_session_imports()
@@ -464,6 +481,7 @@ def webrtcd_thread(host: str, port: int):
   server = WebrtcdHTTPServer((host, port), WebrtcdHandler)
   server.state = state
   server.loop = loop
+  server.params = Params()
   try:
     from openpilot.top.system.opview_api.server import OpviewAPI
     server.opview_api = OpviewAPI()
@@ -487,6 +505,12 @@ def webrtcd_thread(host: str, port: int):
   for sig in (signal.SIGINT, signal.SIGTERM):
     loop.add_signal_handler(sig, request_shutdown)
 
+  if follow_opview:
+    def check_opview() -> None:
+      if not shutting_down and not watch_opview_host(host, server.params, request_shutdown):
+        loop.call_later(1., check_opview)
+    loop.call_later(1., check_opview)
+
   try:
     loop.run_forever()
   finally:
@@ -496,13 +520,15 @@ def webrtcd_thread(host: str, port: int):
 
 def main():
   parser = argparse.ArgumentParser(description="WebRTC daemon")
-  # TOP: the opview app connects over the LAN
-  default_host = "0.0.0.0" if opview_enabled(Params()) else "127.0.0.1"
-  parser.add_argument("--host", type=str, default=default_host, help="Host to listen on")
+  # TOP: the opview app connects over the LAN; by default the address follows the toggle (bind_host)
+  parser.add_argument("--host", type=str, default=None, help="Host to listen on")
   parser.add_argument("--port", type=int, default=5001, help="Port to listen on")
   args = parser.parse_args()
 
-  webrtcd_thread(args.host, args.port)
+  if args.host is None:
+    webrtcd_thread(bind_host(Params()), args.port, follow_opview=True)
+  else:
+    webrtcd_thread(args.host, args.port)
 
 
 if __name__=="__main__":

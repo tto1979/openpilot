@@ -32,6 +32,11 @@ def opview_enabled(params: Params) -> bool:
   return params.get_bool("dp_dev_opview")
 
 
+def bind_host(params: Params) -> str:
+  """webrtcd's address: the LAN with opview on, this device only (athenad, comma connect) with it off"""
+  return "0.0.0.0" if opview_enabled(params) else "127.0.0.1"
+
+
 def lan_client(client_ip: str) -> bool:
   """Whether a /stream request comes from another device on the LAN (the opview app), not from athenad on this
   device (comma connect)."""
