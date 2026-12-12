@@ -10,7 +10,8 @@ import time
 from openpilot.common.parameterized import parameterized
 
 from openpilot.cereal import custom
-from openpilot.top.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE, LIMIT_MIN_SPEED
+from openpilot.common.realtime import DT_MDL
+from openpilot.top.selfdrive.controls.lib.speed_limit import LIMIT_LAST_MAX_DISTANCE, LIMIT_MAX_MAP_DATA_AGE, LIMIT_MIN_SPEED
 
 from openpilot.top.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver, ALL_SOURCES
 from openpilot.top.selfdrive.controls.lib.speed_limit.common import Policy
@@ -203,3 +204,45 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
       sm_mock.valid = {'liveMapDataTOP': valid}
       resolver._get_from_map_data(sm_mock)
       assert resolver.limit_solutions[SpeedLimitSource.map] == (25. if alive and valid else 0.), (alive, valid)
+
+  @staticmethod
+  def _drive(resolver, limit: float, v_ego: float, distance: float) -> None:
+    """distance m at v_ego with limit (0: none) from the sources"""
+    resolver.v_ego = v_ego
+    for _ in range(round(distance / (v_ego * DT_MDL)) if v_ego > 0. else 200):
+      resolver.speed_limit = limit
+      resolver.update_speed_limit_states()
+
+  def test_last_limit_bridges_a_short_gap(self, resolver_class):
+    resolver = resolver_class()
+    self._drive(resolver, 50 / 3.6, 15., 100.)
+    self._drive(resolver, 0., 15., LIMIT_LAST_MAX_DISTANCE - 50.)  # an overpass, a sign the car stopped showing
+    assert resolver.speed_limit_last_valid
+    assert resolver.speed_limit_last == resolver.speed_limit_final_last == 50 / 3.6
+
+  def test_last_limit_dropped_after_a_while_without_one(self, resolver_class):
+    # TOP (F-06): it stayed for the rest of the drive, so a 30 zone's limit held the set speed down on the road after it
+    for v_ego in (8., 15., 30.):
+      resolver = resolver_class()
+      self._drive(resolver, 30 / 3.6, v_ego, 100.)
+      self._drive(resolver, 0., v_ego, LIMIT_LAST_MAX_DISTANCE + 2 * v_ego * DT_MDL)
+      assert not resolver.speed_limit_last_valid, v_ego
+      assert resolver.speed_limit_last == resolver.speed_limit_final_last == 0., v_ego
+
+  def test_last_limit_kept_while_stopped(self, resolver_class):
+    resolver = resolver_class()
+    self._drive(resolver, 50 / 3.6, 15., 100.)
+    self._drive(resolver, 0., 15., LIMIT_LAST_MAX_DISTANCE - 50.)
+    self._drive(resolver, 0., 0., 0.)  # 10 s at a red light
+    self._drive(resolver, 0., -0.1, 0.)  # v_ego a little below 0 doesn't take distance back
+    self._drive(resolver, 0., 15., 40.)
+    assert resolver.speed_limit_last_valid
+
+  def test_new_limit_starts_the_distance_again(self, resolver_class):
+    resolver = resolver_class()
+    self._drive(resolver, 50 / 3.6, 15., 100.)
+    self._drive(resolver, 0., 15., LIMIT_LAST_MAX_DISTANCE - 50.)
+    self._drive(resolver, 70 / 3.6, 15., 15.)
+    self._drive(resolver, 0., 15., LIMIT_LAST_MAX_DISTANCE - 50.)
+    assert resolver.speed_limit_last == 70 / 3.6
+

@@ -13,7 +13,8 @@ from openpilot.common.gps import get_gps_location_service
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.top import PARAMS_UPDATE_PERIOD
-from openpilot.top.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE, LIMIT_ADAPT_ACC, LIMIT_MIN_SPEED
+from openpilot.top.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE, LIMIT_ADAPT_ACC, LIMIT_MIN_SPEED, \
+                                                             LIMIT_LAST_MAX_DISTANCE
 from openpilot.top.selfdrive.controls.lib.speed_limit.common import Policy, OffsetType
 
 SpeedLimitSource = custom.LongitudinalPlanTOP.SpeedLimit.Source
@@ -71,6 +72,8 @@ class SpeedLimitResolver:
     self.speed_limit_final = 0.
     self.speed_limit_final_last = 0.
     self.speed_limit_offset = 0.
+    self.v_ego = 0.
+    self.distance_without_limit = 0.  # m, since the last limit from any source (TOP, F-06)
 
   def update_speed_limit_states(self) -> None:
     self.speed_limit_final = self.speed_limit + self.speed_limit_offset
@@ -82,6 +85,14 @@ class SpeedLimitResolver:
     if self.speed_limit > 0.:
       self.speed_limit_last = self.speed_limit
       self.speed_limit_final_last = self.speed_limit_final
+      self.distance_without_limit = 0.
+    elif self.speed_limit_last > 0.:
+      # TOP (F-06): the last limit used to stay for the rest of the drive, on any road after it. Distance, not time:
+      # it stays while stopped (a red light) and goes sooner the faster the car goes
+      self.distance_without_limit += max(self.v_ego, 0.) * DT_MDL
+      if self.distance_without_limit > LIMIT_LAST_MAX_DISTANCE:
+        self.speed_limit_last = 0.
+        self.speed_limit_final_last = 0.
 
   @property
   def speed_limit_valid(self) -> bool:
