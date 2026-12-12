@@ -131,9 +131,10 @@ class TopModelRenderer(ModelRenderer):
       leads = sm['modelV2'].leadsV3
       # raylib_nb binds no blend modes, the lock-on boxes are alpha blended (the Qt UI added them)
       for i in range(min(len(leads), LOCKON_MAX)):
-        point = self._lead_points[i]
-        if leads[i].prob > 0.2 and point is not None:
-          self._draw_lockon(leads[i], point, i)
+        point, lead = self._lead_points[i], leads[i]
+        # TOP: the point can come from radard's lead while the model's has no predictions (empty x/a): nothing to box
+        if lead.prob > 0.2 and point is not None and len(lead.x) and len(lead.a):
+          self._draw_lockon(lead, point, i)
 
     for i, lead in enumerate(self._lead_vehicles):
       if not lead.glow or not lead.chevron:
