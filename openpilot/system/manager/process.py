@@ -139,13 +139,14 @@ class ManagerProcess(ABC):
 class NativeProcess(ManagerProcess):
   launcher: Callable[..., None]
 
-  def __init__(self, name, cwd, cmdline, should_run, enabled=True):
+  def __init__(self, name, cwd, cmdline, should_run, enabled=True, restart_if_crash=False):
     self.name = name
     self.cwd = cwd
     self.cmdline = cmdline
     self.should_run = should_run
     self.enabled = enabled
     self.launcher = nativelauncher
+    self.restart_if_crash = restart_if_crash
 
   def start(self) -> None:
     # In case we only tried a non blocking stop we need to stop it before restarting
@@ -253,7 +254,8 @@ def ensure_running(procs: ValuesView[ManagerProcess], started: bool, params: Par
   for p in procs:
     if p.enabled and p.name not in not_run and p.should_run(started, params, CP):
       # TOP: upstream dropped its restarter (#38566); webrtcd still needs one, a dead webrtcd leaves the opview app
-      # without its live view and API until the next reboot
+      # without its live view and API until the next reboot. So do fleetmanager and mapd (F-31): the speed limits
+      # stopped for the rest of the drive, the fleet manager page until the toggle went off and on
       if p.restart_if_crash and p.proc is not None and not p.proc.is_alive():
         restart_crashed(p)
       running.append(p)

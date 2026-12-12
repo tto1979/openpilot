@@ -65,8 +65,10 @@ def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started
 
 def mapd_ready(started: bool, params: Params, CP: car.CarParams) -> bool:
-  # TOP: and the binary is there and runs, else bash fails and manager starts it again and again
-  return bool(os.path.exists(Paths.mapd_root())) and os.access(MAPD_PATH, os.X_OK)
+  # TOP: and the binary is there and runs, else bash fails and manager starts it again and again.
+  # TOP (F-40): and only once a map region is picked (OsmLocal, set before mapd downloads it): without maps the
+  # closed-source binary has nothing to do and ran anyway
+  return params.get_bool("OsmLocal") and bool(os.path.exists(Paths.mapd_root())) and os.access(MAPD_PATH, os.X_OK)
 
 def fleetmanager(started: bool, params: Params, CP: car.CarParams) -> bool:
   # TOP (M3): read on every manager loop, the toggle starts and stops it at once (it was read once when manager started)
@@ -139,8 +141,8 @@ procs = [
 
   # TOP
   # TOP: Flask ships in third_party/flask, nothing to install first
-  NativeProcess("fleetmanager", "openpilot/system/fleetmanager", ["./fleet_manager.py"], fleetmanager),
-  NativeProcess("mapd", Paths.mapd_root(), ["bash", "-c", f"{MAPD_PATH} > /dev/null 2>&1"], mapd_ready),
+  NativeProcess("fleetmanager", "openpilot/system/fleetmanager", ["./fleet_manager.py"], fleetmanager, restart_if_crash=True),
+  NativeProcess("mapd", Paths.mapd_root(), ["bash", "-c", f"{MAPD_PATH} > /dev/null 2>&1"], mapd_ready, restart_if_crash=True),
   PythonProcess("mapd_manager", "openpilot.top.mapd.mapd_manager", always_run),
   # downloads and compiles the driving model picked in settings (top/selfdrive/modeld)
   PythonProcess("model_manager", "openpilot.top.selfdrive.modeld.model_manager", always_run),
