@@ -19,7 +19,7 @@ LongitudinalPlanSource = custom.LongitudinalPlanTOP.LongitudinalPlanSource
 class LongitudinalPlannerTOP:
   def __init__(self, CP: structs.CarParams):
     self.events = Events()
-    self.accel_controller = AccelController()
+    self.accel_controller = AccelController(CP.brand)
     self.scc = SmartCruiseControl()
     self.resolver = SpeedLimitResolver()
     self.sla = SpeedLimitAssist(CP)
