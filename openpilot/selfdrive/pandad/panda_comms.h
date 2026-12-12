@@ -52,6 +52,7 @@ private:
   libusb_device_handle *dev_handle = NULL;
   std::recursive_mutex hw_lock;
   void handle_usb_issue(int err, const char func[]);
+  bool retry_usb(int err, int *attempts, const char func[]);  // TOP: false once it gives up
 };
 
 class PandaSpiHandle : public PandaCommsHandle {

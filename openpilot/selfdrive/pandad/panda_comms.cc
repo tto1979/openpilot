@@ -1,6 +1,9 @@
 #include "selfdrive/pandad/panda.h"
 
+#include <algorithm>
 #include <cassert>
+#include <chrono>
+#include <thread>
 #include <stdexcept>
 #include <memory>
 
@@ -131,17 +134,42 @@ finish:
   return serials;
 }
 
+// TOP: a failing USB transfer is retried a few times with a growing pause, then the device counts as lost: pandad ends
+// (check_connected) and manager restarts it to reconnect. It used to retry forever without a pause while holding
+// hw_lock, so the heartbeat and CAN threads hung with it and nothing restarted it.
+static const int USB_MAX_RETRIES = 10;
+// libusb waits forever on a 0 timeout: a hung device would hold hw_lock with it
+static const unsigned int USB_MAX_TIMEOUT_MS = 1000;
+
+static unsigned int usb_timeout(unsigned int timeout) {
+  return (timeout == 0 || timeout > USB_MAX_TIMEOUT_MS) ? USB_MAX_TIMEOUT_MS : timeout;
+}
+
 void PandaUsbHandle::handle_usb_issue(int err, const char func[]) {
   LOGE_100("usb error %d \"%s\" in %s", err, libusb_strerror((enum libusb_error)err), func);
   if (err == LIBUSB_ERROR_NO_DEVICE) {
     LOGE("lost connection");
     connected = false;
   }
-  // TODO: check other errors, is simply retrying okay?
+}
+
+bool PandaUsbHandle::retry_usb(int err, int *attempts, const char func[]) {
+  handle_usb_issue(err, func);
+  *attempts += 1;
+  if (connected && *attempts >= USB_MAX_RETRIES) {
+    LOGE("usb: %d errors in a row in %s, reconnecting", *attempts, func);
+    connected = false;
+  }
+  if (connected) {
+    // 1, 2, 4 ... 64 ms
+    std::this_thread::sleep_for(std::chrono::milliseconds(1 << std::min(*attempts - 1, 6)));
+  }
+  return connected;
 }
 
 int PandaUsbHandle::control_write(uint8_t bRequest, uint16_t wValue, uint16_t wIndex, unsigned int timeout) {
   int err;
+  int attempts = 0;
   const uint8_t bmRequestType = LIBUSB_ENDPOINT_OUT | LIBUSB_REQUEST_TYPE_VENDOR | LIBUSB_RECIPIENT_DEVICE;
 
   if (!connected) {
@@ -150,15 +178,15 @@ int PandaUsbHandle::control_write(uint8_t bRequest, uint16_t wValue, uint16_t wI
 
   std::lock_guard lk(hw_lock);
   do {
-    err = libusb_control_transfer(dev_handle, bmRequestType, bRequest, wValue, wIndex, NULL, 0, timeout);
-    if (err < 0) handle_usb_issue(err, __func__);
-  } while (err < 0 && connected);
+    err = libusb_control_transfer(dev_handle, bmRequestType, bRequest, wValue, wIndex, NULL, 0, usb_timeout(timeout));
+  } while (err < 0 && retry_usb(err, &attempts, __func__));
 
   return err;
 }
 
 int PandaUsbHandle::control_read(uint8_t bRequest, uint16_t wValue, uint16_t wIndex, unsigned char *data, uint16_t wLength, unsigned int timeout) {
   int err;
+  int attempts = 0;
   const uint8_t bmRequestType = LIBUSB_ENDPOINT_IN | LIBUSB_REQUEST_TYPE_VENDOR | LIBUSB_RECIPIENT_DEVICE;
 
   if (!connected) {
@@ -167,16 +195,16 @@ int PandaUsbHandle::control_read(uint8_t bRequest, uint16_t wValue, uint16_t wIn
 
   std::lock_guard lk(hw_lock);
   do {
-    err = libusb_control_transfer(dev_handle, bmRequestType, bRequest, wValue, wIndex, data, wLength, timeout);
-    if (err < 0) handle_usb_issue(err, __func__);
-  } while (err < 0 && connected);
+    err = libusb_control_transfer(dev_handle, bmRequestType, bRequest, wValue, wIndex, data, wLength, usb_timeout(timeout));
+  } while (err < 0 && retry_usb(err, &attempts, __func__));
 
   return err;
 }
 
 int PandaUsbHandle::bulk_write(unsigned char endpoint, unsigned char* data, int length, unsigned int timeout) {
   int err;
-  int transferred = 0;
+  int attempts = 0;
+  int sent = 0;
 
   if (!connected) {
     return 0;
@@ -186,21 +214,25 @@ int PandaUsbHandle::bulk_write(unsigned char endpoint, unsigned char* data, int 
   do {
     // Try sending can messages. If the receive buffer on the panda is full it will NAK
     // and libusb will try again. After 5ms, it will time out. We will drop the messages.
-    err = libusb_bulk_transfer(dev_handle, endpoint, data, length, &transferred, timeout);
+    int transferred = 0;
+    err = libusb_bulk_transfer(dev_handle, endpoint, data + sent, length - sent, &transferred, usb_timeout(timeout));
+    // TOP: only what's left after a partial transfer, sending it all again duplicated the CAN messages that went
+    sent += transferred;
 
     if (err == LIBUSB_ERROR_TIMEOUT) {
       LOGW("Transmit buffer full");
       break;
-    } else if (err != 0 || length != transferred) {
-      handle_usb_issue(err, __func__);
+    } else if (err == 0 && sent < length) {
+      err = LIBUSB_ERROR_IO;  // short write, send the rest
     }
-  } while (err != 0 && connected);
+  } while (err != 0 && retry_usb(err, &attempts, __func__));
 
-  return transferred;
+  return sent;
 }
 
 int PandaUsbHandle::bulk_read(unsigned char endpoint, unsigned char* data, int length, unsigned int timeout) {
   int err;
+  int attempts = 0;
   int transferred = 0;
 
   if (!connected) {
@@ -210,18 +242,18 @@ int PandaUsbHandle::bulk_read(unsigned char endpoint, unsigned char* data, int l
   std::lock_guard lk(hw_lock);
 
   do {
-    err = libusb_bulk_transfer(dev_handle, endpoint, data, length, &transferred, timeout);
+    err = libusb_bulk_transfer(dev_handle, endpoint, data, length, &transferred, usb_timeout(timeout));
 
     if (err == LIBUSB_ERROR_TIMEOUT) {
       break; // timeout is okay to exit, recv still happened
     } else if (err == LIBUSB_ERROR_OVERFLOW) {
       comms_healthy = false;
       LOGE_100("overflow got 0x%x", transferred);
-    } else if (err != 0) {
-      handle_usb_issue(err, __func__);
+    } else if (err == 0) {
+      // TOP: healthy again once a read goes through, an overflow left it unhealthy until pandad restarted
+      comms_healthy = true;
     }
-
-  } while (err != 0 && connected);
+  } while (err != 0 && retry_usb(err, &attempts, __func__));
 
   return transferred;
 }
