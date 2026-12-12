@@ -86,22 +86,29 @@ class SmartCruiseControlVision:
     if not self.long_enabled:
       return
     else:
-      rate_plan = np.array(np.abs(sm['modelV2'].orientationRate.z))
-      vel_plan = np.array(sm['modelV2'].velocity.x)
+      # TOP (F-16): the model's plan as finite numbers, yaw rates as their size and speeds not below 0: a NaN or a negative
+      # speed made the lateral accelerations, and v_target, NaN. An empty plan (it raised in plannerd) is no curve
+      rate_plan = np.abs(np.nan_to_num(np.array(sm['modelV2'].orientationRate.z, dtype=float), nan=0., posinf=0., neginf=0.))
+      vel_plan = np.clip(np.nan_to_num(np.array(sm['modelV2'].velocity.x, dtype=float), nan=0., posinf=0., neginf=0.), 0., None)
+      n = min(len(rate_plan), len(vel_plan))
+      if n == 0:
+        self.current_lat_acc = self.max_pred_lat_acc = 0.
+        self.v_target = V_CRUISE_UNSET
+        return
 
-      current_yaw_rate = abs(sm['modelV2'].orientationRate.z[0])
-      self.current_lat_acc = current_yaw_rate * max(self.v_ego, 0.1)
+      current_yaw_rate = rate_plan[0]
+      self.current_lat_acc = float(current_yaw_rate * max(self.v_ego, 0.1))
 
       # get the maximum lat accel from the model
-      predicted_lat_accels = rate_plan * vel_plan
-      self.max_pred_lat_acc = np.percentile(predicted_lat_accels, 97)
+      predicted_lat_accels = rate_plan[:n] * vel_plan[:n]
+      self.max_pred_lat_acc = float(np.percentile(predicted_lat_accels, 97))
 
       # get the maximum curve based on the current velocity
       v_ego = max(self.v_ego, 0.1)  # ensure a value greater than 0 for calculations
       max_curve = self.max_pred_lat_acc / (v_ego**2)
 
-      # Get the target velocity for the maximum curve
-      self.v_target = (_A_LAT_REG_MAX / max_curve) ** 0.5
+      # Get the target velocity for the maximum curve. No curve ahead: no target (it was inf, published as it was)
+      self.v_target = (_A_LAT_REG_MAX / max_curve) ** 0.5 if max_curve > 0. else V_CRUISE_UNSET
 
   def _update_state_machine(self) -> tuple[bool, bool]:
     # ENABLED, ENTERING, TURNING, LEAVING, OVERRIDING

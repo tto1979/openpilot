@@ -4,6 +4,8 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+import math
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -105,3 +107,38 @@ class TestSmartCruiseControlVision(OpenpilotTestCase):
     assert self.scc_v.state == VisionState.enabled
 
   # TODO-TOP: mock modelV2 data to test other states
+
+
+class TestVisionPlanValues(OpenpilotTestCase):
+  """TOP (F-16): what the model's plan holds doesn't make v_target NaN or inf, nor raise in plannerd"""
+
+  def _calc(self, z, x, v_ego=20.):
+    scc_v = SmartCruiseControlVision()
+    scc_v.long_enabled = True
+    scc_v.v_ego = v_ego
+    sm: Any = {'modelV2': SimpleNamespace(orientationRate=SimpleNamespace(z=list(z)), velocity=SimpleNamespace(x=list(x)))}
+    scc_v._update_calculations(sm)
+    return scc_v
+
+  def test_curve(self):
+    scc_v = self._calc([0.1] * 33, [20.] * 33)
+    assert abs(scc_v.max_pred_lat_acc - 2.) < 1e-9 and abs(scc_v.current_lat_acc - 2.) < 1e-9
+    assert abs(scc_v.v_target - 20.) < 1e-9  # 2 m/s^2 at 20 m/s: the limit itself
+
+  def test_straight_road_is_no_target(self):
+    scc_v = self._calc([0.] * 33, [20.] * 33)
+    assert scc_v.v_target == V_CRUISE_UNSET and scc_v.max_pred_lat_acc == 0.  # it was inf
+
+  def test_values_that_arent_speeds_or_rates(self):
+    for z, x in (([math.nan] * 33, [20.] * 33), ([0.1] * 33, [math.nan] * 33), ([0.1] * 33, [-5.] * 33),
+                 ([math.inf] * 33, [20.] * 33), ([0.1, math.nan] + [0.1] * 31, [20.] * 33)):
+      scc_v = self._calc(z, x)
+      for value in (scc_v.v_target, scc_v.max_pred_lat_acc, scc_v.current_lat_acc):
+        assert math.isfinite(value) and value >= 0., (z[:2], x[:2], value)
+
+  def test_empty_or_uneven_plan(self):
+    for z, x in (([], []), ([0.1] * 33, []), ([], [20.] * 33)):
+      scc_v = self._calc(z, x)
+      assert (scc_v.v_target, scc_v.max_pred_lat_acc, scc_v.current_lat_acc) == (V_CRUISE_UNSET, 0., 0.), (len(z), len(x))
+    scc_v = self._calc([0.1] * 33, [20.] * 10)  # the shorter one sets the length
+    assert abs(scc_v.v_target - 20.) < 1e-9
