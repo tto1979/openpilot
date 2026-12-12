@@ -18,6 +18,17 @@ from openpilot.top.navd.helpers import Coordinate
 POSITION_STALE_S = 5.
 
 
+def valid_position(lat: float, lon: float) -> bool:
+  return math.isfinite(lat) and math.isfinite(lon) and abs(lat) <= 90. and abs(lon) <= 180.
+
+
+def finite_number(value) -> float | None:
+  """a JSON number that's finite, else None (true/false aren't numbers here)"""
+  if isinstance(value, bool) or not isinstance(value, (int, float)):
+    return None
+  return float(value) if math.isfinite(value) else None
+
+
 class OsmMapData(BaseMapData):
   def __init__(self):
     super().__init__()
@@ -25,12 +36,20 @@ class OsmMapData(BaseMapData):
 
   def update_location(self) -> None:
     location = self.sm['liveLocationKalman']
-    self.localizer_valid = (location.status == log.LiveLocationKalman.Status.valid) and location.positionGeodetic.valid
+    position = list(location.positionGeodetic.value)
+    # TOP (F-39): from a localizer that's still sending: SubMaster keeps its last message, whose position kept looking
+    # current after it stopped. And one that's a place: NaN went out to mapd as JSON it can't read
+    self.localizer_valid = bool(self.sm.alive['liveLocationKalman'] and location.status == log.LiveLocationKalman.Status.valid
+                                and location.positionGeodetic.valid and len(position) >= 2 and valid_position(*position[:2]))
 
     now = time.monotonic()
     if self.localizer_valid:
-      self.last_bearing = math.degrees(location.calibratedOrientationNED.value[2])
-      self.last_position = Coordinate(location.positionGeodetic.value[0], location.positionGeodetic.value[1])
+      orientation = list(location.calibratedOrientationNED.value)
+      yaw = orientation[2] if len(orientation) >= 3 else math.nan
+      # in degrees, and a number there too: a huge yaw is inf after the conversion (JSON "Infinity")
+      bearing = math.degrees(yaw) if math.isfinite(yaw) else math.nan
+      self.last_bearing = bearing if math.isfinite(bearing) else None
+      self.last_position = Coordinate(position[0], position[1])
       self.last_valid_t = now
 
     # TOP: the position saved from an earlier drive, or the last one before the localizer lost it, isn't where the car is
@@ -56,15 +75,14 @@ class OsmMapData(BaseMapData):
     return str(self.mem_params.get("RoadName") or "")
 
   def get_next_speed_limit_and_distance(self) -> tuple[float, float]:
-    next_speed_limit_section_str = self.mem_params.get("NextMapSpeedLimit")
-    next_speed_limit_section = next_speed_limit_section_str if next_speed_limit_section_str else {}
-    next_speed_limit = next_speed_limit_section.get('speedlimit', 0.0)
-    next_speed_limit_latitude = next_speed_limit_section.get('latitude')
-    next_speed_limit_longitude = next_speed_limit_section.get('longitude')
-    next_speed_limit_distance = 0.0
-
-    if next_speed_limit_latitude and next_speed_limit_longitude:
-      next_speed_limit_coordinates = Coordinate(next_speed_limit_latitude, next_speed_limit_longitude)
-      next_speed_limit_distance = (self.last_position or Coordinate(0, 0)).distance_to(next_speed_limit_coordinates)
-
-    return next_speed_limit, next_speed_limit_distance
+    """(the limit ahead, m to where it starts), (0, 0) for none. TOP (F-44): mapd writes it, and anything else than
+    {"speedlimit": number, "latitude": .., "longitude": ..} at a real place is none: it made mapd_manager crash over
+    and over. Nor without where it starts: no coordinates gave a distance of 0, as if it started here."""
+    section = self.mem_params.get("NextMapSpeedLimit")
+    if not isinstance(section, dict) or self.last_position is None:
+      return 0., 0.
+    limit = finite_number(section.get("speedlimit"))
+    lat, lon = finite_number(section.get("latitude")), finite_number(section.get("longitude"))
+    if limit is None or limit <= 0. or not lat or not lon or not valid_position(lat, lon):
+      return 0., 0.
+    return limit, self.last_position.distance_to(Coordinate(lat, lon))

@@ -1,5 +1,8 @@
 """TOP: mapd gets the car's position only while it's current, and old speed limits aren't published as valid"""
+import json
+import math
 from types import SimpleNamespace
+from typing import Any
 from unittest import mock
 
 from openpilot.cereal import log
@@ -10,7 +13,7 @@ from openpilot.top.mapd.live_map_data.osm_map_data import POSITION_STALE_S, OsmM
 
 class FakeMemParams:
   def __init__(self, speed_limit: float = 13.9):
-    self.values = {"MapSpeedLimit": speed_limit}
+    self.values: dict[str, Any] = {"MapSpeedLimit": speed_limit}
     self.puts: list[bytes] = []
 
   def get(self, key, **kw):
@@ -22,11 +25,17 @@ class FakeMemParams:
     self.values[key] = value
 
 
-def location(valid: bool, lat: float = 25.03, lon: float = 121.56):
+def location(valid: bool, lat: float = 25.03, lon: float = 121.56, yaw: float = 0.5):
   status = log.LiveLocationKalman.Status.valid if valid else log.LiveLocationKalman.Status.uninitialized
   return SimpleNamespace(status=status, gpsOK=valid,
                          positionGeodetic=SimpleNamespace(valid=valid, value=[lat, lon, 0.]),
-                         calibratedOrientationNED=SimpleNamespace(value=[0., 0., 0.5]))
+                         calibratedOrientationNED=SimpleNamespace(value=[0., 0., yaw]))
+
+
+class FakeSM(dict):
+  def __init__(self, llk, alive: bool = True):
+    super().__init__(liveLocationKalman=llk)
+    self.alive = {'liveLocationKalman': alive}
 
 
 class TestOsmMapData(OpenpilotTestCase):
@@ -37,8 +46,8 @@ class TestOsmMapData(OpenpilotTestCase):
     vars(data).update(mem_params=self.mem, pm=self.pm)
     return data
 
-  def _tick(self, data, t: float, valid: bool):
-    vars(data).update(sm={'liveLocationKalman': location(valid)})
+  def _tick(self, data, t: float, valid: bool, alive: bool = True, **llk):
+    vars(data).update(sm=FakeSM(location(valid, **llk), alive))
     with mock.patch.object(osm_map_data.time, "monotonic", return_value=t):
       data.update_location()
     data.publish()
@@ -65,3 +74,41 @@ class TestOsmMapData(OpenpilotTestCase):
     data.last_position = osm_map_data.Coordinate(25.0, 121.5)
     msg = self._tick(data, 100., False)
     assert self.mem.puts == [] and not msg.liveMapDataTOP.speedLimitValid
+
+  def test_localizer_not_sending(self):
+    # TOP (F-39): SubMaster keeps the last message once the localizer stops: its valid position isn't current
+    data = self._data()
+    self._tick(data, 100., True)
+    for t in (100. + POSITION_STALE_S + 0.1, 200.):
+      msg = self._tick(data, t, True, alive=False)
+      assert len(self.mem.puts) == 1 and not msg.valid and not msg.liveMapDataTOP.speedLimitValid, t
+
+  def test_position_that_isnt_a_place(self):
+    data = self._data()
+    for lat, lon in ((math.nan, 121.56), (25.03, math.inf), (91., 121.56), (25.03, -181.)):
+      msg = self._tick(data, 100., True, lat=lat, lon=lon)
+      assert self.mem.puts == [] and not msg.liveMapDataTOP.speedLimitValid, (lat, lon)
+    # a heading that isn't a number, or isn't one in degrees (inf after the conversion), is left out; the position still goes
+    for t, yaw in ((101., math.nan), (101.5, 1e308)):
+      self._tick(data, t, True, yaw=yaw)
+      assert json.loads(self.mem.puts[-1]) == {"latitude": 25.03, "longitude": 121.56}, yaw
+    self._tick(data, 102., True)
+    assert abs(json.loads(self.mem.puts[-1])["bearing"] - math.degrees(0.5)) < 1e-9
+
+  def test_limit_ahead_from_mapd(self):
+    # TOP (F-44): whatever mapd left in NextMapSpeedLimit: what isn't a limit at a place is none, not a crash
+    data = self._data()
+    data.last_position = osm_map_data.Coordinate(25.03, 121.56)
+    for section in (None, [], "x", 5, {}, {"speedlimit": "x", "latitude": 25.04, "longitude": 121.56},
+                    {"speedlimit": True, "latitude": 25.04, "longitude": 121.56}, {"speedlimit": 22.2},
+                    {"speedlimit": 22.2, "latitude": 0, "longitude": 0}, {"speedlimit": 22.2, "latitude": "25", "longitude": 121.56},
+                    {"speedlimit": math.nan, "latitude": 25.04, "longitude": 121.56}, {"speedlimit": -5, "latitude": 25.04, "longitude": 121.56},
+                    {"speedlimit": 22.2, "latitude": 95., "longitude": 121.56}):
+      self.mem.values["NextMapSpeedLimit"] = section
+      assert data.get_next_speed_limit_and_distance() == (0., 0.), section
+      data.publish()  # and the message goes out
+    self.mem.values["NextMapSpeedLimit"] = {"speedlimit": 22.2, "latitude": 25.04, "longitude": 121.56}
+    limit, distance = data.get_next_speed_limit_and_distance()
+    assert limit == 22.2 and 1100. < distance < 1125., distance  # 0.01 degrees of latitude
+    data.last_position = None  # no position: nothing to measure from
+    assert data.get_next_speed_limit_and_distance() == (0., 0.)
