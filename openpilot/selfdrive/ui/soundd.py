@@ -94,10 +94,15 @@ class Soundd:
 
     self.spl_filter_weighted = FirstOrderFilter(0, 2.5, FILTER_DT, initialized=False)
 
+    self.quiet_drive = False
+    self.update_quiet_drive()
+
+  def update_quiet_drive(self):
+    # TOP: read again while running (once a second in soundd_thread), the toggle may change onroad
     try:
       self.quiet_drive = self.params.get_bool("QuietDrive")
     except Exception:
-      self.quiet_drive = 0
+      self.quiet_drive = False
 
   def load_sounds(self):
     self.loaded_sounds: dict[int, np.ndarray] = {}
@@ -139,8 +144,10 @@ class Soundd:
           self.pending_stop = False
           break
 
-      if self.quiet_drive and self.current_alert in [AudibleAlert.engage, AudibleAlert.disengage]:
-        self.current_volume = 0
+    # TOP: QuietDrive mutes the engage and disengage sounds alone, without touching current_volume: setting that to 0 kept
+    # the next alerts silent until the microphone's sound pressure came back (never on a unit without one)
+    if self.quiet_drive and self.current_alert in (AudibleAlert.engage, AudibleAlert.disengage):
+      return ret * 0.
     return ret * self.current_volume
 
   def callback(self, data_out: np.ndarray, frames: int, time, status) -> None:
@@ -208,6 +215,9 @@ class Soundd:
           self.spl_filter_weighted.update(sm["soundPressure"].soundPressureWeightedDb)
           if self.current_alert == AudibleAlert.none:
             self.current_volume = self.calculate_volume(float(self.spl_filter_weighted.x))
+
+        if rk.frame % 20 == 0:
+          self.update_quiet_drive()
 
         self.get_audible_alert(sm)
 
