@@ -68,6 +68,10 @@ def mapd_ready(started: bool, params: Params, CP: car.CarParams) -> bool:
   # TOP: and the binary is there and runs, else bash fails and manager starts it again and again
   return bool(os.path.exists(Paths.mapd_root())) and os.access(MAPD_PATH, os.X_OK)
 
+def fleetmanager(started: bool, params: Params, CP: car.CarParams) -> bool:
+  # TOP (M3): read on every manager loop, the toggle starts and stops it at once (it was read once when manager started)
+  return params.get_bool("fleetmanager")
+
 def opview(started: bool, params: Params, CP: car.CarParams) -> bool:
   # stream the road camera and HUD data to the opview phone app while driving
   return started and params.get_bool("dp_dev_opview")
@@ -135,7 +139,7 @@ procs = [
 
   # TOP
   # TOP: Flask ships in third_party/flask, nothing to install first
-  NativeProcess("fleetmanager", "openpilot/system/fleetmanager", ["./fleet_manager.py"], always_run),
+  NativeProcess("fleetmanager", "openpilot/system/fleetmanager", ["./fleet_manager.py"], fleetmanager),
   NativeProcess("mapd", Paths.mapd_root(), ["bash", "-c", f"{MAPD_PATH} > /dev/null 2>&1"], mapd_ready),
   PythonProcess("mapd_manager", "openpilot.top.mapd.mapd_manager", always_run),
   # downloads and compiles the driving model picked in settings (top/selfdrive/modeld)
