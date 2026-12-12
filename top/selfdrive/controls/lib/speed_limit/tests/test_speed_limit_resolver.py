@@ -10,7 +10,7 @@ import time
 from openpilot.common.parameterized import parameterized
 
 from openpilot.cereal import custom
-from openpilot.top.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE
+from openpilot.top.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE, LIMIT_MIN_SPEED
 
 from openpilot.top.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver, ALL_SOURCES
 from openpilot.top.selfdrive.controls.lib.speed_limit.common import Policy
@@ -160,6 +160,15 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
     sm_mock = mocker.MagicMock()
     sm_mock.__getitem__.side_effect = lambda key: {'liveMapDataTOP': map_data, 'gpsLocation': gps, 'gpsLocationExternal': gps}[key]
     return sm_mock
+
+  def test_negative_offset_floor(self, resolver_class):
+    # TOP: -30 km/h on a 50 zone would have been 20, -30 % or more on a slow limit 0 or less: the cruise law braked to a stop
+    resolver = resolver_class()
+    for limit, offset, final in ((50 / 3.6, -30 / 3.6, LIMIT_MIN_SPEED), (20 / 3.6, -30 / 3.6, 20 / 3.6),
+                                 (5 / 3.6, -10 / 3.6, 5 / 3.6), (50 / 3.6, 10 / 3.6, 60 / 3.6), (50 / 3.6, -10 / 3.6, 40 / 3.6)):
+      resolver.speed_limit, resolver.speed_limit_offset = limit, offset
+      resolver.update_speed_limit_states()
+      assert abs(resolver.speed_limit_final - final) < 1e-6, (limit * 3.6, offset * 3.6, resolver.speed_limit_final * 3.6)
 
   def test_limit_ahead_from_a_fresh_fix(self, resolver_class, mocker):
     # 25 m/s, 15 m/s 100 m ahead of a fix 1 s old: 75 m left, within the 200 m it takes at LIMIT_ADAPT_ACC
