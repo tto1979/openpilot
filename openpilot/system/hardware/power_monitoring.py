@@ -1,7 +1,7 @@
 import time
 import threading
 
-from openpilot.common.params import Params
+from openpilot.common.params import Params, UnknownKeyName
 from openpilot.common.hardware import HARDWARE
 from openpilot.common.swaglog import cloudlog
 
@@ -13,9 +13,27 @@ CAR_CHARGING_RATE_W = 45
 
 VBATT_PAUSE_CHARGING = 11.8           # Lower limit on the LPF car battery voltage
 MAX_TIME_OFFROAD_S = 0.1*3600
+# TOP: past MAX_TIME_OFFROAD_S still on, up to MAX_TIME_OFFROAD_BUSY_S, while a driving model downloads or compiles or an
+# update (openpilot, or AGNOS with it) downloads or installs: cut off, they start over the next time. A low car battery
+# still shuts it down
+MAX_TIME_OFFROAD_BUSY_S = 1*3600
+BUSY_MODEL_STATES = ("downloading", "compiling", "paused")  # DrivingModelStatus, model_manager
+IDLE_UPDATER_STATES = ("", "idle")  # UpdaterState, updated: "checking...", "downloading...", "finalizing update..." are busy
 MIN_ON_TIME_S = 3600
 DELAY_SHUTDOWN_TIME_S = 300 # Wait at least DELAY_SHUTDOWN_TIME_S seconds after offroad_time to shutdown.
 VOLTAGE_SHUTDOWN_MIN_OFFROAD_TIME_S = 60
+
+def busy_offroad(params: Params) -> bool:
+  """TOP: a driving model or an update is on its way (see MAX_TIME_OFFROAD_BUSY_S)"""
+  try:
+    model = params.get("DrivingModelStatus")
+  except UnknownKeyName:  # a branch without the driving model selector
+    model = None
+  if isinstance(model, dict) and model.get("state") in BUSY_MODEL_STATES:
+    return True
+  updater = params.get("UpdaterState")
+  return bool(updater) and updater not in IDLE_UPDATER_STATES
+
 
 class PowerMonitoring:
   def __init__(self):
@@ -112,7 +130,7 @@ class PowerMonitoring:
     offroad_time = (now - offroad_timestamp)
     low_voltage_shutdown = (self.car_voltage_mV < (VBATT_PAUSE_CHARGING * 1e3) and
                             offroad_time > VOLTAGE_SHUTDOWN_MIN_OFFROAD_TIME_S)
-    should_shutdown |= offroad_time > MAX_TIME_OFFROAD_S
+    should_shutdown |= offroad_time > (MAX_TIME_OFFROAD_BUSY_S if busy_offroad(self.params) else MAX_TIME_OFFROAD_S)
     should_shutdown |= low_voltage_shutdown
     should_shutdown |= (self.car_battery_capacity_uWh <= 0)
     should_shutdown &= not ignition
