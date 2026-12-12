@@ -1,8 +1,9 @@
 
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.common.params import Params
+from openpilot.common.params import Params, UnknownKeyName
 from openpilot.system.hardware.power_monitoring import PowerMonitoring, CAR_BATTERY_CAPACITY_uWh, \
-                                                CAR_CHARGING_RATE_W, VBATT_PAUSE_CHARGING, DELAY_SHUTDOWN_TIME_S
+                                                CAR_CHARGING_RATE_W, VBATT_PAUSE_CHARGING, DELAY_SHUTDOWN_TIME_S, \
+                                                MAX_TIME_OFFROAD_S, MAX_TIME_OFFROAD_BUSY_S
 
 # Create fake time
 ssb = 0.
@@ -114,6 +115,50 @@ class TestPowerMonitoring(OpenpilotTestCase):
     assert not pm.should_shutdown(ignition, True, start_time, False)
     set_mock_time(start_time + MOCKED_MAX_OFFROAD_TIME)
     assert pm.should_shutdown(ignition, True, start_time, False)
+
+  def test_busy_offroad_stays_on_longer(self, mocker):
+    # TOP: a driving model downloading or compiling, or an update, keeps it on past MAX_TIME_OFFROAD_S (6 min), up to
+    # MAX_TIME_OFFROAD_BUSY_S; a low car battery still shuts it down. started_seen: not held on by MIN_ON_TIME_S
+    pm_patch(mocker, "HARDWARE.get_current_power_draw", 0)
+    busy = [("DrivingModelStatus", {"id": "m", "state": "compiling", "progress": 0}),
+            ("DrivingModelStatus", {"id": "m", "state": "downloading", "progress": 40}), ("UpdaterState", "downloading..."),
+            ("UpdaterState", "finalizing update...")]
+    try:
+      self.params.put("DrivingModelStatus", {"id": "m", "state": "ready"}, block=True)
+    except UnknownKeyName:  # a branch without the driving model selector
+      busy = [b for b in busy if b[0] != "DrivingModelStatus"]
+    for key, value in busy:
+      self.params.remove("UpdaterState")
+      self.params.put(key, value, block=True)
+      pm = PowerMonitoring()
+      pm.car_battery_capacity_uWh = CAR_BATTERY_CAPACITY_uWh
+      start_time = ssb
+      set_mock_time(start_time + MAX_TIME_OFFROAD_S + 1)
+      assert not pm.should_shutdown(False, True, start_time, True), (key, value)
+      set_mock_time(start_time + MAX_TIME_OFFROAD_BUSY_S + 1)
+      assert pm.should_shutdown(False, True, start_time, True), (key, value)
+      try:
+        self.params.remove("DrivingModelStatus")
+      except UnknownKeyName:
+        pass
+    # idle: the usual 6 minutes
+    self.params.put("UpdaterState", "idle", block=True)
+    pm = PowerMonitoring()
+    pm.car_battery_capacity_uWh = CAR_BATTERY_CAPACITY_uWh
+    start_time = ssb
+    set_mock_time(start_time + MAX_TIME_OFFROAD_S + 1)
+    assert pm.should_shutdown(False, True, start_time, True)
+
+  def test_busy_low_battery_still_shuts_down(self, mocker):
+    pm_patch(mocker, "HARDWARE.get_current_power_draw", 0)
+    self.params.put("UpdaterState", "downloading...", block=True)
+    pm = PowerMonitoring()
+    pm.car_battery_capacity_uWh = CAR_BATTERY_CAPACITY_uWh
+    for _ in range(100):  # the low-passed car voltage settles below VBATT_PAUSE_CHARGING
+      pm.calculate(VOLTAGE_BELOW_PAUSE_CHARGING, False)
+    start_time = ssb
+    set_mock_time(start_time + DELAY_SHUTDOWN_TIME_S + 1)
+    assert pm.should_shutdown(False, True, start_time, True)
 
   def test_car_voltage(self, mocker):
     POWER_DRAW = 0 # To stop shutting down for other reasons
