@@ -1,4 +1,5 @@
 """TOP: the fleet manager runs on the Flask in third_party/flask, nothing installed on the device"""
+import importlib
 import importlib.metadata
 import os
 import re
@@ -21,8 +22,8 @@ class TestFleetManager(unittest.TestCase):
   def test_bundled_flask(self):
     assert fm.FLASK_DIR == FLASK_DIR
     for name in PACKAGES:
-      module = sys.modules.get(name) or __import__(name)
-      assert os.path.realpath(module.__file__).startswith(os.path.realpath(FLASK_DIR) + os.sep), (name, module.__file__)
+      path = (sys.modules.get(name) or importlib.import_module(name)).__file__
+      assert path is not None and os.path.realpath(path).startswith(os.path.realpath(FLASK_DIR) + os.sep), (name, path)
 
   def test_readme_lists_each_package_with_its_license_and_metadata(self):
     readme = open(os.path.join(FLASK_DIR, "README.md")).read()
@@ -38,8 +39,8 @@ class TestFleetManager(unittest.TestCase):
 
   def test_server_starts(self):
     # what app.run() makes on the device; it reads werkzeug's version when it starts
-    from werkzeug.serving import make_server
-    server = make_server("127.0.0.1", 0, fm.app)
+    serving = importlib.import_module("werkzeug.serving")  # from third_party/flask, which ty doesn't see
+    server = serving.make_server("127.0.0.1", 0, fm.app)
     try:
       assert server._server_version == "Werkzeug/3.1.9", server._server_version  # every response's Server header
     finally:
