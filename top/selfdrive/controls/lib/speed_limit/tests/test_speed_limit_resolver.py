@@ -192,3 +192,14 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
                               (time.monotonic(), True)):  # no fix, the clock off, a time since boot
       resolver._get_from_map_data(self._map_sm(mocker, fix_time, has_fix))
       assert resolver.limit_solutions[SpeedLimitSource.map] == 0., (fix_time, has_fix)
+
+  def test_map_data_not_coming_or_invalid_ignored(self, resolver_class, mocker):
+    # TOP (M23): map data that stopped coming, or that mapd_manager marked invalid (an old position), gives no limit
+    resolver = resolver_class()
+    resolver.v_ego = 25.
+    for alive, valid in ((True, True), (False, True), (True, False)):
+      sm_mock = self._map_sm(mocker, gps_now() - 1., ahead_distance=1000.)
+      sm_mock.alive = {'liveMapDataTOP': alive}
+      sm_mock.valid = {'liveMapDataTOP': valid}
+      resolver._get_from_map_data(sm_mock)
+      assert resolver.limit_solutions[SpeedLimitSource.map] == (25. if alive and valid else 0.), (alive, valid)

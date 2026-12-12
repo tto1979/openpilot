@@ -22,6 +22,8 @@ class BaseMapData(ABC):
     self.pm = messaging.PubMaster(['liveMapDataTOP'])
 
     self.localizer_valid = False
+    self.last_valid_t: float | None = None  # TOP: when the localizer last had a position
+    self.position_fresh = False
     self.last_bearing = None
     self.last_position = coordinate_from_param("LastGPSPositionLLK", self.params)
 
@@ -46,12 +48,13 @@ class BaseMapData(ABC):
     next_speed_limit, next_speed_limit_distance = self.get_next_speed_limit_and_distance()
 
     mapd_top_send = messaging.new_message('liveMapDataTOP')
-    mapd_top_send.valid = self.sm['liveLocationKalman'].gpsOK
+    # TOP: and the position mapd looked them up at is current, else they're an old road's
+    mapd_top_send.valid = bool(self.sm['liveLocationKalman'].gpsOK) and self.position_fresh
     live_map_data = mapd_top_send.liveMapDataTOP
 
-    live_map_data.speedLimitValid = bool(MAX_SPEED_LIMIT > speed_limit > 0)
+    live_map_data.speedLimitValid = bool(MAX_SPEED_LIMIT > speed_limit > 0) and self.position_fresh
     live_map_data.speedLimit = speed_limit
-    live_map_data.speedLimitAheadValid = bool(MAX_SPEED_LIMIT > next_speed_limit > 0)
+    live_map_data.speedLimitAheadValid = bool(MAX_SPEED_LIMIT > next_speed_limit > 0) and self.position_fresh
     live_map_data.speedLimitAhead = next_speed_limit
     live_map_data.speedLimitAheadDistance = next_speed_limit_distance
     live_map_data.roadName = self.get_current_road_name()

@@ -131,6 +131,9 @@ class SpeedLimitResolver:
     # TOP: without a fix, mapd's position is old; a clock off from GPS time can't tell the fix's age
     if not gps_data.hasFix or abs(gps_fix_age(gps_data)) > LIMIT_MAX_MAP_DATA_AGE:
       return
+    # TOP: nor from map data that stopped coming, or that mapd_manager marked invalid (an old position)
+    if not (sm.alive['liveMapDataTOP'] and sm.valid['liveMapDataTOP']):
+      return
 
     speed_limit = map_data.speedLimit if map_data.speedLimitValid else 0.
     next_speed_limit = map_data.speedLimitAhead if map_data.speedLimitAheadValid else 0.

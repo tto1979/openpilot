@@ -7,11 +7,15 @@ See the LICENSE.md file in the root directory for more details.
 import json
 import math
 import platform
+import time
 
 from openpilot.cereal import log
 from openpilot.common.params import Params
 from openpilot.top.mapd.live_map_data.base_map_data import BaseMapData
 from openpilot.top.navd.helpers import Coordinate
+
+# TOP: a position older than this isn't given to mapd (it looks up the speed limit there), nor its speed limit published
+POSITION_STALE_S = 5.
 
 
 class OsmMapData(BaseMapData):
@@ -23,11 +27,15 @@ class OsmMapData(BaseMapData):
     location = self.sm['liveLocationKalman']
     self.localizer_valid = (location.status == log.LiveLocationKalman.Status.valid) and location.positionGeodetic.valid
 
+    now = time.monotonic()
     if self.localizer_valid:
       self.last_bearing = math.degrees(location.calibratedOrientationNED.value[2])
       self.last_position = Coordinate(location.positionGeodetic.value[0], location.positionGeodetic.value[1])
+      self.last_valid_t = now
 
-    if self.last_position is None:
+    # TOP: the position saved from an earlier drive, or the last one before the localizer lost it, isn't where the car is
+    self.position_fresh = self.last_valid_t is not None and now - self.last_valid_t < POSITION_STALE_S
+    if self.last_position is None or not self.position_fresh:
       return
 
     params = {
