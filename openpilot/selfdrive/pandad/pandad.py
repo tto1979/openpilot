@@ -85,8 +85,14 @@ FLASH_REQUEST = "PandaFlashRequest"
 FLASH_RESULT = "PandaFlashResult"
 
 
-def forced_flash(params) -> None:
+def forced_flash(params) -> bool:
+  """True once flashed. Refused onroad (TOP, F-11): with ALKA steering openpilot isn't engaged, and the settings only
+  looked at engaged. Raises when the flash fails."""
   params.remove(FLASH_REQUEST)  # once, even if it fails: the button asks again
+  if not params.get_bool("IsOffroad"):
+    cloudlog.warning("panda flash request refused: onroad")
+    params.put(FLASH_RESULT, "refused: onroad")
+    return False
   try:
     flash_panda(force=True)
     assert panda_ready(), "panda not ready after flashing"
@@ -94,6 +100,7 @@ def forced_flash(params) -> None:
     params.put(FLASH_RESULT, f"{type(e).__name__}: {e}")
     raise
   params.put(FLASH_RESULT, "ok")
+  return True
 
 
 def main() -> None:
@@ -128,9 +135,8 @@ def main() -> None:
       count += 1
 
       HARDWARE.reset_internal_panda()
-      if params.get_bool(FLASH_REQUEST):
-        forced_flash(params)
-      elif not panda_ready():
+      flashed = params.get_bool(FLASH_REQUEST) and forced_flash(params)
+      if not flashed and not panda_ready():
         flash_panda()
         assert panda_ready(), "panda not ready after flashing"
 

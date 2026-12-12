@@ -13,6 +13,7 @@ import time
 from openpilot.common.params import Params
 
 FLASH_REQUEST = "PandaFlashRequest"  # the same names as in openpilot/selfdrive/pandad/pandad.py
+OFFROAD = "IsOffroad"
 FLASH_RESULT = "PandaFlashResult"
 TIMEOUT = 120.  # s: pandad.py waits for the panda, flashes it (a few seconds over USB) and checks it
 
@@ -25,6 +26,11 @@ def stop_pandad() -> bool:
 
 def trigger_panda_flash(params=None, timeout: float = TIMEOUT) -> bool:
   params = params or Params()
+  # TOP (F-11): only with the car off. Stopping ./pandad alone drops the relay (no steering, no CAN), so it's checked
+  # here, before that, and again in pandad.py
+  if not params.get_bool(OFFROAD):
+    print("Not flashing the panda while onroad")
+    return False
   params.remove(FLASH_RESULT)
   params.put_bool(FLASH_REQUEST, True)
   print("Asked pandad to reflash the panda")

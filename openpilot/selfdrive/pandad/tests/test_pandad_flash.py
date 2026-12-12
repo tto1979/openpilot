@@ -137,8 +137,8 @@ class TestFlashPanda(unittest.TestCase):
 
 
 class FakeParams:
-  def __init__(self):
-    self.values = {}
+  def __init__(self, offroad: bool = True):
+    self.values = {"IsOffroad": offroad}
 
   def get(self, key, block=False):
     return self.values.get(key)
@@ -201,6 +201,28 @@ class TestFlashPandaButton(unittest.TestCase):
     with mock.patch.object(flash_button, "stop_pandad", return_value=False):
       self.assertFalse(flash_button.trigger_panda_flash(params, timeout=0.6))
     self.assertFalse(params.get_bool(pandad.FLASH_REQUEST))  # withdrawn
+
+  def test_forced_flash_returns_flashed(self):
+    params = FakeParams()
+    params.put_bool(pandad.FLASH_REQUEST, True)
+    with mock.patch.object(pandad, "flash_panda") as flash, mock.patch.object(pandad, "panda_ready", return_value=True):
+      self.assertTrue(pandad.forced_flash(params))
+    flash.assert_called_once_with(force=True)
+
+  def test_refused_onroad(self):
+    # TOP (F-11): with the car on (ALKA may be steering without openpilot engaged) the button doesn't stop ./pandad...
+    params = FakeParams(offroad=False)
+    with mock.patch.object(flash_button, "stop_pandad") as stop:
+      self.assertFalse(flash_button.trigger_panda_flash(params, timeout=0.6))
+    stop.assert_not_called()
+    self.assertFalse(params.get_bool(pandad.FLASH_REQUEST))
+    # ...and pandad.py doesn't flash on a request made some other way
+    params.put_bool(pandad.FLASH_REQUEST, True)
+    with mock.patch.object(pandad, "flash_panda") as flash:
+      self.assertFalse(pandad.forced_flash(params))
+    flash.assert_not_called()
+    self.assertFalse(params.get_bool(pandad.FLASH_REQUEST))  # taken, not left for later
+    self.assertEqual(params.get(pandad.FLASH_RESULT), "refused: onroad")
 
   def test_same_params_on_both_sides(self):
     self.assertEqual((flash_button.FLASH_REQUEST, flash_button.FLASH_RESULT), (pandad.FLASH_REQUEST, pandad.FLASH_RESULT))

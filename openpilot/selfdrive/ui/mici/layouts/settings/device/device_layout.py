@@ -208,7 +208,8 @@ class DeviceLayoutMici(NavScroller):
     self._flash_status = ""
     self._flash_panda_btn = EngagedConfirmationButton("flash panda", "flash panda", gui_app.texture("icons_mici/settings/device/update.png", 64, 75),
                                                       self._start_flash_panda)
-    self._flash_panda_btn.set_enabled(lambda: not self._flash_status)
+    # TOP (F-11): only with the car off (pandad.py refuses it onroad too)
+    self._flash_panda_btn.set_enabled(lambda: not self._flash_status and ui_state.is_offroad())
 
     # dp_device_offroad: hardwared keeps openpilot offroad while set, cleared on manager start
     self._offroad_toggle = BigParamControl("force offroad mode", "dp_device_offroad")

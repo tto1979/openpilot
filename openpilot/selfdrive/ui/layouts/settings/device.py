@@ -110,13 +110,14 @@ class DeviceLayout(Widget):
     gui_app.push_widget(self._footage_dialog)
 
   def _flash_panda_prompt(self):
-    if ui_state.engaged:
-      gui_app.push_widget(alert_dialog(tr("Disengage to Flash Panda")))
+    # TOP (F-11): only with the car off, not only disengaged: ALKA steers without engaging, and the flash takes the panda
+    if not ui_state.is_offroad():
+      gui_app.push_widget(alert_dialog(tr("Not available while driving.")))
       return
 
     def flash(result: DialogResult):
-      # Check engaged again in case it changed while the dialog was open
-      if ui_state.engaged or result != DialogResult.CONFIRM:
+      # Check again in case it changed while the dialog was open
+      if not ui_state.is_offroad() or result != DialogResult.CONFIRM:
         return
       threading.Thread(target=self._flash_panda, daemon=True).start()
 
