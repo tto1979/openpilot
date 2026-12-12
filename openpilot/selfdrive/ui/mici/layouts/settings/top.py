@@ -6,7 +6,7 @@ import threading
 
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, load_car_list, apply_toggle, \
-  lag_learning_locked
+  lag_learning_locked, NOT_SELECTED
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigParamControl
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog
 from openpilot.selfdrive.ui.mici.widgets.top_dialogs import CompactOptionDialog, elide_value
@@ -114,10 +114,16 @@ class TopLayoutMici(NavScroller):
 
   # *** car selection ***
 
+  def _selected_car(self) -> str:
+    """TOP: the forced car model, "" for automatic detection: unset, or NOT_SELECTED as the opview app writes it (and as
+    launch_env.sh reads it)"""
+    car = self._params.get("CarModel") or ""
+    return "" if car == NOT_SELECTED else car
+
   def _car_value(self) -> str:
     if self._car_list_loading:
       return "loading..."
-    car = self._params.get("CarModel")
+    car = self._selected_car()
     return elide_value(car.replace("_", " ")) if car else AUTO_DETECT
 
   def _open_car_dialog(self):
@@ -136,7 +142,7 @@ class TopLayoutMici(NavScroller):
 
   def _show_car_dialog(self):
     """Two steps on the small screen: brand, then the brand's models (names without the brand)."""
-    current = self._params.get("CarModel") or ""
+    current = self._selected_car()
     brands = sorted({car_brand(c) for c in self._car_list} - HIDDEN_BRANDS)
     options = [AUTO_DETECT, *brands]
     dlg: CompactOptionDialog
@@ -156,7 +162,7 @@ class TopLayoutMici(NavScroller):
 
   def _show_model_dialog(self, brand: str):
     cars = [c for c in self._car_list if car_brand(c) == brand]
-    current = self._params.get("CarModel") or ""
+    current = self._selected_car()
     dlg: CompactOptionDialog
 
     def on_confirm():

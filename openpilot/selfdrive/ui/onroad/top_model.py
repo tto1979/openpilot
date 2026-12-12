@@ -131,9 +131,10 @@ class TopModelRenderer(ModelRenderer):
       leads = sm['modelV2'].leadsV3
       rl.begin_blend_mode(rl.BlendMode.BLEND_ADDITIVE)
       for i in range(min(len(leads), LOCKON_MAX)):
-        point = self._lead_points[i]
-        if leads[i].prob > 0.2 and point is not None:
-          self._draw_lockon(leads[i], point, i)
+        point, lead = self._lead_points[i], leads[i]
+        # TOP: the point can come from radard's lead while the model's has no predictions (empty x/a): nothing to box
+        if lead.prob > 0.2 and point is not None and len(lead.x) and len(lead.a):
+          self._draw_lockon(lead, point, i)
       rl.end_blend_mode()
 
     for i, lead in enumerate(self._lead_vehicles):
