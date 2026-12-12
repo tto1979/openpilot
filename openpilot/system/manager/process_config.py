@@ -1,7 +1,5 @@
 import os
 import operator
-import subprocess
-import importlib.util
 import platform
 
 from opendbc.car.structs import car
@@ -65,42 +63,6 @@ def navigation(started: bool, params: Params, CP: car.CarParams) -> bool:
 
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started
-
-def flask_ready_and_second_boot(started: bool, params: Params, CP: car.CarParams) -> bool:
-  # Quick check if Flask is installed
-  flask_available = importlib.util.find_spec("flask") is not None
-
-  if flask_available:
-    # Flask exists - enable fleetmanager and set SecondBoot to True
-    current_second_boot = params.get_bool("SecondBoot")
-    if not current_second_boot:
-      params.put_bool("SecondBoot", True)
-    return True
-  else:
-    # Flask doesn't exist - set SecondBoot to False and start installation
-    current_second_boot = params.get_bool("SecondBoot")
-    if current_second_boot:
-      params.put_bool("SecondBoot", False)
-
-    # Start installation only once
-    install_requested = params.get_bool("FlaskInstallRequested")
-    if not install_requested:
-      params.put_bool("FlaskInstallRequested", True)
-
-      # Start independent installation process (not managed by Manager)
-      try:
-        subprocess.Popen([
-          'python3', '-m', 'openpilot.system.flask_installer'
-        ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        print("Flask installation process started")
-      except Exception as e:
-        print(f"Failed to start Flask installation: {e}")
-
-    return False
-
-def flask_simple_check(started: bool, params: Params, CP: car.CarParams) -> bool:
-  """Simple Flask check for fleetmanager startup condition"""
-  return importlib.util.find_spec("flask") is not None
 
 def mapd_ready(started: bool, params: Params, CP: car.CarParams) -> bool:
   return bool(os.path.exists(Paths.mapd_root()))
@@ -172,7 +134,8 @@ procs = [
   PythonProcess("uploader", "openpilot.system.loggerd.uploader", always_run),
 
   # TOP
-  NativeProcess("fleetmanager", "openpilot/system/fleetmanager", ["./fleet_manager.py"], flask_ready_and_second_boot),
+  # TOP: Flask ships in third_party/flask, nothing to install first
+  NativeProcess("fleetmanager", "openpilot/system/fleetmanager", ["./fleet_manager.py"], always_run),
   NativeProcess("mapd", Paths.mapd_root(), ["bash", "-c", f"{MAPD_PATH} > /dev/null 2>&1"], mapd_ready),
   PythonProcess("mapd_manager", "openpilot.top.mapd.mapd_manager", always_run),
   NativeProcess("locationd_llk", "top/selfdrive/locationd", ["./locationd"], only_onroad),
