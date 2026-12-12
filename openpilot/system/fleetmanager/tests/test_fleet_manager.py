@@ -1,6 +1,7 @@
 """TOP: the fleet manager runs on the Flask in third_party/flask, nothing installed on the device"""
 import importlib
 import importlib.metadata
+import io
 import os
 import re
 import sys
@@ -61,6 +62,113 @@ class TestFleetManager(unittest.TestCase):
         assert b"error.log" in self.client.get("/error_logs").data
         response = self.client.get("/error_logs/error.log")
         assert response.status_code == 200 and b"Traceback" in response.data
+
+
+  def test_error_log_only_from_the_list(self):
+    with tempfile.TemporaryDirectory() as d:
+      with mock.patch.object(fm.fleet, "ERROR_LOGS_PATH", os.path.join(d, "crashes", "")):
+        os.makedirs(os.path.join(d, "crashes"))
+        with open(os.path.join(d, "secret"), "w") as f:
+          f.write("secret")
+        for name in ("secret", "..", "nope.log"):
+          response = self.client.get(f"/error_logs/{name}")
+          assert response.status_code == 404 and b"secret" not in response.data, name
+
+  def test_url_isnt_html_on_the_pages(self):
+    # TOP (F-24): what comes from the URL went into the pages as it was (|safe, autoescape false)
+    payload = "<img src=x onerror=1>"
+    route = (payload + "x" * 20)[:20]
+    with mock.patch.object(fm.fleet, "segments_in_route", create=True, return_value=["00000001--0123456789--0"]), \
+         mock.patch.object(fm.fleet, "rlog_path", create=True, return_value="/x"), \
+         mock.patch.object(fm.fleet, "route_start_time", create=True, return_value=None), \
+         mock.patch.object(fm.fleet, "route_time_utc", create=True, return_value="unknown time"), \
+         mock.patch.object(fm.fleet, "rlogs_in_route", create=True, return_value=[]):
+      for url in (f"/footage/{route}?0,qcamera</script><script>alert(1)//", f"/footage/{route}?</script>,x",
+                  f"/footage/{route}?1", f"/rlog/full/{route}"):
+        response = self.client.get(url)
+        assert response.status_code == 200, url
+        assert b"<img src=x" not in response.data and b"<script>alert" not in response.data, url
+        assert b"&lt;img src=x" in response.data, url
+      page = self.client.get(f"/footage/{route}?0,fcamera").data.decode()
+      assert 'var query_type = "fcamera";' in page and 'var q_segment = 0;' in page
+      assert 'var segments = ["00000001--0123456789--0"];' in page
+      assert '?0,fcamera">00000001--0123456789--0</a> - <a href="/rlog/00000001--0123456789--0">rlog</a>' in page
+      # an unknown camera, a segment that isn't a number (or is one int() can't take): the first segment's qcamera
+      for query in ("x;y,\"camera", "%C2%B2,qcamera", "9" * 5000 + ",qcamera"):
+        response = self.client.get(f"/footage/{route}?{query}")
+        page = response.data.decode()
+        assert response.status_code == 200 and 'var q_segment = 0;' in page, query[:20]
+        assert 'var query_type = "qcamera";' in page, query[:20]
+      assert self.client.get(f"/footage/full/x<b>/{route}").status_code == 404
+
+  def test_ffmpeg_jobs_limited(self):
+    # TOP (F-25): every video request started an ffmpeg and read a segment into memory, however many came in
+    started = []
+
+    class FakeProcess:
+      def __init__(self, *a, **kw):
+        started.append(self)
+        self.stdout = io.BytesIO(b"mp4" * 10)
+        self.killed = self.waited = False
+
+      def kill(self):
+        self.killed = True
+
+      def wait(self):
+        self.waited = True
+
+    def free_jobs():
+      taken = 0
+      while fm._ffmpeg_sem.acquire(blocking=False):
+        taken += 1
+      for _ in range(taken):
+        fm._ffmpeg_sem.release()
+      return taken
+
+    with mock.patch.object(fm, "FFMPEG_WAIT", 0.01), \
+         mock.patch.object(fm.fleet, "segments_in_route", create=True, return_value=["00000001--0123456789--0"]), \
+         mock.patch.object(fm.fleet, "is_valid_segment", create=True, return_value=True), \
+         mock.patch.object(fm.os.path, "isfile", return_value=True), \
+         mock.patch.object(fm.fleet, "ffmpeg_mp4_concat_wrap_process_builder", create=True, side_effect=FakeProcess), \
+         mock.patch.object(fm.fleet, "ffmpeg_mp4_wrap_process_builder", create=True, side_effect=FakeProcess):
+      full, one = "/footage/full/fcamera/0123456789abcdefghij", "/footage/fcamera/00000001--0123456789--0"
+      assert free_jobs() == fm.FFMPEG_JOBS
+      for url in (full, one):
+        response = self.client.get(url)
+        assert response.status_code == 200 and response.data == b"mp4" * 10, url
+        response.close()  # what the server does once the response is sent
+        assert started[-1].killed and started[-1].waited, url
+        assert free_jobs() == fm.FFMPEG_JOBS, url  # its turn given back
+      # all taken: busy, no ffmpeg started
+      for _ in range(fm.FFMPEG_JOBS):
+        fm._ffmpeg_sem.acquire()
+      try:
+        n = len(started)
+        for url in (full, one):
+          assert self.client.get(url).status_code == 503, url
+        assert len(started) == n
+      finally:
+        for _ in range(fm.FFMPEG_JOBS):
+          fm._ffmpeg_sem.release()
+      # a download closed before it was read (the browser went away) gives its turn back, its ffmpeg killed
+      response = self.client.get(full, buffered=False)
+      assert free_jobs() == fm.FFMPEG_JOBS - 1
+      response.close()
+      assert free_jobs() == fm.FFMPEG_JOBS
+      assert all(p.killed and p.waited for p in started)
+
+  def test_internal_error_without_the_traceback(self):
+    with mock.patch.object(fm.fleet, "list_file", side_effect=RuntimeError("secret in the traceback")):
+      response = self.client.get("/error_logs")
+    assert response.status_code == 500
+    assert b"secret" not in response.data and b"Traceback" not in response.data
+
+  def test_only_by_address_or_name(self):
+    # TOP (F-27): a web page's own name pointed at the device (DNS rebinding), or a request from another site
+    assert self.client.get("/about", headers={"Host": "evil.example:8082"}).status_code == 403
+    assert self.client.get("/about", headers={"Host": "192.168.1.213:8082", "Origin": "http://evil.example"}).status_code == 403
+    assert self.client.get("/about", headers={"Host": "192.168.1.213:8082"}).status_code == 200
+    assert self.client.get("/about", headers={"Host": "192.168.1.213:8082", "Origin": "http://192.168.1.213:8082"}).status_code == 200
 
 
 if __name__ == "__main__":

@@ -22,8 +22,10 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 # THE SOFTWARE.
 import os
+import re
 import secrets
 import sys
+import threading
 
 from openpilot.common.basedir import BASEDIR
 
@@ -32,14 +34,35 @@ FLASK_DIR = os.path.join(BASEDIR, "third_party", "flask")
 if FLASK_DIR not in sys.path:
   sys.path.insert(0, FLASK_DIR)
 
-from flask import Flask, render_template, Response, request
+from flask import Flask, abort, render_template, Response, request
 from openpilot.common.realtime import set_core_affinity
 import openpilot.system.fleetmanager.helpers as fleet
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.swaglog import cloudlog
-import traceback
+from openpilot.top.system.local_host import request_allowed
 
 app = Flask(__name__)
+
+# TOP (F-24): what the pages may ask for. Everything from the URL is escaped on the pages (no |safe, no autoescape
+# false), and goes into their script as JSON
+CAMERAS = ("qcamera", "fcamera", "dcamera", "ecamera")
+# TOP (F-25): at most this many ffmpeg for videos at once (thumbnails have their own limit), each waiting for a turn up to
+# FFMPEG_WAIT s: every request started one and read a segment into memory, however many came in, onroad too
+FFMPEG_JOBS = 2
+FFMPEG_WAIT = 30.
+_ffmpeg_sem = threading.BoundedSemaphore(FFMPEG_JOBS)
+
+
+def busy():
+  return render_template("error.html", error="busy with other videos, try again"), 503
+
+
+@app.before_request
+def local_only():
+  # TOP (F-27): by the device's address or name only (see top/system/local_host.py)
+  if not request_allowed(request.headers.get("Host"), request.headers.get("Origin")):
+    abort(403)
+
 
 @app.route("/")
 def home_page():
@@ -47,18 +70,22 @@ def home_page():
 
 @app.errorhandler(500)
 def internal_error(exception):
-  print('500 error caught')
-  tberror = traceback.format_exc()
-  return render_template("error.html", error=tberror)
+  # TOP (F-24): the traceback goes to the log, not to the page
+  cloudlog.error(f"fleet_manager: {request.path} failed", exc_info=getattr(exception, "original_exception", None) or exception)
+  return render_template("error.html", error="internal error, see the device's log"), 500
 
 @app.route("/footage/full/<cameratype>/<route>")
 def full(cameratype, route):
+  if cameratype not in CAMERAS:
+    return render_template("error.html", error="unknown camera: " + cameratype), 404
   chunk_size = 1024 * 512  # 512KiB
   file_name = cameratype + (".ts" if cameratype == "qcamera" else ".hevc")
   vidlist = [os.path.join(Paths.log_root(), segment, file_name) for segment in fleet.segments_in_route(route)]
   vidlist = [fn for fn in vidlist if os.path.isfile(fn)]
   if not vidlist:
     return render_template("error.html", error="no " + cameratype + " footage in route: " + route)
+  if not _ffmpeg_sem.acquire(timeout=FFMPEG_WAIT):
+    return busy()
 
   def generate_buffered_stream():
     process = fleet.ffmpeg_mp4_concat_wrap_process_builder(vidlist, cameratype, chunk_size)
@@ -68,15 +95,29 @@ def full(cameratype, route):
     finally:  # also runs when the client disconnects mid-download
       process.kill()
       process.wait()
-  return Response(generate_buffered_stream(), status=200, mimetype='video/mp4')
+  response = Response(generate_buffered_stream(), status=200, mimetype='video/mp4')
+  # its turn ends when the response is closed, read to the end or not (the browser went away)
+  response.call_on_close(_ffmpeg_sem.release)
+  return response
 
 
 @app.route("/footage/<cameratype>/<segment>")
 def fcamera(cameratype, segment):
-  if not fleet.is_valid_segment(segment):
+  if cameratype not in CAMERAS or not fleet.is_valid_segment(segment):
     return render_template("error.html", error="invalid segment")
   file_name = Paths.log_root() + "/" + segment + "/" + cameratype + (".ts" if cameratype == "qcamera" else ".hevc")
-  return Response(fleet.ffmpeg_mp4_wrap_process_builder(file_name).stdout.read(), status=200, mimetype='video/mp4')
+  if not _ffmpeg_sem.acquire(timeout=FFMPEG_WAIT):
+    return busy()
+  try:
+    process = fleet.ffmpeg_mp4_wrap_process_builder(file_name)
+    try:
+      data = process.stdout.read()
+    finally:
+      process.kill()
+      process.wait()
+  finally:
+    _ffmpeg_sem.release()
+  return Response(data, status=200, mimetype='video/mp4')
 
 
 @app.route("/footage/<route>")
@@ -84,25 +125,18 @@ def route(route):
   if len(route) != 20:
     return render_template("error.html", error="route not found")
 
-  if str(request.query_string) == "b''":
-    query_segment = "0"
-    query_type = "qcamera"
-  else:
-    query_segment = (str(request.query_string).split(","))[0][2:]
-    query_type = (str(request.query_string).split(","))[1][:-1]
+  # "?<segment number>,<camera>"; anything else (none, a missing comma, an unknown camera): the first segment, qcamera
+  number, _, camera = request.query_string.decode(errors="replace").partition(",")
+  query_segment = int(number) if re.fullmatch(r"[0-9]{1,4}", number) else 0  # isdigit() takes "²" and 5000 digits
+  query_type = camera if camera in CAMERAS else "qcamera"
 
-  links = ""
-  segments = ""
   route_segments = fleet.segments_in_route(route)
-  for segment in route_segments:
-    links += "<a href='"+route+"?"+segment.split("--")[2]+","+query_type+"'>"+segment+"</a>"
-    if fleet.rlog_path(segment) is not None:
-      links += " - <a href='/rlog/"+segment+"'>rlog</a>"
-    links += "<br>"
-    segments += "'"+segment+"',"
+  # the links are made on the page (escaped), not here as HTML
+  links = [{"name": segment, "number": segment.split("--")[2], "rlog": fleet.rlog_path(segment) is not None}
+           for segment in route_segments]
   start = fleet.route_start_time(route_segments)
-  return render_template("route.html", route=route, query_type=query_type, links=links, segments=segments, query_segment=query_segment,
-                         start=start, start_text=fleet.route_time_utc(start))
+  return render_template("route.html", route=route, query_type=query_type, links=links, segments=route_segments,
+                         query_segment=query_segment, start=start, start_text=fleet.route_time_utc(start))
 
 
 def attachment(body, filename, mimetype, length=None):
@@ -160,14 +194,17 @@ def about():
 def error_logs():
   rows = fleet.list_file(fleet.ERROR_LOGS_PATH)
   if not rows:
-    return render_template("error.html", error="no error logs found at:<br><br>" + fleet.ERROR_LOGS_PATH)
+    return render_template("error.html", error="no error logs found at: " + fleet.ERROR_LOGS_PATH)
   return render_template("error_logs.html", rows=rows)
 
 
 @app.route("/error_logs/<file_name>")
 def open_error_log(file_name):
-  f = open(fleet.ERROR_LOGS_PATH + file_name)
-  error = f.read()
+  # TOP: one of the logs listed on /error_logs
+  if file_name not in fleet.list_file(fleet.ERROR_LOGS_PATH):
+    return render_template("error.html", error="error log not found"), 404
+  with open(fleet.ERROR_LOGS_PATH + file_name, errors="replace") as f:
+    error = f.read()
   return render_template("error_log.html", file_name=file_name, file_content=error)
 
 def main():

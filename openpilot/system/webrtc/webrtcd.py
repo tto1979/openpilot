@@ -22,6 +22,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.cereal import messaging, log
 from openpilot.top.system.opview_api.stream import bind_host, lan_answer_builder, lan_client, opview_enabled
+from openpilot.top.system.local_host import request_allowed
 
 SESSION_TIMEOUT_SECONDS = 300
 
@@ -338,6 +339,10 @@ async def on_shutdown(state: ServerState):
   state.streams.clear()
 
 
+# TOP (F-25): the largest request body taken, webrtcd's and the opview API's (an SDP offer, a setting: a few kB)
+MAX_BODY = 1024 * 1024
+
+
 class WebrtcdHandler(BaseHTTPRequestHandler):
   protocol_version = "HTTP/1.1"
 
@@ -367,6 +372,20 @@ class WebrtcdHandler(BaseHTTPRequestHandler):
   def _dispatch_request(self) -> None:
     assert isinstance(self.server, WebrtcdHTTPServer)
     parsed = urlparse(self.path)
+    # TOP (F-27): only by the device's address or name, not from a web page (DNS rebinding, a post from another site)
+    if not request_allowed(self.headers.get("Host"), self.headers.get("Origin")):
+      self.close_connection = True  # its body isn't read
+      self._send(*_json_response({"error": "forbidden"}, status=403))
+      return
+    # TOP (F-25): nothing read into memory past MAX_BODY, here or in the opview API
+    try:
+      length = int(self.headers.get("Content-Length", 0) or 0)
+    except ValueError:
+      length = -1
+    if not 0 <= length <= MAX_BODY:
+      self.close_connection = True
+      self._send(*_json_response({"error": "bad request body"}, status=400 if length < 0 else 413))
+      return
     # TOP (M1): nothing for the LAN with opview off (the API, drives, downloads, /stream), checked on every request:
     # webrtcd runs on for livestream or notcar when the toggle goes off, until it's back on 127.0.0.1
     if lan_client(self.client_address[0]) and not opview_enabled(self.server.params or Params()):

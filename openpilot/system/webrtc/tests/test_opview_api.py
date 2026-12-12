@@ -14,6 +14,7 @@ from opendbc.car.structs import car
 from openpilot.common.params import Params
 from openpilot.common.parameterized import parameterized
 from openpilot.common.test import OpenpilotTestCase
+from openpilot.system.webrtc import webrtcd
 from openpilot.system.webrtc.webrtcd import WebrtcdHandler, WebrtcdHTTPServer, watch_opview_host
 from openpilot.top.system.opview_api import osm, server
 from openpilot.top.system.opview_api.pairing import pairing_code
@@ -97,6 +98,28 @@ class TestOpviewAPI(OpenpilotTestCase):
     # this device itself (athenad, comma connect) with it off
     self.params.put_bool("dp_dev_opview", False, block=True)
     assert self.request("GET", "/api/settings")[0].status == 200
+
+  def test_only_by_address_or_name(self):
+    # TOP (F-27): a web page's own name pointed at the device (DNS rebinding), or a post from another site
+    port = self.server.server_address[1]
+    assert self.request("GET", "/api/init", headers={"Host": f"evil.example:{port}"})[0].status == 403
+    assert self.request("POST", "/notify", json={}, headers={"Origin": "http://evil.example"})[0].status == 403
+    assert self.request("GET", "/api/init", headers={"Host": f"localhost:{port}"})[0].status == 200
+    assert self.request("GET", "/api/init", headers={"Origin": self.base})[0].status == 200
+
+  def test_request_body_limit(self):
+    # TOP (F-25): webrtcd and the opview API read whatever Content-Length said into memory
+    import http.client
+    port = self.server.server_address[1]
+    for length, status in ((str(webrtcd.MAX_BODY + 1), 413), ("10" * 20, 413), ("abc", 400), ("-1", 400)):
+      conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+      conn.putrequest("POST", "/api/settings/params/QuietDrive")
+      conn.putheader("Content-Length", length)
+      conn.putheader(server.TOKEN_HEADER, self.code)
+      conn.endheaders()  # no body: the answer comes before any of it is read
+      assert conn.getresponse().status == status, length
+      conn.close()
+    assert self.put("QuietDrive", True)[0] == 200  # a body within the limit
 
   def test_host_follows_opview(self):
     # TOP (M1): webrtcd ends (manager starts it again) once its address doesn't match the toggle
