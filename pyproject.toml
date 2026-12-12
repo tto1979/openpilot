@@ -162,7 +162,7 @@ quote-style = "preserve"
 # pycapnp is a Cython extension without stubs
 replace-imports-with-any = ["capnp", "capnp.**"]
 # optional dependencies: the sim, the webcam, and UP-only tools
-# TOP: flask for the fleet manager, which runs only where it's installed
+# TOP: flask for the fleet manager, which takes it from third_party/flask at run time
 allowed-unresolved-imports = ["metadrive.**", "panda3d.**", "av", "cv2", "evdev", "ultimate_provisioning", "flask"]
 
 [tool.ty.environment]

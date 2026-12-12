@@ -23,6 +23,15 @@
 # THE SOFTWARE.
 import os
 import secrets
+import sys
+
+from openpilot.common.basedir import BASEDIR
+
+# TOP: Flask and its dependencies ship in third_party/flask (AGNOS has none): this copy, nothing installed on the device
+FLASK_DIR = os.path.join(BASEDIR, "third_party", "flask")
+if FLASK_DIR not in sys.path:
+  sys.path.insert(0, FLASK_DIR)
+
 from flask import Flask, render_template, Response, request
 from openpilot.common.realtime import set_core_affinity
 import openpilot.system.fleetmanager.helpers as fleet
