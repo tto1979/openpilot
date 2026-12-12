@@ -113,8 +113,12 @@ TOP_TOGGLES: list[tuple[str, str, str, str]] = [
    "acc_change.png"),
 ]
 
-# can't be changed while engaged: flipping these restarts openpilot
-DISENGAGED_ONLY = {"NNFF"}
+# can't be changed while engaged: flipping these restarts openpilot. NNFF swaps the lateral controller; the others are
+# read once when openpilot starts (card, controlsd, plannerd, modeld, radard), so without a restart a change onroad did
+# nothing until the next drive (TOP)
+DISENGAGED_ONLY = {"NNFF", "dp_atl", "LaneCentering", "DisableLateralLagLearning", "topsng", "sng_e2e", "ToyotaTune",
+                   "Dynamic_Follow", "SmoothStops", "NudgelessLaneChange", "road_edge_detection", "toyota_stock_long",
+                   "ToyotaDriveMode", "toyotaautolock", "toyotaautounlock", "AleSato_AutomaticBrakeHold", "toyota_bsm"}
 
 
 def load_car_list() -> list[str]:
@@ -140,12 +144,14 @@ def apply_toggle(params: Params, param: str, state: bool, block: bool = False) -
   """Write a TOP toggle and run its side effects. block: wait for the writes (off the UI thread, e.g. the opview API)"""
   params.put_bool(param, state, block=block)
   if param == "NNFF":
-    # the learned torque / delay belong to the other controller, relearn and restart onroad
+    # the learned torque / delay belong to the other controller, relearn
     params.remove("LiveTorqueParameters")
     params.remove("LiveDelay")
-    params.put_bool("OnroadCycleRequested", True, block=block)
     if state:
       params.put_bool("DisableLateralLagLearning", True, block=block)
+  if param in DISENGAGED_ONLY:
+    # restart onroad, so the change applies now (offroad it only holds off going onroad for a moment)
+    params.put_bool("OnroadCycleRequested", True, block=block)
 
 
 OPVIEW_PAIRING_TEXT = tr_noop("Pairing code for settings and drives in the opview app: {}")
