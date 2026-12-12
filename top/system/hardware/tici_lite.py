@@ -30,10 +30,11 @@ LITE_EXIT = 10
 # what a missing device answers with: no ACK for its address
 NO_DEVICE = {errno.ENXIO, errno.EREMOTEIO, errno.EIO, errno.ETIMEDOUT}
 # a missing device, or a bus that had a moment: these are read again before they count, so a hiccup on a full unit
-# doesn't take its driver monitoring away until the next boot
+# doesn't take its driver monitoring away until the next boot. TOP (F-35): over about a second (it was 0.1 s), and the
+# errno goes to the launch log, to tell a missing amplifier from a bus that stays busy
 BUS_ERRORS = {errno.EIO, errno.ETIMEDOUT}
-READ_TRIES = 3
-RETRY_DELAY = 0.05  # s
+READ_TRIES = 10
+RETRY_DELAY = 0.1  # s
 
 
 class I2cSmbusIoctlData(ctypes.Structure):
@@ -63,6 +64,7 @@ def amplifier_present(bus: str = I2C_BUS, address: int = AMPLIFIER_ADDRESS, regi
         if e.errno in BUS_ERRORS and attempt < READ_TRIES - 1:
           time.sleep(RETRY_DELAY)
           continue
+        print(f"speaker amplifier read: {errno.errorcode.get(e.errno or 0, e.errno)} after {attempt + 1} tries", file=sys.stderr)
         return False if e.errno in NO_DEVICE else None
     return None
   finally:

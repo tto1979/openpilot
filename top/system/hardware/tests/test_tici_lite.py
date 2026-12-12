@@ -52,6 +52,15 @@ class TestTiciLite(OpenpilotTestCase):
       assert present is True
       assert calls.count(tici_lite.I2C_SMBUS) == 3
 
+  def test_bus_errors_read_for_a_second(self, mocker):
+    # TOP (F-35): a bus busy for a moment longer than 0.1 s took a full unit's driver monitoring away until the next boot
+    present, calls = self._probe(mocker, read_errors=[errno.EIO] * (tici_lite.READ_TRIES - 1))
+    assert present is True and calls.count(tici_lite.I2C_SMBUS) == tici_lite.READ_TRIES
+    assert (tici_lite.READ_TRIES - 1) * tici_lite.RETRY_DELAY >= 0.9
+    # still failing after all of them: nothing there
+    present, calls = self._probe(mocker, read_error=errno.ETIMEDOUT)
+    assert present is False and calls.count(tici_lite.I2C_SMBUS) == tici_lite.READ_TRIES
+
   def test_no_ack_isnt_read_again(self, mocker):
     present, calls = self._probe(mocker, read_error=errno.ENXIO)
     assert present is False and calls.count(tici_lite.I2C_SMBUS) == 1
