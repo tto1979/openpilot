@@ -1,4 +1,5 @@
 from openpilot.cereal import log
+from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.test.longitudinal_maneuvers.maneuver import Maneuver
 
@@ -28,3 +29,12 @@ class TestDownhillStopDistance(OpenpilotTestCase):
     assert abs(stop_gap(-0.01) - flat) < 0.05  # ~0.6 deg: below the ramp, unchanged
     assert 0.6 < stop_gap(-0.07) - flat < 1.4  # ~4 deg downhill: about 1 m further back
     assert abs(stop_gap(0.07) - flat) < 0.05  # uphill: unchanged
+
+
+class TestToyotaTuneStopDistance(OpenpilotTestCase):
+  """TOP: ToyotaTune's stop 0.5 m further back is for Toyotas: the maneuver's car is a Honda Civic"""
+
+  def test_other_brands_unchanged(self):
+    off = stop_gap(0.0)
+    Params().put_bool("ToyotaTune", True)
+    assert abs(stop_gap(0.0) - off) < 0.05

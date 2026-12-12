@@ -396,7 +396,8 @@ class LongitudinalMpc:
 
     stop_distance += float(np.interp(-np.sin(pitch_rad), DOWNHILL_STOP_BP, [0.0, DOWNHILL_STOP_DISTANCE]))
 
-    if self.toyota_tune and not (self.CP.flags & ToyotaFlags.SMART_DSU):
+    # TOP: ToyotaTune's 0.5 m further back is for Toyotas only, like Smooth Stops below (flags are per brand)
+    if self.toyota_tune and self.CP.brand == "toyota" and not (self.CP.flags & ToyotaFlags.SMART_DSU):
       stop_distance += 0.5
 
     # Smooth Stops stops 0.5 m closer only on sDSU Toyotas, where the approach guard was validated on rlogs.
