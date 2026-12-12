@@ -109,7 +109,9 @@ TOP_TOGGLES: list[tuple[str, str, str, str]] = [
    "road.png"),
   ("ReverseAccChange", tr_noop("ACC +/-: Long Press Reverse"),
    tr_noop("Change the ACC +/- buttons behavior with cruise speed change in openpilot.\n" +
-           "Disabled (Stock): Short = 1, Long = 5.\nEnabled: Short and Long = 5."),
+           "Toyota: Disabled (Stock): Short = 1, Long = 5. Enabled: Short and Long = 5.\n" +
+           "Where openpilot sets the cruise speed: Disabled: Short = 1, Long = 10 km/h (5 mph). " +
+           "Enabled: Short = 10 km/h (5 mph), Long = 1."),
    "acc_change.png"),
 ]
 

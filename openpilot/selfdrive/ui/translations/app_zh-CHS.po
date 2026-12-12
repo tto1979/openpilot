@@ -959,12 +959,12 @@ msgstr ""
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid ""
 "Change the ACC +/- buttons behavior with cruise speed change in openpilot.\n"
-"Disabled (Stock): Short = 1, Long = 5.\n"
-"Enabled: Short and Long = 5."
+"Toyota: Disabled (Stock): Short = 1, Long = 5. Enabled: Short and Long = 5.\n"
+"Where openpilot sets the cruise speed: Disabled: Short = 1, Long = 10 km/h (5 mph). Enabled: Short = 10 km/h (5 mph), Long = 1."
 msgstr ""
 "变更 openpilot 中 ACC +/- 按键调整巡航速度的方式。\n"
-"关闭（原厂）：短按 = 1，长按 = 5。\n"
-"打开：短按与长按皆 = 5。"
+"Toyota：关闭（原厂）：短按 = 1，长按 = 5。打开：短按与长按皆 = 5。\n"
+"由 openpilot 设定巡航速度的车：关闭：短按 = 1，长按 = 10 km/h（5 mph）。打开：短按 = 10 km/h（5 mph），长按 = 1。"
 
 #: top/system/opview_api/settings.py
 msgid "Change this on the device, or after the car is off."

@@ -1131,8 +1131,8 @@ msgstr ""
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid ""
 "Change the ACC +/- buttons behavior with cruise speed change in openpilot.\n"
-"Disabled (Stock): Short = 1, Long = 5.\n"
-"Enabled: Short and Long = 5."
+"Toyota: Disabled (Stock): Short = 1, Long = 5. Enabled: Short and Long = 5.\n"
+"Where openpilot sets the cruise speed: Disabled: Short = 1, Long = 10 km/h (5 mph). Enabled: Short = 10 km/h (5 mph), Long = 1."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/firehose.py
