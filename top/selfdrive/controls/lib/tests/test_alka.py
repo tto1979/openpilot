@@ -17,16 +17,16 @@ def CP(*models, steer=SteerControlType.torque):
 
 
 class FakeSM:
-  def __init__(self, model_ok=True, cal=Calibration.calibrated, lockout=False, always_on_lockout=False):
-    self.model_ok = model_ok
+  def __init__(self, model_ok=True, car_state_ok=True, cal=Calibration.calibrated, lockout=False, always_on_lockout=False):
+    self.ok = {'modelV2': model_ok, 'carState': car_state_ok}
     self.msgs = {
       'extrinsicsCalibration': SimpleNamespace(calStatus=cal),
       'driverMonitoringState': SimpleNamespace(lockout=lockout, alwaysOnLockout=always_on_lockout),
     }
 
   def all_checks(self, services):
-    assert services == ['modelV2']
-    return self.model_ok
+    assert set(services) <= set(self.ok), services
+    return all(self.ok[s] for s in services)
 
   def __getitem__(self, name):
     return self.msgs[name]
@@ -69,6 +69,8 @@ class TestALKACanSteer(OpenpilotTestCase):
       "door open": (CS(doorOpen=True), FakeSM()),
       "seatbelt": (CS(seatbeltUnlatched=True), FakeSM()),
       "model dead or invalid": (CS(), FakeSM(model_ok=False)),
+      # F-05: carState late, or invalid (canValid false): its gear, doors and main switch are as they last were
+      "carState late or invalid": (CS(), FakeSM(car_state_ok=False)),
       "uncalibrated": (CS(), FakeSM(cal=Calibration.uncalibrated)),
       "recalibrating": (CS(), FakeSM(cal=Calibration.recalibrating)),
       "DM lockout": (CS(), FakeSM(lockout=True)),
