@@ -1,3 +1,5 @@
+from unittest import mock
+
 import numpy as np
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.common.parameterized import parameterized
@@ -5,6 +7,7 @@ from openpilot.common.parameterized import parameterized
 from openpilot.cereal import log
 from opendbc.car.structs import car
 from opendbc.car import gen_empty_fingerprint, structs
+from opendbc.car import interfaces as car_interfaces
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.honda.values import CAR as HONDA
 from opendbc.car.toyota.values import CAR as TOYOTA
@@ -55,6 +58,23 @@ class TestLatControl(OpenpilotTestCase):
     for _ in range(1000):
       _, _, lac_log = controller.update(True, CS, VM, params, False, 1, pose, False, 0.2)
     assert lac_log.saturated
+
+  def test_no_nn_model_without_nnff(self):
+    # TOP: the NN model is looked up and loaded only with the NNFF flag
+    platform = TOYOTA.TOYOTA_RAV4_TSS2
+    CarInterface = interfaces[platform]
+    fw = car.CarParams.CarFw.new_message(ecu="eps", fwVersion=b"8965B42170\x00\x00\x00\x00\x00\x00")
+    CP = CarInterface.get_params(platform, gen_empty_fingerprint(), [fw], False, False, 0, False)
+    CP.carFw = [fw]
+    CI = CarInterface(CP, 0)
+    assert CI.lat_torque_nn_model is None and not CI.has_lateral_torque_nn
+    assert CarInterface.get_params_top(CP, 0).nnModelName == ""
+    assert CarInterface.get_params_top(CP, structs.TopFlags.NNFF).nnModelName != ""
+
+  def test_no_lat_models_folder(self):
+    # TOP: without the folder there's no model, the interface still builds
+    with mock.patch.object(car_interfaces, "TORQUE_NN_MODEL_PATH", "/nonexistent/lat_models"):
+      assert car_interfaces.get_nn_model_path(TOYOTA.TOYOTA_RAV4_TSS2, "")[0] is None
 
   def test_nnff(self):
     # TOP: with the NNFF flag the interface loads its NN model and LatControlTorque runs the NN path
