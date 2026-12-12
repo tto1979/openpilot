@@ -13,7 +13,7 @@ from openpilot.common.gps import get_gps_location_service
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.top import PARAMS_UPDATE_PERIOD
-from openpilot.top.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE, LIMIT_ADAPT_ACC
+from openpilot.top.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE, LIMIT_ADAPT_ACC, LIMIT_MIN_SPEED
 from openpilot.top.selfdrive.controls.lib.speed_limit.common import Policy, OffsetType
 
 SpeedLimitSource = custom.LongitudinalPlanTOP.SpeedLimit.Source
@@ -74,6 +74,10 @@ class SpeedLimitResolver:
 
   def update_speed_limit_states(self) -> None:
     self.speed_limit_final = self.speed_limit + self.speed_limit_offset
+    if self.speed_limit > 0.:
+      # TOP: a negative offset (down to -30 or -30 %) doesn't take the target below LIMIT_MIN_SPEED, or below the limit
+      # itself where that's lower: at 0 or less the cruise law braked to a stop
+      self.speed_limit_final = max(self.speed_limit_final, min(self.speed_limit, LIMIT_MIN_SPEED))
 
     if self.speed_limit > 0.:
       self.speed_limit_last = self.speed_limit
