@@ -123,6 +123,22 @@ class TestDrivingModels(OpenpilotTestCase):
     assert dm.compiled_model(params) == (model, dm.pkl_path(model))
     assert dm.pkl_path(model).name == f"{SHA}_{dm.compile_key()}.pkl"
 
+  def test_failed_compile_compiled_again_once(self, models_dir):
+    # TOP (F-09): a damaged compiled file counted as ready for good, never loaded, never compiled again
+    use_models_dir(self, models_dir)
+    model = make_model()
+    dm.pkl_path(model).write_bytes(b"damaged")
+    assert dm.discard_failed_compile(model)
+    assert not dm.is_compiled(model) and dm.failed_marker(model).exists()  # model_manager compiles it again
+    # the new one doesn't load either: it stays, the stock model runs, no compile after compile
+    dm.pkl_path(model).write_bytes(b"compiled again")
+    assert not dm.discard_failed_compile(model)
+    assert dm.is_compiled(model)
+    # loaded fine at last: a later failure is compiled again once more
+    dm.compile_loaded(model)
+    assert not dm.failed_marker(model).exists()
+    assert dm.discard_failed_compile(model) and not dm.is_compiled(model)
+
   def test_compile_flags_match_sconscript(self):
     sconscript = (Path(BASEDIR) / "openpilot" / "selfdrive" / "modeld" / "SConscript").read_text()
     assert f"'{dm.QCOM_COMPILE_FLAGS}'" in sconscript, "keep QCOM_COMPILE_FLAGS in sync with the modeld SConscript"

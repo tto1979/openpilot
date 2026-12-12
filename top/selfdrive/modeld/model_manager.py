@@ -26,7 +26,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.top.selfdrive.modeld.driving_models import ACTIVE_PARAM, ACTIVE_STOCK, COMPILE_ENV, COMPILE_SCRIPT, LIST_PARAM, \
   STATUS_PARAM, TINYGRAD_DIR, DrivingModel, is_compiled, load_manifest, manifest_url, models_root, onnx_path, parse_manifest, \
-  pkl_path, selected_model
+  failed_marker, pkl_path, selected_model
 
 MANIFEST_DELAY = 10            # first fetch after start
 MANIFEST_INTERVAL = 60 * 60
@@ -321,7 +321,9 @@ class ModelManager:
     models = load_manifest(self.params)
     if (picked := selected_model(self.params)) is not None:
       models.append(picked)
-    keep = {COMPILE_LOG, WORK_DIR} | {onnx_path(m).name for m in models} | {pkl_path(m).name for m in models}
+    # TOP (F-09): with a model's failed marker, else a model that doesn't load is compiled again and again
+    keep = {COMPILE_LOG, WORK_DIR} | {onnx_path(m).name for m in models} | {pkl_path(m).name for m in models} | \
+           {failed_marker(m).name for m in models}
     for f in root.iterdir():
       if f.name not in keep and f.is_file():
         f.unlink(missing_ok=True)

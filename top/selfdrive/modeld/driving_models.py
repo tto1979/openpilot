@@ -168,6 +168,36 @@ def is_compiled(model: DrivingModel) -> bool:
     return False
 
 
+def failed_marker(model: DrivingModel) -> Path:
+  """there once modeld couldn't load this compile and had it compiled again (discard_failed_compile)"""
+  pkl = pkl_path(model)
+  return pkl.with_name(pkl.name + ".failed")
+
+
+def discard_failed_compile(model: DrivingModel) -> bool:
+  """TOP (F-09): modeld couldn't load the compiled model. The first time, its file goes and model_manager compiles it
+  again: a damaged file counted as ready for good and never loaded. A marker remembers that; if the new one doesn't
+  load either, it stays (no compile after compile) and modeld runs the stock model. True if the file went. Never
+  raises: modeld calls it on its way to the stock model."""
+  try:
+    marker = failed_marker(model)
+    if marker.exists():
+      return False
+    marker.touch()
+    pkl_path(model).unlink(missing_ok=True)
+  except Exception:
+    return False
+  return True
+
+
+def compile_loaded(model: DrivingModel) -> None:
+  """modeld loaded it: a later failure is compiled again once more. Never raises: the model is loaded"""
+  try:
+    failed_marker(model).unlink(missing_ok=True)
+  except Exception:
+    pass
+
+
 def compiled_model(params) -> tuple[DrivingModel, Path] | None:
   """The picked model and its compiled file, if model_manager has compiled it for this tinygrad."""
   if (model := selected_model(params)) is None:

@@ -46,7 +46,8 @@ from openpilot.selfdrive.modeld.fill_model_msg import fill_model_msg, fill_drivi
 from openpilot.selfdrive.modeld.constants import ModelConstants, Plan
 from openpilot.selfdrive.modeld.helpers import MODELS_DIR, chestnut_present, chestnut_compiled, modeld_pkl_path, load_oob, wait_for_chestnut
 from openpilot.top.selfdrive.controls.lib.road_edge_detector import RoadEdgeDetector
-from openpilot.top.selfdrive.modeld.driving_models import ACTIVE_PARAM, ACTIVE_STOCK, compiled_model
+from openpilot.top.selfdrive.modeld.driving_models import ACTIVE_PARAM, ACTIVE_STOCK, compile_loaded, compiled_model, \
+  discard_failed_compile
 from openpilot.top.selfdrive.modeld.light_warp import LIGHT_INPUT, get_light_warp_matrix
 
 SEND_RAW_PRED = os.getenv('SEND_RAW_PRED')
@@ -283,10 +284,14 @@ def load_small_model(cam_w: int, cam_h: int, params: Params) -> ModelState:
         raise ValueError(f"inputs modeld doesn't fill: {sorted(unknown)}")
       model.warmup()  # other inputs or outputs fail here, not while driving
       params.put(ACTIVE_PARAM, entry.id)
+      compile_loaded(entry)
       cloudlog.warning(f"driving model {entry.id} loaded")
       return model
     except Exception:
       cloudlog.exception(f"driving model {entry.id} failed to load, using the stock model")
+      # TOP (F-09): compiled again, once (a damaged file); the stock model meanwhile
+      if discard_failed_compile(entry):
+        cloudlog.warning(f"driving model {entry.id}: compiling it again")
     # gc is disabled: free the failed model's buffers (the traceback held them until here) before loading the stock one
     model = None
     gc.collect()

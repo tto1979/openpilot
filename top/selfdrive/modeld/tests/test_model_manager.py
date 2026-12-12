@@ -353,7 +353,8 @@ class TestModelManager(OpenpilotTestCase):
     use_models_dir(self, models_dir)
     picked = make()
     listed = make_model(id="m2", name="Model 2", sha256="cd" * 32)
-    keep = [dm.onnx_path(picked), dm.pkl_path(picked), dm.onnx_path(listed), models_dir / mm.COMPILE_LOG]
+    # F-09: the picked model's failed marker stays, else a model that doesn't load is compiled again and again
+    keep = [dm.onnx_path(picked), dm.pkl_path(picked), dm.failed_marker(picked), dm.onnx_path(listed), models_dir / mm.COMPILE_LOG]
     drop = [models_dir / f"{'ef' * 32}.onnx", models_dir / f"{SHA}_oldtinygrad.pkl", models_dir / "x.onnx.1.part"]
     for f in keep + drop:
       f.write_bytes(b"x")
