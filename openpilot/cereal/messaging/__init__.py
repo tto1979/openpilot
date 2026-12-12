@@ -283,7 +283,7 @@ class PubMaster:
       dat = dat.to_bytes()
     self.sock[s].send(dat)
 
-  def wait_for_readers_to_update(self, s: str, timeout: int, dt: float = 0.05) -> bool:
+  def wait_for_readers_to_update(self, s: str, timeout: float, dt: float = 0.05) -> bool:
     try:
       self.sock[s].wait_for_readers(timeout=timeout, interval=dt)
       return True

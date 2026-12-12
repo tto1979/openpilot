@@ -42,18 +42,19 @@ function run() {
 }
 
 function run_tests() {
-  run "ruff" ruff check openpilot --quiet
+  # TOP: top/ too, openpilot/top is a symlink to it that ruff and ty don't go into (F-12)
+  run "ruff" ruff check openpilot top --quiet
   run "check_shell" python3 "$DIR/check_shell.py" "${SHELL_FILES[@]}"
   run "check_dependencies" python3 "$DIR/check_dependencies.py"
   run "check_indentation" "$DIR/check_indentation.py" "${PYTHON_FILES[@]}"
-  # TOP: TOP keeps some assets as regular blobs
-  run "check_added_large_files" "$DIR/check_added_large_files.py" --maxkb=500000 "${ALL_FILES[@]}"
+  # TOP: TOP keeps some assets as regular blobs, the largest OpFont (~1.9 MB); anything bigger goes to LFS
+  run "check_added_large_files" "$DIR/check_added_large_files.py" --maxkb=2500 "${ALL_FILES[@]}"
   run "check_shebang_scripts_are_executable" "$DIR/check_shebang_scripts_are_executable.py" "${ALL_FILES[@]}"
   run "check_shebang_format" "$DIR/check_shebang_format.sh" "${ALL_FILES[@]}"
   run "check_nomerge_comments" "$DIR/check_nomerge_comments.sh" "${ALL_FILES[@]}"
 
   if [[ -z "$FAST" ]]; then
-    run "ty" ty check openpilot
+    run "ty" ty check openpilot top
     # TOP: codespell off, TOP code has too many false positives
     # run "codespell" codespell "${ALL_FILES[@]}"
   fi
@@ -110,13 +111,15 @@ SKIP="@($(echo "$SKIP" | sed 's/ /|/g'))"
 ALL_FILES=()
 PYTHON_FILES=()
 while IFS= read -r -d '' f; do
+  # TOP: test fixtures that are copies of others' scripts, kept as they are (AGNOS's modem.py, shebang and all)
+  [[ $f == */tests/*.py.txt ]] && continue
   if [[ -f $f ]]; then
     ALL_FILES+=("$f")
     if [[ $f == *.py ]]; then
       PYTHON_FILES+=("$f")
     fi
   fi
-done < <(git ls-files -z openpilot)
+done < <(git ls-files -z openpilot top)
 
 # Include tooling, launchers, and the extensionless Git hook.
 SHELL_FILES=()

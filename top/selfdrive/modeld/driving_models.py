@@ -50,7 +50,7 @@ elif platform.system() == "Darwin":
   COMPILE_FLAGS = 'DEV=METAL HCQ_RUNTIME_DEV=CPU:CLANG JIT=2'
 else:
   COMPILE_FLAGS = 'DEV=CPU:LLVM'
-COMPILE_ENV = dict(flag.split("=", 1) for flag in COMPILE_FLAGS.split())
+COMPILE_ENV = {key: value for key, _, value in (flag.partition("=") for flag in COMPILE_FLAGS.split())}
 
 ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")

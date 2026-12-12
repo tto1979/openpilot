@@ -48,8 +48,10 @@ class TestFontCoverage(OpenpilotTestCase):
 
   def test_top_text(self):
     # text with CJK in it is drawn with OpFont, the rest with Inter (font_fallback)
+    opfont = self.opfont
+    assert opfont is not None  # setup_method skips without it
     for src in TOP_TEXT:
       chars = shown((ROOT / src).read_text(encoding="utf-8"))
-      missing = sorted(c for c in chars if ord(c) not in self.opfont or
+      missing = sorted(c for c in chars if ord(c) not in opfont or
                        (self.inter is not None and ord(c) < 0x2E80 and ord(c) not in self.inter))
       assert not missing, f"{src}: {''.join(missing)}"

@@ -63,9 +63,9 @@ class TestTiciLite(OpenpilotTestCase):
 
   def test_unprobed_is_a_full_unit(self, mocker):
     # no bus, no permission, a bus that isn't I2C: never take driver monitoring away on a guess
-    for kwargs in ({"open_error": errno.ENOENT}, {"open_error": errno.EACCES}, {"slave_error": errno.ENOTTY},
-                   {"read_error": errno.EINVAL}):
-      present, _ = self._probe(mocker, **kwargs)
+    for probe in (lambda: self._probe(mocker, open_error=errno.ENOENT), lambda: self._probe(mocker, open_error=errno.EACCES),
+                  lambda: self._probe(mocker, slave_error=errno.ENOTTY), lambda: self._probe(mocker, read_error=errno.EINVAL)):
+      present, _ = probe()
       assert present is None
       assert not tici_lite.is_lite()
 
