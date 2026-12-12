@@ -11,15 +11,39 @@ source "$DIR/launch_env.sh"
 # Flash this branch's AGNOS without a screen, then boot it, when no updater has (agnos_update).
 # Same download, flash, verify and swap as the updater (agnos.py --swap), up or down; the boot logo stays up for the
 # few minutes it takes. A try that fails is tried again, as the updater's Retry would (e.g. a download started right
-# after boot, before WiFi is up)
+# after boot, before WiFi is up). A partition already flashed isn't flashed again (verify_partition), but one that
+# failed is downloaded again, so the wait between tries doubles, up to 10 minutes: not a ~1 GB download every 10 s,
+# over cellular too, while something is broken
 function agnos_flash {
+  local delay=10 tries=0
   echo "flashing AGNOS $AGNOS_VERSION over $(< /VERSION) without the updater, this takes a few minutes"
   until "$AGNOS_PY" --swap "$MANIFEST"; do
-    echo "AGNOS flash failed, retrying in 10s"
-    sleep 10
+    tries=$((tries + 1))
+    echo "AGNOS flash failed (try $tries), retrying in ${delay}s"
+    sleep "$delay"
+    delay=$((delay * 2 > 600 ? 600 : delay * 2))
   done
   sudo reboot
   while true; do sleep 60; done
+}
+
+# Stop the updater (pid $1, if any) and every agnos.py --swap, and wait until they're gone: a flash left running would
+# write the same slot as the next one. SIGTERM, then SIGKILL after AGNOS_STOP_WAIT seconds (30)
+function stop_agnos_flash {
+  local pid="${1:-}" waited=0 wait_s="${AGNOS_STOP_WAIT:-30}"
+  [ -n "$pid" ] && kill "$pid" 2>/dev/null
+  pkill -f -- "$AGNOS_PY --swap"
+  while { [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; } || pgrep -f -- "$AGNOS_PY --swap" > /dev/null; do
+    if [ "$waited" -eq "$wait_s" ]; then
+      echo "AGNOS updater or flash still running after ${wait_s}s, killing it"
+      [ -n "$pid" ] && kill -KILL "$pid" 2>/dev/null
+      pkill -KILL -f -- "$AGNOS_PY --swap"
+    fi
+    waited=$((waited + 1))
+    sleep 1
+  done
+  [ -n "$pid" ] && wait "$pid" 2>/dev/null
+  return 0
 }
 
 # Change AGNOS with the update screen when one can come up, else without one (agnos_flash).
@@ -77,10 +101,8 @@ function agnos_update {
       fi
       sleep 1
     done
-    kill "$pid" 2>/dev/null
     # never two flashes at once: one the updater left behind would write the same slot
-    pkill -f -- "$AGNOS_PY --swap"
-    sleep 2
+    stop_agnos_flash "$pid"
   fi
   agnos_flash
 }
