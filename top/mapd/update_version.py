@@ -93,5 +93,6 @@ if __name__ == "__main__":
       print("Current mapd version and hash will not be updated! (aborted)")
       exit(0)
 
-  update_mapd_version(new_ver, MAPD_VERSION_PATH)
+  # TOP: the binary's hash first: if it can't be read, the version isn't changed without it
   update_mapd_hash()
+  update_mapd_version(new_ver, MAPD_VERSION_PATH)
