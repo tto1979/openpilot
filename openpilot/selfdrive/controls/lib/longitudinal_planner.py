@@ -109,7 +109,10 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
     self.dynamic_follow = self.params.get_bool("Dynamic_Follow")
 
     # StandstillMode
+    # TOP: sng_e2e's experimental mode is the planner's own (sng_experimental), not the ExperimentalMode param: the param
+    # stayed on after a plannerd restart, and sng turned off the driver's own experimental mode
     self.sng_e2e = self.params.get_bool("sng_e2e")
+    self.sng_experimental = False
     if self.sng_e2e:
       self.standstill_prev = False
       self.standstill_current = False
@@ -235,15 +238,15 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
 
       # Enhanced exit conditions
       if lead_moving_away and self.experimental_mode_active_by_standstill:
-        self.params.put_bool("ExperimentalMode", False)
+        self.sng_experimental = False
         self.experimental_mode_active_by_standstill = False
-        print(f"Lead vehicle moving away: dist={lead_dist:.1f}m, speed={lead_speed*3.6:.1f}km/h, disabling ExperimentalMode")
+        print(f"Lead vehicle moving away: dist={lead_dist:.1f}m, speed={lead_speed*3.6:.1f}km/h, leaving sng experimental mode")
 
       # Use green light detection for more reliable exit
       elif (self.green_light_detected or not red_light_detected) and self.experimental_mode_active_by_traffic_light:
-        self.params.put_bool("ExperimentalMode", False)
+        self.sng_experimental = False
         self.experimental_mode_active_by_traffic_light = False
-        print("Traffic light turned green or red light no longer detected: disabling ExperimentalMode")
+        print("Traffic light turned green or red light no longer detected: leaving sng experimental mode")
 
       if self.standstill_current != self.standstill_prev:
         self.standstill_transit_counter = self.STANDSTILL_TRANSIT_FRAMES
@@ -260,21 +263,21 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
               should_enable_experimental = True
               self.experimental_mode_active_by_standstill = True
               self.experimental_mode_active_by_traffic_light = False
-              print("Entering standstill with lead vehicle: Enabling ExperimentalMode")
+              print("Entering standstill with lead vehicle: sng experimental mode")
             elif red_light_detected:
               should_enable_experimental = True
               self.experimental_mode_active_by_standstill = False
               self.experimental_mode_active_by_traffic_light = True
-              print("Entering standstill at red light: Enabling ExperimentalMode")
+              print("Entering standstill at red light: sng experimental mode")
 
             if should_enable_experimental:
-              self.params.put_bool("ExperimentalMode", True)
+              self.sng_experimental = True
           else:
             if self.experimental_mode_active_by_standstill or self.experimental_mode_active_by_traffic_light:
-              self.params.put_bool("ExperimentalMode", False)
+              self.sng_experimental = False
               self.experimental_mode_active_by_standstill = False
               self.experimental_mode_active_by_traffic_light = False
-              print("Leaving standstill: Disabling ExperimentalMode")
+              print("Leaving standstill: leaving sng experimental mode")
 
       self.standstill_prev = self.standstill_current
 
@@ -287,7 +290,7 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
 
     v_ego = sm['carState'].vEgo
     personality = sm['selfdriveState'].personality
-    experimental_mode = sm['selfdriveState'].experimentalMode
+    experimental_mode = sm['selfdriveState'].experimentalMode or self.sng_experimental
     v_cruise_kph = min(sm['carState'].vCruise, V_CRUISE_MAX)
     v_cruise = v_cruise_kph * CV.KPH_TO_MS
     a_cruise_min = A_CRUISE_MIN
