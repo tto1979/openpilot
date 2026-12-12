@@ -90,6 +90,13 @@ class TestTiciModemService(OpenpilotTestCase):
     assert svc.check_agnos_modem(src.replace("def _configure_modem", "def _configure_eg25")) == \
       ["no Modem._configure_modem", "Modem._configure_eg25 sets 'AT+QSIMDET=1,0'", "Modem._configure_eg25 sets 'AT+QSIMSTAT=1'"]
     assert svc.check_agnos_modem(src.replace('AT_PORT = "/dev/modem_at0"', 'AT_PORTS = ["/dev/modem_at0"]')) == ["no AT_PORT"]
+    # TOP (M20): in any case, and put together from pieces
+    lower = "\nclass Later:\n  def _setup_data(self):\n    self._at('at+qcfg=\"usbnet\",1')\n"
+    assert svc.check_agnos_modem(src + lower) == ["Later._setup_data sets 'at+qcfg=\"usbnet\",1'"]
+    pieces = "\nclass Later:\n  def _setup_data(self):\n    self._at('AT+QSIM' + 'DET=1,0')\n"
+    assert svc.check_agnos_modem(src + pieces) == ["Later._setup_data sets 'AT+QSIMDET=1,0'"]
+    fstring = "\nclass Later:\n  def _setup_data(self, on):\n    self._at(f'AT+QSIMDET={on},0')\n"
+    assert svc.check_agnos_modem(src + fstring) == ["Later._setup_data sets 'AT+QSIMDET='"]
     assert svc.check_agnos_modem("class Modem(:") != []
 
   def test_idles_rather_than_run_it(self, mocker):
@@ -135,14 +142,42 @@ class TestTiciModemService(OpenpilotTestCase):
     assert not [c for c in eg25.sent if c in NEVER]
     assert eg25.simdet == "0,0"
 
-  def test_undone_once(self, mocker):
-    # a modem that doesn't take it isn't reset on every pass
+  def test_undo_tried_a_few_times(self, mocker):
+    # TOP (M20): read back after the reset and tried again, but a modem that doesn't take it isn't reset on every pass
     eg25 = FakeEG25(usbnet="1", simdet="1,0", takes_it=False)
+    agnos, m = self._modem(mocker, eg25)
+    for _ in range(svc.RESTORE_TRIES + 3):
+      assert m._initialize() == agnos.State.INITIALIZING
+      eg25.port = True
+    assert eg25.resets == svc.RESTORE_TRIES
+
+  def test_undo_retried_until_it_takes(self, mocker):
+    # TOP (M20): a first try that didn't take (it used to be the only one)
+    eg25 = FakeEG25(simdet="1,0", takes_it=False)
     agnos, m = self._modem(mocker, eg25)
     assert m._initialize() == agnos.State.INITIALIZING
     eg25.port = True
+    eg25.takes_it = True
     assert m._initialize() == agnos.State.INITIALIZING
-    assert eg25.resets == 1
+    eg25.port = True
+    assert m._initialize() == agnos.State.SEARCHING
+    assert eg25.resets == 2 and eg25.simdet == "0,0"
+
+  def test_never_turns_settings_on(self, mocker):
+    # TOP (M20): whatever AGNOS sends from wherever, in any case: never one of SETTINGS turned on
+    agnos = svc.load_agnos_modem(AGNOS_20_8)
+    eg25 = FakeEG25()
+    mocker.patch.object(agnos.Modem, "_at", side_effect=lambda self, cmd: eg25(cmd), autospec=True)
+    m = svc.make_modem(agnos)()
+    for cmd in ('AT+QCFG="usbnet",1', 'at+qcfg="usbnet",1', 'AT+QCFG="qcautoconnect",1', "AT+QSIMDET=1,0", "at+qsimdet=1,1",
+                "AT+QSIM" + "DET=1,0", "AT+QSIMSTAT=1", 'AT+QCFG="USBNET", 1'):
+      assert m._at(cmd) == [], cmd
+    assert eg25.sent == []
+    # reading them, turning them off and everything else go to the modem
+    for cmd in ('AT+QCFG="usbnet"', 'AT+QCFG="usbnet",0', 'AT+QCFG="qcautoconnect",0', "AT+QSIMDET?", "AT+QSIMDET=0,1",
+                "AT+QSIMSTAT=0", "AT+CGSN"):
+      m._at(cmd)
+    assert len(eg25.sent) == 7
 
   def test_at_restored_after_configure(self, mocker):
     eg25 = FakeEG25()

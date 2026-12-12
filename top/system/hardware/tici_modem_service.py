@@ -29,6 +29,8 @@ SETTINGS = ("usbnet", "qcautoconnect", "QSIMDET", "QSIMSTAT")
 FILTERED = "_configure_modem"
 # what this builds on
 MODEM_METHODS = ("__init__", "_initialize", "_read_identity", FILTERED, "_at", "_atv", "run", "stop")
+# undoing what an older AGNOS left: a few modem resets at most, then go on as AGNOS (no cellular)
+RESTORE_TRIES = 3
 GLOBALS = ("AT_PORT",)
 log = logging.getLogger("tici_modem")  # to the root logger, which main and AGNOS set up
 NO_IDENTITY = {"imei": "", "iccid": "", "mcc_mnc": "", "modem_version": ""}
@@ -46,6 +48,33 @@ def _code(node: ast.AST, where: str = ""):
     yield from _code(child, name)
 
 
+def _mentions_setting(text: str) -> bool:
+  # AT commands don't care about case
+  return any(setting.upper() in text.upper() for setting in SETTINGS)
+
+
+def _folded(node: ast.AST) -> str | None:
+  """the string an expression builds from string constants: a constant, a + b, an f-string ({} for what's filled in)"""
+  if isinstance(node, ast.Constant) and isinstance(node.value, str):
+    return node.value
+  if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+    left, right = _folded(node.left), _folded(node.right)
+    return left + right if left is not None and right is not None else None
+  if isinstance(node, ast.JoinedStr):
+    return "".join(v.value if isinstance(v, ast.Constant) and isinstance(v.value, str) else "{}" for v in node.values)
+  return None
+
+
+def sends_setting(cmd: str) -> bool:
+  """True for a command that turns one of SETTINGS on. Reading them, and turning them off as this service does, go."""
+  c = cmd.upper().replace(" ", "")
+  if not _mentions_setting(c):
+    return False
+  if c.endswith("?") or c in ('AT+QCFG="USBNET"', 'AT+QCFG="QCAUTOCONNECT"'):
+    return False
+  return c not in ('AT+QCFG="USBNET",0', 'AT+QCFG="QCAUTOCONNECT",0', "AT+QSIMSTAT=0") and not c.startswith("AT+QSIMDET=0,")
+
+
 def check_agnos_modem(src: str) -> list[str]:
   """What in AGNOS's modem service keeps this from running it. [] if nothing."""
   try:
@@ -61,9 +90,16 @@ def check_agnos_modem(src: str) -> list[str]:
               for t in (n.targets if isinstance(n, ast.Assign) else [n.target]) if isinstance(t, ast.Name)}
   problems += [f"no {g}" for g in GLOBALS if g not in assigned]
   for where, n in _code(tree):
-    if isinstance(n, ast.Constant) and isinstance(n.value, str) and any(s in n.value for s in SETTINGS) \
-       and where != f"Modem.{FILTERED}":
-      problems.append(f"{where} sets {n.value!r}")
+    if where == f"Modem.{FILTERED}":
+      continue
+    text = _folded(n)
+    if text is None or not _mentions_setting(text):
+      continue
+    # a command put together from pieces counts too ("AT+QSIM" + "DET=1,0"), once: not again for a piece that has it
+    if not isinstance(n, ast.Constant) and any(isinstance(c, ast.Constant) and isinstance(c.value, str) and
+                                               _mentions_setting(c.value) for c in ast.walk(n)):
+      continue
+    problems.append(f"{where} sets {text!r}")
   return problems
 
 
@@ -82,7 +118,15 @@ def make_modem(agnos):
   class TiciModem(agnos.Modem):
     def __init__(self):
       super().__init__()
-      self._restore_tried = False
+      self._restore_tries = 0
+
+    def _at(self, cmd):
+      """AGNOS's, but never turning one of SETTINGS on, from anywhere, however it's written. check_agnos_modem looks
+      at the source, this at what's actually sent."""
+      if sends_setting(cmd):
+        log.warning(f"comma three: not sending {cmd}")
+        return []
+      return super()._at(cmd)
 
     def _reset_modem(self) -> bool:
       """True once the modem is gone for the reset, else init would talk to the old one"""
@@ -94,10 +138,8 @@ def make_modem(agnos):
       return False
 
     def _restore_tici_modem(self) -> bool:
-      """Undo what AGNOS 20.7's service left: ECM and SIM detection, in one reset, once. True when there's nothing
-      to undo (or it can't be told)."""
-      if self._restore_tried:
-        return True
+      """Undo what AGNOS 20.7's service left: ECM and SIM detection, in one reset. Read back on the next pass, tried
+      again if it didn't take, RESTORE_TRIES times at most. True when there's nothing (more) to undo, or it can't be told."""
       found, cmds = [], []
       v = self._atv('AT+QCFG="usbnet"', "+QCFG:")
       if v is not None and v.split(",")[-1].strip() != "0":
@@ -109,7 +151,12 @@ def make_modem(agnos):
         cmds.append(f"AT+QSIMDET=0,{d.split(',')[1].strip() if ',' in d else '0'}")
       if not cmds:
         return True
-      self._restore_tried = True
+      if self._restore_tries >= RESTORE_TRIES:
+        if self._restore_tries == RESTORE_TRIES:
+          log.error(f"modem still has {', '.join(found)} after {RESTORE_TRIES} resets, leaving it")
+          self._restore_tries += 1
+        return True
+      self._restore_tries += 1
       log.warning(f"modem left with {', '.join(found)}, undoing that and resetting the modem")
       for c in cmds:
         self._at(c)
@@ -126,7 +173,7 @@ def make_modem(agnos):
       at = self._at
 
       def _at(cmd):
-        if any(s in cmd for s in SETTINGS):
+        if _mentions_setting(cmd):
           log.info(f"comma three: not sending {cmd}")
           return []
         return at(cmd)
