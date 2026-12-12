@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import shutil
 import tempfile
@@ -202,3 +203,44 @@ class TestUnknownHardware(OpenpilotTestCase):
     # no /AGNOS: tests and tools read the manifests as they are
     self._device(mocker, model, agnos_device=False)
     assert agnos.load_manifest(MANIFESTS[0]) == load(MANIFESTS[0])
+
+
+class TestFlashAndSwap(OpenpilotTestCase):
+  """TOP (F-10): --swap gives up on a slot that never verifies, and on an abctl that never makes it the boot slot"""
+
+  def _run(self, mocker, verifies_after: int | None, abctl_ok_after: int = 0):
+    self.flashes: list[tuple] = []
+    self.abctl: list[str] = []
+    mocker.patch.object(agnos, "flash_agnos_update", side_effect=lambda *a, **k: self.flashes.append(a))
+    mocker.patch.object(agnos, "verify_agnos_update",
+                        side_effect=lambda *a: verifies_after is not None and len(self.flashes) >= verifies_after)
+    mocker.patch.object(agnos, "load_manifest", return_value=[])
+    mocker.patch.object(agnos.time, "sleep")
+
+    def check_output(cmd, **kw):
+      self.abctl.append(cmd)
+      return "set lun as boot lun" if len(self.abctl) > abctl_ok_after else "abctl: error"
+    mocker.patch.object(agnos.subprocess, "check_output", side_effect=check_output)
+    return agnos.flash_and_swap("m.json", 1, logging.getLogger("agnos"))
+
+  def test_verified_slot_swapped_without_flashing(self, mocker):
+    assert self._run(mocker, verifies_after=0)
+    assert self.flashes == [] and self.abctl == ["abctl --set_active 1"]
+
+  def test_flashed_until_it_verifies(self, mocker):
+    assert self._run(mocker, verifies_after=agnos.FLASH_TRIES)
+    assert len(self.flashes) == agnos.FLASH_TRIES and len(self.abctl) == 1
+
+  def test_gives_up_on_a_slot_that_never_verifies(self, mocker):
+    # it flashed (~1 GB) over and over, forever
+    assert not self._run(mocker, verifies_after=None)
+    assert len(self.flashes) == agnos.FLASH_TRIES and self.abctl == []
+
+  def test_abctl_tried_again(self, mocker):
+    assert self._run(mocker, verifies_after=0, abctl_ok_after=2)
+    assert len(self.abctl) == 3
+
+  def test_gives_up_on_abctl(self, mocker):
+    with self.assertRaisesRegex(RuntimeError, "boot slot"):
+      self._run(mocker, verifies_after=0, abctl_ok_after=10 ** 6)
+    assert len(self.abctl) == agnos.SWAP_TRIES

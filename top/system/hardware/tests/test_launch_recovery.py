@@ -250,7 +250,7 @@ class TestKnownHardware(OpenpilotTestCase):
 
 
 class TestAgnosFlash(OpenpilotTestCase):
-  """TOP: AGNOS flashed without a screen: retries wait longer and longer, and never two flashes at once"""
+  """TOP: AGNOS flashed without a screen: retries wait longer and longer, a few times a boot, and never two flashes at once"""
 
   def setup_method(self):
     self.tmp = tempfile.TemporaryDirectory()
@@ -267,8 +267,10 @@ class TestAgnosFlash(OpenpilotTestCase):
       p.wait()
     self.tmp.cleanup()
 
-  def _flash(self, failures: int) -> list[str]:
+  def _flash(self, failures: int, tries: int | str | None = None) -> list[str]:
     count = Path(self.tmp.name) / "count"
+    count.unlink(missing_ok=True)
+    self.log.unlink(missing_ok=True)
     self.agnos_py.write_text(f"""#!/bin/bash
 n=$(( $(cat {count} 2>/dev/null || echo 0) + 1 )); echo $n > {count}
 [ $n -gt {failures} ]
@@ -280,16 +282,40 @@ n=$(( $(cat {count} 2>/dev/null || echo 0) + 1 )); echo $n > {count}
     script = launch_function("agnos_flash").replace("while true; do sleep 60; done", ":")
     script = script.replace("/VERSION", str(Path(self.tmp.name) / "VERSION")) + "agnos_flash\n"
     env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "AGNOS_PY": str(self.agnos_py), "MANIFEST": "m.json"}
-    subprocess.run(["bash", "-c", script], check=True, env=env, capture_output=True, text=True)
-    return self.log.read_text().splitlines()
+    env.pop("AGNOS_FLASH_TRIES", None)
+    if tries is not None:
+      env["AGNOS_FLASH_TRIES"] = str(tries)
+    self.code = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, timeout=30).returncode
+    self.tries = int(count.read_text())
+    return self.log.read_text().splitlines() if self.log.exists() else []
 
   def test_flashed_first_time(self):
-    assert self._flash(0) == ["sudo reboot"]
+    assert self._flash(0) == ["sudo reboot"] and self.code == 0
 
   def test_retries_wait_longer(self):
     # each failed try can download a partition again: 10 s, doubling, at most 10 min
-    log = self._flash(8)
-    assert log == [f"sleep {s}" for s in (10, 20, 40, 80, 160, 320, 600, 600)] + ["sudo reboot"], log
+    log = self._flash(5)
+    assert log == [f"sleep {s}" for s in (10, 20, 40, 80, 160)] + ["sudo reboot"], log
+    assert self.tries == 6 and self.code == 0  # the last of the 6 tries a boot
+
+  def test_waits_at_most_10_minutes(self):
+    log = self._flash(100, tries=10)
+    assert log == [f"sleep {s}" for s in (10, 20, 40, 80, 160, 320, 600, 600, 600)], log
+    assert self.tries == 10 and self.code == 1
+
+  def test_try_count_not_a_number(self):
+    # the comparison failed every time: tries forever
+    for tries in ("abc", "0", "-1", ""):
+      log = self._flash(100, tries=tries)
+      assert self.code == 1 and self.tries == 6, (tries, self.tries)
+      assert log == [f"sleep {s}" for s in (10, 20, 40, 80, 160)], (tries, log)
+
+  def test_gives_up_and_boots_the_agnos_it_has(self):
+    # TOP (F-10): it tried forever, behind the boot logo, until reflashed over USB. The flash writes the other slot,
+    # so the running AGNOS is untouched: openpilot starts on it, the next boot tries again
+    log = self._flash(100)
+    assert self.code == 1 and self.tries == 6
+    assert log == [f"sleep {s}" for s in (10, 20, 40, 80, 160)], log  # no wait after the last try, no reboot
 
   def _flasher(self, ignore_term: bool) -> subprocess.Popen:
     self.agnos_py.write_text("#!/bin/bash\n" + ("trap '' TERM\n" if ignore_term else "") + "while true; do sleep 0.1; done\n")

@@ -309,19 +309,44 @@ def flash_partition(target_slot_number: int, partition: dict, cloudlog, standalo
       out.write(partition['hash_raw'].lower().encode())
 
 
+# TOP (F-10): how often --swap flashes a slot that still doesn't verify, and how often abctl gets to make it the boot
+# slot, before agnos.py gives up (exit 1). Both used to go on forever: the device stayed at the boot logo for good, with
+# a ~1 GB download each time. launch_chffrplus.sh's agnos_flash runs it a few times, then boots the AGNOS it has
+FLASH_TRIES = 3
+SWAP_TRIES = 10
+
+
 def swap(manifest_path: str, target_slot_number: int, cloudlog) -> None:
   update = load_manifest(manifest_path)
   for partition in update:
     if not partition.get('full_check', False):
       clear_partition_hash(target_slot_number, partition)
 
-  while True:
+  for _ in range(SWAP_TRIES):
     out = subprocess.check_output(f"abctl --set_active {target_slot_number}", shell=True, stderr=subprocess.STDOUT, encoding='utf8')
     if ("No such file or directory" not in out) and ("lun as boot lun" in out):
       cloudlog.info(f"Swap successful {out}")
-      break
-    else:
-      cloudlog.error(f"Swap failed {out}")
+      return
+    cloudlog.error(f"Swap failed {out}")
+    time.sleep(1)
+  raise RuntimeError(f"couldn't make slot {target_slot_number} the boot slot after {SWAP_TRIES} tries")
+
+
+def flash_and_swap(manifest_path: str, target_slot_number: int, cloudlog, tries: int = FLASH_TRIES) -> bool:
+  """--swap: flash until the slot verifies, at most `tries` times, then make it the boot slot. False if it never
+  verified (TOP, F-10)."""
+  flashes = 0
+  while not verify_agnos_update(manifest_path, target_slot_number):
+    if flashes >= tries:
+      cloudlog.error(f"AGNOS still doesn't verify after {flashes} flashes, giving up")
+      return False
+    cloudlog.error("Verification failed. Flashing AGNOS")
+    flash_agnos_update(manifest_path, target_slot_number, cloudlog, standalone=True)
+    flashes += 1
+
+  cloudlog.warning(f"Verification succeeded. Swapping to slot {target_slot_number}")
+  swap(manifest_path, target_slot_number, cloudlog)
+  return True
 
 
 def flash_agnos_update(manifest_path: str, target_slot_number: int, cloudlog, standalone=False) -> None:
@@ -380,11 +405,6 @@ if __name__ == "__main__":
       sys.exit(0)
     sys.exit(1)
   elif args.swap:
-    while not verify_agnos_update(args.manifest, target_slot_number):
-      logger.error("Verification failed. Flashing AGNOS")
-      flash_agnos_update(args.manifest, target_slot_number, logger, standalone=True)
-
-    logger.warning(f"Verification succeeded. Swapping to slot {target_slot_number}")
-    swap(args.manifest, target_slot_number, logger)
+    sys.exit(0 if flash_and_swap(args.manifest, target_slot_number, logger) else 1)
   else:
     flash_agnos_update(args.manifest, target_slot_number, logger, standalone=True)

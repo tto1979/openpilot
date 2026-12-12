@@ -12,14 +12,21 @@ source "$DIR/launch_env.sh"
 # Same download, flash, verify and swap as the updater (agnos.py --swap), up or down; the boot logo stays up for the
 # few minutes it takes. A try that fails is tried again, as the updater's Retry would (e.g. a download started right
 # after boot, before WiFi is up). A partition already flashed isn't flashed again (verify_partition), but one that
-# failed is downloaded again, so the wait between tries doubles, up to 10 minutes: not a ~1 GB download every 10 s,
-# over cellular too, while something is broken
+# failed is downloaded again, so the wait between tries doubles: not a ~1 GB download every 10 s, over cellular too,
+# while something is broken. After AGNOS_FLASH_TRIES failed tries (6, about 5 minutes of waits) it gives up until the
+# next boot and openpilot starts on the AGNOS the device has: the flash writes the other slot and only swaps once it's
+# verified, so the running one is untouched. It used to try forever, behind the boot logo, until reflashed over USB.
 function agnos_flash {
-  local delay=10 tries=0
+  local delay=10 tries=0 max_tries="${AGNOS_FLASH_TRIES:-6}"
+  [[ "$max_tries" =~ ^[1-9][0-9]*$ ]] || max_tries=6  # not a number: the comparison below would never end the loop
   echo "flashing AGNOS $AGNOS_VERSION over $(< /VERSION) without the updater, this takes a few minutes"
   until "$AGNOS_PY" --swap "$MANIFEST"; do
     tries=$((tries + 1))
-    echo "AGNOS flash failed (try $tries), retrying in ${delay}s"
+    if [ "$tries" -ge "$max_tries" ]; then
+      echo "AGNOS flash failed $tries times, giving up until the next boot: starting openpilot on AGNOS $(< /VERSION)"
+      return 1
+    fi
+    echo "AGNOS flash failed (try $tries/$max_tries), retrying in ${delay}s"
     sleep "$delay"
     delay=$((delay * 2 > 600 ? 600 : delay * 2))
   done
