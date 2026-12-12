@@ -1120,6 +1120,15 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
     ET.PERMANENT: torque_nn_load_alert,
   },
 
+  # TOP: dp_atl on a car where panda can't gate ALKA (no ACC main switch in its safety, or angle steering)
+  EventName.alkaUnavailable: {
+    ET.PERMANENT: Alert(
+      "此車不支援車道保持常開",
+      "未啟用：panda 無法確認這台車的 ACC 主開關",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.prompt, 6.0),
+  },
+
   EventName.automaticBrakehold: {
     ET.PERMANENT: Alert(
       "已啟動自動煞車",

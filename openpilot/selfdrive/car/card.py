@@ -21,6 +21,7 @@ from opendbc.car.car_helpers import get_car, interfaces
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 from opendbc.car.toyota.values import auto_brakehold_supported
+from openpilot.top.selfdrive.controls.lib.alka import alka_supported
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
 
@@ -160,8 +161,12 @@ class Car:
 
     self.CP.alternativeExperience = 0
 
+    # TOP: ALKA only where panda can gate it (alka.py); selfdrived tells the driver when dp_atl is on and it isn't offered
     if top_params & structs.TopFlags.LateralALKA:
-      self.CP.alternativeExperience |= ALTERNATIVE_EXPERIENCE.ALKA
+      if alka_supported(self.CP):
+        self.CP.alternativeExperience |= ALTERNATIVE_EXPERIENCE.ALKA
+      else:
+        cloudlog.warning("dp_atl: ALKA not available on this car")
 
     if auto_brakehold_enabled(self.params, self.CP):
       self.CP.alternativeExperience |= ALTERNATIVE_EXPERIENCE.ALLOW_AEB

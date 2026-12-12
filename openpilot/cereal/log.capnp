@@ -153,6 +153,7 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     speedLimitActive @113;
     speedLimitChanged @114;
     speedLimitPending @115;
+    alkaUnavailable @116;
   }
 }
 

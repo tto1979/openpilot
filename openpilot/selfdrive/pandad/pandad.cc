@@ -366,7 +366,7 @@ void pandad_run(Panda *panda) {
   std::thread send_thread(can_send_thread, panda, fake_send);
 
   RateKeeper rk("pandad", 100);
-  SubMaster sm({"selfdriveState", "deviceState"});
+  SubMaster sm({"selfdriveState", "deviceState", "topControlsState"});
   PubMaster pm({"can", "pandaStates", "peripheralState"});
   PandaSafety panda_safety(panda);
   bool engaged = false;
@@ -385,10 +385,13 @@ void pandad_run(Panda *panda) {
     if (rk.frame() % 10 == 0) {
       sm.update(0);
       engaged = sm.allAliveAndValid({"selfdriveState"}) && sm["selfdriveState"].getSelfdriveState().getEnabled();
+      // TOP: ALKA steers while openpilot isn't engaged, and panda only lets it while the heartbeat says openpilot steers
+      // (opendbc safety lateral.h): it stops once controlsd stops steering or stops publishing
+      const bool alka_active = sm.allAliveAndValid({"topControlsState"}) && sm["topControlsState"].getTopControlsState().getAlkaActive();
       if (sm.updated("deviceState")) {
         is_onroad = sm["deviceState"].getDeviceState().getStarted();
       }
-      process_panda_state(panda, &pm, engaged, is_onroad, spoofing_started);
+      process_panda_state(panda, &pm, engaged || alka_active, is_onroad, spoofing_started);
       panda_safety.configureSafetyMode(is_onroad);
     }
 

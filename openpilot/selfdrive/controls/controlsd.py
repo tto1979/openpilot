@@ -24,6 +24,8 @@ from openpilot.selfdrive.controls.lib.longcontrol import LongControl
 from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.top.selfdrive.car.car_params_top import get_car_params_top
+from openpilot.top.selfdrive.controls.lib.alka import alka_can_steer
+from opendbc.safety import ALTERNATIVE_EXPERIENCE
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
@@ -70,7 +72,8 @@ class Controls:
     elif self.CP.lateralTuning.which() == 'torque':
       self.LaC = LatControlTorque(self.CP, self.CI, DT_CTRL)
 
-    self.dp_atl = self.params.get_bool("dp_atl")
+    # TOP: ALKA, as card set it from dp_atl where panda can gate it
+    self.alka = bool(self.CP.alternativeExperience & ALTERNATIVE_EXPERIENCE.ALKA)
     self.alka_active = False
 
     # TOP: steer the model's plan part of the way back to the lane centre (read once per drive)
@@ -117,7 +120,7 @@ class Controls:
 
     # Check which actuators can be enabled
     standstill = abs(CS.vEgo) <= max(self.CP.minSteerSpeed, 0.3) or CS.standstill
-    self.alka_active = self.dp_atl and CS.cruiseState.available and not standstill and CS.gearShifter != car.CarState.GearShifter.reverse
+    self.alka_active = self.alka and not standstill and alka_can_steer(CS, self.sm)
     lat_active = self.sm['selfdriveState'].active or self.alka_active
     CC.latActive = lat_active and not CS.steerFaultTemporary and not CS.steerFaultPermanent and \
                    (not standstill or self.CP.steerAtStandstill)
@@ -212,7 +215,8 @@ class Controls:
       hudControl.leftLaneDepart = self.sm['driverAssistance'].leftLaneDeparture
       hudControl.rightLaneDepart = self.sm['driverAssistance'].rightLaneDeparture
 
-    if self.sm['selfdriveState'].active:
+    # TOP: also while ALKA steers alone, the lateral controller reads it
+    if self.sm['selfdriveState'].active or self.alka_active:
       CO = self.sm['carOutput']
       if self.CP.steerControlType == car.CarParams.SteerControlType.angle:
         self.steer_limited_by_safety = abs(CC.actuators.steeringAngleDeg - CO.actuatorsOutput.steeringAngleDeg) > \

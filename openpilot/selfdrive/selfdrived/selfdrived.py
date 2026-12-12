@@ -80,6 +80,9 @@ class SelfdriveD(CruiseHelper):
     self.big_model_ready_t = 0.
 
     self.alka = (self.CP.alternativeExperience & ALTERNATIVE_EXPERIENCE.ALKA)
+    # TOP: dp_atl is on, but card didn't give this car ALKA (panda can't gate it here): say so once
+    self.alka_unavailable = self.params.get_bool("dp_atl") and not self.alka
+    self.alka_alert_shown = False
 
     # Setup sockets
     self.pm = messaging.PubMaster(['selfdriveState', 'onroadEvents', 'selfdriveStateTOP'])
@@ -270,6 +273,10 @@ class SelfdriveD(CruiseHelper):
     if not self.nn_alert_shown and self.sm.frame % 1000 == 0 and self.CP.lateralTuning.which() == 'torque' and self.CP_TOP.twilsoncoNNFF:
       self.nn_alert_shown = True
       self.events.add(EventName.torqueNNLoad)
+
+    if not self.alka_alert_shown and self.sm.frame % 1000 == 500 and self.alka_unavailable:
+      self.alka_alert_shown = True
+      self.events.add(EventName.alkaUnavailable)
 
     # Block resume if cruise never previously enabled
     resume_pressed = any(be.type in (ButtonType.accelCruise, ButtonType.resumeCruise) for be in CS.buttonEvents)

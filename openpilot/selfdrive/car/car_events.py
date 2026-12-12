@@ -5,6 +5,7 @@ from opendbc.car import DT_CTRL, structs
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.interfaces import MAX_CTRL_SPEED
 from opendbc.car.toyota.values import ToyotaFlags
+from opendbc.safety import ALTERNATIVE_EXPERIENCE
 
 from openpilot.selfdrive.selfdrived.events import Events
 
@@ -23,7 +24,7 @@ class CarEvents:
     self.no_steer_warning = False
     self.silent_steer_warning = True
     self.prev_atl = False
-    self.dp_atl = Params().get_bool("dp_atl")
+    self.dp_atl = bool(CP.alternativeExperience & ALTERNATIVE_EXPERIENCE.ALKA)  # TOP: dp_atl where the car gets ALKA
     self.toyota_stock_long = Params().get_bool("toyota_stock_long")
 
   def update(self, CS: car.CarState, CS_prev: car.CarState, CC: car.CarControl, CS_TOP: 'custom.CarStateTOP | None' = None):
