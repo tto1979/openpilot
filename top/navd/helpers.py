@@ -2,20 +2,10 @@ from __future__ import annotations
 
 import json
 import math
-import numpy as np
-from typing import Any, cast
 
-from openpilot.common.constants import CV
 from openpilot.common.params import Params
 
-DIRECTIONS = ('left', 'right', 'straight')
-MODIFIABLE_DIRECTIONS = ('left', 'right')
-
 EARTH_MEAN_RADIUS = 6371007.2
-SPEED_CONVERSIONS = {
-  'km/h': CV.KPH_TO_MS,
-  'mph': CV.MPH_TO_MS,
-}
 
 
 class Coordinate:
@@ -23,10 +13,6 @@ class Coordinate:
     self.latitude = latitude
     self.longitude = longitude
     self.annotations: dict[str, float] = {}
-
-  @classmethod
-  def from_mapbox_tuple(cls, t: tuple[float, float]) -> Coordinate:
-    return cls(t[1], t[0])
 
   def as_dict(self) -> dict[str, float]:
     return {'latitude': self.latitude, 'longitude': self.longitude}
@@ -72,118 +58,18 @@ class Coordinate:
     return x * EARTH_MEAN_RADIUS
 
 
-def minimum_distance(a: Coordinate, b: Coordinate, p: Coordinate):
-  if a.distance_to(b) < 0.01:
-    return a.distance_to(p)
-
-  ap = p - a
-  ab = b - a
-  t = np.clip(ap.dot(ab) / ab.dot(ab), 0.0, 1.0)
-  projection = a + ab * t
-  return projection.distance_to(p)
-
-
-def distance_along_geometry(geometry: list[Coordinate], pos: Coordinate) -> float:
-  if len(geometry) <= 2:
-    return geometry[0].distance_to(pos)
-
-  # 1. Find segment that is closest to current position
-  # 2. Total distance is sum of distance to start of closest segment
-  #    + all previous segments
-  total_distance = 0.0
-  total_distance_closest = 0.0
-  closest_distance = 1e9
-
-  for i in range(len(geometry) - 1):
-    d = minimum_distance(geometry[i], geometry[i + 1], pos)
-
-    if d < closest_distance:
-      closest_distance = d
-      total_distance_closest = total_distance + geometry[i].distance_to(pos)
-
-    total_distance += geometry[i].distance_to(geometry[i + 1])
-
-  return total_distance_closest
-
-
-def coordinate_from_param(param: str, params: Params = None) -> Coordinate | None:
+def coordinate_from_param(param: str, params: Params | None = None) -> Coordinate | None:
+  """TOP: the position a param holds ({"latitude": .., "longitude": ..} as JSON), None if it's missing or malformed:
+  a corrupt one made json.loads raise and mapd_manager restart over and over"""
   if params is None:
     params = Params()
 
-  json_str = params.get(param)
-  if json_str is None:
+  value = params.get(param)
+  try:
+    pos = json.loads(value) if isinstance(value, (str, bytes)) else value
+    lat, lon = float(pos["latitude"]), float(pos["longitude"])
+  except (TypeError, ValueError, KeyError):
     return None
-
-  pos = json.loads(json_str)
-  if 'latitude' not in pos or 'longitude' not in pos:
+  if not (math.isfinite(lat) and math.isfinite(lon) and -90. <= lat <= 90. and -180. <= lon <= 180.):
     return None
-
-  return Coordinate(pos['latitude'], pos['longitude'])
-
-
-def string_to_direction(direction: str) -> str:
-  for d in DIRECTIONS:
-    if d in direction:
-      if 'slight' in direction and d in MODIFIABLE_DIRECTIONS:
-        return 'slight' + d.capitalize()
-      return d
-  return 'none'
-
-
-def maxspeed_to_ms(maxspeed: dict[str, str | float]) -> float:
-  unit = cast(str, maxspeed['unit'])
-  speed = cast(float, maxspeed['speed'])
-  return float(SPEED_CONVERSIONS[unit] * speed)
-
-
-def field_valid(dat: dict, field: str) -> bool:
-  return field in dat and dat[field] is not None
-
-
-def parse_banner_instructions(banners: Any, distance_to_maneuver: float = 0.0) -> dict[str, Any] | None:
-  if not len(banners):
-    return None
-
-  instruction = {}
-
-  # A segment can contain multiple banners, find one that we need to show now
-  current_banner = banners[0]
-  for banner in banners:
-    if distance_to_maneuver < banner['distanceAlongGeometry']:
-      current_banner = banner
-
-  # Only show banner when close enough to maneuver
-  instruction['showFull'] = distance_to_maneuver < current_banner['distanceAlongGeometry']
-
-  # Primary
-  p = current_banner['primary']
-  if field_valid(p, 'text'):
-    instruction['maneuverPrimaryText'] = p['text']
-  if field_valid(p, 'type'):
-    instruction['maneuverType'] = p['type']
-  if field_valid(p, 'modifier'):
-    instruction['maneuverModifier'] = p['modifier']
-
-  # Secondary
-  if field_valid(current_banner, 'secondary'):
-    instruction['maneuverSecondaryText'] = current_banner['secondary']['text']
-
-  # Lane lines
-  if field_valid(current_banner, 'sub'):
-    lanes = []
-    for component in current_banner['sub']['components']:
-      if component['type'] != 'lane':
-        continue
-
-      lane = {
-        'active': component['active'],
-        'directions': [string_to_direction(d) for d in component['directions']],
-      }
-
-      if field_valid(component, 'active_direction'):
-        lane['activeDirection'] = string_to_direction(component['active_direction'])
-
-      lanes.append(lane)
-    instruction['lanes'] = lanes
-
-  return instruction
+  return Coordinate(lat, lon)
