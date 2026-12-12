@@ -4,6 +4,7 @@ TOP: webrtcd helpers for the opview app's live view (system/webrtc/webrtcd.py ca
 import ipaddress
 import os
 import struct
+from typing import Any
 
 from openpilot.cereal import messaging
 from openpilot.cereal.services import SERVICE_LIST
@@ -51,8 +52,10 @@ def lan_answer_builder(offer_sdp: str, local_ip: str):
   STUN server. teleoprtc always adds stun.l.google.com, and libdatachannel holds the answer until STUN is done:
   with no internet, or STUN blocked, that is ~25 s, longer than the app waits for /stream (10 s), so the live view
   never connects (0.11.1's aiortc gave up on STUN after 5 s). A peer on the LAN only needs the host candidate."""
-  import teleoprtc.stream as teleoprtc_stream
+  import teleoprtc.stream
   from teleoprtc.builder import WebRTCAnswerBuilder
+  # a function in place of its PeerConnection class for one call (below): typed as Any, that's not a class
+  teleoprtc_stream: Any = teleoprtc.stream
 
   class LanAnswerBuilder(WebRTCAnswerBuilder):
     def stream(self):
