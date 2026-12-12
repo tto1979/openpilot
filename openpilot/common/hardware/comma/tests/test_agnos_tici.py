@@ -39,8 +39,11 @@ class TestAgnosTici(OpenpilotTestCase):
     path = os.path.join(self.tmp, "agnos.json")
     with open(path, "w") as f:
       json.dump(manifest, f)
+    tici_path = os.path.join(self.tmp, agnos.TICI_MANIFEST_NAME)
     if tici:
-      shutil.copy(TICI_MANIFEST, os.path.join(self.tmp, agnos.TICI_MANIFEST_NAME))
+      shutil.copy(TICI_MANIFEST, tici_path)
+    elif os.path.exists(tici_path):
+      os.remove(tici_path)
     return path
 
   @parameterized.expand([(m,) for m in MANIFESTS], names=("manifest",))
@@ -90,12 +93,43 @@ class TestAgnosTici(OpenpilotTestCase):
     assert update["abl"] == agnos.TICI_ABL
 
   def test_tici_agnos_as_it_is(self, mocker):
-    # comma's own comma three AGNOS (12.8: release-tici, -c3 branches) carries the tici abl/boot already,
-    # and those branches have no agnos_tici.json
-    tici = {p["name"]: p for p in load(TICI_MANIFEST)}
-    native = [tici.get(p["name"], p) for p in load(MANIFESTS[0])]
+    # comma's own comma three AGNOS (12.8: release-tici, -c3 branches) carries a whole comma three boot chain already,
+    # and those branches have no agnos_tici.json; the main branches' own chain goes as it is too
     mocker.patch.object(agnos, "is_tici", return_value=True)
-    assert agnos.load_manifest(self._manifest(native, tici=False)) == native
+    for chain in agnos.TICI_BOOT_CHAINS:
+      native = [{**p, "hash_raw": chain.get(p["name"], p["hash_raw"])} for p in load(MANIFESTS[0])]
+      assert agnos.load_manifest(self._manifest(native, tici=False)) == native
+
+  def test_tici_abl_alone_isnt_a_tici_agnos(self, mocker):
+    # TOP (M16): the 12.8 abl with another AGNOS's xbl or kernel (20.8's) boot loops: that gets the tici boot chain
+    mocker.patch.object(agnos, "is_tici", return_value=True)
+    tici = {p["name"]: p["hash_raw"] for p in load(TICI_MANIFEST)}
+    for name in agnos.TICI_BOOT_CHAIN:
+      if name == "abl":
+        continue
+      for chain in agnos.TICI_BOOT_CHAINS:
+        mixed = [{**p, "hash_raw": chain[p["name"]] if p["name"] in chain and p["name"] != name else p["hash_raw"]}
+                 for p in load(MANIFESTS[0])]
+        if {p["name"]: p["hash_raw"] for p in mixed}[name] == chain[name]:
+          continue  # the main branches' chain shares a few partitions with the stock AGNOS
+        assert {p["name"]: p["hash_raw"] for p in mixed}["abl"] == agnos.TICI_ABL
+        update = {p["name"]: p["hash_raw"] for p in agnos.load_manifest(self._manifest(mixed))}
+        assert all(update[n] == h for n, h in tici.items()), name
+        # and without agnos_tici.json next to it, not at all
+        with self.assertRaises(FileNotFoundError):
+          agnos.load_manifest(self._manifest(mixed, tici=False))
+
+  def test_boot_chains(self):
+    assert all(set(chain) == set(agnos.TICI_BOOT_CHAIN) and chain["abl"] == agnos.TICI_ABL for chain in agnos.TICI_BOOT_CHAINS)
+    # the main branches' chain is the one agnos_tici.json pins
+    assert {p["name"]: p["hash_raw"] for p in load(TICI_MANIFEST)} in agnos.TICI_BOOT_CHAINS
+
+  def test_refuses_a_partition_the_agnos_lacks(self, mocker):
+    # TOP (M16): agnos_tici.json pins a partition this AGNOS doesn't have (renamed): refuse, it would keep its own
+    renamed = [{**p, "name": "boot_new"} if p["name"] == "boot" else p for p in load(MANIFESTS[0])]
+    mocker.patch.object(agnos, "is_tici", return_value=True)
+    with self.assertRaisesRegex(Exception, "aren't in this AGNOS"):
+      agnos.load_manifest(self._manifest(renamed))
 
   def test_tici_abl(self):
     assert {p["hash_raw"] for p in load(TICI_MANIFEST) if p["name"] == "abl"} == {agnos.TICI_ABL}

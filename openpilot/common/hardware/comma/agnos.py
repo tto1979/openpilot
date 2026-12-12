@@ -31,6 +31,30 @@ INCOMPATIBLE_TICI_ABL = {
 # AGNOS (release-tici, flash.comma.ai, this fork's -c3 branches) and is flashed as it is
 TICI_ABL = "32a2174b5f764e95dfc54cf358ba01752943b1b3b90e626149c3da7d5f1830b6"
 
+# TOP: comma three boot chains known to boot, a manifest carrying one of them is flashed as it is: AGNOS 12.8's own
+# (release-tici, flash.comma.ai, this fork's -c3 branches, which have no agnos_tici.json), and the one agnos_tici.json
+# pins on the main branches (AGNOS 19.9's xbl/xbl_config/aop/devcfg, 12.8's abl/boot). The 12.8 abl alone isn't
+# enough: with another AGNOS's xbl or kernel it boot loops.
+TICI_BOOT_CHAIN = ("xbl", "xbl_config", "abl", "aop", "devcfg", "boot")
+TICI_BOOT_CHAINS = (
+  {  # AGNOS 12.8
+    "xbl": "effa23294138e2297b85a5b482a885184c437b5ab25d74f2a62d4fce4e68f63b",
+    "xbl_config": "63d019efed684601f145ef37628e62c8da73f5053a8e51d7de09e72b8b11f97c",
+    "abl": TICI_ABL,
+    "aop": "21370172e590bd4ea907a558bcd6df20dc7a6c7d38b8e62fdde18f4a512ba9e9",
+    "devcfg": "d7d7e52963bbedbbf8a7e66847579ca106a0a729ce2cf60f4b8d8ea4b535d620",
+    "boot": "0191529aa97d90d1fa04b472d80230b777606459e1e1e9e2323c9519839827b4",
+  },
+  {  # main-0.11.2, main-0.11.3-dev
+    "xbl": "e8acf2a9cc7f0ce84cb803bfea9477f765c0d7b4daf26048e59651b9e6a7bfbb",
+    "xbl_config": "758552ecf92b5569677197783bf0ccb73d7f961685308e45d3276ac9dd974f85",
+    "abl": TICI_ABL,
+    "aop": "78b2287ca219a0811b3004c523fa0f4749e4d1fd92be3aba61699305b7943ad1",
+    "devcfg": "f71df3a86958c093ba3969254c4db025187eef9385427f1ade946742939b43cc",
+    "boot": "0191529aa97d90d1fa04b472d80230b777606459e1e1e9e2323c9519839827b4",
+  },
+)
+
 AGNOS_MARKER = "/AGNOS"
 DEVICE_MODEL = "/sys/firmware/devicetree/base/model"
 # the devices whose bootloaders and kernels these manifests are for: comma three, 3X, four
@@ -66,7 +90,8 @@ def load_manifest(manifest_path: str) -> list[dict]:
   if not is_tici():
     return update
   # a comma three AGNOS as it is (12.8, e.g. switching to a -c3 branch): nothing to replace
-  if any(p["name"] == "abl" and p.get("hash_raw") == TICI_ABL for p in update):
+  chain = {p["name"]: p.get("hash_raw") for p in update if p["name"] in TICI_BOOT_CHAIN}
+  if chain in TICI_BOOT_CHAINS:
     return update
 
   # agnos.json is reached through symlinks (system/hardware/tici/agnos.json, openpilot/system/hardware/comma/agnos.json),
@@ -80,8 +105,12 @@ def load_manifest(manifest_path: str) -> list[dict]:
   if missing:
     raise Exception(f"{tici_manifest_path} is missing {sorted(missing)}, refusing to flash AGNOS on tici")
   # the stock abl is built for the comma 3X/four: whichever AGNOS this is, the tici manifest must not carry it
-  stock_abl = {p.get("hash_raw") for p in update if p["name"] == "abl"}
+  stock_abl = {p.get("hash_raw") for p in update if p["name"] == "abl"} - {TICI_ABL}
   update = [overrides.get(p["name"], p) for p in update]
+  # every partition agnos_tici.json pins has to be in the manifest: one AGNOS renamed would otherwise keep its own
+  not_applied = set(overrides) - {p["name"] for p in update}
+  if not_applied:
+    raise Exception(f"{sorted(not_applied)} from {TICI_MANIFEST_NAME} aren't in this AGNOS, refusing to flash AGNOS on tici")
   bad = [p["name"] for p in update if p["name"] == "abl" and p.get("hash_raw") in (INCOMPATIBLE_TICI_ABL | stock_abl)]
   if bad:
     raise Exception(f"{bad} would not boot a comma three, refusing to flash AGNOS on tici")
