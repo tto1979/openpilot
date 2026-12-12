@@ -65,7 +65,8 @@ def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started
 
 def mapd_ready(started: bool, params: Params, CP: car.CarParams) -> bool:
-  return bool(os.path.exists(Paths.mapd_root()))
+  # TOP: and the binary is there and runs, else bash fails and manager starts it again and again
+  return bool(os.path.exists(Paths.mapd_root())) and os.access(MAPD_PATH, os.X_OK)
 
 def opview(started: bool, params: Params, CP: car.CarParams) -> bool:
   # stream the road camera and HUD data to the opview phone app while driving

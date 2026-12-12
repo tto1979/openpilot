@@ -24,6 +24,15 @@ def update_mapd_hash():
   with open(MAPD_HASH_PATH, "w") as f:
     f.write(mapd_hash)
 
+  # TOP: and the copy mapd_installer.py checks the binary against at runtime (tests aren't in a release)
+  with open(MAPD_VERSION_PATH) as f:
+    src = f.read()
+  new_src = re.sub(r'^MAPD_SHA256 = "[0-9a-f]*"$', f'MAPD_SHA256 = "{mapd_hash}"', src, count=1, flags=re.MULTILINE)
+  if new_src == src and f'MAPD_SHA256 = "{mapd_hash}"' not in src:
+    raise RuntimeError(f"MAPD_SHA256 not found in {MAPD_VERSION_PATH}")
+  with open(MAPD_VERSION_PATH, "w") as f:
+    f.write(new_src)
+
   print(f"Generated and updated new mapd hash to {MAPD_HASH_PATH}")
 
 
