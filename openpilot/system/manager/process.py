@@ -64,6 +64,8 @@ class ManagerProcess(ABC):
   name = ""
   shutting_down = False
   restart_if_crash = False  # TOP: see ensure_running
+  restart_delay = 0.  # TOP: s before the next restart after a crash, doubling while it keeps crashing right away
+  restart_at = 0.  # TOP: time.monotonic() of the last restart after a crash
 
   @abstractmethod
   def start(self) -> None:
@@ -225,6 +227,23 @@ class DaemonProcess(ManagerProcess):
     pass
 
 
+MAX_RESTART_DELAY = 60.  # s
+STABLE_RUN = 60.  # s up before a crash: counts as a fresh crash, restarted right away
+
+
+def restart_crashed(p: ManagerProcess, now: float | None = None) -> bool:
+  """TOP: restarts a crashed process, but one that keeps dying right after its restart only after 1, 2, 4... up to 60 s:
+  restarting it on every manager loop filled the logs and took the CPU"""
+  now = time.monotonic() if now is None else now
+  if now - p.restart_at < p.restart_delay:
+    return False
+  p.restart_delay = 0. if now - p.restart_at > STABLE_RUN + p.restart_delay else min(max(p.restart_delay * 2, 1.), MAX_RESTART_DELAY)
+  p.restart_at = now
+  cloudlog.error(f'Restarting {p.name} (exitcode {p.proc.exitcode if p.proc is not None else None}), next wait {p.restart_delay:.0f} s')
+  p.restart()
+  return True
+
+
 def ensure_running(procs: ValuesView[ManagerProcess], started: bool, params: Params, CP: car.CarParams,
                    not_run: list[str] | None=None) -> list[ManagerProcess]:
   if not_run is None:
@@ -236,8 +255,7 @@ def ensure_running(procs: ValuesView[ManagerProcess], started: bool, params: Par
       # TOP: upstream dropped its restarter (#38566); webrtcd still needs one, a dead webrtcd leaves the opview app
       # without its live view and API until the next reboot
       if p.restart_if_crash and p.proc is not None and not p.proc.is_alive():
-        cloudlog.error(f'Restarting {p.name} (exitcode {p.proc.exitcode})')
-        p.restart()
+        restart_crashed(p)
       running.append(p)
     else:
       p.stop(block=False)
