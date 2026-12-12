@@ -7,8 +7,11 @@ from openpilot.top.system.hardware import tici_lite
 class TestTiciLite(OpenpilotTestCase):
   """TOP: only a comma three whose speaker amplifier doesn't answer is a lite unit (no driver camera, no modem)"""
 
-  def _probe(self, mocker, slave_error: int | None = None, read_error: int | None = None, open_error: int | None = None):
+  def _probe(self, mocker, slave_error: int | None = None, read_error: int | None = None, open_error: int | None = None,
+             read_errors: list[int] | None = None):
     calls = []
+    read_errors = list(read_errors or [])  # one per read, then read_error
+    mocker.patch.object(tici_lite.time, "sleep")
 
     def ioctl(fd, request, arg):
       calls.append(request)
@@ -16,8 +19,8 @@ class TestTiciLite(OpenpilotTestCase):
       assert request != tici_lite.I2C_SMBUS or isinstance(arg, tici_lite.I2cSmbusIoctlData)
       if request == tici_lite.I2C_SLAVE and slave_error is not None:
         raise OSError(slave_error, "slave")
-      if request == tici_lite.I2C_SMBUS and read_error is not None:
-        raise OSError(read_error, "read")
+      if request == tici_lite.I2C_SMBUS and (read_errors or read_error is not None):
+        raise OSError(read_errors.pop(0) if read_errors else read_error, "read")
       return 0
 
     def os_open(path, flags):
@@ -41,6 +44,17 @@ class TestTiciLite(OpenpilotTestCase):
       present, _ = self._probe(mocker, read_error=e)
       assert present is False
     assert tici_lite.is_lite()
+
+  def test_bus_hiccup_on_a_full_unit(self, mocker):
+    # EIO / ETIMEDOUT are read again: a full unit that answers the next time is no lite unit
+    for e in (errno.EIO, errno.ETIMEDOUT):
+      present, calls = self._probe(mocker, read_errors=[e, e])
+      assert present is True
+      assert calls.count(tici_lite.I2C_SMBUS) == 3
+
+  def test_no_ack_isnt_read_again(self, mocker):
+    present, calls = self._probe(mocker, read_error=errno.ENXIO)
+    assert present is False and calls.count(tici_lite.I2C_SMBUS) == 1
 
   def test_driver_owns_the_address(self, mocker):
     present, calls = self._probe(mocker, slave_error=errno.EBUSY)

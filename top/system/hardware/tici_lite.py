@@ -14,6 +14,7 @@ import errno
 import fcntl
 import os
 import sys
+import time
 
 I2C_BUS = "/dev/i2c-0"
 AMPLIFIER_ADDRESS = 0x10
@@ -28,6 +29,11 @@ LITE_EXIT = 10
 
 # what a missing device answers with: no ACK for its address
 NO_DEVICE = {errno.ENXIO, errno.EREMOTEIO, errno.EIO, errno.ETIMEDOUT}
+# a missing device, or a bus that had a moment: these are read again before they count, so a hiccup on a full unit
+# doesn't take its driver monitoring away until the next boot
+BUS_ERRORS = {errno.EIO, errno.ETIMEDOUT}
+READ_TRIES = 3
+RETRY_DELAY = 0.05  # s
 
 
 class I2cSmbusIoctlData(ctypes.Structure):
@@ -48,12 +54,17 @@ def amplifier_present(bus: str = I2C_BUS, address: int = AMPLIFIER_ADDRESS, regi
       return True if e.errno == errno.EBUSY else None
     data = ctypes.create_string_buffer(I2C_SMBUS_BLOCK_MAX + 2)
     args = I2cSmbusIoctlData(I2C_SMBUS_READ, register, I2C_SMBUS_BYTE_DATA, ctypes.addressof(data))
-    try:
-      # the struct itself as the buffer: ioctl() would truncate an address passed as an int to a C int
-      fcntl.ioctl(fd, I2C_SMBUS, args)
-    except OSError as e:
-      return False if e.errno in NO_DEVICE else None
-    return True
+    for attempt in range(READ_TRIES):
+      try:
+        # the struct itself as the buffer: ioctl() would truncate an address passed as an int to a C int
+        fcntl.ioctl(fd, I2C_SMBUS, args)
+        return True
+      except OSError as e:
+        if e.errno in BUS_ERRORS and attempt < READ_TRIES - 1:
+          time.sleep(RETRY_DELAY)
+          continue
+        return False if e.errno in NO_DEVICE else None
+    return None
   finally:
     os.close(fd)
 
