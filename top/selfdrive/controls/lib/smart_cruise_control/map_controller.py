@@ -11,6 +11,8 @@ from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET
 from openpilot.top import PARAMS_UPDATE_PERIOD
 from openpilot.top.navd.helpers import Coordinate
 from openpilot.top.selfdrive.controls.lib.smart_cruise_control import MIN_V
+from openpilot.top.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE
+from openpilot.top.selfdrive.controls.lib.speed_limit.speed_limit_resolver import gps_fix_age
 
 MapState = VisionState = custom.LongitudinalPlanTOP.SmartCruiseControl.MapState
 
@@ -130,16 +132,27 @@ class SmartCruiseControlMap:
     if self.frame % int(PARAMS_UPDATE_PERIOD / DT_MDL) == 0:
       self.enabled = self.params.get_bool("SmartCruiseControlMap")
 
-  def update_calculations(self, sm: messaging.SubMaster) -> None:
+  def _position(self, sm: messaging.SubMaster) -> Coordinate | None:
+    """TOP (F-08): where the car is, while the GPS says so, as for the speed limits (speed_limit_resolver): without a
+    fix, or with one older than LIMIT_MAX_MAP_DATA_AGE (GPS stopped sending, its last message stays), the position is
+    an old one, maybe at a curve mapd gave a speed for, and the car slowed down for that curve wherever it was"""
     gps = sm[self.gps_location_service]
-    self.last_position = Coordinate(gps.latitude, gps.longitude)
-    lat = self.last_position.latitude
-    lon = self.last_position.longitude
+    if not gps.hasFix or abs(gps_fix_age(gps)) > LIMIT_MAX_MAP_DATA_AGE:
+      return None
+    return Coordinate(gps.latitude, gps.longitude)
 
+  def update_calculations(self, sm: messaging.SubMaster) -> None:
     self._read_target_velocities()
 
-    if self.last_position is None:
+    position = self._position(sm)
+    if position is None:
+      # no curve ahead it can tell: back to enabled (_update_state_machine), none kept to find again
+      self.v_target = 0.
+      self.target_lat = self.target_lon = 0.
       return
+    self.last_position = position
+    lat = self.last_position.latitude
+    lon = self.last_position.longitude
 
     min_dist = 1000
     min_idx = 0

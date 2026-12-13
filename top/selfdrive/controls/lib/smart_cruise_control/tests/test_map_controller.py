@@ -7,6 +7,7 @@ See the LICENSE.md file in the root directory for more details.
 import json
 import math
 import platform
+import time
 from types import SimpleNamespace
 from unittest import mock
 from unittest.mock import MagicMock
@@ -29,7 +30,8 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
     self.reset_params()
     self.scc_m = SmartCruiseControlMap()
     self.sm = MagicMock()
-    self.sm.__getitem__.return_value = SimpleNamespace(latitude=0.0, longitude=0.0)
+    self.gps = SimpleNamespace(latitude=0.0, longitude=0.0, hasFix=True, unixTimestampMillis=time.time() * 1e3)  # noqa: TID251
+    self.sm.__getitem__.return_value = self.gps
 
   def reset_params(self):
     self.params.put_bool("SmartCruiseControlMap", True, block=True)
@@ -101,5 +103,19 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
     self.scc_m.update(self.sm, True, False, 25.0, 0.0, 30.0)
 
     self.assertAlmostEqual(self.scc_m.v_target, 24.0, delta=24.0 * 1e-6)
+
+  def test_position_only_while_gps_has_one(self):
+    # TOP (F-08): without a fix, or with one GPS stopped sending (the last message stays), the position is an old one:
+    # slowed down for a curve it was at, wherever the car is now
+    waypoint_lon_deg = (40.0 / R) * (180.0 / math.pi)
+    self.mem_params.put("MapTargetVelocities",
+                        json.dumps([{"latitude": 0.0, "longitude": waypoint_lon_deg, "velocity": 15.0}]), block=True)
+    now = time.time()  # noqa: TID251 - GPS time is Unix time
+    for fix, age, turning in ((True, 0., True), (False, 0., False), (True, 11., False), (True, -11., False), (True, 9., True)):
+      self.gps.hasFix, self.gps.unixTimestampMillis = fix, (now - age) * 1e3
+      for _ in range(3):
+        self.scc_m.update(self.sm, True, False, 25.0, 0.0, 30.0)
+      assert (self.scc_m.state == MapState.turning) == turning, (fix, age, self.scc_m.state)
+      assert self.scc_m.is_active == turning and (self.scc_m.output_v_target == V_CRUISE_UNSET) != turning, (fix, age)
 
   # TODO-TOP: mock data from modelV2 to test other states
