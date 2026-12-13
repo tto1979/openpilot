@@ -11,6 +11,7 @@ from openpilot.selfdrive.ui.onroad.cabin_camera_dialog import CabinCameraDialog
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.layouts.training_guide import TrainingGuide
 from openpilot.selfdrive.ui.layouts.settings.top_common import run_flash_panda
+from openpilot.top.system.flash_panda import flash_allowed
 from openpilot.selfdrive.ui.widgets.pairing_dialog import PairingDialog
 from openpilot.selfdrive.ui.widgets.footage_dialog import FootageDialog
 from openpilot.system.ui.lib.application import FontWeight, gui_app
@@ -111,13 +112,13 @@ class DeviceLayout(Widget):
 
   def _flash_panda_prompt(self):
     # TOP (F-11): only with the car off, not only disengaged: ALKA steers without engaging, and the flash takes the panda
-    if not ui_state.is_offroad():
-      gui_app.push_widget(alert_dialog(tr("Not available while driving.")))
+    if not flash_allowed(ui_state.is_offroad(), ui_state.ignition):
+      gui_app.push_widget(alert_dialog(tr("Turn the car off to flash the Panda.")))
       return
 
     def flash(result: DialogResult):
       # Check again in case it changed while the dialog was open
-      if not ui_state.is_offroad() or result != DialogResult.CONFIRM:
+      if not flash_allowed(ui_state.is_offroad(), ui_state.ignition) or result != DialogResult.CONFIRM:
         return
       threading.Thread(target=self._flash_panda, daemon=True).start()
 

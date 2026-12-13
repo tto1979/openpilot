@@ -18,6 +18,12 @@ FLASH_RESULT = "PandaFlashResult"
 TIMEOUT = 120.  # s: pandad.py waits for the panda, flashes it (a few seconds over USB) and checks it
 
 
+def flash_allowed(offroad: bool, ignition: bool) -> bool:
+  """the settings' Flash Panda button: with the car off (TOP, F-11). Offroad alone isn't that: forced offroad, or
+  before onroad starts, the car can be on, even driving, and the flash takes the panda off the car"""
+  return offroad and not ignition
+
+
 def stop_pandad() -> bool:
   """SIGINT to ./pandad (pandad.py's child): it closes the relay and exits, pandad.py loops and sees the request."""
   result = subprocess.run(["pkill", "-INT", "-f", "^./pandad$"], capture_output=True, text=True)

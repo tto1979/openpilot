@@ -15,6 +15,7 @@ from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigCircleButto
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigConfirmationDialog
 from openpilot.selfdrive.ui.mici.widgets.top_dialogs import FootageDialogMici, TextModalMici
 from openpilot.selfdrive.ui.layouts.settings.top_common import read_error_log, error_log_html, run_flash_panda
+from openpilot.top.system.flash_panda import flash_allowed
 from openpilot.selfdrive.ui.mici.onroad.cabin_camera_dialog import CabinCameraDialog
 from openpilot.selfdrive.ui.mici.layouts.onboarding import TrainingGuide, TermsPage
 from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callback
@@ -209,7 +210,7 @@ class DeviceLayoutMici(NavScroller):
     self._flash_panda_btn = EngagedConfirmationButton("flash panda", "flash panda", gui_app.texture("icons_mici/settings/device/update.png", 64, 75),
                                                       self._start_flash_panda)
     # TOP (F-11): only with the car off (pandad.py refuses it onroad too)
-    self._flash_panda_btn.set_enabled(lambda: not self._flash_status and ui_state.is_offroad())
+    self._flash_panda_btn.set_enabled(lambda: not self._flash_status and flash_allowed(ui_state.is_offroad(), ui_state.ignition))
 
     # dp_device_offroad: hardwared keeps openpilot offroad while set, cleared on manager start
     self._offroad_toggle = BigParamControl("force offroad mode", "dp_device_offroad")

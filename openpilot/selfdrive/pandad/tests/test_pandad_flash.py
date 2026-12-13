@@ -209,6 +209,13 @@ class TestFlashPandaButton(unittest.TestCase):
       self.assertTrue(pandad.forced_flash(params))
     flash.assert_called_once_with(force=True)
 
+  def test_button_needs_the_car_off(self):
+    # TOP (F-11): offroad isn't the car off: forced offroad, or before onroad starts, it can be on, even driving
+    assert flash_button.flash_allowed(offroad=True, ignition=False)
+    assert not flash_button.flash_allowed(offroad=True, ignition=True)
+    assert not flash_button.flash_allowed(offroad=False, ignition=False)
+    assert not flash_button.flash_allowed(offroad=False, ignition=True)
+
   def test_refused_onroad(self):
     # TOP (F-11): with the car on (ALKA may be steering without openpilot engaged) the button doesn't stop ./pandad...
     params = FakeParams(offroad=False)
