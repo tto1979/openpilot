@@ -37,10 +37,18 @@ class HUD(TopOnroadState):
 
 
 class TestTopState(OpenpilotTestCase):
-  def _update(self, hud, sm):
-    ui = SimpleNamespace(sm=sm, is_metric=True, received_since_started=lambda service: True)
+  def _update(self, hud, sm, car_state=True):
+    ui = SimpleNamespace(sm=sm, is_metric=True, received_since_started=lambda service: car_state or service != 'carState')
     with mock.patch.object(top_state, "ui_state", ui):
       hud._update_top_state()
+
+  def test_next_drive_before_its_car_state(self):
+    # the last drive's plan stayed up until this one's car state came
+    hud = HUD()
+    self._update(hud, FakeSM())
+    self._update(hud, FakeSM(), car_state=False)
+    assert not (hud.speed_limit_valid or hud.speed_limit_last_valid or hud.scc_map_active or hud.speed_limit_ahead_valid)
+    assert hud.speed_limit == 0. and hud.speed_limit_assist_state == AssistState.disabled
 
   def test_plan_shown_while_plannerd_sends(self):
     hud = HUD()

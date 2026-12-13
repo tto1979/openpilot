@@ -92,6 +92,9 @@ class TopOnroadState:
       self.brake_lights = False
       self.turn_signal_left = self.turn_signal_right = False
       self.blind_spot_left = self.blind_spot_right = False
+      # TOP (F-26): and nothing of the last drive's plan before this one's car state
+      self._reset_top_plan()
+      self.speed_limit_ahead_valid = False
       return
 
     car_state = sm['carState']
