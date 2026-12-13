@@ -20,17 +20,19 @@
 - `openpilot/system/manager/process.py`：`NativeProcess` 也接受 `restart_if_crash`；`process_config.py` 的 fleetmanager、mapd 用它，mapd 另外要有 `OsmLocal`（選了地圖區域）才跑（F-31、F-40；`test_restart_crashed.py`、`test_process_config_top.py`）。
 - `openpilot/selfdrive/modeld/modeld.py`：載入自選模型時呼叫 `compile_loaded()`，載不起來就 `discard_failed_compile()` 丟掉編譯檔、重編一次，期間用原廠模型（F-09；`test_driving_models.py`）。
 - `openpilot/selfdrive/controls/plannerd.py`：Speed Limit Assist 的按鈕只在 `selfdriveStateTOP` 有新訊息時更新（F-07；`test_speed_limit_assist.py`）。
-- `openpilot/selfdrive/controls/lib/latcontrol_torque.py`：NNFF 算出不是數字（NaN、inf）時，兩個 PID 重來，改用官方的扭矩控制器直到解除；`update_torque_parameters()` 的 latAccelFactor、latAccelOffset、friction 有一個不是數字，或 latAccelFactor ≤ 0，三個都不收、保留原值，同一組只記一次 log（F-22；`test_latcontrol.py`）。
+- `openpilot/selfdrive/controls/lib/latcontrol_torque.py`：NNFF 算出不是數字（NaN、inf）時，兩個 PID 重來，改用官方的扭矩控制器直到解除；`update_torque_parameters()` 的 latAccelFactor、latAccelOffset、friction 有一個不是數字，或 latAccelFactor ≤ 0，三個都不收、保留原值，連續相同的值只記一次 log（F-22；`test_latcontrol.py`）。
 - `openpilot/selfdrive/car/cruise.py`：`update_v_cruise()` 多一個 `reverse_acc`（ReverseAccChange：openpilot 自己設巡航速度的車，短按、長按的步進對調；Toyota 的步進由車子決定，走 opendbc 的旗標）。長按步進和官方一樣是 5（km/h 或 mph），TOP 原本公制是 10（F-18；`test_top_cruise_step.py`）。
 - `openpilot/common/hardware/comma/amplifier.py`：沒有設定的機型不動擴大機，不再 KeyError 讓 hardwared 一啟動就當（F-72；`top/system/hardware/tests/test_amplifier_model.py`）。
 - `openpilot/selfdrive/ui/layouts/settings/device.py`、`mici/.../device_layout.py`：「刷寫 Panda」要熄火才能按（`top/system/flash_panda.py` 的 `flash_allowed()`，F-11；`test_pandad_flash.py`）。
 - 會重啟 openpilot 的官方設定，官方只在 engaged 時鎖，TOP 在 ALKA 單獨轉向時也鎖（`top_common.py` 的 `restart_locked()`，F-17；`test_top_restart_lock.py`）：
   - `openpilot/selfdrive/ui/layouts/settings/toggles.py`：啟用 openpilot、錄車內鏡頭、錄音。鎖改成即時判斷（lambda），因為這頁只在 engaged 變化時更新。
-  - `openpilot/selfdrive/ui/layouts/settings/developer.py`：openpilot 縱向控制（Alpha）。
+  - `openpilot/selfdrive/ui/layouts/settings/developer.py`：openpilot 縱向控制（Alpha），開關和確認對話框都檢查（對話框開著時可能開始轉向）。
   - `openpilot/selfdrive/ui/layouts/settings/device.py`：重設校正（按下時和確認時都檢查）。
-  - `mici/.../driving.py`：啟用 openpilot。`mici/.../developer.py`：縱向／橫向操控模式、縱向控制（Alpha）。
+  - `mici/.../driving.py`：啟用 openpilot。`mici/.../developer.py`：縱向／橫向操控模式、縱向控制（Alpha，確認頁也檢查）。
   - `mici/.../device_layout.py`：錄車內鏡頭、錄音；重設校正（`EngagedConfirmationButton(..., restart=True)`）。
-  - 重開機、關機、移除 openpilot、強制離線維持官方的只看 engaged：這些是使用者自己要停，不是改設定順便重啟。刷寫 Panda 本來就要熄火（上一條）。
+  - 重開機、關機、強制離線（mici 的移除 openpilot 也是）維持官方的只看 engaged：這些是確認後要整個停掉 openpilot，結果是預期的；設定開關則是改設定時順便重啟，使用者不一定預期。tici 的移除 openpilot 官方本來就沒鎖，TOP 沒改。刷寫 Panda 本來就要熄火（上一條）。
+  - 測試逐頁數這些檔案裡的鎖（只看 engaged 的、轉向鎖、即時判斷的），合併拿掉或改回只看 engaged 會失敗；數字對不上時先看是不是官方新增了要重啟的設定。
+- `openpilot/selfdrive/test/longitudinal_maneuvers/maneuver.py`：`_make_messages()` 多送 carControl、carStateTOP、liveMapDataTOP、gpsLocation、gpsLocationExternal（TOP 的 planner 讀這些）。這些測試給 planner 的是 dict 不是 SubMaster，所以 TOP planner 路徑上的程式不能只靠 `sm.alive`／`sm.valid`（speed_limit_resolver 的 `current()` 把 dict 當成訊息都是新的）。這組測試要 acados、本機跑不了；`top/selfdrive/controls/lib/tests/test_planner_messages.py` 用同一組服務在本機跑 TOP planner，官方改了訊息清單它會失敗（F-15 後的 CI 失敗）。
 - `launch_chffrplus.sh`：`lite_env`（`LITE` 是空的或 0 就不算 lite，F-71）、`agnos_update` 的等待上限、`agnos_flash` 的次數上限（見上面 comma three 一節；`test_launch_recovery.py`、`test_launch_updater.py`）。
 - `openpilot/cereal/messaging/__init__.py`：`wait_for_readers_to_update` 的 `timeout` 型別改成 `float`（呼叫端傳小數，ty 會報錯）。
 - `scripts/lint/lint.sh`：ruff、ty 和其他檢查也掃 `top/`，大檔上限 2500 KB（F-12）。
