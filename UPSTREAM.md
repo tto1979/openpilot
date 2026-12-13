@@ -11,6 +11,24 @@
 - **`openpilot/system/hardware/hardwared.py` 處理 `OnroadCycleRequested` 時走 `top/system/onroad_cycle.py` 的 `take_onroad_cycle_request()`**（上面標著 `TOP:`，SubMaster 多訂 `topControlsState`）。openpilot 正在轉向時（engaged，或只有 ALKA 在轉）不重啟 onroad，請求留到停止轉向後再處理。官方的設定開關只在 engaged 時鎖住，ALKA 轉向中切了會觸發 onroad 重啟，轉向就在行駛中斷掉。官方改了這段時，要把這個檢查接回去。`top/system/tests/test_onroad_cycle.py` 會檢查。
 - **`openpilot/common/hardware/comma/agnos.py` 的 `flash_and_swap()` 和 `swap()` 的重試上限**（`FLASH_TRIES`、`SWAP_TRIES`）。官方的 `--swap` 驗證不過就一直重刷、`abctl` 失敗就一直重試，加上 `launch_chffrplus.sh` 的 `agnos_flash` 重試，裝置會永遠停在開機 logo。官方改了這兩段時，要把上限接回去。`openpilot/common/hardware/comma/tests/test_agnos_tici.py` 會檢查。
 
+## 其他改到官方檔案的地方
+
+上面以外，review 修正（F-xx 是 review 的編號）還改了這些官方檔案。合併有衝突時照這裡接回去，括號裡的測試會檢查：
+
+- `openpilot/selfdrive/pandad/pandad.py` 的 `forced_flash()`：行駛中（不是 `IsOffroad`）拒絕設定頁的「刷寫 Panda」，寫 `refused: onroad`（F-11；`test_pandad_flash.py`）。
+- `openpilot/system/webrtc/webrtcd.py`：Host／Origin 只接受裝置自己的位址或區網名稱（`top/system/local_host.py`）、request body 最多 1 MiB（F-25、F-27；`test_opview_api.py`、`test_local_host.py`）。
+- `openpilot/system/manager/process.py`：`NativeProcess` 也接受 `restart_if_crash`；`process_config.py` 的 fleetmanager、mapd 用它，mapd 另外要有 `OsmLocal`（選了地圖區域）才跑（F-31、F-40；`test_restart_crashed.py`、`test_process_config_top.py`）。
+- `openpilot/selfdrive/modeld/modeld.py`：載入自選模型時呼叫 `compile_loaded()`，載不起來就 `discard_failed_compile()` 丟掉編譯檔、重編一次，期間用原廠模型（F-09；`test_driving_models.py`）。
+- `openpilot/selfdrive/controls/plannerd.py`：Speed Limit Assist 的按鈕只在 `selfdriveStateTOP` 有新訊息時更新（F-07；`test_speed_limit_assist.py`）。
+- `openpilot/selfdrive/controls/lib/latcontrol_torque.py`：NNFF 算出不是數字（NaN、inf）時，兩個 PID 重來，改用官方的扭矩控制器直到解除（F-22；`test_latcontrol.py`）。
+- `openpilot/common/hardware/comma/amplifier.py`：沒有設定的機型不動擴大機，不再 KeyError 讓 hardwared 一啟動就當（F-72；`top/system/hardware/tests/test_amplifier_model.py`）。
+- `openpilot/selfdrive/ui/layouts/settings/device.py`、`mici/.../device_layout.py`：「刷寫 Panda」要熄火才能按（`top/system/flash_panda.py` 的 `flash_allowed()`，F-11；`test_pandad_flash.py`）。
+- `launch_chffrplus.sh`：`lite_env`（`LITE` 是空的或 0 就不算 lite，F-71）、`agnos_update` 的等待上限、`agnos_flash` 的次數上限（見上面 comma three 一節；`test_launch_recovery.py`、`test_launch_updater.py`）。
+- `openpilot/cereal/messaging/__init__.py`：`wait_for_readers_to_update` 的 `timeout` 型別改成 `float`（呼叫端傳小數，ty 會報錯）。
+- `scripts/lint/lint.sh`：ruff、ty 和其他檢查也掃 `top/`，大檔上限 2500 KB（F-12）。
+
+process replay 在 fork 上不跑（`tests.yaml` 的 `if: github.repository == 'commaai/openpilot'`，官方的 ci-artifacts 參考檔不在 fork 上），所以 controls、cereal schema 這些改動沒有 replay 的回歸基準（F-13）。取而代之的是 `top/` 和各檔案旁的單元測試，以及用實車 rlog 跑的模擬；改到控制的合併，要在實車上看過再發布。
+
 ## main-0.11.3-dev（2026-12-11）
 
 | repo | TOP 分支 | 跟進的官方 commit | 合併前的 TOP 基底 |
@@ -39,8 +57,8 @@
 
 各 main 分支（main、main-0.10.3、main-0.11.0、main-0.11.1、main-0.11.2、main-0.11.3-dev，和 c3）的 `launch_chffrplus.sh` 在 C3 上：
 - 換 AGNOS（升級或退回）時，`agnos_update` 在每種機型上都用目前這版 AGNOS 自己的 updater（`/usr/comma/updater`，AGNOS 16 起內建，為它自己那版做的），照常顯示「需要更新」、點 Install 後顯示進度。updater 不帶自己的 UI 函式庫，只能在做它的那版 AGNOS 上跑：跨過 AGNOS 20（換成 raylib_nb）時，分支自己的 updater 兩個方向都會當掉，例如 3X 從官方較新的 release（20.6）裝回 0.11.2，會出現 `module 'pyray' has no attribute 'GuiTextAlignment'` 並停在逗號。C3 從 20 起畫面要經過旋轉器，LD_PRELOAD `tici_rotator.c`；沒有自己 updater 的舊 AGNOS：C3 在 12.8、13.1 用 weston 的 updater（`updater_weston`，舊分支本來就有，新分支加上同一個 LFS 檔），3X/four 用分支自己的。
-- updater 沒開始刷就結束（當掉），改由 `agnos_flash` 不顯示畫面直接 `agnos.py --swap`（期間停在開機 logo 幾分鐘），不會一直重跑卡在逗號。C3 另外在 5 分鐘內沒人點 Install 時也這樣做（畫面可能是黑的，或沒人在）；3X/four 的畫面正常，會一直等人點。較舊分支（main 到 main-0.11.1、c3）的 `agnos.py` 改成用到 casync 時才 import 它，獨立刷寫只要標準庫和 requests，在 AGNOS 20 的 Python 上也跑得動。
-- 某次下載或刷寫失敗（例如剛開機 WiFi 還沒連上）會自動再試，等同 updater 畫面上的重試。main-0.11.3-dev 起每次開機最多試 6 次（間隔從 10 秒加倍，共約 5 分鐘），都失敗就用現有的 AGNOS 照常啟動 openpilot，下次開機再試：刷的是另一個 slot，驗證完才切換，正在用的這個沒動過。以前會一直試下去，停在開機 logo，只能用 USB 重刷。
+- updater 沒開始刷就結束（當掉），改由 `agnos_flash` 不顯示畫面直接 `agnos.py --swap`（期間停在開機 logo 幾分鐘），不會一直重跑卡在逗號。C3 另外在 5 分鐘內沒人點 Install 時也這樣做（畫面可能是黑的，或沒人在）；3X/four 的畫面正常，等人點 30 分鐘（`AGNOS_UPDATER_WAIT`），沒人點或 updater 卡住也一樣改由 `agnos_flash` 刷（以前會一直等，停在開機 logo）。updater 已經開始刷（`agnos.py --swap` 在跑）就等它刷完，不管多久。較舊分支（main 到 main-0.11.1、c3）的 `agnos.py` 改成用到 casync 時才 import 它，獨立刷寫只要標準庫和 requests，在 AGNOS 20 的 Python 上也跑得動。
+- 某次下載或刷寫失敗（例如剛開機 WiFi 還沒連上）會自動再試，等同 updater 畫面上的重試。main-0.11.3-dev 起每次開機最多試 6 次（`AGNOS_FLASH_TRIES`，1 到 999），每次只刷一遍（`agnos.py --swap --flash-tries 1`，不再乘上 `agnos.py` 自己的 3 次），兩次之間從 10 秒起加倍等（10+20+40+80+160，共 310 秒）。每次都會重新下載還沒驗證過的分區（整個 AGNOS 約 1 GB），所以最壞是 6 次下載加上這 310 秒，網路慢時遠超過 5 分鐘。都失敗就用現有的 AGNOS 照常啟動 openpilot，下次開機再試：刷的是另一個 slot，驗證完才切換，正在用的這個沒動過。以前會一直試下去，停在開機 logo，只能用 USB 重刷。
 
 AGNOS 20 的 modem 服務（`/usr/comma/modem.py`）是為 3X/four 寫的，在 C3 的 EG25 上會打開 SIM 偵測（`AT+QSIMDET=1,0`），C3 沒接偵測腳位，數據機會當成 SIM 被拔掉，SIM 讀取都回 `+CME ERROR: 13`；20.7 另外會設成 ECM（`usbnet` 1，在較舊的 AGNOS 上 usb1 會搶走 WiFi 的預設路由，官方在 20.8 已整個退回 PPP）。數據機會一直記著這些設定，換 AGNOS 版本也還在。所以 `set_tici_gpios` 在放開 hub 之前，用 `/run` 裡的 drop-in 讓 modem 服務改跑 `top/system/hardware/tici_modem_service.py`，到下次重開為止：照跑 AGNOS 自己的 modem.py（20.8 是 PPP），只是 `_configure_modem` 不送 SIM 偵測，並在讀 SIM 之前把 20.7 留下的 ECM 和 SIM 偵測改回來（重置一次）。AGNOS 的 modem.py 如果在 `_configure_modem` 以外的地方動到這些設定（像 20.7 的資料設定），這個服務就不跑，數據機維持原狀：沒有行動網路，但不會變成 ECM。main-0.11.2 啟動時也會改回這兩個設定；更舊的分支沒有這個處理。換 AGNOS 版本時，要用新的 modem.py 重跑 `top/system/hardware/tests/test_tici_modem_service.py`（測試裡附了 20.8 的原檔）。
 

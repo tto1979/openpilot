@@ -38,6 +38,18 @@ Quick start: `bash <(curl -fsSL openpilot.comma.ai)`
 </table>
 
 
+## Installing TOP
+
+This is TOP, a fork of openpilot. The installer URLs further down (`openpilot.comma.ai` and the others) install
+comma's openpilot, not TOP. To install TOP, enter one of these URLs in the device's setup, as the custom software URL:
+
+| TOP branch | URL                                  | description                                         |
+|------------|--------------------------------------|-----------------------------------------------------|
+| `TOP01130` | `ct921.github.io/openpilot/TOP01130` | openpilot 0.11.3 (in development), AGNOS 20.8       |
+| `TOP01120` | `ct921.github.io/openpilot/TOP01120` | openpilot 0.11.2, AGNOS 19.9                        |
+
+A device installed from these gets its updates from the same branch.
+
 ## Using openpilot in a car
 
 To use openpilot in a car, you need four things:
