@@ -77,12 +77,13 @@ class OsmMapData(BaseMapData):
   def get_next_speed_limit_and_distance(self) -> tuple[float, float]:
     """(the limit ahead, m to where it starts), (0, 0) for none. TOP (F-44): mapd writes it, and anything else than
     {"speedlimit": number, "latitude": .., "longitude": ..} at a real place is none: it made mapd_manager crash over
-    and over. Nor without where it starts: no coordinates gave a distance of 0, as if it started here."""
+    and over. Nor without where it starts: no coordinates (or 0, 0) gave a distance of 0, as if it started here. One
+    of them 0 is a place (on the equator, the prime meridian)."""
     section = self.mem_params.get("NextMapSpeedLimit")
     if not isinstance(section, dict) or self.last_position is None:
       return 0., 0.
     limit = finite_number(section.get("speedlimit"))
     lat, lon = finite_number(section.get("latitude")), finite_number(section.get("longitude"))
-    if limit is None or limit <= 0. or not lat or not lon or not valid_position(lat, lon):
+    if limit is None or limit <= 0. or lat is None or lon is None or (lat == 0. and lon == 0.) or not valid_position(lat, lon):
       return 0., 0.
     return limit, self.last_position.distance_to(Coordinate(lat, lon))

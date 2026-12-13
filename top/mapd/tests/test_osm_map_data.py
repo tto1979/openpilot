@@ -112,3 +112,20 @@ class TestOsmMapData(OpenpilotTestCase):
     assert limit == 22.2 and 1100. < distance < 1125., distance  # 0.01 degrees of latitude
     data.last_position = None  # no position: nothing to measure from
     assert data.get_next_speed_limit_and_distance() == (0., 0.)
+    # one coordinate 0 is a place: on the equator, on the prime meridian
+    data.last_position = osm_map_data.Coordinate(0.01, 32.5)
+    self.mem.values["NextMapSpeedLimit"] = {"speedlimit": 22.2, "latitude": 0., "longitude": 32.5}
+    limit, distance = data.get_next_speed_limit_and_distance()
+    assert limit == 22.2 and 1100. < distance < 1125., distance
+    data.last_position = osm_map_data.Coordinate(51.47, 0.01)
+    self.mem.values["NextMapSpeedLimit"] = {"speedlimit": 13.9, "latitude": 51.48, "longitude": 0}
+    assert data.get_next_speed_limit_and_distance()[0] == 13.9
+
+  def test_limit_past_any_posted_one(self):
+    # TOP (F-51): 255 km/h let a unit mistake through (km/h read as mph); posted limits reach 150 km/h
+    data = self._data()
+    for kph, valid in ((130., True), (150., True), (93. * 1.609344, True), (152., False), (100. * 1.609344, False),
+                       (255., False)):
+      self.mem.values["MapSpeedLimit"] = kph / 3.6
+      msg = self._tick(data, 100., True)
+      assert msg.liveMapDataTOP.speedLimitValid == valid, kph
