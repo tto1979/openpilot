@@ -75,7 +75,8 @@ class TopLayoutMici(NavScroller):
     self._car_btn = BigButton("car model", self._car_value(), gui_app.texture("icons/road.png", 64, 64),
                               description=tr(CAR_MODEL_DESC))
     self._car_btn.set_click_callback(self._open_car_dialog)
-    self._car_btn.set_enabled(lambda: not self._car_list_loading)
+    # TOP (F-14): only offroad (force offroad too), as in opview and on the tici; checked again on confirm
+    self._car_btn.set_enabled(lambda: not self._car_list_loading and ui_state.is_offroad())
 
     # TOP: driving model list (top/selfdrive/modeld), refreshed a few times a second in _update_state
     self._model_texts = ("", "", "")
@@ -166,6 +167,8 @@ class TopLayoutMici(NavScroller):
     dlg: CompactOptionDialog
 
     def on_confirm():
+      if not ui_state.is_offroad():
+        return
       brand = dlg.get_selected_option()
       if brand == AUTO_DETECT:
         self._params.remove("CarModel")
@@ -184,6 +187,8 @@ class TopLayoutMici(NavScroller):
     dlg: CompactOptionDialog
 
     def on_confirm():
+      if not ui_state.is_offroad():
+        return
       self._params.put("CarModel", dlg.get_selected_option())
       self._car_btn.set_value(self._car_value())
 

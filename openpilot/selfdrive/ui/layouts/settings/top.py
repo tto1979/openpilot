@@ -34,7 +34,7 @@ class TopLayout(Widget):
 
     self._car_btn = button_item(lambda: tr("Car Model"), self._car_button_text,
                                 lambda: tr(CAR_MODEL_DESC),
-                                callback=self._open_car_dialog, enabled=lambda: not self._car_list_loading)
+                                callback=self._open_car_dialog, enabled=lambda: not self._car_list_loading and ui_state.is_offroad())
 
     # TOP: driving model list (top/selfdrive/modeld), refreshed a few times a second in _update_state
     self._model_dialog: MultiOptionDialog | None = None
@@ -108,7 +108,9 @@ class TopLayout(Widget):
     options = [NOT_SELECTED, *self._car_list]
 
     def on_close(result: int):
-      if result == DialogResult.CONFIRM and self._car_dialog is not None:
+      # TOP (F-14): only offroad (force offroad too), as in opview: it applies once the device restarts, so a change on
+      # the road looked applied and wasn't. Checked again for the dialog's time
+      if result == DialogResult.CONFIRM and self._car_dialog is not None and ui_state.is_offroad():
         selection = self._car_dialog.selection
         if selection == NOT_SELECTED:
           self._params.remove("CarModel")

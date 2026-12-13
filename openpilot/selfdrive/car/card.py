@@ -22,6 +22,8 @@ from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 from opendbc.car.toyota.values import auto_brakehold_supported
 from openpilot.top.selfdrive.controls.lib.alka import alka_supported
+from openpilot.top.selfdrive.car.car_model_check import check_car_model
+from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
 
@@ -214,6 +216,9 @@ class Car:
     self.params.put("CarParams", cp_bytes, block=True)
     self.params.put("CarParamsCache", cp_bytes)
     self.params.put("CarParamsPersistent", cp_bytes)
+
+    # TOP (F-14): a car model forced in the settings that the car's firmware says is another car: an offroad alert
+    check_car_model(self.CP, set_offroad_alert)
 
     self.v_cruise_helper = VCruiseHelper(self.CP)
 

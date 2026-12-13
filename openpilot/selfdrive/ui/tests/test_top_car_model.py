@@ -38,3 +38,64 @@ class TestMiciCarModel(OpenpilotTestCase):
     # TOP (F-14): launch_env.sh reads it when the device starts; the tici's settings said so, the mici's said nothing
     assert "description=tr(CAR_MODEL_DESC)" in inspect.getsource(TopLayoutMici.__init__)
     assert "Reboot the device to apply." in CAR_MODEL_DESC
+
+
+class WritableParams:
+  def __init__(self):
+    self.values: dict[str, str] = {}
+
+  def get(self, key, block=False, return_default=False):
+    return self.values.get(key)
+
+  def put(self, key, value, block=False):
+    self.values[key] = value
+
+  def remove(self, key):
+    self.values.pop(key, None)
+
+
+class TestCarModelOnlyOffroad(OpenpilotTestCase):
+  # TOP (F-14): it applies once the device restarts: a change on the road looked applied and wasn't. Only offroad (force
+  # offroad too), as in opview, checked again when the dialog is confirmed
+  def test_tici(self):
+    from openpilot.selfdrive.ui.layouts.settings import top as tici_top
+    from openpilot.system.ui.widgets import DialogResult
+    for offroad in (True, False):
+      page = object.__new__(tici_top.TopLayout)
+      params = WritableParams()
+      vars(page).update(_params=params, _car_list=["TOYOTA_PRIUS_V"], _car_dialog=None)
+      state = mock.MagicMock()
+      state.is_offroad.return_value = True
+      with mock.patch.multiple(tici_top, ui_state=state, gui_app=mock.DEFAULT, MultiOptionDialog=mock.DEFAULT, tr=lambda t: t) as m:
+        m["MultiOptionDialog"].return_value.selection = "TOYOTA_PRIUS_V"
+        page._show_car_dialog()
+        state.is_offroad.return_value = offroad  # onroad while the dialog was open
+        m["MultiOptionDialog"].call_args.kwargs["callback"](DialogResult.CONFIRM)
+      assert (params.values.get("CarModel") == "TOYOTA_PRIUS_V") == offroad, offroad
+
+  def test_mici(self):
+    from openpilot.selfdrive.ui.mici.layouts.settings import top as mici_top
+    for offroad in (True, False):
+      page = object.__new__(TopLayoutMici)
+      params = WritableParams()
+      params.values["CarModel"] = "TOYOTA_PRIUS_V"
+      vars(page).update(_params=params, _car_list=["TOYOTA_PRIUS_V", "TOYOTA_RAV4"], _car_btn=mock.MagicMock(),
+                        _car_list_loading=False)
+      state = mock.MagicMock()
+      state.is_offroad.return_value = offroad
+      with mock.patch.multiple(mici_top, ui_state=state, gui_app=mock.DEFAULT, CompactOptionDialog=mock.DEFAULT,
+                               elide_value=lambda s: s) as m:
+        m["CompactOptionDialog"].return_value.get_selected_option.return_value = "TOYOTA_RAV4"
+        page._show_model_dialog("TOYOTA")
+        m["CompactOptionDialog"].call_args.kwargs["right_btn_callback"]()
+        assert params.values["CarModel"] == ("TOYOTA_RAV4" if offroad else "TOYOTA_PRIUS_V"), offroad
+        m["CompactOptionDialog"].return_value.get_selected_option.return_value = AUTO_DETECT
+        page._show_car_dialog()
+        m["CompactOptionDialog"].call_args.kwargs["right_btn_callback"]()  # automatic detection
+        assert ("CarModel" in params.values) != offroad, offroad
+
+  def test_buttons(self):
+    # the buttons themselves, set where the pages are built: only offroad
+    from openpilot.selfdrive.ui.layouts.settings import top as tici_top
+    assert "enabled=lambda: not self._car_list_loading and ui_state.is_offroad())" in inspect.getsource(tici_top.TopLayout.__init__)
+    assert "set_enabled(lambda: not self._car_list_loading and ui_state.is_offroad())" in inspect.getsource(TopLayoutMici.__init__)
