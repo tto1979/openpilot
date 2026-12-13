@@ -39,26 +39,30 @@ def osm_update_required() -> bool:
 
 
 def get_files_for_cleanup() -> list[str]:
+  """TOP (F-74): only what older mapd versions left in the OSM folder. Not the mapd binary (MAPD_PATH): it comes with
+  this branch (third_party), and a directory at its path was removed with everything in it"""
   files_to_remove = []
   for path in old_osm_data():
     files_to_remove.append(path)
     files_to_remove.extend(glob.glob(path + '/**', recursive=True))
-  # check for version and mapd files
-  if not os.path.isfile(MAPD_PATH):
-    files_to_remove.append(MAPD_PATH)
   return files_to_remove
 
 
 def cleanup_old_osm_data(files_to_remove: list[str]) -> None:
+  """TOP (F-74): what can't be removed is logged and left. An exception here stopped mapd_manager before
+  OsmDbUpdatesCheck was cleared: it started again, failed again, and the maps were never downloaded"""
   for file in files_to_remove:
     # Remove trailing slash if path is file
     if file.endswith('/') and os.path.isfile(file[:-1]):
       file = file[:-1]
-    # Try to remove as file or symbolic link first
-    if os.path.islink(file) or os.path.isfile(file):
-      os.remove(file)
-    elif os.path.isdir(file):  # If it's a directory
-      shutil.rmtree(file, ignore_errors=False)
+    try:
+      # Try to remove as file or symbolic link first
+      if os.path.islink(file) or os.path.isfile(file):
+        os.remove(file)
+      elif os.path.isdir(file):  # If it's a directory
+        shutil.rmtree(file)
+    except OSError:
+      cloudlog.exception(f"mapd: couldn't remove {file}")
 
 
 def request_refresh_osm_location_data(nations: list[str], states: list[str] | None = None) -> None:
