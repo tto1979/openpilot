@@ -271,7 +271,10 @@ class TestAgnosFlash(OpenpilotTestCase):
     count = Path(self.tmp.name) / "count"
     count.unlink(missing_ok=True)
     self.log.unlink(missing_ok=True)
+    self.args = Path(self.tmp.name) / "args"
+    self.args.unlink(missing_ok=True)
     self.agnos_py.write_text(f"""#!/bin/bash
+echo "$*" >> {self.args}
 n=$(( $(cat {count} 2>/dev/null || echo 0) + 1 )); echo $n > {count}
 [ $n -gt {failures} ]
 """)
@@ -303,9 +306,14 @@ n=$(( $(cat {count} 2>/dev/null || echo 0) + 1 )); echo $n > {count}
     assert log == [f"sleep {s}" for s in (10, 20, 40, 80, 160, 320, 600, 600, 600)], log
     assert self.tries == 10 and self.code == 1
 
+  def test_one_flash_per_try(self):
+    # agnos.py's own flashes (3) times these tries (6) were up to 18 downloads behind the boot logo
+    self._flash(100)
+    assert self.args.read_text().splitlines() == ["--swap --flash-tries 1 m.json"] * 6
+
   def test_try_count_not_a_number(self):
-    # the comparison failed every time: tries forever
-    for tries in ("abc", "0", "-1", ""):
+    # the comparison failed every time: tries forever (also past bash's integers)
+    for tries in ("abc", "0", "-1", "", "1000", "99999999999999999999"):
       log = self._flash(100, tries=tries)
       assert self.code == 1 and self.tries == 6, (tries, self.tries)
       assert log == [f"sleep {s}" for s in (10, 20, 40, 80, 160)], (tries, log)

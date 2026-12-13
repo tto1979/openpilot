@@ -13,14 +13,17 @@ source "$DIR/launch_env.sh"
 # few minutes it takes. A try that fails is tried again, as the updater's Retry would (e.g. a download started right
 # after boot, before WiFi is up). A partition already flashed isn't flashed again (verify_partition), but one that
 # failed is downloaded again, so the wait between tries doubles: not a ~1 GB download every 10 s, over cellular too,
-# while something is broken. After AGNOS_FLASH_TRIES failed tries (6, about 5 minutes of waits) it gives up until the
-# next boot and openpilot starts on the AGNOS the device has: the flash writes the other slot and only swaps once it's
-# verified, so the running one is untouched. It used to try forever, behind the boot logo, until reflashed over USB.
+# while something is broken. After AGNOS_FLASH_TRIES failed tries it gives up until the next boot and openpilot starts
+# on the AGNOS the device has: the flash writes the other slot and only swaps once it's verified, so the running one is
+# untouched. It used to try forever, behind the boot logo, until reflashed over USB. Each try flashes once (agnos.py
+# --flash-tries 1, its own retries would multiply these), so at worst a boot spends 6 downloads of the partitions that
+# don't verify (~1 GB each time for a whole AGNOS) and 10+20+40+80+160 s of waits behind the boot logo.
 function agnos_flash {
   local delay=10 tries=0 max_tries="${AGNOS_FLASH_TRIES:-6}"
-  [[ "$max_tries" =~ ^[1-9][0-9]*$ ]] || max_tries=6  # not a number: the comparison below would never end the loop
+  # 1 to 999: not a number would never end the loop below (the comparison fails), nor would one past bash's integers
+  [[ "$max_tries" =~ ^[1-9][0-9]{0,2}$ ]] || max_tries=6
   echo "flashing AGNOS $AGNOS_VERSION over $(< /VERSION) without the updater, this takes a few minutes"
-  until "$AGNOS_PY" --swap "$MANIFEST"; do
+  until "$AGNOS_PY" --swap --flash-tries 1 "$MANIFEST"; do
     tries=$((tries + 1))
     if [ "$tries" -ge "$max_tries" ]; then
       echo "AGNOS flash failed $tries times, giving up until the next boot: starting openpilot on AGNOS $(< /VERSION)"
@@ -62,9 +65,11 @@ function stop_agnos_flash {
 #   tici_rotator.c (LD_PRELOAD) has the CPU take them over if they do
 # - before AGNOS 16: on a comma three, the weston updater on AGNOS 12.8 and 13.1; on a 3X/four, this branch's
 # The updater waits for Install to be tapped. If it quits without flashing, agnos_flash carries on without a screen.
-# So it does on a comma three with nothing flashing after 5 minutes: its screen can stay black, or nobody's there.
+# So it does with nothing flashing after 5 minutes on a comma three (its screen can stay black, or nobody's there), and
+# (TOP, F-29) after AGNOS_UPDATER_WAIT seconds, 30 minutes, on a 3X/four: an updater that hangs kept the boot logo up
+# for good. A flash the updater started is waited for however long it takes.
 function agnos_update {
-  local updater="" preload="${LD_PRELOAD:-}" waited=0 pid
+  local updater="" preload="${LD_PRELOAD:-}" waited=0 pid wait_s
   local weston_updater="$DIR/openpilot/common/hardware/comma/updater_weston" rotator_src="$DIR/top/system/hardware/tici_rotator.c"
   # which updater shows this AGNOS on the screen:
   # - comma 3X/four: this branch's own, as upstream. AGNOS's /usr/comma/updater only where this branch's can't run: one
@@ -94,6 +99,9 @@ function agnos_update {
   fi
   if [ -n "$updater" ]; then
     echo "AGNOS $AGNOS_VERSION over $(< /VERSION): $updater, waiting for Install on the screen"
+    wait_s=300
+    [ -z "$TICI_HW" ] && wait_s="${AGNOS_UPDATER_WAIT:-1800}"
+    [[ "$wait_s" =~ ^[1-9][0-9]{0,5}$ ]] || wait_s=1800
     LD_PRELOAD="$preload" "$updater" "$AGNOS_PY" "$MANIFEST" &
     pid=$!
     while kill -0 "$pid" 2>/dev/null; do
@@ -103,7 +111,8 @@ function agnos_update {
         sleep 30
         break
       fi
-      if [ -n "$TICI_HW" ] && [ "$((++waited))" -ge 300 ]; then
+      if [ "$((++waited))" -ge "$wait_s" ]; then
+        echo "nothing flashing after ${wait_s}s: flashing AGNOS without the updater"
         break
       fi
       sleep 1

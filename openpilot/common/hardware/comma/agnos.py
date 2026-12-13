@@ -383,17 +383,25 @@ def verify_agnos_update(manifest_path: str, target_slot_number: int) -> bool:
   return all(verify_partition(target_slot_number, partition) for partition in update)
 
 
-if __name__ == "__main__":
+def parse_args(argv=None):
   import argparse
-  import logging
-
   parser = argparse.ArgumentParser(description="Flash and verify AGNOS update",
                                    formatter_class=argparse.ArgumentDefaultsHelpFormatter)
 
   parser.add_argument("--verify", action="store_true", help="Verify and perform swap if update ready")
   parser.add_argument("--swap", action="store_true", help="Verify and perform swap, downloads if necessary")
+  # TOP: launch_chffrplus.sh's agnos_flash runs it with 1 and retries itself (a few times a boot), so the two don't
+  # multiply: 6 runs of 3 flashes were up to 18 downloads behind the boot logo
+  parser.add_argument("--flash-tries", type=int, default=FLASH_TRIES, help="--swap: flashes at most, while it doesn't verify")
   parser.add_argument("manifest", help="Manifest json")
-  args = parser.parse_args()
+  return parser.parse_args(argv)
+
+
+def main(argv=None) -> int:
+  """the exit status (TOP: a function, so the tests can see what --flash-tries gets to)"""
+  import logging
+
+  args = parse_args(argv)
 
   logging.basicConfig(level=logging.INFO)
   logger = logging.getLogger("agnos")
@@ -402,9 +410,14 @@ if __name__ == "__main__":
   if args.verify:
     if verify_agnos_update(args.manifest, target_slot_number):
       swap(args.manifest, target_slot_number, logger)
-      sys.exit(0)
-    sys.exit(1)
+      return 0
+    return 1
   elif args.swap:
-    sys.exit(0 if flash_and_swap(args.manifest, target_slot_number, logger) else 1)
+    return 0 if flash_and_swap(args.manifest, target_slot_number, logger, tries=max(args.flash_tries, 1)) else 1
   else:
     flash_agnos_update(args.manifest, target_slot_number, logger, standalone=True)
+    return 0
+
+
+if __name__ == "__main__":
+  sys.exit(main())

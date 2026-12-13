@@ -3,6 +3,7 @@ import logging
 import os
 import shutil
 import tempfile
+from unittest import mock
 
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.hardware.comma import agnos
@@ -244,3 +245,18 @@ class TestFlashAndSwap(OpenpilotTestCase):
     with self.assertRaisesRegex(RuntimeError, "boot slot"):
       self._run(mocker, verifies_after=0, abctl_ok_after=10 ** 6)
     assert len(self.abctl) == agnos.SWAP_TRIES
+
+  def test_flash_tries_argument(self):
+    # launch_chffrplus.sh's agnos_flash retries itself: it runs --swap with 1, the updater with the default
+    args = agnos.parse_args(["--swap", "--flash-tries", "1", "m.json"])
+    assert args.swap and args.flash_tries == 1 and args.manifest == "m.json"
+    assert agnos.parse_args(["--swap", "m.json"]).flash_tries == agnos.FLASH_TRIES
+    # and what --swap runs with: at least 1
+    with mock.patch.object(agnos, "get_target_slot_number", return_value=1), \
+         mock.patch.object(agnos, "flash_and_swap", return_value=True) as flash:
+      for argv, tries in ((["--swap", "--flash-tries", "1", "m.json"], 1), (["--swap", "--flash-tries", "0", "m.json"], 1),
+                          (["--swap", "m.json"], agnos.FLASH_TRIES)):
+        assert agnos.main(argv) == 0
+        assert flash.call_args.kwargs["tries"] == tries, argv
+      flash.return_value = False
+      assert agnos.main(["--swap", "m.json"]) == 1
