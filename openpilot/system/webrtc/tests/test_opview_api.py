@@ -148,6 +148,28 @@ class TestOpviewAPI(OpenpilotTestCase):
       logged.assert_not_called()
     assert self.request("GET", "/api/init")[0].status == 200  # the server goes on
 
+  def test_trickled_request_cut(self):
+    # TOP (F-25): a request sent a byte at a time, each within the socket timeout, kept a server thread for good
+    import socket
+    from openpilot.top.system.request_deadline import RequestDeadline
+    assert issubclass(WebrtcdHandler, RequestDeadline)
+    with mock.patch.object(WebrtcdHandler, "request_deadline", 0.5):
+      conn = socket.create_connection(("127.0.0.1", self.server.server_address[1]), timeout=5)
+      conn.sendall(f"POST /api/settings/params/QuietDrive HTTP/1.1\r\nHost: 127.0.0.1\r\n{server.TOKEN_HEADER}: {self.code}\r\n".encode())
+      t0, closed = time.monotonic(), False
+      while not closed and time.monotonic() - t0 < 3.:
+        try:
+          conn.sendall(b"X")
+          conn.settimeout(0.05)
+          closed = conn.recv(1024) == b""
+        except TimeoutError:
+          pass
+        except OSError:
+          closed = True
+      conn.close()
+      assert closed and time.monotonic() - t0 < 1.5
+    assert self.request("GET", "/api/init")[0].status == 200  # the server goes on
+
   def test_host_follows_opview(self):
     # TOP (M1): webrtcd ends (manager starts it again) once its address doesn't match the toggle
     for opview, host, ends in ((True, "0.0.0.0", False), (False, "0.0.0.0", True), (False, "127.0.0.1", False),

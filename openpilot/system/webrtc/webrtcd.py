@@ -10,7 +10,7 @@ import uuid
 import logging
 import signal
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 from typing import Any
 
@@ -23,6 +23,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.cereal import messaging, log
 from openpilot.top.system.opview_api.stream import bind_host, lan_answer_builder, lan_client, opview_enabled
 from openpilot.top.system.local_host import request_allowed
+from openpilot.top.system.request_deadline import RequestDeadline
 
 SESSION_TIMEOUT_SECONDS = 300
 
@@ -347,7 +348,7 @@ MAX_BODY = 1024 * 1024
 SOCKET_TIMEOUT = 60.
 
 
-class WebrtcdHandler(BaseHTTPRequestHandler):
+class WebrtcdHandler(RequestDeadline):  # TOP (F-25): and a deadline for the request (sent bit by bit) to start being answered
   protocol_version = "HTTP/1.1"
   timeout = SOCKET_TIMEOUT
 

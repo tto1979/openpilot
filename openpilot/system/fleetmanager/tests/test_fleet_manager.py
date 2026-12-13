@@ -152,11 +152,21 @@ class TestFleetManager(unittest.TestCase):
       finally:
         for _ in range(fm.FFMPEG_JOBS):
           fm._ffmpeg_sem.release()
+      # streamed, not read into memory first (one segment was)
+      for view, args in ((fm.full, ("fcamera", "0123456789abcdefghij")), (fm.fcamera, ("fcamera", "00000001--0123456789--0"))):
+        with fm.app.test_request_context():
+          response = view(*args)
+        try:
+          assert response.is_streamed, view.__name__
+        finally:
+          response.close()
+        assert free_jobs() == fm.FFMPEG_JOBS, view.__name__
       # a download closed before it was read (the browser went away) gives its turn back, its ffmpeg killed
-      response = self.client.get(full, buffered=False)
-      assert free_jobs() == fm.FFMPEG_JOBS - 1
-      response.close()
-      assert free_jobs() == fm.FFMPEG_JOBS
+      for url in (full, one):
+        response = self.client.get(url, buffered=False)
+        assert free_jobs() == fm.FFMPEG_JOBS - 1, url
+        response.close()
+        assert free_jobs() == fm.FFMPEG_JOBS, url
       assert all(p.killed and p.waited for p in started)
 
   def test_ffmpeg_waiting_limited(self):
@@ -200,6 +210,15 @@ class TestFleetManager(unittest.TestCase):
          mock.patch.object(fm, "set_core_affinity"):
       fm.main()
     assert run.call_args.kwargs.get("debug") is False
+
+  def test_request_deadline(self):
+    # TOP (F-25): a request sent bit by bit, or never, held a server thread for good
+    from openpilot.top.system.request_deadline import RequestDeadline
+    with mock.patch.object(fm.app, "run") as run, mock.patch.object(fm, "set_core_affinity"):
+      fm.main()
+    handler = run.call_args.kwargs.get("request_handler")
+    assert handler is fm.FleetRequestHandler and issubclass(handler, RequestDeadline)
+    assert handler.timeout is None  # a video paused in the browser isn't cut: it couldn't resume
 
   def test_internal_error_without_the_traceback(self):
     with mock.patch.object(fm.fleet, "list_file", side_effect=RuntimeError("secret in the traceback")):

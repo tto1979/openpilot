@@ -35,11 +35,13 @@ if FLASK_DIR not in sys.path:
   sys.path.insert(0, FLASK_DIR)
 
 from flask import Flask, abort, render_template, Response, request
+from werkzeug.serving import WSGIRequestHandler
 from openpilot.common.realtime import set_core_affinity
 import openpilot.system.fleetmanager.helpers as fleet
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.swaglog import cloudlog
 from openpilot.top.system.local_host import request_allowed
+from openpilot.top.system.request_deadline import RequestDeadline
 
 app = Flask(__name__)
 
@@ -128,16 +130,20 @@ def fcamera(cameratype, segment):
   file_name = Paths.log_root() + "/" + segment + "/" + cameratype + (".ts" if cameratype == "qcamera" else ".hevc")
   if not take_ffmpeg_turn():
     return busy()
-  try:
+  chunk_size = 1024 * 512
+
+  # TOP (F-25): streamed as the whole route is (full), not read into memory first: a segment's video, each request
+  def generate_stream():
     process = fleet.ffmpeg_mp4_wrap_process_builder(file_name)
     try:
-      data = process.stdout.read()
-    finally:
+      for chunk in iter(lambda: process.stdout.read(chunk_size), b""):
+        yield bytes(chunk)
+    finally:  # also when the client goes away mid video
       process.kill()
       process.wait()
-  finally:
-    _ffmpeg_sem.release()
-  return Response(data, status=200, mimetype='video/mp4')
+  response = Response(generate_stream(), status=200, mimetype='video/mp4')
+  response.call_on_close(_ffmpeg_sem.release)  # its turn ends with the response, read to the end or not
+  return response
 
 
 @app.route("/footage/<route>")
@@ -227,6 +233,11 @@ def open_error_log(file_name):
     error = f.read()
   return render_template("error_log.html", file_name=file_name, file_content=error)
 
+class FleetRequestHandler(RequestDeadline, WSGIRequestHandler):
+  """TOP (F-25): werkzeug's handler, with a deadline for a request (sent bit by bit, or never) to start being answered.
+  No socket timeout once a video is going: one paused in the browser would be cut, and it can't resume (no Range)"""
+
+
 def main():
   try:
     set_core_affinity([0, 1, 2, 3])
@@ -234,7 +245,7 @@ def main():
     cloudlog.exception("fleet_manager: failed to set core affinity")
   app.secret_key = secrets.token_hex(32)
   # TOP (F-45): never the debugger (it runs code sent to it), whatever FLASK_DEBUG says: run() reads it when debug is unset
-  app.run(host="0.0.0.0", port=8082, debug=False)
+  app.run(host="0.0.0.0", port=8082, debug=False, request_handler=FleetRequestHandler)
 
 
 if __name__ == '__main__':
