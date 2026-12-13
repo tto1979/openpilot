@@ -7,6 +7,7 @@ from openpilot.system.ui.widgets.list_view import ListItem, multiple_button_item
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.selfdrive.ui.layouts.settings.top_common import restart_locked
 from openpilot.selfdrive.ui.layouts.settings.initial_cruise_speed import InitialCruiseSpeedControl
 
 PERSONALITY_TO_INT = log.LongitudinalPersonality.schema.enumerants
@@ -228,9 +229,10 @@ class TogglesLayout(Widget):
       self._toggles[param].action_item.set_state(self._params.get_bool(param))
 
     # these toggles need restart, block while engaged
+    # TOP: and while ALKA alone steers (not engaged). Checked live: this runs on engaged changes, not ALKA's
     for toggle_def in self._toggle_defs:
       if self._toggle_defs[toggle_def][3] and toggle_def not in self._locked_toggles:
-        self._toggles[toggle_def].action_item.set_enabled(not ui_state.engaged)
+        self._toggles[toggle_def].action_item.set_enabled(lambda: not restart_locked(ui_state.engaged, ui_state.alka_active))
 
   def _render(self, rect):
     self._scroller.render(rect)

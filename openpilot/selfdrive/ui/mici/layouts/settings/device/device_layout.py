@@ -14,7 +14,7 @@ from openpilot.selfdrive.ui.mici.widgets.info import InfoLayoutMici
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigCircleButton, BigToggle, BigParamControl
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigConfirmationDialog
 from openpilot.selfdrive.ui.mici.widgets.top_dialogs import FootageDialogMici, TextModalMici
-from openpilot.selfdrive.ui.layouts.settings.top_common import read_error_log, error_log_html, run_flash_panda
+from openpilot.selfdrive.ui.layouts.settings.top_common import read_error_log, error_log_html, run_flash_panda, restart_locked
 from openpilot.top.system.flash_panda import flash_allowed
 from openpilot.selfdrive.ui.mici.onroad.cabin_camera_dialog import CabinCameraDialog
 from openpilot.selfdrive.ui.mici.layouts.onboarding import TrainingGuide, TermsPage
@@ -68,12 +68,17 @@ class MiciFccModal(NavRawScrollPanel):
     rl.draw_texture_ex(self._fcc_logo, fcc_pos, 0.0, 1.0, rl.WHITE)
 
 
-def _engaged_confirmation_click(callback: Callable, action_text: str, icon: rl.Texture, exit_on_confirm: bool = True, red: bool = False):
-  if not ui_state.engaged:
+def _engaged_confirmation_click(callback: Callable, action_text: str, icon: rl.Texture, exit_on_confirm: bool = True, red: bool = False,
+                                restart: bool = False):
+  # TOP: one that restarts openpilot (restart) isn't done while ALKA alone steers either
+  def locked() -> bool:
+    return restart_locked(ui_state.engaged, ui_state.alka_active) if restart else ui_state.engaged
+
+  if not locked():
     def confirm_callback():
       # Check engaged again in case it changed while the dialog was open
       # TODO: if true, we stay on the dialog if not exit_on_confirm until normal onroad timeout
-      if not ui_state.engaged:
+      if not locked():
         callback()
 
     gui_app.push_widget(BigConfirmationDialog(f"slide to\n{action_text.lower()}", icon, confirm_callback, exit_on_confirm=exit_on_confirm, red=red))
@@ -91,9 +96,10 @@ class EngagedConfirmationCircleButton(BigCircleButton):
 class EngagedConfirmationButton(BigButton):
   def __init__(self, text: str, action_text: str, icon: rl.Texture, callback: Callable[[], None],
                exit_on_confirm: bool = True, red: bool = False, *, description: str = "",
-               description_icon: Union[rl.Texture, None] = None):
+               description_icon: Union[rl.Texture, None] = None, restart: bool = False):
     super().__init__(text, "", icon, description=description, description_icon=description_icon)
-    self.set_click_callback(lambda: _engaged_confirmation_click(callback, action_text, icon, exit_on_confirm=exit_on_confirm, red=red))
+    self.set_click_callback(lambda: _engaged_confirmation_click(callback, action_text, icon, exit_on_confirm=exit_on_confirm, red=red,
+                                                                restart=restart))
 
 
 class DeviceInfoLayoutMici(InfoLayoutMici):
@@ -172,7 +178,7 @@ class DeviceLayoutMici(NavScroller):
       params.put_bool("OnroadCycleRequested", True, block=True)
 
     reset_calibration_btn = EngagedConfirmationButton("reset calibration", "reset", gui_app.texture("icons_mici/settings/device/lkas.png", 122, 64),
-                                                      reset_calibration_callback,
+                                                      reset_calibration_callback, restart=True,
                                                       description="Mount the device within 4° left or right and 5° up or 9° down. openpilot calibrates " +
                                                                   "continuously; resetting is rarely needed. Resetting clears learned calibration.")
 
@@ -186,12 +192,13 @@ class DeviceLayoutMici(NavScroller):
     record_front = BigParamControl("record & upload cabin camera", "RecordFront",
                                    description_icon=gui_app.texture("icons_mici/settings/device/cameras.png", 64, 64),
                                    toggle_callback=restart_needed_callback, description="Upload cabin camera data to help improve driver monitoring.")
-    record_front.set_enabled(False if ui_state.params.get_bool("RecordFrontLock") else (lambda: not ui_state.engaged))
+    # TOP: these restart openpilot, so not while ALKA alone steers either
+    record_front.set_enabled(False if ui_state.params.get_bool("RecordFrontLock") else (lambda: not restart_locked(ui_state.engaged, ui_state.alka_active)))
     record_mic = BigParamControl("record & upload mic audio", "RecordAudio", description_icon=gui_app.texture("icons_mici/microphone.png", 64, 64),
                                  toggle_callback=restart_needed_callback,
                                  description="Record microphone audio while driving.\n" +
                                              "Audio is included in dashcam videos in comma connect.")
-    record_mic.set_enabled(lambda: not ui_state.engaged)
+    record_mic.set_enabled(lambda: not restart_locked(ui_state.engaged, ui_state.alka_active))
     self._param_toggles = (("RecordFront", record_front), ("RecordAudio", record_mic))
 
     regulatory_btn = BigButton("regulatory info", "", gui_app.texture("icons_mici/settings/device/info.png", 64, 64))

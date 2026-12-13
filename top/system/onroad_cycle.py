@@ -1,9 +1,9 @@
 """TOP (F-17): hardwared restarts openpilot onroad (OnroadCycleRequested) only while openpilot isn't steering.
 
 A settings change that needs openpilot restarted asks for an onroad cycle. Done while openpilot steers, engaged or with
-ALKA alone (not engaged), it drops the steering mid drive. TOP's settings lock their own toggles then, upstream's only
-while engaged; the request now waits here until openpilot stops steering, whoever made it (upstream's toggles, the
-developer page, opview, the model manager).
+ALKA alone (not engaged), it drops the steering mid drive. The settings pages lock those settings then (TOP's and, since
+F-17's follow-up, upstream's too); this is the last check, for requests made without a lock: modeld and the model
+manager swapping models, and any upstream setting added later. They wait here until openpilot stops steering.
 """
 
 REQUEST = "OnroadCycleRequested"

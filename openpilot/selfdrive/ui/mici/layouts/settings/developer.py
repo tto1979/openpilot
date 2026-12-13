@@ -5,6 +5,7 @@ from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigToggle, Big
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigInputDialog, BigConfirmationCircleButton
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callback
+from openpilot.selfdrive.ui.layouts.settings.top_common import restart_locked
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.widgets.ssh_key import SshKeyFetcher
 
@@ -125,8 +126,9 @@ class DeveloperLayoutMici(NavScroller):
       item.set_enabled(lambda: ui_state.is_offroad())
 
     # Disable toggles that require not engaged
+    # TOP: they restart openpilot, so not while ALKA alone steers either
     for item in engaged_blocked_toggles:
-      item.set_enabled(lambda: not ui_state.engaged)
+      item.set_enabled(lambda: not restart_locked(ui_state.engaged, ui_state.alka_active))
 
     # Set initial state
     if ui_state.params.get_bool("ShowDebugInfo"):

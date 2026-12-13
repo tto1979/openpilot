@@ -10,7 +10,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.onroad.cabin_camera_dialog import CabinCameraDialog
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.layouts.training_guide import TrainingGuide
-from openpilot.selfdrive.ui.layouts.settings.top_common import run_flash_panda
+from openpilot.selfdrive.ui.layouts.settings.top_common import run_flash_panda, restart_locked
 from openpilot.top.system.flash_panda import flash_allowed
 from openpilot.selfdrive.ui.widgets.pairing_dialog import PairingDialog
 from openpilot.selfdrive.ui.widgets.footage_dialog import FootageDialog
@@ -139,13 +139,14 @@ class DeviceLayout(Widget):
       self._flash_status = ""
 
   def _reset_calibration_prompt(self):
-    if ui_state.engaged:
+    # TOP: the reset restarts openpilot, so not while ALKA alone steers either
+    if restart_locked(ui_state.engaged, ui_state.alka_active):
       gui_app.push_widget(alert_dialog(tr("Disengage to Reset Calibration")))
       return
 
     def reset_calibration(result: DialogResult):
       # Check engaged again in case it changed while the dialog was open
-      if ui_state.engaged or result != DialogResult.CONFIRM:
+      if restart_locked(ui_state.engaged, ui_state.alka_active) or result != DialogResult.CONFIRM:
         return
 
       self._params.remove("CalibrationParams")

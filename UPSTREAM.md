@@ -8,7 +8,7 @@
 - **TOP 的安裝程式**：`tools/release/make_installer.py` 照 `openpilot/selfdrive/ui/installer/installer.cc` 預留的字串（`"?"` 後面 64 個空白）填入 repo 和分支。官方改了這段，`openpilot/selfdrive/ui/installer/tests/test_make_installer.py` 會失敗，要跟著改腳本。通用版只從這個分支（不用 libzmq）的 release 編出來，發佈流程見 `tools/release/remote_release.sh` 開頭的說明。
 - **`openpilot/selfdrive/pandad/pandad.py` 的 `flash_usb_pandas()`**，以及 `flash_panda()` 開頭在 comma three 上先呼叫它的那段（上面標著 `TOP:`）。官方 #39089 起，`flash_panda` 一律用 GPIO（STM_RST_N、STM_BOOT0）讓 panda 進 ST 的 DFU 再刷。comma three 的 dos panda（STM32F4，接 USB）在車子 READY 時進不了 DFU（熄火時可以），所以 panda 韌體跟分支不符時（換分支或更新後），會一直出現 `panda didn't enter DFU`：畫面 NO PANDA，約每 7 秒重試一次，每次重置繼電器就響一次。TOP 的做法是：comma three 上有 USB panda 時，照 #39089 以前的方式，讓 app 跳回 bootstub 寫入新韌體（`Panda.flash()`），還開不起來再由 bootstub 自己切進 DFU（`Panda.recover()`）；走 SPI 的 tres、3X、four 照官方。這不是權限問題：AGNOS 20.8 的 USB 裝置是 664 root:root，comma 在 root 群組。官方改了 `flash_panda` 時，要把 comma three 這條路接回去。`openpilot/selfdrive/pandad/tests/test_pandad_flash.py` 會檢查。main-0.11.2 也有同樣的修正。
 - **`openpilot/selfdrive/pandad/pandad.cc` 在 ALKA 轉向時也送 heartbeat engaged**（`engaged || alka_active`，上面標著 `TOP:`）。opendbc 的 safety（`lateral.h` 的 `alka_steering_allowed()`）只在 ACC 主開關開著、heartbeat 說 openpilot 正在轉向、RX 檢查正常時讓 ALKA 轉向；pandad 不送，ALKA 就完全轉不動。官方改了 heartbeat 這段時，要把 `topControlsState.alkaActive` 接回去。ALKA 只開放給 safety 會追蹤 ACC 主開關、用扭矩轉向的車（`top/selfdrive/controls/lib/alka.py` 的 `alka_supported()`：Toyota（不含 LTA）、Honda、VW MQB/PQ），其他車打開「車道保持常開」會在開車時顯示一次不支援。
-- **`openpilot/system/hardware/hardwared.py` 處理 `OnroadCycleRequested` 時走 `top/system/onroad_cycle.py` 的 `take_onroad_cycle_request()`**（上面標著 `TOP:`，SubMaster 多訂 `topControlsState`）。openpilot 正在轉向時（engaged，或只有 ALKA 在轉）不重啟 onroad，請求留到停止轉向後再處理。官方的設定開關只在 engaged 時鎖住，ALKA 轉向中切了會觸發 onroad 重啟，轉向就在行駛中斷掉。官方改了這段時，要把這個檢查接回去。`top/system/tests/test_onroad_cycle.py` 會檢查。
+- **`openpilot/system/hardware/hardwared.py` 處理 `OnroadCycleRequested` 時走 `top/system/onroad_cycle.py` 的 `take_onroad_cycle_request()`**（上面標著 `TOP:`，SubMaster 多訂 `topControlsState`）。openpilot 正在轉向時（engaged，或只有 ALKA 在轉）不重啟 onroad，請求留到停止轉向後再處理。否則重啟會讓轉向在行駛中斷掉。設定頁會重啟的開關在轉向時已經鎖住（官方的見下面「其他改到官方檔案的地方」），這裡是最後一道：模型切換（modeld、model manager）自己發的請求，和官方以後新增、還沒鎖的設定，都會等到停止轉向。官方改了這段時，要把這個檢查接回去。`top/system/tests/test_onroad_cycle.py` 會檢查。
 - **`openpilot/common/hardware/comma/agnos.py` 的 `flash_and_swap()` 和 `swap()` 的重試上限**（`FLASH_TRIES`、`SWAP_TRIES`）。官方的 `--swap` 驗證不過就一直重刷、`abctl` 失敗就一直重試，加上 `launch_chffrplus.sh` 的 `agnos_flash` 重試，裝置會永遠停在開機 logo。官方改了這兩段時，要把上限接回去。`openpilot/common/hardware/comma/tests/test_agnos_tici.py` 會檢查。
 
 ## 其他改到官方檔案的地方
@@ -23,6 +23,13 @@
 - `openpilot/selfdrive/controls/lib/latcontrol_torque.py`：NNFF 算出不是數字（NaN、inf）時，兩個 PID 重來，改用官方的扭矩控制器直到解除；`update_torque_parameters()` 不收不是數字或 ≤ 0 的 latAccelFactor，保留原值（F-22；`test_latcontrol.py`）。
 - `openpilot/common/hardware/comma/amplifier.py`：沒有設定的機型不動擴大機，不再 KeyError 讓 hardwared 一啟動就當（F-72；`top/system/hardware/tests/test_amplifier_model.py`）。
 - `openpilot/selfdrive/ui/layouts/settings/device.py`、`mici/.../device_layout.py`：「刷寫 Panda」要熄火才能按（`top/system/flash_panda.py` 的 `flash_allowed()`，F-11；`test_pandad_flash.py`）。
+- 會重啟 openpilot 的官方設定，官方只在 engaged 時鎖，TOP 在 ALKA 單獨轉向時也鎖（`top_common.py` 的 `restart_locked()`，F-17；`test_top_restart_lock.py`）：
+  - `openpilot/selfdrive/ui/layouts/settings/toggles.py`：啟用 openpilot、錄車內鏡頭、錄音。鎖改成即時判斷（lambda），因為這頁只在 engaged 變化時更新。
+  - `openpilot/selfdrive/ui/layouts/settings/developer.py`：openpilot 縱向控制（Alpha）。
+  - `openpilot/selfdrive/ui/layouts/settings/device.py`：重設校正（按下時和確認時都檢查）。
+  - `mici/.../driving.py`：啟用 openpilot。`mici/.../developer.py`：縱向／橫向操控模式、縱向控制（Alpha）。
+  - `mici/.../device_layout.py`：錄車內鏡頭、錄音；重設校正（`EngagedConfirmationButton(..., restart=True)`）。
+  - 重開機、關機、移除 openpilot、強制離線維持官方的只看 engaged：這些是使用者自己要停，不是改設定順便重啟。刷寫 Panda 本來就要熄火（上一條）。
 - `launch_chffrplus.sh`：`lite_env`（`LITE` 是空的或 0 就不算 lite，F-71）、`agnos_update` 的等待上限、`agnos_flash` 的次數上限（見上面 comma three 一節；`test_launch_recovery.py`、`test_launch_updater.py`）。
 - `openpilot/cereal/messaging/__init__.py`：`wait_for_readers_to_update` 的 `timeout` 型別改成 `float`（呼叫端傳小數，ty 會報錯）。
 - `scripts/lint/lint.sh`：ruff、ty 和其他檢查也掃 `top/`，大檔上限 2500 KB（F-12）。
