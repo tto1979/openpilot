@@ -169,8 +169,11 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
     map_data = create_mock({'speedLimit': 25., 'speedLimitValid': True, 'speedLimitAhead': 15., 'speedLimitAheadValid': True,
                             'speedLimitAheadDistance': ahead_distance}, mocker)
     gps = create_mock({'unixTimestampMillis': fix_time * 1e3, 'hasFix': has_fix}, mocker)
+    messages = {'liveMapDataTOP': map_data, 'gpsLocation': gps, 'gpsLocationExternal': gps}
     sm_mock = mocker.MagicMock()
-    sm_mock.__getitem__.side_effect = lambda key: {'liveMapDataTOP': map_data, 'gpsLocation': gps, 'gpsLocationExternal': gps}[key]
+    sm_mock.__getitem__.side_effect = lambda key: messages[key]
+    sm_mock.alive = dict.fromkeys(messages, True)  # real tables, as setup_sm_mock
+    sm_mock.valid = dict.fromkeys(messages, True)
     return sm_mock
 
   def test_negative_offset_floor(self, resolver_class):
