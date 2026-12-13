@@ -1,3 +1,4 @@
+import inspect
 import re
 import unittest
 from unittest import mock
@@ -167,7 +168,7 @@ class TestFlashPandaButton(unittest.TestCase):
       # ./pandad stopped: pandad.py's loop sees the request
       self.assertTrue(params.get_bool(pandad.FLASH_REQUEST))
       with mock.patch.object(pandad, "flash_panda", side_effect=flash_error) as flash, \
-           mock.patch.object(pandad, "panda_ready", return_value=ready):
+           mock.patch.object(pandad, "panda_ready", return_value=ready), mock.patch.object(pandad, "panda_ignition", return_value=False):
         try:
           pandad.forced_flash(params)
         except Exception:
@@ -205,9 +206,45 @@ class TestFlashPandaButton(unittest.TestCase):
   def test_forced_flash_returns_flashed(self):
     params = FakeParams()
     params.put_bool(pandad.FLASH_REQUEST, True)
-    with mock.patch.object(pandad, "flash_panda") as flash, mock.patch.object(pandad, "panda_ready", return_value=True):
+    with mock.patch.object(pandad, "flash_panda") as flash, mock.patch.object(pandad, "panda_ready", return_value=True), \
+         mock.patch.object(pandad, "panda_ignition", return_value=None):  # can't tell (bootstub): IsOffroad decides
       self.assertTrue(pandad.forced_flash(params))
     flash.assert_called_once_with(force=True)
+
+  def test_refused_with_the_car_on(self):
+    # TOP (F-11): offroad (forced, or before onroad starts) with the ignition on, or started since the button
+    params = FakeParams()
+    params.put_bool(pandad.FLASH_REQUEST, True)
+    with mock.patch.object(pandad, "flash_panda") as flash, mock.patch.object(pandad, "panda_ignition", return_value=True):
+      self.assertFalse(pandad.forced_flash(params))
+    flash.assert_not_called()
+    self.assertFalse(params.get_bool(pandad.FLASH_REQUEST))
+    self.assertEqual(params.get(pandad.FLASH_RESULT), "refused: ignition on")
+
+  def test_panda_ignition(self):
+    def panda(bootstub=False, line=False, can=False):
+      p = mock.MagicMock(bootstub=bootstub)
+      p.__enter__.return_value = p
+      p.health.return_value = {"ignition_line": line, "ignition_can": can}
+      return p
+    with mock.patch.object(pandad, "Panda") as panda_cls:
+      panda_cls.wait_for_panda.return_value = True
+      for kw, ignition in (({}, False), ({"line": True}, True), ({"can": True}, True), ({"bootstub": True}, None)):
+        panda_cls.return_value = panda(**kw)
+        self.assertEqual(pandad.panda_ignition(), ignition, kw)
+      panda_cls.wait_for_panda.return_value = False
+      self.assertIsNone(pandad.panda_ignition())
+      panda_cls.wait_for_panda.side_effect = RuntimeError("usb")
+      self.assertIsNone(pandad.panda_ignition())
+
+  def test_stale_request_dropped_at_start(self):
+    # TOP (F-11): a request left from before pandad.py started would flash at the next start, maybe with the car on
+    params = FakeParams()
+    params.put_bool(pandad.FLASH_REQUEST, True)
+    pandad.drop_stale_flash_request(params)
+    self.assertFalse(params.get_bool(pandad.FLASH_REQUEST))
+    src = inspect.getsource(pandad.main)
+    self.assertLess(src.index("drop_stale_flash_request(params)"), src.index("while not do_exit"))
 
   def test_button_needs_the_car_off(self):
     # TOP (F-11): offroad isn't the car off: forced offroad, or before onroad starts, it can be on, even driving

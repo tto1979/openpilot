@@ -85,13 +85,42 @@ FLASH_REQUEST = "PandaFlashRequest"
 FLASH_RESULT = "PandaFlashResult"
 
 
+def panda_ignition() -> bool | None:
+  """TOP (F-11): the car's ignition as the panda sees it (its line or CAN), None when it can't tell (no panda, or one
+  in bootstub)"""
+  try:
+    if not Panda.wait_for_panda(None, timeout=PANDA_WAIT_TIMEOUT):
+      return None
+    with Panda(cli=False) as p:
+      if p.bootstub:
+        return None
+      health = p.health()
+      return bool(health["ignition_line"] or health["ignition_can"])
+  except Exception:
+    cloudlog.exception("pandad: couldn't read the panda's ignition")
+    return None
+
+
+def drop_stale_flash_request(params) -> None:
+  """TOP (F-11): a request is only for the Flash Panda button waiting for its answer (flash_panda.py, 2 min). One left
+  from before pandad.py started (it stopped, the device restarted) would flash at the next start, maybe with the car on"""
+  if params.get_bool(FLASH_REQUEST):
+    cloudlog.warning("panda flash request from before pandad.py started: dropped")
+    params.remove(FLASH_REQUEST)
+
+
 def forced_flash(params) -> bool:
   """True once flashed. Refused onroad (TOP, F-11): with ALKA steering openpilot isn't engaged, and the settings only
-  looked at engaged. Raises when the flash fails."""
+  looked at engaged. And refused with the car on: offroad alone isn't that (forced offroad, before onroad starts), and
+  the car may have been started since the button was pressed. Raises when the flash fails."""
   params.remove(FLASH_REQUEST)  # once, even if it fails: the button asks again
   if not params.get_bool("IsOffroad"):
     cloudlog.warning("panda flash request refused: onroad")
     params.put(FLASH_RESULT, "refused: onroad")
+    return False
+  if panda_ignition():
+    cloudlog.warning("panda flash request refused: ignition on")
+    params.put(FLASH_RESULT, "refused: ignition on")
     return False
   try:
     flash_panda(force=True)
@@ -128,6 +157,7 @@ def main() -> None:
     cloudlog.exception("pandad.uncaught_exception")
 
   params = Params()
+  drop_stale_flash_request(params)
   count = 0
   while not do_exit:
     try:
