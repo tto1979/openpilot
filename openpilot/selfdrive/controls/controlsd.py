@@ -55,7 +55,6 @@ class Controls:
     self.steer_limited_by_safety = False
     self.curvature = 0.0
     self.desired_curvature = 0.0
-    self.live_torque = False
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -96,9 +95,6 @@ class Controls:
     x = max(lp.stiffnessFactor, 0.1)
     sr = max(lp.steerRatio, 0.1)
     self.VM.update_params(x, sr)
-    # a file read: once a second, not every 10 ms on the busy controls core (it only changes while disengaged)
-    if self.sm.frame % int(1. / DT_CTRL) == 0:
-      self.live_torque = self.params.get_bool("NNFF")
 
     steer_angle_without_offset = math.radians(CS.steeringAngleDeg - lp.angleOffsetDeg)
     self.curvature = -self.VM.calc_curvature(steer_angle_without_offset, CS.vEgo, lp.roll)
@@ -106,7 +102,8 @@ class Controls:
     # Update Torque Params
     if isinstance(self.LaC, LatControlTorque):
       torque_params = self.sm['lateralTorqueParameters']
-      if self.sm.all_checks(['lateralTorqueParameters']) and (torque_params.useParams or self.live_torque):
+      # TOP (F-22): beyond useParams only while the NN path drives (LatControlTorque.takes_torqued_values)
+      if self.sm.all_checks(['lateralTorqueParameters']) and self.LaC.takes_torqued_values(torque_params.useParams):
         self.LaC.update_torque_parameters(torque_params.latAccelFactorFiltered, torque_params.latAccelOffsetFiltered,
                                            torque_params.frictionCoefficientFiltered)
 

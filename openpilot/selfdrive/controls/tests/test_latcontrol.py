@@ -79,6 +79,48 @@ class TestLatControl(OpenpilotTestCase):
         controller.update_torque_parameters(float("nan"), 0.1, 0.2)
     assert log_.error.call_count == 1
 
+  def test_torque_parameters_outside_torqueds_window(self):
+    # TOP (F-22): torqued keeps its values within a window around the car's offline ones: a huge finite value isn't
+    # torqued's either. The window is torqued's own
+    from openpilot.selfdrive.locationd import torqued
+    from openpilot.selfdrive.controls.lib import latcontrol_torque
+    assert latcontrol_torque.TORQUED_FACTOR_SANITY == torqued.FACTOR_SANITY_QLOG
+    assert latcontrol_torque.TORQUED_FRICTION_SANITY == torqued.FRICTION_SANITY_QLOG
+    CarInterface = interfaces[TOYOTA.TOYOTA_RAV4]
+    CP = CarInterface.get_non_essential_params(TOYOTA.TOYOTA_RAV4)
+    factor, friction = CP.lateralTuning.torque.latAccelFactor, CP.lateralTuning.torque.friction
+    controller = LatControlTorque(CP.as_reader(), CarInterface(CP), DT_CTRL)
+    controller.update_torque_parameters(factor * 1.45, 0.5, friction * 1.75)  # inside: taken
+    good = (controller.torque_params.latAccelFactor, controller.torque_params.latAccelOffset, controller.torque_params.friction)
+    assert np.allclose(good, (factor * 1.45, 0.5, friction * 1.75), rtol=1e-6)  # stored as float32
+    for bad in ((factor * 1.55, 0., friction), (factor * 0.45, 0., friction), (1e9, 0., friction), (factor, 0., friction * 1.85),
+                (factor, 0., friction * 0.15), (factor, 0., 1e9)):
+      controller.update_torque_parameters(*bad)
+      now = (controller.torque_params.latAccelFactor, controller.torque_params.latAccelOffset, controller.torque_params.friction)
+      assert now == good, bad
+
+  def test_takes_torqued_values(self):
+    # TOP (F-22): beyond torqued's useParams only while the NN path drives (as torqued and lagd decide it), not for the
+    # NNFF toggle on a car without an NN model
+    CarInterface = interfaces[TOYOTA.TOYOTA_RAV4]
+    CP = CarInterface.get_non_essential_params(TOYOTA.TOYOTA_RAV4)
+    with mock.patch.object(CarInterface, "initialize_lat_torque_nn", return_value=False):  # NNFF on, no NN model for the car
+      no_nn = LatControlTorque(CP.as_reader(), CarInterface(CP, structs.TopFlags.NNFF), DT_CTRL)
+    assert not no_nn.use_nn and not no_nn.takes_torqued_values(False) and no_nn.takes_torqued_values(True)
+    platform = TOYOTA.TOYOTA_RAV4_TSS2
+    CarInterface = interfaces[platform]
+    fw = car.CarParams.CarFw.new_message(ecu="eps", fwVersion=b"8965B42170\x00\x00\x00\x00\x00\x00")
+    CP = CarInterface.get_params(platform, gen_empty_fingerprint(), [fw], False, False, 0, False)
+    CP.carFw = [fw]
+    nn = LatControlTorque(CP.as_reader(), CarInterface(CP, structs.TopFlags.NNFF), DT_CTRL)
+    assert nn.use_nn and nn.takes_torqued_values(False)
+    # controlsd decides with it, not with the NNFF param
+    import importlib.util
+    spec = importlib.util.find_spec("openpilot.selfdrive.controls.controlsd")
+    assert spec is not None and spec.origin is not None
+    source = open(spec.origin).read()
+    assert "self.LaC.takes_torqued_values(torque_params.useParams)" in source and 'get_bool("NNFF")' not in source
+
   def test_no_nn_model_without_nnff(self):
     # TOP: the NN model is looked up and loaded only with the NNFF flag
     platform = TOYOTA.TOYOTA_RAV4_TSS2

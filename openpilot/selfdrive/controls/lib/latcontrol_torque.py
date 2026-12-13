@@ -12,6 +12,11 @@ from openpilot.common.pid import PIDController
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.modeld.constants import ModelConstants
 
+# TOP (F-22): torqued's widest window around the car's offline values (its qlog sanity, FACTOR_SANITY_QLOG and
+# FRICTION_SANITY_QLOG): it never sends values outside it, so they aren't torqued's
+TORQUED_FACTOR_SANITY = 0.5
+TORQUED_FRICTION_SANITY = 0.8
+
 # At higher speeds (25+mph) we can assume:
 # Lateral acceleration achieved by a specific car correlates to
 # torque applied to the steering rack. It does not correlate to
@@ -100,6 +105,9 @@ class LatControlTorque(LatControl):
     # TOP (F-22): the official controller after the NN gave something that isn't a number, until disengaged (reset)
     self.nn_fallback = False
     self._unused_torque_params = ""  # the last torque parameters not used, logged once (they come every frame)
+    offline = CP.lateralTuning.torque
+    self._factor_range = ((1. - TORQUED_FACTOR_SANITY) * offline.latAccelFactor, (1. + TORQUED_FACTOR_SANITY) * offline.latAccelFactor)
+    self._friction_range = ((1. - TORQUED_FRICTION_SANITY) * offline.friction, (1. + TORQUED_FRICTION_SANITY) * offline.friction)
 
     # TOP lane centering: lateral accel controlsd added to the model's request; the NN path shifts the plan's accels by it
     self.plan_lat_accel_offset = 0.0
@@ -163,10 +171,20 @@ class LatControlTorque(LatControl):
     else:
       self.desired_lat_jerk_time = max(0.01, lag) + LATERAL_LAG_MOD
 
+  def takes_torqued_values(self, use_params: bool) -> bool:
+    """TOP (F-22): torqued's values, also when it says not to use them (useParams) while the NN path drives: torqued
+    keeps them at the car's offline values then (nnff_active, as torqued and lagd decide it). The NNFF toggle alone did
+    it, also on a car without an NN model, which took torqued's learning where openpilot doesn't trust it"""
+    return use_params or self.use_nn
+
   def update_torque_parameters(self, latAccelFactor, latAccelOffset, friction):
     # TOP (F-22): numbers only, and a latAccelFactor above 0: it divides (friction / latAccelFactor on the NN path, the
-    # torque conversion), so 0 stopped controlsd and NaN made every output NaN. Bad ones keep the ones before
-    if not all(math.isfinite(v) for v in (latAccelFactor, latAccelOffset, friction)) or latAccelFactor <= 0.:
+    # torque conversion), so 0 stopped controlsd and NaN made every output NaN. Nor a factor or friction outside the
+    # window torqued keeps them in (a huge finite one). Bad ones keep the ones before
+    lo_factor, hi_factor = self._factor_range
+    lo_friction, hi_friction = self._friction_range
+    if not all(math.isfinite(v) for v in (latAccelFactor, latAccelOffset, friction)) or latAccelFactor <= 0. or \
+       not lo_factor <= latAccelFactor <= hi_factor or not lo_friction <= friction <= hi_friction:
       unused = f"latAccelFactor {latAccelFactor}, latAccelOffset {latAccelOffset}, friction {friction}"
       if unused != self._unused_torque_params:
         self._unused_torque_params = unused
