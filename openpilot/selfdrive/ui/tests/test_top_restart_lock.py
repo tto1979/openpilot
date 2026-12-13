@@ -5,6 +5,7 @@ from unittest import mock
 
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.ui.layouts.settings import developer as tici_developer, device as tici_device, toggles as tici_toggles
+from openpilot.selfdrive.ui.layouts.settings import software as tici_software
 from openpilot.selfdrive.ui.layouts.settings import top as tici_top
 from openpilot.selfdrive.ui.layouts.settings.top_common import restart_locked
 from openpilot.selfdrive.ui.mici.layouts.settings import developer as mici_developer, driving as mici_driving
@@ -222,16 +223,30 @@ class TestRestartLock(OpenpilotTestCase):
         m["CompactOptionDialog"].call_args.kwargs["right_btn_callback"]()
         assert m["pick_driving_model"].called == picked, alka
 
+  def test_tici_uninstall(self):
+    # not while engaged, as on mici: checked again on confirm (ALKA alone doesn't lock it, as reboot and power off)
+    for engaged, alka in STATES:
+      state = steering_state(False, alka)
+      state.params = FakeParams()
+      with mock.patch.multiple(tici_software, ui_state=state, gui_app=mock.DEFAULT, ConfirmDialog=mock.DEFAULT, tr=lambda text: text) as m:
+        object.__new__(tici_software.SoftwareLayout)._on_uninstall()
+        state.engaged = engaged  # engaged while the dialog was open
+        m["ConfirmDialog"].call_args.kwargs["callback"](DialogResult.CONFIRM)
+        assert state.params.values.get("DoUninstall", False) == (not engaged), (engaged, alka)
+
   def test_locks_left(self):
-    # tripwire, per page: the locks on engaged alone left are stops the user picks (reboot, power off, force offroad, the mici
-    # confirmation's default); every lock on steering is still there, and checked live (a lambda) where it's set once.
-    # A lock taken out, made a one-time check, or put back on engaged alone (an upstream merge) shows up here
+    # tripwire, per page: the locks on engaged alone left are stops the user picks (reboot, power off, force offroad,
+    # uninstall, the mici confirmation's default); every lock on steering is still there, and checked live (a lambda)
+    # where it's set once. A lock taken out, made a one-time check, or put back on engaged alone (an upstream merge) shows
+    # up here. Only these pages, by their text: a setting taken off a restart list, or one added elsewhere, is for the
+    # behaviour tests
     steer = "restart_locked(ui_state.engaged, ui_state.alka_active)"
     # module: (engaged alone, steering locks, live steering locks)
     expected = {
       tici_toggles: (0, 1, 1),    # the restart toggles
       tici_developer: (0, 2, 1),  # alpha longitudinal, and its confirm
       tici_device: (4, 2, 0),     # reboot, power off (prompt and confirm); reset calibration (prompt and confirm)
+      tici_software: (4, 0, 0),   # Go Offroad, uninstall (button and confirm)
       tici_top: (0, 1, 2),        # steering(): the DISENGAGED_ONLY toggles and the driving model button (live)
       mici_driving: (0, 1, 1),    # enable openpilot
       mici_developer: (0, 2, 1),  # the maneuver modes and alpha longitudinal, and its confirm
