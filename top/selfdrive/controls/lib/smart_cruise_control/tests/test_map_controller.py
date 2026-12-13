@@ -32,6 +32,9 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
     self.sm = MagicMock()
     self.gps = SimpleNamespace(latitude=0.0, longitude=0.0, hasFix=True, unixTimestampMillis=time.time() * 1e3)  # noqa: TID251
     self.sm.__getitem__.return_value = self.gps
+    # TOP: real tables, as a SubMaster's (a MagicMock's answer yes for anything)
+    self.sm.alive = {'liveMapDataTOP': True}
+    self.sm.valid = {'liveMapDataTOP': True}
 
   def reset_params(self):
     self.params.put_bool("SmartCruiseControlMap", True, block=True)
@@ -118,5 +121,18 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
         self.scc_m.update(self.sm, True, False, 25.0, 0.0, 30.0)
       assert (self.scc_m.state == MapState.turning) == turning, (fix, age, self.scc_m.state)
       assert self.scc_m.is_active == turning and (self.scc_m.output_v_target == V_CRUISE_UNSET) != turning, (fix, age)
+
+  def test_only_with_current_map_data(self):
+    # TOP (F-08): MapTargetVelocities is mapd's param, left as it was when mapd stopped (mapd_manager then marks its
+    # map data invalid): its curves were slowed down for, wherever the car was, for the rest of the drive
+    waypoint_lon_deg = (40.0 / R) * (180.0 / math.pi)
+    self.mem_params.put("MapTargetVelocities",
+                        json.dumps([{"latitude": 0.0, "longitude": waypoint_lon_deg, "velocity": 15.0}]), block=True)
+    for alive, valid, turning in ((True, True, True), (False, True, False), (True, False, False), (True, True, True)):
+      self.sm.alive, self.sm.valid = {'liveMapDataTOP': alive}, {'liveMapDataTOP': valid}
+      for _ in range(3):
+        self.scc_m.update(self.sm, True, False, 25.0, 0.0, 30.0)
+      assert (self.scc_m.state == MapState.turning) == turning, (alive, valid, self.scc_m.state)
+      assert (self.scc_m.output_v_target == V_CRUISE_UNSET) != turning, (alive, valid)
 
   # TODO-TOP: mock data from modelV2 to test other states

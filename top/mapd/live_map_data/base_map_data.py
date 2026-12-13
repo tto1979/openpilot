@@ -15,7 +15,7 @@ class BaseMapData(ABC):
   def __init__(self):
     self.params = Params()
 
-    self.sm = messaging.SubMaster(['liveLocationKalman'])
+    self.sm = messaging.SubMaster(['liveLocationKalman', 'managerState'])  # TOP: managerState, mapd_running()
     self.pm = messaging.PubMaster(['liveMapDataTOP'])
 
     self.localizer_valid = False
@@ -40,18 +40,24 @@ class BaseMapData(ABC):
   def get_current_road_name(self) -> str:
     pass
 
+  def mapd_running(self) -> bool:
+    """TOP (F-06, F-08): mapd still running. Its outputs (the speed limits here, the curve speeds SCC reads) are params
+    it leaves as they were when it stops or crashes: an old road's, read as current"""
+    return any(p.name == "mapd" and p.running for p in self.sm['managerState'].processes)
+
   def publish(self) -> None:
     speed_limit = self.get_current_speed_limit()
     next_speed_limit, next_speed_limit_distance = self.get_next_speed_limit_and_distance()
 
     mapd_top_send = messaging.new_message('liveMapDataTOP')
-    # TOP: and the position mapd looked them up at is current, else they're an old road's
-    mapd_top_send.valid = bool(self.sm['liveLocationKalman'].gpsOK) and self.position_fresh
+    # TOP: and the position mapd looked them up at is current, else they're an old road's; and mapd is still there
+    current = self.position_fresh and self.mapd_running()
+    mapd_top_send.valid = bool(self.sm['liveLocationKalman'].gpsOK) and current
     live_map_data = mapd_top_send.liveMapDataTOP
 
-    live_map_data.speedLimitValid = bool(MAX_SPEED_LIMIT > speed_limit > 0) and self.position_fresh
+    live_map_data.speedLimitValid = bool(MAX_SPEED_LIMIT > speed_limit > 0) and current
     live_map_data.speedLimit = speed_limit
-    live_map_data.speedLimitAheadValid = bool(MAX_SPEED_LIMIT > next_speed_limit > 0) and self.position_fresh
+    live_map_data.speedLimitAheadValid = bool(MAX_SPEED_LIMIT > next_speed_limit > 0) and current
     live_map_data.speedLimitAhead = next_speed_limit
     live_map_data.speedLimitAheadDistance = next_speed_limit_distance
     live_map_data.roadName = self.get_current_road_name()

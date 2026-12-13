@@ -33,9 +33,10 @@ def location(valid: bool, lat: float = 25.03, lon: float = 121.56, yaw: float = 
 
 
 class FakeSM(dict):
-  def __init__(self, llk, alive: bool = True):
-    super().__init__(liveLocationKalman=llk)
-    self.alive = {'liveLocationKalman': alive}
+  def __init__(self, llk, alive: bool = True, mapd: bool = True):
+    processes = [SimpleNamespace(name="mapd_manager", running=True), SimpleNamespace(name="mapd", running=mapd)]
+    super().__init__(liveLocationKalman=llk, managerState=SimpleNamespace(processes=processes))
+    self.alive = {'liveLocationKalman': alive, 'managerState': True}
 
 
 class TestOsmMapData(OpenpilotTestCase):
@@ -46,8 +47,8 @@ class TestOsmMapData(OpenpilotTestCase):
     vars(data).update(mem_params=self.mem, pm=self.pm)
     return data
 
-  def _tick(self, data, t: float, valid: bool, alive: bool = True, **llk):
-    vars(data).update(sm=FakeSM(location(valid, **llk), alive))
+  def _tick(self, data, t: float, valid: bool, alive: bool = True, mapd: bool = True, **llk):
+    vars(data).update(sm=FakeSM(location(valid, **llk), alive, mapd))
     with mock.patch.object(osm_map_data.time, "monotonic", return_value=t):
       data.update_location()
     data.publish()
@@ -67,6 +68,18 @@ class TestOsmMapData(OpenpilotTestCase):
     # back
     msg = self._tick(data, 201., True)
     assert len(self.mem.puts) == 3 and msg.liveMapDataTOP.speedLimitValid
+
+  def test_only_while_mapd_runs(self):
+    # TOP (F-06, F-08): mapd's limits are params it leaves as they were when it stops or crashes: not valid then
+    data = self._data()
+    for mapd in (True, False, True):
+      msg = self._tick(data, 100., True, mapd=mapd)
+      assert msg.valid == mapd and msg.liveMapDataTOP.speedLimitValid == mapd, mapd
+    sm = FakeSM(location(True))
+    sm["managerState"] = SimpleNamespace(processes=[])  # none received yet: not known to run
+    vars(data).update(sm=sm)
+    data.publish()
+    assert not self.pm.send.call_args[0][1].valid
 
   def test_saved_position_isnt_current(self):
     # the position saved from an earlier drive isn't where the car is

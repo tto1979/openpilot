@@ -12,7 +12,7 @@ from openpilot.top import PARAMS_UPDATE_PERIOD
 from openpilot.top.navd.helpers import Coordinate
 from openpilot.top.selfdrive.controls.lib.smart_cruise_control import MIN_V
 from openpilot.top.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE
-from openpilot.top.selfdrive.controls.lib.speed_limit.speed_limit_resolver import gps_fix_age
+from openpilot.top.selfdrive.controls.lib.speed_limit.speed_limit_resolver import current, gps_fix_age
 
 MapState = VisionState = custom.LongitudinalPlanTOP.SmartCruiseControl.MapState
 
@@ -146,7 +146,9 @@ class SmartCruiseControlMap:
     self._read_target_velocities()
 
     position = self._position(sm)
-    if position is None:
+    # TOP (F-08): nor while the map data isn't current and valid (mapd_manager: mapd stopped, or an old position):
+    # MapTargetVelocities is mapd's param, left as it was when mapd stopped, and was used for the rest of the drive
+    if position is None or not current(sm, 'liveMapDataTOP', valid=True):
       # no curve ahead it can tell: back to enabled (_update_state_machine), none kept to find again
       self.v_target = 0.
       self.target_lat = self.target_lon = 0.
