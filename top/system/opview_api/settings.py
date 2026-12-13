@@ -21,7 +21,7 @@ from typing import Any
 
 from opendbc.car.structs import car
 from openpilot.common.params import Params
-from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, NOT_SELECTED, apply_toggle, \
+from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, NOT_SELECTED, CAR_MODEL_DESC, apply_toggle, \
   lag_learning_locked, load_car_list
 from openpilot.system.ui.lib.multilang import tr_noop
 from openpilot.top.system.opview_api import osm
@@ -108,6 +108,7 @@ class Setting:
   step: int = 1
   default: Any = None
   needs_restart: bool = False  # restarts openpilot onroad: not while driving, OnroadCycleRequested
+  offroad_only: bool = False  # TOP (F-14): applies when the device starts (car model), so not from the phone while driving
   button: str = ""  # button_item
   confirm: str = ""
   confirm_button: str = ""
@@ -146,7 +147,8 @@ class SettingsAPI:
       return self._cars
 
   def sections(self) -> list[tuple[str, list[Setting]]]:
-    top = [Setting("CarModel", "select_item", tr_noop("Car Model"), icon="road.png", default=NOT_SELECTED)]
+    top = [Setting("CarModel", "select_item", tr_noop("Car Model"), CAR_MODEL_DESC, icon="road.png", default=NOT_SELECTED,
+                   offroad_only=True)]
     top += [Setting(param, "toggle_item", title, desc, icon, needs_restart=param in DISENGAGED_ONLY)
             for param, title, desc, icon in TOP_TOGGLES]
 
@@ -219,7 +221,7 @@ class SettingsAPI:
         return ""
     except Exception:
       pass
-    if s.needs_restart and not p.get_bool("IsOffroad"):
+    if (s.needs_restart or s.offroad_only) and not p.get_bool("IsOffroad"):
       return ONROAD_LOCKED_REASON
     if s.key == "DisableLateralLagLearning" and lag_learning_locked(p):
       return LOCKED_BY_NNFF_REASON

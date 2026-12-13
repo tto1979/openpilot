@@ -202,6 +202,16 @@ class TestOpviewAPI(OpenpilotTestCase):
     assert not self.params.get_bool("NNFF")
     assert self.put("QuietDrive", True)[0] == 200  # plain toggles still work while driving
 
+  def test_car_model_while_driving(self):
+    # TOP (F-14): it applies when the device starts (launch_env.sh), so not from the phone while driving
+    self.params.put_bool("IsOffroad", False, block=True)
+    item = self.settings()["CarModel"]
+    assert not item["enabled"] and item["disabled_reason"] and "Reboot" in item["description"]
+    assert self.put("CarModel", CARS[1])[0] == 409
+    assert self.params.get("CarModel") != CARS[1]
+    self.params.put_bool("IsOffroad", True, block=True)
+    assert self.put("CarModel", CARS[1])[0] == 200
+
   def test_lock_param(self):
     self.params.put_bool("RecordFrontLock", True, block=True)
     assert self.put("RecordFront", True)[0] == 409
