@@ -5,6 +5,7 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 import time
+from unittest import mock
 
 from openpilot.cereal import custom
 
@@ -260,6 +261,9 @@ class TestButtonStateTrackerSLAIntegration(OpenpilotTestCase):
     CP = CarInterface.get_non_essential_params(TOYOTA.TOYOTA_RAV4_TSS2)
     CP.openpilotLongitudinalControl = True
     self.sla = SpeedLimitAssist(CP)
+    # TOP (F-07): releases count while preActive (waiting for the confirmation), after a first message to compare with
+    self.sla.state = SpeedLimitAssistState.preActive
+    self.sla.update_buttons(self.tracker.release_toggle)
 
   def _make_cs(self, events=None) -> car.CarState:
     CS = car.CarState()
@@ -325,3 +329,50 @@ class TestButtonStateTrackerSLAIntegration(OpenpilotTestCase):
     self.sla.update_buttons(self.tracker.release_toggle)
     time.sleep(CRUISE_BUTTON_CONFIRM_HOLD + 0.1)
     assert not self.sla._get_button_release(req_plus=True, req_minus=False)
+
+  def _release_plus(self) -> None:
+    self._run_ctrl_frames([
+      self._make_cs([ButtonEvent(type=ButtonType.accelCruise, pressed=True)]),
+      self._make_cs([ButtonEvent(type=ButtonType.accelCruise, pressed=False)]),
+    ])
+    self.sla.update_buttons(self.tracker.release_toggle)
+
+  def test_release_before_pre_active(self) -> None:
+    # TOP (F-07): setting the speed by hand just before a limit came confirmed it, within 0.5 s of preActive starting
+    for state in (SpeedLimitAssistState.inactive, SpeedLimitAssistState.active, SpeedLimitAssistState.disabled):
+      self.sla.state = state
+      self._release_plus()
+      self.sla.state = SpeedLimitAssistState.preActive
+      assert not self.sla._get_button_release(req_plus=True, req_minus=False), state
+    self._release_plus()  # and one while preActive still does
+    assert self.sla._get_button_release(req_plus=True, req_minus=False)
+
+  def test_first_message(self) -> None:
+    # bits already flipped in the first message are releases from before (plannerd started mid-drive)
+    self._run_ctrl_frames([
+      self._make_cs([ButtonEvent(type=ButtonType.accelCruise, pressed=True)]),
+      self._make_cs([ButtonEvent(type=ButtonType.accelCruise, pressed=False)]),
+    ])
+    self.sla._release_toggle_prev = None  # nothing received yet
+    self.sla.update_buttons(self.tracker.release_toggle)
+    assert not self.sla._get_button_release(req_plus=True, req_minus=False)
+
+  def test_none_held_over_into_pre_active(self) -> None:
+    # held from an earlier preActive (the 0.5 s it's kept): cleared when the next one starts
+    self._release_plus()
+    events = Events()
+
+    def enter(state_prev):
+      self.sla.state = state_prev
+      with mock.patch.object(self.sla, "update_state_machine_pcm_op_long", side_effect=self._enter_pre_active), \
+           mock.patch.object(self.sla, "update_state_machine_non_pcm_long", side_effect=self._enter_pre_active):
+        self.sla.update(True, False, 20., 0., 30., 20., 20., True, 0., events)
+
+    enter(SpeedLimitAssistState.preActive)  # staying in it keeps it
+    assert self.sla._plus_hold > 0.
+    enter(SpeedLimitAssistState.inactive)
+    assert self.sla._plus_hold == 0. and not self.sla._get_button_release(req_plus=True, req_minus=False)
+
+  def _enter_pre_active(self) -> tuple[bool, bool]:
+    self.sla.state = SpeedLimitAssistState.preActive
+    return True, False

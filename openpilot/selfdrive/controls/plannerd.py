@@ -31,7 +31,8 @@ def main():
 
   while True:
     sm.update()
-    longitudinal_planner.sla.update_buttons(sm['selfdriveStateTOP'].buttonsReleaseToggle)
+    if sm.updated['selfdriveStateTOP']:  # TOP (F-07): the default message before the first one isn't selfdrived's bits
+      longitudinal_planner.sla.update_buttons(sm['selfdriveStateTOP'].buttonsReleaseToggle)
     if sm.updated['modelV2']:
       longitudinal_planner.update(sm)
       longitudinal_planner.publish(sm, pm)

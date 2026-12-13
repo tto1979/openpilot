@@ -84,7 +84,7 @@ class SpeedLimitAssist:
 
     self._plus_hold = 0.
     self._minus_hold = 0.
-    self._release_toggle_prev = 0
+    self._release_toggle_prev: int | None = None  # None until the first message
 
     # TODO-SP: SLA's own output_a_target for planner
     # Solution functions mapped to respective states
@@ -128,9 +128,15 @@ class SpeedLimitAssist:
       self.enabled = self.params.get("SpeedLimitMode", return_default=True) == Mode.assist
 
   def update_buttons(self, release_toggle: int) -> None:
-    """release_toggle: selfdriveStateTOP.buttonsReleaseToggle, a bit per ButtonEvent.Type that flips on each release"""
-    released = self._release_toggle_prev ^ release_toggle
+    """release_toggle: selfdriveStateTOP.buttonsReleaseToggle, a bit per ButtonEvent.Type that flips on each release.
+    TOP (F-07): only a release while preActive (waiting for the driver to confirm) confirms. One before it (setting the
+    speed by hand just before a limit came) did within 0.5 s of preActive starting, and the first message only gives
+    the bits to compare with: what's already flipped there (plannerd started mid-drive) are releases from before"""
+    prev = self._release_toggle_prev
     self._release_toggle_prev = release_toggle
+    if prev is None or self.state != SpeedLimitAssistState.preActive:
+      return
+    released = prev ^ release_toggle
     if not released:
       return
     now = time.monotonic()
@@ -384,6 +390,10 @@ class SpeedLimitAssist:
       self.is_enabled, self.is_active = self.update_state_machine_non_pcm_long()
 
     self.update_events(events)
+
+    # TOP (F-07): a confirmation starts with preActive, none held over from before it
+    if self.state == SpeedLimitAssistState.preActive and self._state_prev != SpeedLimitAssistState.preActive:
+      self._plus_hold = self._minus_hold = 0.
 
     # Update change tracking variables
     self.speed_limit_prev = self._speed_limit
