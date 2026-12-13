@@ -13,7 +13,10 @@ from openpilot.cereal import custom
 from openpilot.common.realtime import DT_MDL
 from openpilot.top.selfdrive.controls.lib.speed_limit import LIMIT_LAST_MAX_DISTANCE, LIMIT_MAX_MAP_DATA_AGE, LIMIT_MIN_SPEED
 
+from unittest import mock
+
 from openpilot.common.params import Params
+from openpilot.top.selfdrive.controls.lib.speed_limit import speed_limit_resolver
 from openpilot.top.selfdrive.controls.lib.speed_limit.speed_limit_resolver import OFFSET_RANGE, SpeedLimitResolver, ALL_SOURCES
 from openpilot.top.selfdrive.controls.lib.speed_limit.common import OffsetType, Policy
 from openpilot.common.test import OpenpilotTestCase
@@ -260,10 +263,19 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
       assert resolver._get_speed_limit_offset() == 0
       resolver.limit_solutions = dict.fromkeys(ALL_SOURCES, 0.) | {SpeedLimitSource.car: 20.}
       assert resolver._get_source_solution_according_to_policy() == SpeedLimitSource.car
+    # logged once per value, not every time it's read
+    with mock.patch.object(speed_limit_resolver.cloudlog, "warning") as warning:
+      resolver = resolver_class()
+      for _ in range(3):
+        resolver.frame = 0
+        resolver.update_params()
+    assert warning.call_count == 3, warning.call_args_list  # policy, offset type, offset: one line each
     # read again while driving, the same way
     resolver.frame = 0
     params.put("SpeedLimitPolicy", int(Policy.combined), block=True)
     params.put("SpeedLimitOffsetType", int(OffsetType.fixed), block=True)
     params.put("SpeedLimitValueOffset", 5, block=True)
-    resolver.update_params()
+    with mock.patch.object(speed_limit_resolver.cloudlog, "warning") as warning:
+      resolver.update_params()
     assert (resolver.policy, resolver.offset_type, resolver.offset_value) == (Policy.combined, OffsetType.fixed, 5)
+    assert warning.call_count == 0  # settings it can use: nothing logged

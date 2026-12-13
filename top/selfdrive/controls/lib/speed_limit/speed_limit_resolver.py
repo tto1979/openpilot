@@ -12,6 +12,7 @@ from openpilot.common.constants import CV
 from openpilot.common.gps import get_gps_location_service
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
+from openpilot.common.swaglog import cloudlog
 from openpilot.top import PARAMS_UPDATE_PERIOD
 from openpilot.top.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE, LIMIT_ADAPT_ACC, LIMIT_MIN_SPEED, \
                                                              LIMIT_LAST_MAX_DISTANCE
@@ -60,6 +61,7 @@ class SpeedLimitResolver:
     self.limit_solutions = {}  # Store for speed limit solutions from different sources
     self.distance_solutions = {}  # Store for distance to current speed limit start for different sources
 
+    self._unusable_logged: set[tuple[str, str]] = set()
     self._read_params()
     self._policy_to_sources_map = {
       Policy.car_state_only: [SpeedLimitSource.car],
@@ -107,17 +109,31 @@ class SpeedLimitResolver:
   def speed_limit_last_valid(self) -> bool:
     return self.speed_limit_last > 0.
 
+  def _unusable(self, key: str, value, used) -> None:
+    """log a setting that can't be used, once per value (it's read every few seconds)"""
+    if (key, repr(value)) not in self._unusable_logged:
+      self._unusable_logged.add((key, repr(value)))
+      cloudlog.warning(f"speed limit: {key}={value!r} can't be used, using {used!r}")
+
   def _read_params(self) -> None:
     # TOP (F-15): what the settings can't make falls back to the default: an unknown policy or offset type raised in
     # plannerd (KeyError, NotImplementedError) on every frame, even with the speed limit only shown
-    self.policy = _enum(Policy, self.params.get("SpeedLimitPolicy", return_default=True), Policy.map_data_priority)
+    policy = self.params.get("SpeedLimitPolicy", return_default=True)
+    self.policy = _enum(Policy, policy, Policy.map_data_priority)
+    if self.policy != policy:
+      self._unusable("SpeedLimitPolicy", policy, self.policy)
     self.is_metric = self.params.get_bool("IsMetric")
-    self.offset_type = _enum(OffsetType, self.params.get("SpeedLimitOffsetType", return_default=True), OffsetType.off)
+    offset_type = self.params.get("SpeedLimitOffsetType", return_default=True)
+    self.offset_type = _enum(OffsetType, offset_type, OffsetType.off)
+    if self.offset_type != offset_type:
+      self._unusable("SpeedLimitOffsetType", offset_type, self.offset_type)
+    offset = self.params.get("SpeedLimitValueOffset", return_default=True)
     try:
-      offset = int(self.params.get("SpeedLimitValueOffset", return_default=True))
+      self.offset_value = min(max(int(offset), OFFSET_RANGE[0]), OFFSET_RANGE[1])
     except (ValueError, TypeError, OverflowError):
-      offset = 0
-    self.offset_value = min(max(offset, OFFSET_RANGE[0]), OFFSET_RANGE[1])
+      self.offset_value = 0
+    if self.offset_value != offset:
+      self._unusable("SpeedLimitValueOffset", offset, self.offset_value)
 
   def update_params(self):
     if self.frame % int(PARAMS_UPDATE_PERIOD / DT_MDL) == 0:
