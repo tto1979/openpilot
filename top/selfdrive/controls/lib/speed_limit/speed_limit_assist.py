@@ -391,8 +391,10 @@ class SpeedLimitAssist:
 
     self.update_events(events)
 
-    # TOP (F-07): a confirmation starts with preActive, none held over from before it
-    if self.state == SpeedLimitAssistState.preActive and self._state_prev != SpeedLimitAssistState.preActive:
+    # TOP (F-07): a confirmation starts with preActive, none held over from before it, nor from before the limit it
+    # confirms changed (a + meant for the last limit confirmed the next one)
+    if self.state == SpeedLimitAssistState.preActive and \
+       (self._state_prev != SpeedLimitAssistState.preActive or self.speed_limit_changed):
       self._plus_hold = self._minus_hold = 0.
 
     # Update change tracking variables

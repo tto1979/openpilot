@@ -362,15 +362,25 @@ class TestButtonStateTrackerSLAIntegration(OpenpilotTestCase):
     self._release_plus()
     events = Events()
 
-    def enter(state_prev):
+    def enter(state_prev, limit=20.):
       self.sla.state = state_prev
       with mock.patch.object(self.sla, "update_state_machine_pcm_op_long", side_effect=self._enter_pre_active), \
            mock.patch.object(self.sla, "update_state_machine_non_pcm_long", side_effect=self._enter_pre_active):
-        self.sla.update(True, False, 20., 0., 30., 20., 20., True, 0., events)
+        self.sla.update(True, False, 20., 0., 30., limit, limit, True, 0., events)
 
-    enter(SpeedLimitAssistState.preActive)  # staying in it keeps it
+    self.sla.speed_limit_prev = 20.
+    enter(SpeedLimitAssistState.preActive)  # staying in it, the same limit, keeps it
     assert self.sla._plus_hold > 0.
     enter(SpeedLimitAssistState.inactive)
+    assert self.sla._plus_hold == 0. and not self.sla._get_button_release(req_plus=True, req_minus=False)
+
+  def test_none_held_over_into_the_next_limit(self):
+    # TOP (F-07): a + meant for the last limit confirmed the next one, the limit changing while preActive
+    self._release_plus()
+    self.sla.speed_limit_prev = 20.
+    with mock.patch.object(self.sla, "update_state_machine_pcm_op_long", side_effect=self._enter_pre_active), \
+         mock.patch.object(self.sla, "update_state_machine_non_pcm_long", side_effect=self._enter_pre_active):
+      self.sla.update(True, False, 20., 0., 30., 25., 25., True, 0., Events())
     assert self.sla._plus_hold == 0. and not self.sla._get_button_release(req_plus=True, req_minus=False)
 
   def _enter_pre_active(self) -> tuple[bool, bool]:
