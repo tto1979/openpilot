@@ -60,13 +60,18 @@ def setup_sm_mock(mocker):
     'unixTimestampMillis': gps_now() * 1e3,  # GPS (Unix) time
     'hasFix': True,
   }, mocker)
-  sm_mock = mocker.MagicMock()
-  sm_mock.__getitem__.side_effect = lambda key: {
+  messages = {
     'carState': car_state,
     'liveMapDataTOP': live_map_data,
     'carStateTOP': car_state_top,
     'gpsLocation': gps_data,
-  }[key]
+  }
+  sm_mock = mocker.MagicMock()
+  sm_mock.__getitem__.side_effect = lambda key: messages[key]
+  # TOP: real tables, as a SubMaster's: a MagicMock's own alive / valid answered yes for any service (and hid the
+  # resolver's use of them from the tests that gave it a dict)
+  sm_mock.alive = dict.fromkeys(messages, True)
+  sm_mock.valid = dict.fromkeys(messages, True)
   return sm_mock
 
 
@@ -212,13 +217,18 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
       assert resolver.limit_solutions[SpeedLimitSource.car] == used, (alive, limit)
 
   def test_messages_without_a_submaster(self, resolver_class):
-    # the longitudinal maneuver tests (selfdrive/test/longitudinal_maneuvers) give the planner a dict of messages, with
-    # no limit and no GPS fix: nothing here may need a SubMaster's alive / valid then
-    resolver = resolver_class()
-    sm = {'carStateTOP': SimpleNamespace(speedLimit=0.), 'liveMapDataTOP': SimpleNamespace(speedLimit=0., speedLimitValid=False),
-          resolver._gps_location_service: SimpleNamespace(hasFix=False, unixTimestampMillis=0)}
-    resolver.update(20., sm)
-    assert resolver.speed_limit == 0.
+    # the longitudinal maneuver tests (selfdrive/test/longitudinal_maneuvers) give the planner a dict of messages, not a
+    # SubMaster: its messages count as current, with a limit or a GPS fix too (theirs have neither; one broke them all)
+    for car_limit, fix, map_limit in ((0., False, 0.), (25., False, 0.), (float("nan"), False, 0.), (0., True, 20.), (25., True, 20.)):
+      resolver = resolver_class()
+      gps = SimpleNamespace(hasFix=fix, unixTimestampMillis=gps_now() * 1e3 if fix else 0)
+      sm = {'carStateTOP': SimpleNamespace(speedLimit=car_limit),
+            'liveMapDataTOP': SimpleNamespace(speedLimit=map_limit, speedLimitValid=map_limit > 0., speedLimitAhead=0.,
+                                              speedLimitAheadValid=False, speedLimitAheadDistance=0.),
+            resolver._gps_location_service: gps}
+      resolver.update(20., sm)
+      assert resolver.limit_solutions[SpeedLimitSource.car] == (car_limit if car_limit > 0. else 0.), car_limit
+      assert resolver.limit_solutions[SpeedLimitSource.map] == map_limit, (fix, map_limit)
 
   def test_map_data_not_coming_or_invalid_ignored(self, resolver_class, mocker):
     # TOP (M23): map data that stopped coming, or that mapd_manager marked invalid (an old position), gives no limit

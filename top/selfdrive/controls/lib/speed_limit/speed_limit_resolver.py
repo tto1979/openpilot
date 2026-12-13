@@ -41,6 +41,14 @@ def gps_fix_age(gps_data) -> float:
   return time.time() - gps_data.unixTimestampMillis * 1e-3  # noqa: TID251 - GPS time is Unix time
 
 
+def current(sm, service: str, valid: bool = False) -> bool:
+  """TOP: the service's messages still coming (and valid, if asked). The longitudinal maneuver tests hand the planner a
+  dict of messages, not a SubMaster: theirs count as current, as LongitudinalPlannerTOP takes them (hasattr updated)"""
+  if not hasattr(sm, "alive"):
+    return True
+  return bool(sm.alive[service] and (not valid or sm.valid[service]))
+
+
 class SpeedLimitResolver:
   limit_solutions: dict[custom.LongitudinalPlanTOP.SpeedLimit.Source, float]
   distance_solutions: dict[custom.LongitudinalPlanTOP.SpeedLimit.Source, float]
@@ -157,10 +165,9 @@ class SpeedLimitResolver:
     self._reset_limit_sources(SpeedLimitSource.car)
     # TOP (F-15): from a carStateTOP still coming, and only a number that is a limit (as the map's, MAX_SPEED_LIMIT): a
     # stopped card's last limit stayed, and NaN, a negative or a unit mistake went on to the planner (NaN and inf fail
-    # the range check). The range first: the longitudinal maneuver tests pass a dict of messages, no SubMaster, and
-    # their car has no limit
+    # the range check)
     speed_limit = sm['carStateTOP'].speedLimit
-    if MAX_SPEED_LIMIT > speed_limit > 0. and sm.alive['carStateTOP']:
+    if MAX_SPEED_LIMIT > speed_limit > 0. and current(sm, 'carStateTOP'):
       self.limit_solutions[SpeedLimitSource.car] = speed_limit
     self.distance_solutions[SpeedLimitSource.car] = 0.
 
@@ -176,7 +183,7 @@ class SpeedLimitResolver:
     if not gps_data.hasFix or abs(gps_fix_age(gps_data)) > LIMIT_MAX_MAP_DATA_AGE:
       return
     # TOP: nor from map data that stopped coming, or that mapd_manager marked invalid (an old position)
-    if not (sm.alive['liveMapDataTOP'] and sm.valid['liveMapDataTOP']):
+    if not current(sm, 'liveMapDataTOP', valid=True):
       return
 
     speed_limit = map_data.speedLimit if map_data.speedLimitValid else 0.
