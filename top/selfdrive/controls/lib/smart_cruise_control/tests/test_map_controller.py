@@ -56,7 +56,8 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
   def test_bad_target_velocities(self):
     # TOP (M10): whatever mapd left there, plannerd goes on with no map targets instead of crashing
     for raw in ("not json", "[1, 2]", '[{"latitude": 1.0}]', '[{"latitude": 1, "longitude": 2, "velocity": "fast"}]',
-                '[{"latitude": 1, "longitude": 2, "velocity": NaN}]', '{"a": 1}', "null", ""):
+                '[{"latitude": 1, "longitude": 2, "velocity": NaN}]', '{"a": 1}', "null", "",
+                '[{"latitude": 1, "longitude": 2, "velocity": 10}, {"latitude": 1, "longitude": 2, "velocity": -5}]'):
       self.mem_params.put("MapTargetVelocities", raw, block=True)
       self.scc_m.update(self.sm, True, False, 20., 0., 30.)
       assert self.scc_m.target_velocities == [], raw
