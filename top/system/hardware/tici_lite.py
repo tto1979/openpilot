@@ -55,16 +55,23 @@ def amplifier_present(bus: str = I2C_BUS, address: int = AMPLIFIER_ADDRESS, regi
       return True if e.errno == errno.EBUSY else None
     data = ctypes.create_string_buffer(I2C_SMBUS_BLOCK_MAX + 2)
     args = I2cSmbusIoctlData(I2C_SMBUS_READ, register, I2C_SMBUS_BYTE_DATA, ctypes.addressof(data))
+    # TOP (F-35): every read's errno and the time they took go to the launch log, also when it answers in the end: what
+    # a lite unit and a full one with a busy bus answer is to be collected from devices before the rules change
+    errors: list[str] = []
+    t0 = time.monotonic()
     for attempt in range(READ_TRIES):
       try:
         # the struct itself as the buffer: ioctl() would truncate an address passed as an int to a C int
         fcntl.ioctl(fd, I2C_SMBUS, args)
+        if errors:
+          print(f"speaker amplifier read: answered after {', '.join(errors)} ({time.monotonic() - t0:.2f} s)", file=sys.stderr)
         return True
       except OSError as e:
+        errors.append(str(errno.errorcode.get(e.errno or 0, e.errno)))
         if e.errno in BUS_ERRORS and attempt < READ_TRIES - 1:
           time.sleep(RETRY_DELAY)
           continue
-        print(f"speaker amplifier read: {errno.errorcode.get(e.errno or 0, e.errno)} after {attempt + 1} tries", file=sys.stderr)
+        print(f"speaker amplifier read: {', '.join(errors)} ({time.monotonic() - t0:.2f} s)", file=sys.stderr)
         return False if e.errno in NO_DEVICE else None
     return None
   finally:

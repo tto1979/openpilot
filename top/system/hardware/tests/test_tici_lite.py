@@ -1,4 +1,6 @@
 import errno
+import io
+from unittest import mock
 
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.top.system.hardware import tici_lite
@@ -60,6 +62,17 @@ class TestTiciLite(OpenpilotTestCase):
     # still failing after all of them: nothing there
     present, calls = self._probe(mocker, read_error=errno.ETIMEDOUT)
     assert present is False and calls.count(tici_lite.I2C_SMBUS) == tici_lite.READ_TRIES
+
+  def test_every_errno_logged(self, mocker):
+    # TOP (F-35): each read's errno, also when it answers in the end, to collect what lite and full units answer
+    def log(**probe) -> str:
+      err = io.StringIO()
+      with mock.patch.object(tici_lite.sys, "stderr", err):
+        self._probe(mocker, **probe)
+      return err.getvalue()
+    assert "answered after EIO, ETIMEDOUT" in log(read_errors=[errno.EIO, errno.ETIMEDOUT])
+    assert "speaker amplifier read: EIO, EIO, ENXIO (" in log(read_errors=[errno.EIO, errno.EIO], read_error=errno.ENXIO)
+    assert log() == ""  # answered the first time: nothing to tell
 
   def test_no_ack_isnt_read_again(self, mocker):
     present, calls = self._probe(mocker, read_error=errno.ENXIO)
