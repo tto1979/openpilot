@@ -187,7 +187,8 @@ class DeveloperLayout(Widget):
   def _on_alpha_long_enabled(self, state: bool):
     if state:
       def confirm_callback(result: DialogResult):
-        if result == DialogResult.CONFIRM:
+        # TOP: checked again, openpilot may have started steering (ALKA too) while the dialog was open
+        if result == DialogResult.CONFIRM and not restart_locked(ui_state.engaged, ui_state.alka_active):
           self._params.put_bool("AlphaLongitudinalEnabled", True, block=True)
           self._params.put_bool("OnroadCycleRequested", True, block=True)
           self._update_toggles()

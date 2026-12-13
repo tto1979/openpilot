@@ -202,6 +202,12 @@ class DeveloperLayoutMici(NavScroller):
     if state:
       # Don't show enabled state until confirm
       self._alpha_long_toggle.set_checked(False)
-      gui_app.push_widget(AlphaLongConfirmPage(lambda: do_toggle(True)))
+
+      def confirm():
+        # TOP: checked again, openpilot may have started steering (ALKA too) while the page was open
+        if not restart_locked(ui_state.engaged, ui_state.alka_active):
+          do_toggle(True)
+
+      gui_app.push_widget(AlphaLongConfirmPage(confirm))
     else:
       do_toggle(False)

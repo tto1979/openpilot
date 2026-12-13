@@ -82,7 +82,8 @@ class TopLayoutMici(NavScroller):
     self._model_texts_t = 0.
     self._model_btn = BigButton("driving model", "", gui_app.texture("icons/road.png", 64, 64))
     self._model_btn.set_click_callback(self._open_model_dialog)
-    self._model_btn.set_enabled(lambda: not ui_state.engaged)
+    # not while openpilot steers (ALKA too), like the other settings that restart it (a new model does, at a stop)
+    self._model_btn.set_enabled(lambda: not steering())
 
     self._toggles: dict[str, BigParamControl] = {}
     for param, title, _desc, _icon in TOP_TOGGLES:
@@ -199,6 +200,8 @@ class TopLayoutMici(NavScroller):
     dlg: CompactOptionDialog
 
     def on_confirm():
+      if steering():  # checked again: openpilot may have started steering while the dialog was open
+        return
       entry = next((o for o in options if o[0] == dlg.get_selected_option()), None)
       if entry is not None:
         pick_driving_model(self._params, entry[2])

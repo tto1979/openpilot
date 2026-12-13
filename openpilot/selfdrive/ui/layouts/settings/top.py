@@ -42,7 +42,7 @@ class TopLayout(Widget):
     self._model_texts_t = 0.
     self._model_btn = button_item(lambda: tr("Driving Model"), lambda: self._model_texts[1],
                                   lambda: self._model_texts[2].replace("\n", "<br>"),
-                                  callback=self._open_model_dialog, enabled=lambda: not ui_state.engaged)
+                                  callback=self._open_model_dialog, enabled=lambda: not steering())
 
     self._toggles = {}
     for param, title, desc, icon in TOP_TOGGLES:
@@ -128,7 +128,9 @@ class TopLayout(Widget):
     current = next((name for i, name, _ in options if i == picked_id), names[0])
 
     def on_close(result: int):
-      if result == DialogResult.CONFIRM and self._model_dialog is not None:
+      # not while openpilot steers (ALKA too), like the other settings that restart it (a new model does, at a stop).
+      # Checked again: it may have started steering while the dialog was open
+      if result == DialogResult.CONFIRM and self._model_dialog is not None and not steering():
         entry = next((o for o in options if o[1] == self._model_dialog.selection), None)
         if entry is not None:
           pick_driving_model(self._params, entry[2])
