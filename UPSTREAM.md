@@ -20,7 +20,7 @@
 - `openpilot/system/manager/process.py`：`NativeProcess` 也接受 `restart_if_crash`；`process_config.py` 的 fleetmanager、mapd 用它，mapd 另外要有 `OsmLocal`（選了地圖區域）才跑（F-31、F-40；`test_restart_crashed.py`、`test_process_config_top.py`）。
 - `openpilot/selfdrive/modeld/modeld.py`：載入自選模型時呼叫 `compile_loaded()`，載不起來就 `discard_failed_compile()` 丟掉編譯檔、重編一次，期間用原廠模型（F-09；`test_driving_models.py`）。
 - `openpilot/selfdrive/controls/plannerd.py`：Speed Limit Assist 的按鈕只在 `selfdriveStateTOP` 有新訊息時更新（F-07；`test_speed_limit_assist.py`）。
-- `openpilot/selfdrive/controls/lib/latcontrol_torque.py`：NNFF 算出不是數字（NaN、inf）時，兩個 PID 重來，改用官方的扭矩控制器直到解除；`update_torque_parameters()` 不收不是數字或 ≤ 0 的 latAccelFactor，保留原值（F-22；`test_latcontrol.py`）。
+- `openpilot/selfdrive/controls/lib/latcontrol_torque.py`：NNFF 算出不是數字（NaN、inf）時，兩個 PID 重來，改用官方的扭矩控制器直到解除；`update_torque_parameters()` 的 latAccelFactor、latAccelOffset、friction 有一個不是數字，或 latAccelFactor ≤ 0，三個都不收、保留原值，同一組只記一次 log（F-22；`test_latcontrol.py`）。
 - `openpilot/common/hardware/comma/amplifier.py`：沒有設定的機型不動擴大機，不再 KeyError 讓 hardwared 一啟動就當（F-72；`top/system/hardware/tests/test_amplifier_model.py`）。
 - `openpilot/selfdrive/ui/layouts/settings/device.py`、`mici/.../device_layout.py`：「刷寫 Panda」要熄火才能按（`top/system/flash_panda.py` 的 `flash_allowed()`，F-11；`test_pandad_flash.py`）。
 - 會重啟 openpilot 的官方設定，官方只在 engaged 時鎖，TOP 在 ALKA 單獨轉向時也鎖（`top_common.py` 的 `restart_locked()`，F-17；`test_top_restart_lock.py`）：
