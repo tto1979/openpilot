@@ -86,7 +86,7 @@ opview App 除了即時畫面，也能看行程、下載影片、直接改設定
 ### `POST /api/settings/params/{key}`
 
 Body `{"value": <值>}`，成功回 `{"status": "success", "key": "NNFF", "value": true}`。
-寫入規則和裝置設定頁相同（例如 NNFF 會清除學習值並重新啟動 openpilot、鎖住轉向延遲學習；實驗模式需要 openpilot 縱向控制，和裝置上一樣沒有另外的確認步驟）。車型在裝置開機時讀取：只能在熄火時改，重新開機後生效。
+寫入規則和裝置設定頁相同（例如 NNFF 會清除學習值並重新啟動 openpilot、鎖住轉向延遲學習；實驗模式需要 openpilot 縱向控制，和裝置上一樣沒有另外的確認步驟）。車型在裝置開機時讀取：只能在 openpilot 沒上路時（IsOffroad）改，重新開機後生效。強制離線（force offroad）也算沒上路，那時車子可能還發動著。
 
 | 狀態碼 | 意思 |
 |---|---|

@@ -20,7 +20,7 @@
   <a href="https://comma.ai/shop">Try it on a comma four</a>
 </h3>
 
-Quick start: `bash <(curl -fsSL openpilot.comma.ai)`
+Quick start: `bash <(curl -fsSL openpilot.comma.ai)` (comma's openpilot; to install TOP, see [Installing TOP](#installing-top))
 
 [![openpilot tests](https://github.com/commaai/openpilot/actions/workflows/tests.yaml/badge.svg)](https://github.com/commaai/openpilot/actions/workflows/tests.yaml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
