@@ -25,9 +25,10 @@ def write_exe(path: str, body: str) -> None:
 
 
 def run(tici: bool, installed: str, target: str, agnos_updater: bool, weston: bool = False, updater_runs: float = 0.,
-        flashing: bool = False, wait: str | None = None) -> str:
+        flashing: bool | str = False, wait: str | None = None, done_wait: str | None = None) -> str:
   """updater_runs: seconds the updater stays up (waiting for Install), flashing: an agnos.py --swap is running (pgrep),
-  wait: AGNOS_UPDATER_WAIT. sleep is instant here, so the waits are loop counts"""
+  or a string with one y/n per pgrep call, the last one for the rest. wait: AGNOS_UPDATER_WAIT, done_wait:
+  AGNOS_UPDATER_DONE_WAIT. sleep is instant here, so the waits are loop counts"""
   with tempfile.TemporaryDirectory() as t:
     log = os.path.join(t, "log")
     record = f'echo "$0 preload=$LD_PRELOAD $*" >> {log}\n'
@@ -45,7 +46,12 @@ def run(tici: bool, installed: str, target: str, agnos_updater: bool, weston: bo
     bin_dir = os.path.join(t, "bin")
     write_exe(os.path.join(bin_dir, "systemctl"), f"exit {0 if weston else 3}\n")
     write_exe(os.path.join(bin_dir, "sleep"), "exit 0\n")
-    write_exe(os.path.join(bin_dir, "pgrep"), f"exit {0 if flashing else 1}\n")
+    answers = flashing if isinstance(flashing, str) else ("y" if flashing else "n")
+    count = os.path.join(t, "pgrep_count")
+    write_exe(os.path.join(bin_dir, "pgrep"), f'''n=$(( $(cat {count} 2>/dev/null || echo 0) + 1 )); echo $n > {count}
+a="{answers}"; [ $n -gt ${{#a}} ] && n=${{#a}}
+[ "${{a:$((n - 1)):1}}" = y ]
+''')
     write_exe(os.path.join(bin_dir, "clang"), 'while [ $# -gt 0 ]; do [ "$1" = -o ] && touch "$2"; shift; done\n')
     with open(os.path.join(t, "VERSION"), "w") as f:
       f.write(installed)
@@ -55,9 +61,11 @@ def run(tici: bool, installed: str, target: str, agnos_updater: bool, weston: bo
     script += f'function agnos_flash {{ echo "agnos_flash" >> {log}; }}\n'
     script += f'function stop_agnos_flash {{ kill "$1" 2> /dev/null && echo "updater stopped" >> {log}; wait "$1" 2> /dev/null; }}\n'
     script += 'agnos_update\n'
-    env: dict[str, str] = {k: v for k, v in os.environ.items() if k not in ("TICI_HW", "AGNOS_UPDATER_WAIT")}
+    env: dict[str, str] = {k: v for k, v in os.environ.items() if k not in ("TICI_HW", "AGNOS_UPDATER_WAIT", "AGNOS_UPDATER_DONE_WAIT")}
     if wait is not None:
       env["AGNOS_UPDATER_WAIT"] = wait
+    if done_wait is not None:
+      env["AGNOS_UPDATER_DONE_WAIT"] = done_wait
     env.update(PATH=f"{bin_dir}:{os.environ['PATH']}", DIR=os.path.join(t, "op"), AGNOS_VERSION=target,
                AGNOS_PY="agnos.py", MANIFEST="agnos.json", LD_PRELOAD="")
     if tici:
@@ -109,4 +117,20 @@ class TestLaunchUpdater(unittest.TestCase):
   def test_flash_on_the_screen_waited_for(self):
     # a flash the updater started is waited for however long it takes, past the wait for Install
     log = run(False, "19.9", "20.8", True, updater_runs=0.5, flashing=True, wait="1").splitlines()
+    assert log[1:] == ["updater done", "agnos_flash"], log
+
+  def test_install_right_at_the_limit(self):
+    # Install tapped between the last check and the limit: that flash was stopped (the inactive slot, flashed again)
+    log = run(False, "19.9", "20.8", True, updater_runs=0.5, flashing="nnny", wait="3").splitlines()
+    assert log[1:] == ["updater done", "agnos_flash"], log
+
+  def test_failure_screen(self):
+    # TOP (F-29): a flash that failed left the updater on its failure screen, waited for for good; now
+    # AGNOS_UPDATER_DONE_WAIT after the flash ends, agnos_flash takes over
+    log = run(False, "19.9", "20.8", True, updater_runs=30, flashing="yyyn", done_wait="5").splitlines()
+    assert log[1:] == ["updater stopped", "agnos_flash"], log
+    src = agnos_update_source()
+    assert 'done_s="${AGNOS_UPDATER_DONE_WAIT:-60}"' in src and "|| done_s=60" in src
+    # a flash that goes on is waited for, past that
+    log = run(False, "19.9", "20.8", True, updater_runs=0.5, flashing="y", done_wait="2").splitlines()
     assert log[1:] == ["updater done", "agnos_flash"], log

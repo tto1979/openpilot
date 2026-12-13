@@ -16,8 +16,10 @@ source "$DIR/launch_env.sh"
 # while something is broken. After AGNOS_FLASH_TRIES failed tries it gives up until the next boot and openpilot starts
 # on the AGNOS the device has: the flash writes the other slot and only swaps once it's verified, so the running one is
 # untouched. It used to try forever, behind the boot logo, until reflashed over USB. Each try flashes once (agnos.py
-# --flash-tries 1, its own retries would multiply these), so at worst a boot spends 6 downloads of the partitions that
-# don't verify (~1 GB each time for a whole AGNOS) and 10+20+40+80+160 s of waits behind the boot logo.
+# --flash-tries 1, its own retries would multiply these), and within it a partition's download is tried up to 10 times,
+# 10 s apart (agnos.py's flash_agnos_update, as upstream). So at worst, behind the boot logo: with no network, about 60
+# download tries and 6 x 100 + 10+20+40+80+160 = 910 s of waits (each try's own connection timeouts on top); with
+# downloads that work but don't verify, 6 downloads of the partitions (~1 GB each time for a whole AGNOS).
 function agnos_flash {
   local delay=10 tries=0 max_tries="${AGNOS_FLASH_TRIES:-6}"
   # 1 to 999: not a number would never end the loop below (the comparison fails), nor would one past bash's integers
@@ -67,9 +69,11 @@ function stop_agnos_flash {
 # The updater waits for Install to be tapped. If it quits without flashing, agnos_flash carries on without a screen.
 # So it does with nothing flashing after 5 minutes on a comma three (its screen can stay black, or nobody's there), and
 # (TOP, F-29) after AGNOS_UPDATER_WAIT seconds, 30 minutes, on a 3X/four: an updater that hangs kept the boot logo up
-# for good. A flash the updater started is waited for however long it takes.
+# for good. A flash the updater started is waited for however long it takes; a failed one leaves the updater on its
+# failure screen, which was waited for for good too: AGNOS_UPDATER_DONE_WAIT (60 s) after the flash ends with the
+# updater still up, agnos_flash takes over.
 function agnos_update {
-  local updater="" preload="${LD_PRELOAD:-}" waited=0 pid wait_s
+  local updater="" preload="${LD_PRELOAD:-}" waited=0 pid wait_s idle done_s
   local weston_updater="$DIR/openpilot/common/hardware/comma/updater_weston" rotator_src="$DIR/top/system/hardware/tici_rotator.c"
   # which updater shows this AGNOS on the screen:
   # - comma 3X/four: this branch's own, as upstream. AGNOS's /usr/comma/updater only where this branch's can't run: one
@@ -104,14 +108,26 @@ function agnos_update {
     [[ "$wait_s" =~ ^[1-9][0-9]{0,5}$ ]] || wait_s=1800
     LD_PRELOAD="$preload" "$updater" "$AGNOS_PY" "$MANIFEST" &
     pid=$!
+    done_s="${AGNOS_UPDATER_DONE_WAIT:-60}"
+    [[ "$done_s" =~ ^[1-9][0-9]{0,4}$ ]] || done_s=60
     while kill -0 "$pid" 2>/dev/null; do
       if pgrep -f -- "$AGNOS_PY --swap" > /dev/null; then
         # flashing on the screen: the updater reboots when it's done, or shows the failure with a reboot button
-        wait "$pid"
-        sleep 30
+        idle=0
+        while kill -0 "$pid" 2>/dev/null && [ "$idle" -lt "$done_s" ]; do
+          if pgrep -f -- "$AGNOS_PY --swap" > /dev/null; then idle=0; else idle=$((idle + 1)); fi
+          sleep 1
+        done
+        if kill -0 "$pid" 2>/dev/null; then
+          echo "the updater's flash ended ${done_s}s ago and it's still up: flashing AGNOS without the updater"
+        else
+          sleep 30  # it quit on its own, as for its reboot
+        fi
         break
       fi
       if [ "$((++waited))" -ge "$wait_s" ]; then
+        # Install tapped just now: a flash that started since the check above is waited for too
+        pgrep -f -- "$AGNOS_PY --swap" > /dev/null && continue
         echo "nothing flashing after ${wait_s}s: flashing AGNOS without the updater"
         break
       fi
