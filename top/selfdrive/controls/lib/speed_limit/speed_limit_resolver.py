@@ -109,6 +109,13 @@ class SpeedLimitResolver:
         self.speed_limit_last = 0.
         self.speed_limit_final_last = 0.
 
+  def forget_last(self) -> None:
+    """TOP (F-06): no limit kept from before openpilot engaged: the last one bridges a gap while engaged (a sign the
+    camera lost), not one from the drive before engaging, maybe on another road"""
+    self.speed_limit_last = 0.
+    self.speed_limit_final_last = 0.
+    self.distance_without_limit = 0.
+
   @property
   def speed_limit_valid(self) -> bool:
     return self.speed_limit > 0.

@@ -64,3 +64,18 @@ class TestPlannerMessages(OpenpilotTestCase):
         assert math.isfinite(v_target) and math.isfinite(a_target), case
         assert planner.resolver.limit_solutions[SpeedLimitSource.car] == (car_limit if car_limit > 0. else 0.), case
         assert planner.resolver.limit_solutions[SpeedLimitSource.map] == map_limit, case
+
+  def test_engage_forgets_the_last_limit(self):
+    # TOP (F-06): a limit seen before openpilot engaged isn't kept into the engagement; one lost while engaged is
+    planner = LongitudinalPlannerTOP(CarInterface.get_non_essential_params(CAR.HONDA_CIVIC))
+
+    def update(car_limit: float, enabled: bool) -> float:
+      sm: Any = messages(car_limit=car_limit, enabled=enabled)
+      planner.update_targets(sm, 20., 0., 30.)
+      return planner.resolver.speed_limit_last
+
+    assert update(25., False) == 25.  # disengaged, a limit
+    assert update(0., False) == 25.   # kept while disengaged too (up to LIMIT_LAST_MAX_DISTANCE)
+    assert update(0., True) == 0.     # engaged: not the one from before
+    assert update(30., True) == 30.
+    assert update(0., True) == 30.    # lost while engaged: kept

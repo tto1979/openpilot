@@ -24,6 +24,7 @@ class LongitudinalPlannerTOP:
     self.resolver = SpeedLimitResolver()
     self.sla = SpeedLimitAssist(CP)
     self.source = LongitudinalPlanSource.cruise
+    self._long_enabled_prev = False
 
     self.output_v_target = 0.
     self.output_a_target = 0.
@@ -50,6 +51,9 @@ class LongitudinalPlannerTOP:
     self.scc.update(sm, long_enabled, long_override, v_ego, a_ego, v_cruise)
 
     # Speed Limit Resolver
+    if long_enabled and not self._long_enabled_prev:
+      self.resolver.forget_last()  # TOP (F-06): engaging starts without a limit kept from before
+    self._long_enabled_prev = long_enabled
     self.resolver.update(v_ego, sm)
 
     # Speed Limit Assist
