@@ -952,8 +952,8 @@ msgstr ""
 msgid ""
 "Change lanes without the need to nudge the steering wheel first.\n"
 "Disabled: Need to nudge the steering wheel to change lanes.\n"
-"Enabled: Nudgeless.\n"
-"Speed limit: Normal mode: above 20mph, Enabled Lateral Controls Always On: above 35mph."
+"Enabled: The lane change starts on its own 0.5 s after the blinker, once per blinker, and waits while the blind spot monitor (on cars with one) sees a car there. It isn't checked again once the lane change has started.\n"
+"Speed limit: above 20 mph (32 km/h), with Lateral Controls Always On above 40 mph (64 km/h)."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
@@ -1182,8 +1182,8 @@ msgid ""
 "Does it matter which software I run? Yes, only upstream openpilot (and particular forks) are able to be used for training."
 msgstr ""
 
-#: openpilot/selfdrive/ui/layouts/settings/top.py
-msgid "Force a car model instead of fingerprinting. Select [-Not selected-] to go back to automatic detection."
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Force a car model instead of fingerprinting. Select [-Not selected-] to go back to automatic detection. Reboot the device to apply."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/software.py
@@ -1211,7 +1211,7 @@ msgstr ""
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid ""
 "Keep the fixed default steering delay instead of learning the delay of the car while driving. Turn on for cars whose steering wheel sticks: the learned delay comes out too long and the steering can wobble.\n"
-"Always on with NNFF Torque Control, which uses the fixed delay. Takes effect on the next drive."
+"Always on with NNFF Torque Control, which uses the fixed delay. Changing this setting will restart openpilot."
 msgstr ""
 
 #: openpilot/selfdrive/ui/onroad/top_hud.py
@@ -1292,6 +1292,10 @@ msgstr ""
 
 #: top/system/opview_api/server.py
 msgid "Not available while driving."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "Turn the car off to flash the Panda."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
@@ -1503,13 +1507,13 @@ msgid "T.O.P"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "TOP will display alerts but only play the most important warning sounds. This feature can be toggled while the car is on."
+msgid "Mute the engage and disengage sounds, also when the car's cruise control turns openpilot off. Alerts are still shown, and warnings and prompts still play. Can be changed while driving."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid ""
 "TOP will link the Acceleration Personality to the car's physical drive mode selector.\n"
-"Reboot Required."
+"Changing this setting will restart openpilot."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
@@ -1549,7 +1553,7 @@ msgid "Time remaining: "
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "Turn off the device screen to protect the OLED panel after driving starts. It automatically brightens or turns on when a touch or event occurs."
+msgid "Turn the device screen off while driving to protect the OLED panel. A touch lights it for a few seconds, and it lights up while a warning is shown."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
@@ -1620,7 +1624,7 @@ msgid "Watch and/or download recordings from comma device cameras"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "When the driving model keeps the car off the middle of a marked lane, cutting curves or hugging a line, steer it back toward the lane centre. Only from 45 km/h (full from 60 km/h) in normal-width lanes: off in alleys and slow streets, during lane changes, while you steer and where the lane lines are faint. Takes effect on the next drive."
+msgid "When the driving model keeps the car off the middle of a marked lane, cutting curves or hugging a line, steer it back toward the lane centre. Only from 45 km/h (full from 60 km/h) in normal-width lanes: off in alleys and slow streets, during lane changes, while you steer and where the lane lines are faint. Changing this setting will restart openpilot."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py

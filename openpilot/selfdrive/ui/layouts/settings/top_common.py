@@ -19,15 +19,19 @@ CARS_DIR = os.path.join(BASEDIR, "openpilot", "selfdrive", "car", "top_tmp")
 ALL_CARS_FILE = os.path.join(CARS_DIR, "AllCars")
 CARS_FILE = os.path.join(CARS_DIR, "Cars")
 NOT_SELECTED = "[-Not selected-]"
+# TOP (F-14): launch_env.sh reads CarModel into FINGERPRINT when the device starts, so a change applies after a reboot
+CAR_MODEL_DESC = tr_noop("Force a car model instead of fingerprinting. Select [-Not selected-] to go back to automatic detection. " +
+                         "Reboot the device to apply.")
 
 # param, title, description, icon
 TOP_TOGGLES: list[tuple[str, str, str, str]] = [
   ("QuietDrive", tr_noop("Quiet Drive"),
-   tr_noop("TOP will display alerts but only play the most important warning sounds. This feature can be toggled while the car is on."),
+   tr_noop("Mute the engage and disengage sounds, also when the car's cruise control turns openpilot off. " +
+           "Alerts are still shown, and warnings and prompts still play. Can be changed while driving."),
    "mute.png"),
   ("OnroadScreenOff", tr_noop("Driving Screen Off"),
-   tr_noop("Turn off the device screen to protect the OLED panel after driving starts. " +
-           "It automatically brightens or turns on when a touch or event occurs."),
+   tr_noop("Turn the device screen off while driving to protect the OLED panel. " +
+           "A touch lights it for a few seconds, and it lights up while a warning is shown."),
    "metric.png"),
   ("dp_atl", tr_noop("Lateral Controls Always On"),
    tr_noop("Lateral control will always be on and will not be interrupted by braking."),
@@ -39,13 +43,13 @@ TOP_TOGGLES: list[tuple[str, str, str, str]] = [
   ("DisableLateralLagLearning", tr_noop("Disable Steering Delay Learning"),
    tr_noop("Keep the fixed default steering delay instead of learning the delay of the car while driving. " +
            "Turn on for cars whose steering wheel sticks: the learned delay comes out too long and the steering can wobble.\n" +
-           "Always on with NNFF Torque Control, which uses the fixed delay. Takes effect on the next drive."),
+           "Always on with NNFF Torque Control, which uses the fixed delay. Changing this setting will restart openpilot."),
    "road.png"),
   ("LaneCentering", tr_noop("Lane Centering Correction"),
    tr_noop("When the driving model keeps the car off the middle of a marked lane, cutting curves or hugging a line, " +
            "steer it back toward the lane centre. Only from 45 km/h (full from 60 km/h) in normal-width lanes: " +
            "off in alleys and slow streets, during lane changes, while you steer and where the lane lines are faint. " +
-           "Takes effect on the next drive."),
+           "Changing this setting will restart openpilot."),
    "road.png"),
   ("topsng", tr_noop("Stop And Go"),
    tr_noop("Enabled the Stop And Go feature and get auto hold."),
@@ -67,8 +71,10 @@ TOP_TOGGLES: list[tuple[str, str, str, str]] = [
    "road.png"),
   ("NudgelessLaneChange", tr_noop("Blinker Lane Change"),
    tr_noop("Change lanes without the need to nudge the steering wheel first.\n" +
-           "Disabled: Need to nudge the steering wheel to change lanes.\nEnabled: Nudgeless.\n" +
-           "Speed limit: Normal mode: above 20mph, Enabled Lateral Controls Always On: above 35mph."),
+           "Disabled: Need to nudge the steering wheel to change lanes.\n" +
+           "Enabled: The lane change starts on its own 0.5 s after the blinker, once per blinker, and waits while the " +
+           "blind spot monitor (on cars with one) sees a car there. It isn't checked again once the lane change has started.\n" +
+           "Speed limit: above 20 mph (32 km/h), with Lateral Controls Always On above 40 mph (64 km/h)."),
    "lane.png"),
   ("road_edge_detection", tr_noop("Edge Detection During Lane Changes"),
    tr_noop("When the system detects obstacles at the vehicle's edge, lane change assist functionality will be temporarily suspended.\n" +
@@ -93,7 +99,8 @@ TOP_TOGGLES: list[tuple[str, str, str, str]] = [
    tr_noop("Enable to use Toyota's stock longitudinal control."),
    "road.png"),
   ("ToyotaDriveMode", tr_noop("Enable Toyota Drive Mode Button"),
-   tr_noop("TOP will link the Acceleration Personality to the car's physical drive mode selector.\nReboot Required."),
+   tr_noop("TOP will link the Acceleration Personality to the car's physical drive mode selector.\n" +
+           "Changing this setting will restart openpilot."),
    "road.png"),
   ("toyotaautolock", tr_noop("Enable Door Auto Lock"),
    tr_noop("Enabled this to lock doors when drive above 25 km/h. Only work on some Toyota vehicles."),

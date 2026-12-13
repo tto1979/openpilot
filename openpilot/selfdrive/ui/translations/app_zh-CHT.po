@@ -948,13 +948,13 @@ msgstr "無法取得車型清單。"
 msgid ""
 "Change lanes without the need to nudge the steering wheel first.\n"
 "Disabled: Need to nudge the steering wheel to change lanes.\n"
-"Enabled: Nudgeless.\n"
-"Speed limit: Normal mode: above 20mph, Enabled Lateral Controls Always On: above 35mph."
+"Enabled: The lane change starts on its own 0.5 s after the blinker, once per blinker, and waits while the blind spot monitor (on cars with one) sees a car there. It isn't checked again once the lane change has started.\n"
+"Speed limit: above 20 mph (32 km/h), with Lateral Controls Always On above 40 mph (64 km/h)."
 msgstr ""
 "不需先輕推方向盤即可變換車道。\n"
 "關閉：需輕推方向盤才會變換車道。\n"
-"開啟：免推方向盤。\n"
-"速度限制：一般模式需高於 20 mph，開啟全時車道維持時需高於 35 mph。"
+"開啟：打方向燈 0.5 秒後自動開始變換車道，每次打燈一次；盲點偵測（有此功能的車輛）偵測到車輛時會等待，開始變換後不再檢查。\n"
+"速度限制：需高於 20 mph（32 km/h），開啟全時車道維持時需高於 40 mph（64 km/h）。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid ""
@@ -1199,9 +1199,9 @@ msgstr ""
 "\n"
 "用哪個軟體有差嗎？有，只有上游 openpilot（以及特定分支）可用於訓練。"
 
-#: openpilot/selfdrive/ui/layouts/settings/top.py
-msgid "Force a car model instead of fingerprinting. Select [-Not selected-] to go back to automatic detection."
-msgstr "強制指定車型，不使用自動辨識。選擇 [-Not selected-] 可恢復自動辨識。"
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Force a car model instead of fingerprinting. Select [-Not selected-] to go back to automatic detection. Reboot the device to apply."
+msgstr "強制指定車型，不使用自動辨識。選擇 [-Not selected-] 可恢復自動辨識。重新開機後生效。"
 
 #: openpilot/selfdrive/ui/layouts/settings/software.py
 msgid "Go Offroad"
@@ -1228,10 +1228,10 @@ msgstr "車輛發動時讓 openpilot 維持在停車狀態，例如用來變更�
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid ""
 "Keep the fixed default steering delay instead of learning the delay of the car while driving. Turn on for cars whose steering wheel sticks: the learned delay comes out too long and the steering can wobble.\n"
-"Always on with NNFF Torque Control, which uses the fixed delay. Takes effect on the next drive."
+"Always on with NNFF Torque Control, which uses the fixed delay. Changing this setting will restart openpilot."
 msgstr ""
 "使用固定的預設轉向延遲，不在行駛中學習車輛的轉向延遲。適用於方向盤較緊的車輛：學到的延遲會偏長，轉向可能晃動。\n"
-"使用 NNFF 扭力控制時固定開啟（NNFF 使用固定延遲）。下次行駛時生效。"
+"使用 NNFF 扭力控制時固定開啟（NNFF 使用固定延遲）。變更此設定會重新啟動 openpilot。"
 
 #: openpilot/selfdrive/ui/onroad/top_hud.py
 msgid "LIMIT"
@@ -1312,6 +1312,10 @@ msgstr "建議使用普通模式。運動模式下 TOP 會提供積極的加速�
 #: top/system/opview_api/server.py
 msgid "Not available while driving."
 msgstr "行駛中無法使用。"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "Turn the car off to flash the Panda."
+msgstr "請熄火後再刷寫 Panda。"
 
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
 #: top/system/opview_api/settings.py
@@ -1522,16 +1526,16 @@ msgid "T.O.P"
 msgstr "T.O.P"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "TOP will display alerts but only play the most important warning sounds. This feature can be toggled while the car is on."
-msgstr "Openpilot 將只會針對最重要的警示發出警告聲音。可以在汽車啟動時切換此功能。"
+msgid "Mute the engage and disengage sounds, also when the car's cruise control turns openpilot off. Alerts are still shown, and warnings and prompts still play. Can be changed while driving."
+msgstr "關閉啟用與解除的提示音，車輛定速關閉而解除 openpilot 時也一樣。警示仍會顯示，警告與提醒音照常播放。行駛中可切換。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid ""
 "TOP will link the Acceleration Personality to the car's physical drive mode selector.\n"
-"Reboot Required."
+"Changing this setting will restart openpilot."
 msgstr ""
 "TOP 將會連結個性化加速模式與Toyota駕駛模式按鍵，開啟後可透過實體按鍵選擇個性化加速模式。\n"
-"需要重啟後生效。"
+"變更此設定會重新啟動 openpilot。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "TSS-P Longitudinal Tuning"
@@ -1576,8 +1580,8 @@ msgid "Time remaining: "
 msgstr "剩餘時間： "
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "Turn off the device screen to protect the OLED panel after driving starts. It automatically brightens or turns on when a touch or event occurs."
-msgstr "開始行駛後關閉裝置螢幕以保護 OLED 面板。觸碰螢幕或有事件發生時會自動亮起。"
+msgid "Turn the device screen off while driving to protect the OLED panel. A touch lights it for a few seconds, and it lights up while a warning is shown."
+msgstr "行駛中關閉裝置螢幕以保護 OLED 面板。觸碰螢幕會亮起數秒，顯示警告時也會亮起。"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
 #: top/system/opview_api/osm.py
@@ -1649,8 +1653,8 @@ msgid "Watch and/or download recordings from comma device cameras"
 msgstr "觀看或下載comma設備的行車記錄影像"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "When the driving model keeps the car off the middle of a marked lane, cutting curves or hugging a line, steer it back toward the lane centre. Only from 45 km/h (full from 60 km/h) in normal-width lanes: off in alleys and slow streets, during lane changes, while you steer and where the lane lines are faint. Takes effect on the next drive."
-msgstr "當駕駛模型讓車輛偏離標線車道中央（切彎或貼著車道線）時，將車輛導回車道中央。僅在一般寬度車道、時速 45 km/h 以上作用（60 km/h 以上完全作用）：巷弄與慢速街道、變換車道中、您正在轉動方向盤，以及車道線模糊時不作用。下次行駛時生效。"
+msgid "When the driving model keeps the car off the middle of a marked lane, cutting curves or hugging a line, steer it back toward the lane centre. Only from 45 km/h (full from 60 km/h) in normal-width lanes: off in alleys and slow streets, during lane changes, while you steer and where the lane lines are faint. Changing this setting will restart openpilot."
+msgstr "當駕駛模型讓車輛偏離標線車道中央（切彎或貼著車道線）時，將車輛導回車道中央。僅在一般寬度車道、時速 45 km/h 以上作用（60 km/h 以上完全作用）：巷弄與慢速街道、變換車道中、您正在轉動方向盤，以及車道線模糊時不作用。變更此設定會重新啟動 openpilot。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid ""

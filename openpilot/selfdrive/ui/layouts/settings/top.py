@@ -5,7 +5,8 @@ import threading
 import time
 
 from openpilot.common.params import Params
-from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, NOT_SELECTED, load_car_list, restart_locked, \
+from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, NOT_SELECTED, CAR_MODEL_DESC, load_car_list, \
+  restart_locked, \
   apply_toggle, lag_learning_locked, opview_description, driving_model_options, driving_model_texts, pick_driving_model
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
@@ -32,7 +33,7 @@ class TopLayout(Widget):
     self._pending_open = False
 
     self._car_btn = button_item(lambda: tr("Car Model"), self._car_button_text,
-                                lambda: tr("Force a car model instead of fingerprinting. Select [-Not selected-] to go back to automatic detection."),
+                                lambda: tr(CAR_MODEL_DESC),
                                 callback=self._open_car_dialog, enabled=lambda: not self._car_list_loading)
 
     # TOP: driving model list (top/selfdrive/modeld), refreshed a few times a second in _update_state
