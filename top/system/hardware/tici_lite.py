@@ -41,16 +41,23 @@ class I2cSmbusIoctlData(ctypes.Structure):
   _fields_ = [("read_write", ctypes.c_uint8), ("command", ctypes.c_uint8), ("size", ctypes.c_uint32), ("data", ctypes.c_void_p)]
 
 
+def _errno_name(e: OSError) -> str:
+  return str(errno.errorcode.get(e.errno or 0, e.errno))
+
+
 def amplifier_present(bus: str = I2C_BUS, address: int = AMPLIFIER_ADDRESS, register: int = 0x00) -> bool | None:
   """True if the amplifier answered, False if nothing's at its address, None if the bus couldn't be probed"""
+  # TOP (F-35): opening the bus and taking the address log their errno too, like the reads below
   try:
     fd = os.open(bus, os.O_RDWR)
-  except OSError:
+  except OSError as e:
+    print(f"speaker amplifier bus {bus}: {_errno_name(e)}", file=sys.stderr)
     return None
   try:
     try:
       fcntl.ioctl(fd, I2C_SLAVE, address)
     except OSError as e:
+      print(f"speaker amplifier address {address:#x}: {_errno_name(e)}", file=sys.stderr)
       # a kernel driver owns the address: something's there
       return True if e.errno == errno.EBUSY else None
     data = ctypes.create_string_buffer(I2C_SMBUS_BLOCK_MAX + 2)
@@ -67,7 +74,7 @@ def amplifier_present(bus: str = I2C_BUS, address: int = AMPLIFIER_ADDRESS, regi
           print(f"speaker amplifier read: answered after {', '.join(errors)} ({time.monotonic() - t0:.2f} s)", file=sys.stderr)
         return True
       except OSError as e:
-        errors.append(str(errno.errorcode.get(e.errno or 0, e.errno)))
+        errors.append(_errno_name(e))
         if e.errno in BUS_ERRORS and attempt < READ_TRIES - 1:
           time.sleep(RETRY_DELAY)
           continue

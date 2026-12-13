@@ -73,6 +73,10 @@ class TestTiciLite(OpenpilotTestCase):
     assert "answered after EIO, ETIMEDOUT" in log(read_errors=[errno.EIO, errno.ETIMEDOUT])
     assert "speaker amplifier read: EIO, EIO, ENXIO (" in log(read_errors=[errno.EIO, errno.EIO], read_error=errno.ENXIO)
     assert log() == ""  # answered the first time: nothing to tell
+    # the bus that didn't open, the address that couldn't be taken (a driver has it: present)
+    assert log(open_error=errno.EACCES) == f"speaker amplifier bus {tici_lite.I2C_BUS}: EACCES\n"
+    assert log(slave_error=errno.EBUSY) == f"speaker amplifier address {tici_lite.AMPLIFIER_ADDRESS:#x}: EBUSY\n"
+    assert log(slave_error=errno.ENOTTY) == f"speaker amplifier address {tici_lite.AMPLIFIER_ADDRESS:#x}: ENOTTY\n"
 
   def test_no_ack_isnt_read_again(self, mocker):
     present, calls = self._probe(mocker, read_error=errno.ENXIO)
