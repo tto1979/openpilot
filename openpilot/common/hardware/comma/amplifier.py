@@ -140,6 +140,10 @@ class Amplifier:
     return self.set_configs([self._get_shutdown_config(amp_disabled), ])
 
   def initialize_configuration(self, model: str) -> bool:
+    # TOP (F-72): a model without a config (a device after these) was a KeyError: hardwared crashed at every start
+    if model not in CONFIGS:
+      print(f"no amplifier config for {model!r}, leaving the amplifier as it is")
+      return False
     cfgs = [
       self._get_shutdown_config(True),
       *BASE_CONFIG,
