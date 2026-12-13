@@ -341,10 +341,15 @@ async def on_shutdown(state: ServerState):
 
 # TOP (F-25): the largest request body taken, webrtcd's and the opview API's (an SDP offer, a setting: a few kB)
 MAX_BODY = 1024 * 1024
+# TOP (F-25): s a connection may sit without sending or taking anything: a client that sent a request bit by bit, or
+# went quiet, kept one of the server's threads for good. A recording the opview app stopped taking is cut, and the app
+# asks for the rest again (Range). Waiting for an answer (/stream, up to 30 s) isn't socket time
+SOCKET_TIMEOUT = 60.
 
 
 class WebrtcdHandler(BaseHTTPRequestHandler):
   protocol_version = "HTTP/1.1"
+  timeout = SOCKET_TIMEOUT
 
   # path -> allowed methods (aiohttp registered POST /stream, POST /notify, GET /schema + its auto HEAD)
   _routes = {
