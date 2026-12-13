@@ -17,8 +17,10 @@ def CP(*models, steer=SteerControlType.torque):
 
 
 class FakeSM:
-  def __init__(self, model_ok=True, car_state_ok=True, cal=Calibration.calibrated, lockout=False, always_on_lockout=False):
+  def __init__(self, model_ok=True, car_state_ok=True, cal=Calibration.calibrated, lockout=False, always_on_lockout=False,
+               dm_alive=True):
     self.ok = {'modelV2': model_ok, 'carState': car_state_ok}
+    self.alive = {'driverMonitoringState': dm_alive}
     self.msgs = {
       'extrinsicsCalibration': SimpleNamespace(calStatus=cal),
       'driverMonitoringState': SimpleNamespace(lockout=lockout, alwaysOnLockout=always_on_lockout),
@@ -71,6 +73,8 @@ class TestALKACanSteer(OpenpilotTestCase):
       "model dead or invalid": (CS(), FakeSM(model_ok=False)),
       # F-05: carState late, or invalid (canValid false): its gear, doors and main switch are as they last were
       "carState late or invalid": (CS(), FakeSM(car_state_ok=False)),
+      # driver monitoring stopped: its last message (no lockout) stayed as it was
+      "driver monitoring not sending": (CS(), FakeSM(dm_alive=False)),
       "uncalibrated": (CS(), FakeSM(cal=Calibration.uncalibrated)),
       "recalibrating": (CS(), FakeSM(cal=Calibration.recalibrating)),
       "DM lockout": (CS(), FakeSM(lockout=True)),
