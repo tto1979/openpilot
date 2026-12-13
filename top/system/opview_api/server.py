@@ -108,8 +108,10 @@ class OpviewAPI:
     req = Request(handler, url)
     try:
       self._dispatch(req)
-    except (BrokenPipeError, ConnectionResetError):
-      pass  # the app went away mid download
+    except (BrokenPipeError, ConnectionResetError, TimeoutError):
+      # the app went away mid download, or stopped sending or reading past webrtcd's socket timeout (F-25): nothing in the
+      # API waits on anything else, so a timeout here is the client's socket
+      pass
     except Exception as e:
       cloudlog.exception(f"opview: {req.method} {req.path} failed")
       req.error(500, f"{type(e).__name__}: {e}")

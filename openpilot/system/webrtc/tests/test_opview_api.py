@@ -134,6 +134,20 @@ class TestOpviewAPI(OpenpilotTestCase):
       conn.close()
     assert self.request("GET", "/api/init")[0].status == 200  # the server goes on
 
+  def test_quiet_stalled_body(self):
+    # TOP (F-25): a body that stops coming times the socket out inside the API: that's the client gone, as a cut
+    # connection, not a failure to log with its traceback (and answer on the stalled socket)
+    import socket
+    with mock.patch.object(WebrtcdHandler, "timeout", 0.3), mock.patch.object(server.cloudlog, "exception") as logged:
+      conn = socket.create_connection(("127.0.0.1", self.server.server_address[1]), timeout=5)
+      head = f"POST /api/settings/params/QuietDrive HTTP/1.1\r\nHost: 127.0.0.1\r\n{server.TOKEN_HEADER}: {self.code}\r\n"
+      conn.sendall((head + "Content-Type: application/json\r\nContent-Length: 20\r\n\r\n{\"value\"").encode())  # the rest never comes
+      assert conn.recv(1024) == b""  # closed, no answer
+      conn.close()
+      time.sleep(0.2)  # the handler thread returns after the close
+      logged.assert_not_called()
+    assert self.request("GET", "/api/init")[0].status == 200  # the server goes on
+
   def test_host_follows_opview(self):
     # TOP (M1): webrtcd ends (manager starts it again) once its address doesn't match the toggle
     for opview, host, ends in ((True, "0.0.0.0", False), (False, "0.0.0.0", True), (False, "127.0.0.1", False),
