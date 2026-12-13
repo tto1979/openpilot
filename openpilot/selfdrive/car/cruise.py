@@ -88,7 +88,8 @@ class VCruiseHelper:
     button_type = None
 
     v_cruise_delta = 1. if is_metric else IMPERIAL_INCREMENT
-    v_cruise_delta_mltplr = 5  # TOP (F-18): the long press step, 5 km/h or 5 mph as upstream (10 km/h before)
+    # TOP (F-18): the big step, 5 km/h or 5 mph as upstream (10 km/h before): a long press, a short one with ReverseAccChange
+    v_cruise_delta_mltplr = 5
 
     for b in CS.buttonEvents:
       if b.type.raw in self.button_timers and not b.pressed:

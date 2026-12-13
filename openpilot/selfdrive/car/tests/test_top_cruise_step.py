@@ -1,5 +1,6 @@
 """TOP (F-18): where openpilot sets the cruise speed (not Toyota, whose car sets its own steps), a short press steps 1
-and a long one 5 km/h, as upstream; ReverseAccChange swaps them. The long press was 10 km/h in metric"""
+and a long one 5 km/h, as upstream; ReverseAccChange swaps them. The 5 was 10 km/h in metric (the long press, or the
+short one with ReverseAccChange on, its default)"""
 from opendbc.car.structs import car
 from openpilot.common.constants import CV
 from openpilot.common.test import OpenpilotTestCase
