@@ -3,6 +3,8 @@ import importlib
 import importlib.metadata
 import io
 import os
+import time
+import threading
 import re
 import sys
 import tempfile
@@ -156,6 +158,48 @@ class TestFleetManager(unittest.TestCase):
       response.close()
       assert free_jobs() == fm.FFMPEG_JOBS
       assert all(p.killed and p.waited for p in started)
+
+  def test_ffmpeg_waiting_limited(self):
+    # each request waiting for a turn holds a server thread for up to FFMPEG_WAIT: past FFMPEG_QUEUE, busy at once
+    results: list[bool] = []
+
+    def waiter():
+      got = fm.take_ffmpeg_turn()
+      results.append(got)
+      if got:
+        fm._ffmpeg_sem.release()  # its video done
+
+    for _ in range(fm.FFMPEG_JOBS):  # both turns taken
+      fm._ffmpeg_sem.acquire()
+    held = fm.FFMPEG_JOBS
+    try:
+      with mock.patch.object(fm, "FFMPEG_WAIT", 5.):
+        waiters = [threading.Thread(target=waiter) for _ in range(fm.FFMPEG_QUEUE)]
+        for t in waiters:
+          t.start()
+        deadline = time.monotonic() + 2.
+        while fm._ffmpeg_waiting < fm.FFMPEG_QUEUE and time.monotonic() < deadline:
+          time.sleep(0.01)
+        assert fm._ffmpeg_waiting == fm.FFMPEG_QUEUE
+        t0 = time.monotonic()
+        assert not fm.take_ffmpeg_turn()  # told busy at once, not after FFMPEG_WAIT
+        assert time.monotonic() - t0 < 1.
+        while held:  # the turns come free: every waiter gets one in turn
+          fm._ffmpeg_sem.release()
+          held -= 1
+        for t in waiters:
+          t.join(10)
+      assert results == [True] * fm.FFMPEG_QUEUE and fm._ffmpeg_waiting == 0
+    finally:
+      for _ in range(held):
+        fm._ffmpeg_sem.release()
+
+  def test_never_the_debugger(self):
+    # TOP (F-45): app.run() turns the debugger on from FLASK_DEBUG when debug isn't given; it runs code sent to it
+    with mock.patch.dict(os.environ, {"FLASK_DEBUG": "1"}), mock.patch.object(fm.app, "run") as run, \
+         mock.patch.object(fm, "set_core_affinity"):
+      fm.main()
+    assert run.call_args.kwargs.get("debug") is False
 
   def test_internal_error_without_the_traceback(self):
     with mock.patch.object(fm.fleet, "list_file", side_effect=RuntimeError("secret in the traceback")):

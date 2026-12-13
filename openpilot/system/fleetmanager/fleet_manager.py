@@ -50,7 +50,27 @@ CAMERAS = ("qcamera", "fcamera", "dcamera", "ecamera")
 # FFMPEG_WAIT s: every request started one and read a segment into memory, however many came in, onroad too
 FFMPEG_JOBS = 2
 FFMPEG_WAIT = 30.
+# and at most this many waiting: each holds a server thread for up to FFMPEG_WAIT, more are told busy at once
+FFMPEG_QUEUE = 4
 _ffmpeg_sem = threading.BoundedSemaphore(FFMPEG_JOBS)
+_ffmpeg_waiting = 0
+_ffmpeg_waiting_lock = threading.Lock()
+
+
+def take_ffmpeg_turn() -> bool:
+  """a turn to run ffmpeg (give it back with _ffmpeg_sem.release()), False when busy"""
+  global _ffmpeg_waiting
+  if _ffmpeg_sem.acquire(blocking=False):
+    return True
+  with _ffmpeg_waiting_lock:
+    if _ffmpeg_waiting >= FFMPEG_QUEUE:
+      return False
+    _ffmpeg_waiting += 1
+  try:
+    return _ffmpeg_sem.acquire(timeout=FFMPEG_WAIT)
+  finally:
+    with _ffmpeg_waiting_lock:
+      _ffmpeg_waiting -= 1
 
 
 def busy():
@@ -84,7 +104,7 @@ def full(cameratype, route):
   vidlist = [fn for fn in vidlist if os.path.isfile(fn)]
   if not vidlist:
     return render_template("error.html", error="no " + cameratype + " footage in route: " + route)
-  if not _ffmpeg_sem.acquire(timeout=FFMPEG_WAIT):
+  if not take_ffmpeg_turn():
     return busy()
 
   def generate_buffered_stream():
@@ -106,7 +126,7 @@ def fcamera(cameratype, segment):
   if cameratype not in CAMERAS or not fleet.is_valid_segment(segment):
     return render_template("error.html", error="invalid segment")
   file_name = Paths.log_root() + "/" + segment + "/" + cameratype + (".ts" if cameratype == "qcamera" else ".hevc")
-  if not _ffmpeg_sem.acquire(timeout=FFMPEG_WAIT):
+  if not take_ffmpeg_turn():
     return busy()
   try:
     process = fleet.ffmpeg_mp4_wrap_process_builder(file_name)
@@ -213,7 +233,8 @@ def main():
   except Exception:
     cloudlog.exception("fleet_manager: failed to set core affinity")
   app.secret_key = secrets.token_hex(32)
-  app.run(host="0.0.0.0", port=8082)
+  # TOP (F-45): never the debugger (it runs code sent to it), whatever FLASK_DEBUG says: run() reads it when debug is unset
+  app.run(host="0.0.0.0", port=8082, debug=False)
 
 
 if __name__ == '__main__':
