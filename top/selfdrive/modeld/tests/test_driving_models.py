@@ -139,6 +139,15 @@ class TestDrivingModels(OpenpilotTestCase):
     assert not dm.failed_marker(model).exists()
     assert dm.discard_failed_compile(model) and not dm.is_compiled(model)
 
+  def test_failed_compile_that_cant_be_removed(self, models_dir, mocker):
+    # the marker came first: a file that couldn't be removed then was never compiled again
+    use_models_dir(self, models_dir)
+    model = make_model()
+    dm.pkl_path(model).write_bytes(b"damaged")
+    mocker.patch.object(dm.Path, "unlink", side_effect=PermissionError)
+    assert not dm.discard_failed_compile(model)
+    assert not dm.failed_marker(model).exists()  # tried again next time
+
   def test_compile_flags_match_sconscript(self):
     sconscript = (Path(BASEDIR) / "openpilot" / "selfdrive" / "modeld" / "SConscript").read_text()
     assert f"'{dm.QCOM_COMPILE_FLAGS}'" in sconscript, "keep QCOM_COMPILE_FLAGS in sync with the modeld SConscript"

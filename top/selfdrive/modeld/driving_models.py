@@ -178,15 +178,19 @@ def discard_failed_compile(model: DrivingModel) -> bool:
   """TOP (F-09): modeld couldn't load the compiled model. The first time, its file goes and model_manager compiles it
   again: a damaged file counted as ready for good and never loaded. A marker remembers that; if the new one doesn't
   load either, it stays (no compile after compile) and modeld runs the stock model. True if the file went. Never
-  raises: modeld calls it on its way to the stock model."""
+  raises: modeld calls it on its way to the stock model. The marker only once the file is gone: with the marker first,
+  a file that couldn't be removed was never compiled again."""
   try:
     marker = failed_marker(model)
     if marker.exists():
       return False
-    marker.touch()
     pkl_path(model).unlink(missing_ok=True)
   except Exception:
     return False
+  try:
+    marker.touch()
+  except Exception:
+    pass  # compiled again anyway; without the marker, a next failure is too
   return True
 
 
