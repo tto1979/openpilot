@@ -36,6 +36,13 @@ class TestLocalHost(unittest.TestCase):
     for origin in ("http://evil.example", "http://192.168.1.50", "http://192.168.1.213:8082", "null", "file://",
                    "chrome-extension://abc", ""):
       assert not request_allowed("192.168.1.213:5001", origin), origin
+    # the same place written another way: an IPv6 zone, the default port
+    assert request_allowed("[fe80::1]:5001", "http://[fe80::1%25wlan0]:5001")
+    assert request_allowed("[fe80::1%wlan0]:5001", "http://[fe80::1]:5001")
+    assert request_allowed("192.168.1.213", "http://192.168.1.213")
+    assert request_allowed("192.168.1.213:80", "http://192.168.1.213")
+    for origin in ("http://[fe80::2]:5001", "http://[fe80::1]:5002", "https://192.168.1.213", "http://192.168.1.213:x"):
+      assert not request_allowed("[fe80::1]:5001" if "fe80" in origin else "192.168.1.213", origin), origin
     assert not request_allowed(None, "http://192.168.1.213:5001")
     assert not request_allowed("evil.example:5001", None)
 

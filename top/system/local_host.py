@@ -9,7 +9,7 @@ Origin, and Host is the address they connect to.
 """
 import ipaddress
 import socket
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 # the domains a LAN gives the device's name: mDNS (.local) and what routers' DNS adds. Any other domain after the name
 # could be a site's own name pointed at the device (comma-xxxx.evil.example)
@@ -43,11 +43,37 @@ def host_allowed(host: str | None) -> bool:
   return name == "localhost" or (bool(hostname) and name in [hostname] + [f"{hostname}.{d}" for d in LOCAL_DOMAINS])
 
 
+def _name_port(netloc: str, default_port: int) -> tuple[str, int] | None:
+  """(name, port) of a Host or an Origin's host part: no brackets, no IPv6 zone (fe80::1%wlan0, %25 in a URL), lower
+  case, the default port when there's none. None if it isn't one."""
+  netloc = unquote(netloc.strip()).lower()
+  if netloc.startswith("["):
+    end = netloc.find("]")
+    if end < 0:
+      return None
+    name, rest = netloc[1:end], netloc[end + 1:]
+  elif netloc.count(":") == 1:
+    name, port = netloc.split(":")
+    rest = ":" + port
+  else:
+    name, rest = netloc, ""
+  name = name.split("%")[0].rstrip(".")
+  if not rest:
+    return name, default_port
+  if not rest.startswith(":") or not rest[1:].isascii() or not rest[1:].isdigit():
+    return None
+  return name, int(rest[1:])
+
+
 def request_allowed(host: str | None, origin: str | None) -> bool:
-  """Host as above, and an Origin, when there's one, that's the device itself (the same host and port)"""
+  """Host as above, and an Origin, when there's one, that's the device itself: the same name (an IPv6 zone aside, a
+  browser may put it in the Origin) and port"""
   if not host_allowed(host):
     return False
   if origin is None:
     return True
   parts = urlsplit(origin.strip())
-  return parts.scheme in ("http", "https") and host is not None and parts.netloc.lower() == host.strip().lower()
+  if parts.scheme not in ("http", "https") or host is None:
+    return False
+  origin_name = _name_port(parts.netloc, 443 if parts.scheme == "https" else 80)
+  return origin_name is not None and origin_name == _name_port(host, 80)  # the device serves http
