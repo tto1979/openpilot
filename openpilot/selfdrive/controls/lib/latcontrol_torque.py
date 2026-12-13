@@ -9,6 +9,7 @@ from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
 from openpilot.common.pid import PIDController
+from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.modeld.constants import ModelConstants
 
 # At higher speeds (25+mph) we can assume:
@@ -96,6 +97,8 @@ class LatControlTorque(LatControl):
     self.use_nn = CI.has_lateral_torque_nn if hasattr(CI, 'has_lateral_torque_nn') else False
     if self.use_nn:
       self.pid_nnff = PIDController(NN_KP, NN_KI, rate=1/self.dt)
+    # TOP (F-22): the official controller after the NN gave something that isn't a number, until disengaged (reset)
+    self.nn_fallback = False
 
     # TOP lane centering: lateral accel controlsd added to the model's request; the NN path shifts the plan's accels by it
     self.plan_lat_accel_offset = 0.0
@@ -172,6 +175,10 @@ class LatControlTorque(LatControl):
     if self.use_nn:
       self.pid_nnff.set_limits(limit_pos, limit_neg)
 
+  def reset(self):
+    super().reset()
+    self.nn_fallback = False  # TOP (F-22): the NN gets another go from the next engagement
+
   def update(self, active, CS, VM, params, steer_limited_by_safety, desired_curvature, calibrated_pose, curvature_limited, lat_delay, model_data=None):
     pid_log = log.ControlsState.LateralTorqueState.new_message()
     pid_log.version = VERSION
@@ -184,7 +191,7 @@ class LatControlTorque(LatControl):
     model_good = (model_data is not None and hasattr(model_data, 'orientation') and
                   hasattr(model_data.orientation, 'x') and len(list(model_data.orientation.x)) >= CONTROL_N)
 
-    if self.use_nn and model_good:
+    if self.use_nn and model_good and not self.nn_fallback:
       self.pid = self.pid_nnff
 
       desired_lateral_accel = desired_curvature * CS.vEgo ** 2
@@ -279,6 +286,17 @@ class LatControlTorque(LatControl):
           # get_friction returns lateral accel (friction * latAccelFactor) for the official controller, this error is torque.
           # Unconverted it was latAccelFactor times too strong (2.28x on the Prius v) and made the wheel hunt left and right
           pid_log.error += friction / self.torque_params.latAccelFactor
+
+        if not (math.isfinite(pid_log.error) and math.isfinite(nn_torque)):
+          # TOP (F-22): a NaN or inf from the NN (or its inputs) went into the PID's integral and stayed there: the
+          # steering torque was NaN from then on. Both PIDs start over, and the official controller steers, this frame
+          # too, until openpilot is disengaged
+          cloudlog.error(f"NNFF: error {pid_log.error}, feedforward {nn_torque}: the official torque controller until disengaged")
+          self.pid_nnff.reset()
+          self.pid_official.reset()
+          self.nn_fallback = True
+          return self.update(active, CS, VM, params, steer_limited_by_safety, desired_curvature, calibrated_pose, curvature_limited,
+                             lat_delay, model_data)
 
         self.pid.set_limits(self.steer_max, -self.steer_max)
         freeze_integrator = steer_limited_by_safety or CS.steeringPressed or CS.vEgo < 5

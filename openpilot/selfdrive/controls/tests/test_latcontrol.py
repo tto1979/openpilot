@@ -108,3 +108,19 @@ class TestLatControl(OpenpilotTestCase):
     assert controller.pid is controller.pid_nnff
     assert lac_log.active
     assert np.all(np.isfinite(outputs)) and np.max(np.abs(outputs)) <= controller.steer_max
+
+    # TOP (F-22): something from the NN that isn't a number: its PID started over, the official controller steers (this
+    # frame too) until disengaged, then the NN again. It stayed in the NN PID's integral: NaN torque from then on
+    nn = controller.torque_from_nn
+    for bad in (float("nan"), float("inf")):
+      controller.pid_nnff.i, controller.pid_official.i = 0.3, 0.3  # from earlier: both start over
+      with mock.patch.object(controller, "torque_from_nn", return_value=bad):
+        output, _, lac_log = controller.update(True, CS, VM, params, False, desired_curvature, pose, False, 0.2, model)
+      assert np.isfinite(output) and lac_log.active and np.isfinite(lac_log.error), bad
+      assert controller.pid is controller.pid_official and controller.pid_nnff.i == 0.
+      assert abs(controller.pid_official.i) < 0.1  # one frame of the official controller since its reset
+      output, _, _ = controller.update(True, CS, VM, params, False, desired_curvature, pose, False, 0.2, model)
+      assert controller.pid is controller.pid_official and np.isfinite(output)  # stays, with the NN fine again
+      controller.reset()
+      controller.update(True, CS, VM, params, False, desired_curvature, pose, False, 0.2, model)
+      assert controller.pid is controller.pid_nnff and controller.torque_from_nn is nn
