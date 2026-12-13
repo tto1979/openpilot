@@ -29,9 +29,11 @@ def alka_can_steer(CS, sm) -> bool:
   controlsd's latActive, as for openpilot engaged. TOP (F-05): and with carState coming in on time and valid (CAN OK):
   the gear, doors and main switch above are from it, and a stale one kept them as they last were. And with driver
   monitoring still sending: a stopped dmonitoringd's last message never locks out. Alive, not valid: on a comma three
-  lite it sends without driver frames, marked invalid."""
+  lite it sends without driver frames, marked invalid. And calibration still sending (F-05): a stopped calibrationd's
+  last "calibrated" stayed."""
   dm = sm['driverMonitoringState']
   return bool(CS.cruiseState.available and CS.gearShifter in ALKA_GEARS and not CS.doorOpen and not CS.seatbeltUnlatched and
               sm.all_checks(['modelV2', 'carState']) and sm.alive['driverMonitoringState'] and
+              sm.alive['extrinsicsCalibration'] and
               sm['extrinsicsCalibration'].calStatus == log.ExtrinsicsCalibration.Status.calibrated and
               not dm.lockout and not dm.alwaysOnLockout)
