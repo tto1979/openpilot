@@ -358,7 +358,9 @@ class ModelManager:
         self.prune()
 
     ready = model is None or is_compiled(model)
-    if model is not None and not ready and self.preparer is None and now >= self.retry_at.get(model.id, 0):
+    # TOP (F-75): not while a cancelled one is still stopping (its join timed out): both ran at once, two downloads or
+    # compiles, and the model picked back while its old preparer still went wrote the same files as that one
+    if model is not None and not ready and self.preparer is None and not self.stopping and now >= self.retry_at.get(model.id, 0):
       cloudlog.warning(f"driving model {model.id}: preparing")
       self.preparer = Preparer(model)
       self.preparer.set_state(onroad, engaged, metered)
@@ -374,6 +376,8 @@ class ModelManager:
         self.preparer = None
         self.prune()
         ready = model is None or is_compiled(model)
+    elif not ready and self.stopping:
+      status = {"id": picked, "state": "waiting", "progress": 0}  # for the cancelled one to stop (shown as the model's name)
     elif not ready:
       status = self.last_status if self.last_status.get("id") == picked else {"id": picked, "state": "failed"}
     if status != self.last_status:

@@ -300,7 +300,7 @@ class TestModelManager(OpenpilotTestCase):
     assert preparer is not None
     self.params.values["DrivingModel"] = model_entry(id="m2", name="Model 2", sha256="cd" * 32)
     manager.update(False, False, True)
-    assert preparer.cancelled and FakePreparer.started == ["m1", "m2"]
+    assert preparer.cancelled and FakePreparer.started == ["m1", "m2"]  # m1's had stopped: m2's starts at once
 
   def test_prune_after_cancelled_finished(self, monkeypatch, models_dir):
     # TOP (M21): a cancelled preparer still running could write its file after a prune: pruned once it finished
@@ -316,9 +316,13 @@ class TestModelManager(OpenpilotTestCase):
     old_onnx.write_bytes(b"late")  # what it put there after the cancel
     manager.update(False, False, True)
     assert old_onnx.exists(), "not pruned while it may still write"
+    # TOP (F-75): nor m2's started meanwhile: two at once, or the same model's files written by both if picked back
+    assert FakePreparer.started == ["m1"] and manager.preparer is None
+    assert self.params.values["DrivingModelStatus"] == {"id": "m2", "state": "waiting", "progress": 0}
     vars(old).update(is_alive=lambda: False)
     manager.update(False, False, True)
     assert manager.stopping == [] and not old_onnx.exists()
+    assert FakePreparer.started == ["m1", "m2"]
 
   def test_list_fetch(self, monkeypatch, models_dir):
     manager = self._manager(monkeypatch, models_dir)
