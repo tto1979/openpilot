@@ -16,6 +16,9 @@ from openpilot.selfdrive.modeld.constants import ModelConstants
 # FRICTION_SANITY_QLOG): it never sends values outside it, so they aren't torqued's
 TORQUED_FACTOR_SANITY = 0.5
 TORQUED_FRICTION_SANITY = 0.8
+# TOP (F-22): torqued only fits points with |lateral accel| <= LAT_ACC_THRESHOLD (1 m/s^2), so an offset past that
+# can't be its estimate either (a huge one restored from cache pushed the feedforward to its limit)
+TORQUED_OFFSET_SANITY = 1.0
 
 # At higher speeds (25+mph) we can assume:
 # Lateral acceleration achieved by a specific car correlates to
@@ -180,11 +183,13 @@ class LatControlTorque(LatControl):
   def update_torque_parameters(self, latAccelFactor, latAccelOffset, friction):
     # TOP (F-22): numbers only, and a latAccelFactor above 0: it divides (friction / latAccelFactor on the NN path, the
     # torque conversion), so 0 stopped controlsd and NaN made every output NaN. Nor a factor or friction outside the
-    # window torqued keeps them in (a huge finite one). Bad ones keep the ones before
+    # window torqued keeps them in (a huge finite one), nor an offset past the lateral accels torqued fits.
+    # Bad ones keep the ones before
     lo_factor, hi_factor = self._factor_range
     lo_friction, hi_friction = self._friction_range
     if not all(math.isfinite(v) for v in (latAccelFactor, latAccelOffset, friction)) or latAccelFactor <= 0. or \
-       not lo_factor <= latAccelFactor <= hi_factor or not lo_friction <= friction <= hi_friction:
+       not lo_factor <= latAccelFactor <= hi_factor or not lo_friction <= friction <= hi_friction or \
+       abs(latAccelOffset) > TORQUED_OFFSET_SANITY:
       unused = f"latAccelFactor {latAccelFactor}, latAccelOffset {latAccelOffset}, friction {friction}"
       if unused != self._unused_torque_params:
         self._unused_torque_params = unused

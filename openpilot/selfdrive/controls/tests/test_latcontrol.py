@@ -86,6 +86,7 @@ class TestLatControl(OpenpilotTestCase):
     from openpilot.selfdrive.controls.lib import latcontrol_torque
     assert latcontrol_torque.TORQUED_FACTOR_SANITY == torqued.FACTOR_SANITY_QLOG
     assert latcontrol_torque.TORQUED_FRICTION_SANITY == torqued.FRICTION_SANITY_QLOG
+    assert latcontrol_torque.TORQUED_OFFSET_SANITY == torqued.LAT_ACC_THRESHOLD
     CarInterface = interfaces[TOYOTA.TOYOTA_RAV4]
     CP = CarInterface.get_non_essential_params(TOYOTA.TOYOTA_RAV4)
     factor, friction = CP.lateralTuning.torque.latAccelFactor, CP.lateralTuning.torque.friction
@@ -94,10 +95,21 @@ class TestLatControl(OpenpilotTestCase):
     good = (controller.torque_params.latAccelFactor, controller.torque_params.latAccelOffset, controller.torque_params.friction)
     assert np.allclose(good, (factor * 1.45, 0.5, friction * 1.75), rtol=1e-6)  # stored as float32
     for bad in ((factor * 1.55, 0., friction), (factor * 0.45, 0., friction), (1e9, 0., friction), (factor, 0., friction * 1.85),
-                (factor, 0., friction * 0.15), (factor, 0., 1e9)):
+                (factor, 0., friction * 0.15), (factor, 0., 1e9),
+                (factor, 1.0001, friction), (factor, -1.0001, friction), (factor, 1e6, friction), (factor, -1e6, friction)):
       controller.update_torque_parameters(*bad)
       now = (controller.torque_params.latAccelFactor, controller.torque_params.latAccelOffset, controller.torque_params.friction)
       assert now == good, bad
+    # an offset at torqued's fit threshold itself is still its own: taken
+    for offset in (1.0, -1.0, 0.0):
+      controller.update_torque_parameters(factor, offset, friction)
+      assert controller.torque_params.latAccelOffset == offset
+    # a huge offset restored from cache is logged once, not every frame
+    with mock.patch("openpilot.selfdrive.controls.lib.latcontrol_torque.cloudlog") as log_:
+      for _ in range(100):
+        controller.update_torque_parameters(factor, 1e6, friction)
+    assert log_.error.call_count == 1
+    assert controller.torque_params.latAccelOffset == 0.0
 
   def test_takes_torqued_values(self):
     # TOP (F-22): beyond torqued's useParams only while the NN path drives (as torqued and lagd decide it), not for the
