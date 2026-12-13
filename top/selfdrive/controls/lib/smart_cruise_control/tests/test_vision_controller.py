@@ -16,7 +16,8 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET
 from openpilot.selfdrive.modeld.constants import ModelConstants
-from openpilot.top.selfdrive.controls.lib.smart_cruise_control.vision_controller import SmartCruiseControlVision
+from openpilot.top.selfdrive.controls.lib.smart_cruise_control.vision_controller import SmartCruiseControlVision, _A_LAT_REG_MAX, \
+  _MAX_PRED_LAT_ACC
 from openpilot.common.test import OpenpilotTestCase
 
 VisionState = custom.LongitudinalPlanTOP.SmartCruiseControl.VisionState
@@ -142,3 +143,11 @@ class TestVisionPlanValues(OpenpilotTestCase):
       assert (scc_v.v_target, scc_v.max_pred_lat_acc, scc_v.current_lat_acc) == (V_CRUISE_UNSET, 0., 0.), (len(z), len(x))
     scc_v = self._calc([0.1] * 33, [20.] * 10)  # the shorter one sets the length
     assert abs(scc_v.v_target - 20.) < 1e-9
+
+  def test_prediction_past_what_tyres_hold(self):
+    # a model output past ~10 m/s^2 (garbage) slowed the car as far as MIN_V; a real curve is under it
+    scc_v = self._calc([1e30] * 33, [20.] * 33)
+    assert scc_v.max_pred_lat_acc == _MAX_PRED_LAT_ACC
+    assert abs(scc_v.v_target - 20. * (_A_LAT_REG_MAX / _MAX_PRED_LAT_ACC) ** 0.5) < 1e-9
+    scc_v = self._calc([0.4] * 33, [20.] * 33)  # 8 m/s^2: counted as it is
+    assert abs(scc_v.max_pred_lat_acc - 8.) < 1e-9

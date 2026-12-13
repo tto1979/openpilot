@@ -28,6 +28,9 @@ _LEAVING_LAT_ACC_TH = 1.3  # Lat Acc threshold to trigger leaving turn state.
 _FINISH_LAT_ACC_TH = 1.1  # Lat Acc threshold to trigger the end of the turn cycle.
 
 _A_LAT_REG_MAX = 2.  # Maximum lateral acceleration
+# TOP (F-16): the most lateral acceleration a prediction counts for, about what tyres hold: a real curve stays under it
+# and still slows the car as before; a model output past it (garbage) slowed it as far as MIN_V
+_MAX_PRED_LAT_ACC = 10.  # m/s^2
 
 _NO_OVERSHOOT_TIME_HORIZON = 4.  # s. Time to use for velocity desired based on a_target when not overshooting.
 
@@ -101,7 +104,7 @@ class SmartCruiseControlVision:
 
       # get the maximum lat accel from the model
       predicted_lat_accels = rate_plan[:n] * vel_plan[:n]
-      self.max_pred_lat_acc = float(np.percentile(predicted_lat_accels, 97))
+      self.max_pred_lat_acc = min(float(np.percentile(predicted_lat_accels, 97)), _MAX_PRED_LAT_ACC)
 
       # get the maximum curve based on the current velocity
       v_ego = max(self.v_ego, 0.1)  # ensure a value greater than 0 for calculations
