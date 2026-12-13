@@ -59,6 +59,26 @@ class TestLatControl(OpenpilotTestCase):
       _, _, lac_log = controller.update(True, CS, VM, params, False, 1, pose, False, 0.2)
     assert lac_log.saturated
 
+  def test_torque_parameters_that_arent_numbers(self):
+    # TOP (F-22): latAccelFactor divides; 0 stopped controlsd, NaN made every output NaN. Bad ones keep the ones before
+    CarInterface = interfaces[TOYOTA.TOYOTA_RAV4]
+    CP = CarInterface.get_non_essential_params(TOYOTA.TOYOTA_RAV4)
+    controller = LatControlTorque(CP.as_reader(), CarInterface(CP), DT_CTRL)
+    controller.update_torque_parameters(2.0, 0.1, 0.2)
+    good = (controller.torque_params.latAccelFactor, controller.torque_params.latAccelOffset, controller.torque_params.friction)
+    for bad in ((0., 0.1, 0.2), (-1., 0.1, 0.2), (float("nan"), 0.1, 0.2), (float("inf"), 0.1, 0.2), (2.5, float("nan"), 0.2),
+                (2.5, 0.1, float("inf"))):
+      controller.update_torque_parameters(*bad)
+      now = (controller.torque_params.latAccelFactor, controller.torque_params.latAccelOffset, controller.torque_params.friction)
+      assert now == good, bad
+    controller.update_torque_parameters(2.5, 0.0, 0.1)
+    assert controller.torque_params.latAccelFactor == 2.5
+    # logged once, not every frame
+    with mock.patch("openpilot.selfdrive.controls.lib.latcontrol_torque.cloudlog") as log_:
+      for _ in range(100):
+        controller.update_torque_parameters(float("nan"), 0.1, 0.2)
+    assert log_.error.call_count == 1
+
   def test_no_nn_model_without_nnff(self):
     # TOP: the NN model is looked up and loaded only with the NNFF flag
     platform = TOYOTA.TOYOTA_RAV4_TSS2

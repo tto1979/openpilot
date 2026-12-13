@@ -99,6 +99,7 @@ class LatControlTorque(LatControl):
       self.pid_nnff = PIDController(NN_KP, NN_KI, rate=1/self.dt)
     # TOP (F-22): the official controller after the NN gave something that isn't a number, until disengaged (reset)
     self.nn_fallback = False
+    self._unused_torque_params = ""  # the last torque parameters not used, logged once (they come every frame)
 
     # TOP lane centering: lateral accel controlsd added to the model's request; the NN path shifts the plan's accels by it
     self.plan_lat_accel_offset = 0.0
@@ -163,6 +164,14 @@ class LatControlTorque(LatControl):
       self.desired_lat_jerk_time = max(0.01, lag) + LATERAL_LAG_MOD
 
   def update_torque_parameters(self, latAccelFactor, latAccelOffset, friction):
+    # TOP (F-22): numbers only, and a latAccelFactor above 0: it divides (friction / latAccelFactor on the NN path, the
+    # torque conversion), so 0 stopped controlsd and NaN made every output NaN. Bad ones keep the ones before
+    if not all(math.isfinite(v) for v in (latAccelFactor, latAccelOffset, friction)) or latAccelFactor <= 0.:
+      unused = f"latAccelFactor {latAccelFactor}, latAccelOffset {latAccelOffset}, friction {friction}"
+      if unused != self._unused_torque_params:
+        self._unused_torque_params = unused
+        cloudlog.error(f"torque parameters not used: {unused}")
+      return
     self.torque_params.latAccelFactor = latAccelFactor
     self.torque_params.latAccelOffset = latAccelOffset
     self.torque_params.friction = friction
