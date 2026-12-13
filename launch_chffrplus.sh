@@ -263,6 +263,14 @@ function set_aux_panda {
   echo none | sudo tee "$mode" > /dev/null 2>&1
 }
 
+# TOP (F-71): LITE set to anything made a lite unit, 0 too: everything reads it as getenv("LITE") (loggerd, camerad,
+# selfdrived, hardwared, the UI). An empty one or 0 isn't one: unset here, before anything reads it
+function lite_env {
+  case "${LITE-unset}" in
+    ""|0) unset LITE ;;
+  esac
+}
+
 # comma three (tici) family only: a unit without the amplifier at i2c 0x10
 # (e.g. O3 Lite) has no speaker, driver camera or modem
 function set_lite_hw {
@@ -420,6 +428,8 @@ function launch {
   ln -sfn rednose_repo/rednose rednose
   ln -sfn teleoprtc_repo/teleoprtc teleoprtc
   ln -sfn tinygrad_repo/tinygrad tinygrad
+
+  lite_env
 
   # hardware specific init
   if [ -f /AGNOS ]; then

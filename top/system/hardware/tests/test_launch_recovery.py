@@ -358,3 +358,23 @@ n=$(( $(cat {count} 2>/dev/null || echo 0) + 1 )); echo $n > {count}
   def test_nothing_running(self):
     _, took = self._stop()
     assert took < 2
+
+
+class TestLiteEnv(OpenpilotTestCase):
+  """TOP (F-71): LITE set to anything made a lite unit, 0 too (getenv("LITE") everywhere)"""
+
+  def _lite(self, value: str | None) -> str:
+    env = {k: v for k, v in os.environ.items() if k != "LITE"}
+    if value is not None:
+      env["LITE"] = value
+    script = launch_function("lite_env") + 'lite_env\necho "${LITE-unset}"\n'
+    return subprocess.run(["bash", "-c", script], env=env, check=True, capture_output=True, text=True).stdout.strip()
+
+  def test_lite_env(self):
+    for value, expected in ((None, "unset"), ("", "unset"), ("0", "unset"), ("1", "1"), ("yes", "yes")):
+      assert self._lite(value) == expected, value
+
+  def test_before_anything_reads_it(self):
+    src = LAUNCH.read_text()
+    main = src[src.index("  lite_env\n"):]
+    assert main.index("lite_env") < main.index("set_tici_hw") < main.index("set_lite_hw")
