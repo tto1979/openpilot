@@ -157,9 +157,10 @@ class SpeedLimitResolver:
     self._reset_limit_sources(SpeedLimitSource.car)
     # TOP (F-15): from a carStateTOP still coming, and only a number that is a limit (as the map's, MAX_SPEED_LIMIT): a
     # stopped card's last limit stayed, and NaN, a negative or a unit mistake went on to the planner (NaN and inf fail
-    # the range check)
+    # the range check). The range first: the longitudinal maneuver tests pass a dict of messages, no SubMaster, and
+    # their car has no limit
     speed_limit = sm['carStateTOP'].speedLimit
-    if sm.alive['carStateTOP'] and MAX_SPEED_LIMIT > speed_limit > 0.:
+    if MAX_SPEED_LIMIT > speed_limit > 0. and sm.alive['carStateTOP']:
       self.limit_solutions[SpeedLimitSource.car] = speed_limit
     self.distance_solutions[SpeedLimitSource.car] = 0.
 

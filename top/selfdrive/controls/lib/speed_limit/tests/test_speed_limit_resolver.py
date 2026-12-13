@@ -6,6 +6,7 @@ See the LICENSE.md file in the root directory for more details.
 """
 import random
 import time
+from types import SimpleNamespace
 
 from openpilot.common.parameterized import parameterized
 
@@ -209,6 +210,15 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
       sm_mock.alive = {'carStateTOP': alive}
       resolver._get_from_car_state(sm_mock)
       assert resolver.limit_solutions[SpeedLimitSource.car] == used, (alive, limit)
+
+  def test_messages_without_a_submaster(self, resolver_class):
+    # the longitudinal maneuver tests (selfdrive/test/longitudinal_maneuvers) give the planner a dict of messages, with
+    # no limit and no GPS fix: nothing here may need a SubMaster's alive / valid then
+    resolver = resolver_class()
+    sm = {'carStateTOP': SimpleNamespace(speedLimit=0.), 'liveMapDataTOP': SimpleNamespace(speedLimit=0., speedLimitValid=False),
+          resolver._gps_location_service: SimpleNamespace(hasFix=False, unixTimestampMillis=0)}
+    resolver.update(20., sm)
+    assert resolver.speed_limit == 0.
 
   def test_map_data_not_coming_or_invalid_ignored(self, resolver_class, mocker):
     # TOP (M23): map data that stopped coming, or that mapd_manager marked invalid (an old position), gives no limit
