@@ -383,6 +383,27 @@ class TestButtonStateTrackerSLAIntegration(OpenpilotTestCase):
       self.sla.update(True, False, 20., 0., 30., 25., 25., True, 0., Events())
     assert self.sla._plus_hold == 0. and not self.sla._get_button_release(req_plus=True, req_minus=False)
 
+  def test_limit_change_with_the_state_machine(self) -> None:
+    # TOP (F-07): as it runs, nothing mocked, without PCM cruise (openpilot sets the speed, the presses confirm): a +
+    # held for the 20 limit confirmed the 25 one that came while preActive. Clearing after the state machine was too late
+    CarInterface = interfaces[TOYOTA.TOYOTA_RAV4_TSS2]
+    CP = CarInterface.get_non_essential_params(TOYOTA.TOYOTA_RAV4_TSS2)
+    CP.openpilotLongitudinalControl = True
+    CP.pcmCruise = False
+    cluster = 15 * CV.MPH_TO_MS
+    for limit_mph, confirmed in ((25, False), (20, True)):  # the limit changed / the same (the + confirms it)
+      sla = SpeedLimitAssist(CP)
+      assert not sla.pcm_op_long
+      sla.enabled, sla.is_metric = True, False
+      sla.state = SpeedLimitAssistState.preActive
+      sla.pre_active_timer = int(PRE_ACTIVE_GUARD_PERIOD / DT_MDL)
+      sla.long_enabled_prev = True
+      sla.speed_limit_prev = 20 * CV.MPH_TO_MS
+      sla.v_cruise_cluster_prev, sla.prev_v_cruise_cluster_conv = cluster, 15
+      sla._plus_hold = time.monotonic() + CRUISE_BUTTON_CONFIRM_HOLD  # a + released, for the 20 limit
+      sla.update(True, False, 6., 0., cluster, limit_mph * CV.MPH_TO_MS, limit_mph * CV.MPH_TO_MS, True, 0., Events())
+      assert (sla.state in ACTIVE_STATES) == confirmed, (limit_mph, sla.state)
+
   def _enter_pre_active(self) -> tuple[bool, bool]:
     self.sla.state = SpeedLimitAssistState.preActive
     return True, False

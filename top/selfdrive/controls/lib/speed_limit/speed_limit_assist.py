@@ -383,6 +383,11 @@ class SpeedLimitAssist:
     self.update_params()
     self.update_calculations(v_cruise_cluster)
 
+    # TOP (F-07): the limit preActive waits to confirm changed: presses held for the last one don't confirm this one (a +
+    # meant for the last limit confirmed the next). Before the state machine, which takes them this same frame
+    if self.state == SpeedLimitAssistState.preActive and self.speed_limit_changed:
+      self._plus_hold = self._minus_hold = 0.
+
     self._state_prev = self.state
     if self.pcm_op_long:
       self.is_enabled, self.is_active = self.update_state_machine_pcm_op_long()
@@ -391,10 +396,8 @@ class SpeedLimitAssist:
 
     self.update_events(events)
 
-    # TOP (F-07): a confirmation starts with preActive, none held over from before it, nor from before the limit it
-    # confirms changed (a + meant for the last limit confirmed the next one)
-    if self.state == SpeedLimitAssistState.preActive and \
-       (self._state_prev != SpeedLimitAssistState.preActive or self.speed_limit_changed):
+    # TOP (F-07): a confirmation starts with preActive, none held over from before it
+    if self.state == SpeedLimitAssistState.preActive and self._state_prev != SpeedLimitAssistState.preActive:
       self._plus_hold = self._minus_hold = 0.
 
     # Update change tracking variables
