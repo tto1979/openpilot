@@ -126,7 +126,8 @@ TOP_TOGGLES: list[tuple[str, str, str, str]] = [
 # nothing until the next drive (TOP)
 DISENGAGED_ONLY = {"NNFF", "dp_atl", "LaneCentering", "DisableLateralLagLearning", "topsng", "sng_e2e", "ToyotaTune",
                    "Dynamic_Follow", "SmoothStops", "NudgelessLaneChange", "road_edge_detection", "toyota_stock_long",
-                   "ToyotaDriveMode", "toyotaautolock", "toyotaautounlock", "AleSato_AutomaticBrakeHold", "toyota_bsm"}
+                   "ToyotaDriveMode", "toyotaautolock", "toyotaautounlock", "AleSato_AutomaticBrakeHold", "toyota_bsm",
+                   "ReverseAccChange"}
 
 
 def load_car_list() -> list[str]:
