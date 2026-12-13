@@ -948,12 +948,12 @@ msgstr "無法取得車型清單。"
 msgid ""
 "Change lanes without the need to nudge the steering wheel first.\n"
 "Disabled: Need to nudge the steering wheel to change lanes.\n"
-"Enabled: The lane change starts on its own 0.5 s after the blinker, once per blinker, and waits while the blind spot monitor (on cars with one) sees a car there. It isn't checked again once the lane change has started.\n"
+"Enabled: The lane change starts on its own 0.5 s after the blinker, once per blinker, and waits while the blind spot monitor (on cars with one) sees a car there, or Edge Detection During Lane Changes a road edge. Neither is checked again once the lane change has started.\n"
 "Speed limit: above 20 mph (32 km/h), with Lateral Controls Always On above 40 mph (64 km/h)."
 msgstr ""
 "不需先輕推方向盤即可變換車道。\n"
 "關閉：需輕推方向盤才會變換車道。\n"
-"開啟：打方向燈 0.5 秒後自動開始變換車道，每次打燈一次；盲點偵測（有此功能的車輛）偵測到車輛時會等待，開始變換後不再檢查。\n"
+"開啟：打方向燈 0.5 秒後自動開始變換車道，每次打燈一次；盲點偵測（有此功能的車輛）偵測到車輛，或「變換車道時進行邊緣偵測」偵測到路邊時會等待，開始變換後都不再檢查。\n"
 "速度限制：需高於 20 mph（32 km/h），開啟全時車道維持時需高於 40 mph（64 km/h）。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
@@ -1526,8 +1526,8 @@ msgid "T.O.P"
 msgstr "T.O.P"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "Mute the engage and disengage sounds, also when the car's cruise control turns openpilot off. Alerts are still shown, and warnings and prompts still play. Can be changed while driving."
-msgstr "關閉啟用與解除的提示音，車輛定速關閉而解除 openpilot 時也一樣。警示仍會顯示，警告與提醒音照常播放。行駛中可切換。"
+msgid "Mute the engage and disengage sounds, also when the car's cruise control turns openpilot off. Alerts are still shown, and warnings, prompts and the brake hold sound still play. Can be changed while driving."
+msgstr "關閉啟用與解除的提示音，車輛定速關閉而解除 openpilot 時也一樣。警示仍會顯示，警告、提醒音和自動煞停維持的提示音照常播放。行駛中可切換。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid ""
@@ -1580,8 +1580,8 @@ msgid "Time remaining: "
 msgstr "剩餘時間： "
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "Turn the device screen off while driving to protect the OLED panel. A touch lights it for a few seconds, and it lights up while a warning is shown."
-msgstr "行駛中關閉裝置螢幕以保護 OLED 面板。觸碰螢幕會亮起數秒，顯示警告時也會亮起。"
+msgid "Turn the device screen off while driving to protect the OLED panel. A touch lights it for a few seconds, and it lights up while an alert that needs your attention is shown."
+msgstr "行駛中關閉裝置螢幕以保護 OLED 面板。觸碰螢幕會亮起數秒，出現需要注意的警示時也會亮起。"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
 #: top/system/opview_api/osm.py

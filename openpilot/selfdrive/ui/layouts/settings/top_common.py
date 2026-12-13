@@ -27,11 +27,11 @@ CAR_MODEL_DESC = tr_noop("Force a car model instead of fingerprinting. Select [-
 TOP_TOGGLES: list[tuple[str, str, str, str]] = [
   ("QuietDrive", tr_noop("Quiet Drive"),
    tr_noop("Mute the engage and disengage sounds, also when the car's cruise control turns openpilot off. " +
-           "Alerts are still shown, and warnings and prompts still play. Can be changed while driving."),
+           "Alerts are still shown, and warnings, prompts and the brake hold sound still play. Can be changed while driving."),
    "mute.png"),
   ("OnroadScreenOff", tr_noop("Driving Screen Off"),
    tr_noop("Turn the device screen off while driving to protect the OLED panel. " +
-           "A touch lights it for a few seconds, and it lights up while a warning is shown."),
+           "A touch lights it for a few seconds, and it lights up while an alert that needs your attention is shown."),
    "metric.png"),
   ("dp_atl", tr_noop("Lateral Controls Always On"),
    tr_noop("Lateral control will always be on and will not be interrupted by braking."),
@@ -73,7 +73,8 @@ TOP_TOGGLES: list[tuple[str, str, str, str]] = [
    tr_noop("Change lanes without the need to nudge the steering wheel first.\n" +
            "Disabled: Need to nudge the steering wheel to change lanes.\n" +
            "Enabled: The lane change starts on its own 0.5 s after the blinker, once per blinker, and waits while the " +
-           "blind spot monitor (on cars with one) sees a car there. It isn't checked again once the lane change has started.\n" +
+           "blind spot monitor (on cars with one) sees a car there, or Edge Detection During Lane Changes a road edge. " +
+           "Neither is checked again once the lane change has started.\n" +
            "Speed limit: above 20 mph (32 km/h), with Lateral Controls Always On above 40 mph (64 km/h)."),
    "lane.png"),
   ("road_edge_detection", tr_noop("Edge Detection During Lane Changes"),

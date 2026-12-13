@@ -1,8 +1,9 @@
 """TOP: the forced car model on the small (mici) settings panel"""
+import inspect
 from unittest import mock
 
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.selfdrive.ui.layouts.settings.top_common import NOT_SELECTED
+from openpilot.selfdrive.ui.layouts.settings.top_common import CAR_MODEL_DESC, NOT_SELECTED
 from openpilot.selfdrive.ui.mici.layouts.settings.top import AUTO_DETECT, TopLayoutMici
 
 
@@ -32,3 +33,8 @@ class TestMiciCarModel(OpenpilotTestCase):
     # elide_value measures with the loaded font: no UI here
     with mock.patch("openpilot.selfdrive.ui.mici.layouts.settings.top.elide_value", side_effect=lambda s: s):
       assert panel("TOYOTA_PRIUS_V")._car_value() == "TOYOTA PRIUS V"
+
+  def test_says_it_applies_after_a_restart(self):
+    # TOP (F-14): launch_env.sh reads it when the device starts; the tici's settings said so, the mici's said nothing
+    assert "description=tr(CAR_MODEL_DESC)" in inspect.getsource(TopLayoutMici.__init__)
+    assert "Reboot the device to apply." in CAR_MODEL_DESC
