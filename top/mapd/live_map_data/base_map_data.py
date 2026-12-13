@@ -8,12 +8,8 @@ from abc import abstractmethod, ABC
 
 import openpilot.cereal.messaging as messaging
 from openpilot.common.params import Params
-from openpilot.common.constants import CV
 from openpilot.top.navd.helpers import coordinate_from_param
-
-# TOP (F-51): past this, a map limit isn't one (255 km/h let a unit mistake through, km/h read as mph). Posted limits go up
-# to 150 km/h (some Italian motorways); the 1 km/h over it keeps a posted 150 a limit whatever the rounding in m/s
-MAX_SPEED_LIMIT = (150 + 1) * CV.KPH_TO_MS
+from openpilot.top.selfdrive.controls.lib.speed_limit import MAX_SPEED_LIMIT  # TOP (F-51): the same for the car's limits
 
 class BaseMapData(ABC):
   def __init__(self):

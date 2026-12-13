@@ -10,6 +10,10 @@ LIMIT_MIN_SPEED = 8.33  # m/s, Minimum speed limit to provide as solution on lim
 # TOP (F-06): m driven without a limit from any source, after which the last one is dropped. It bridges short gaps
 # (an overpass, a sign the car stopped showing at a junction), not a road with no data at all
 LIMIT_LAST_MAX_DISTANCE = 500.
+# TOP (F-51, F-15): m/s, past this a limit from the map or the car isn't one (255 km/h let a unit mistake through, km/h
+# read as mph). Posted limits go up to 150 km/h (some Italian motorways); the 1 km/h over it keeps a posted 150 a limit
+# whatever the rounding in m/s
+MAX_SPEED_LIMIT = (150 + 1) / 3.6
 
 # Speed Limit Assist constants
 PCM_LONG_REQUIRED_MAX_SET_SPEED = {

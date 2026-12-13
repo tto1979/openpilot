@@ -15,7 +15,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.common.swaglog import cloudlog
 from openpilot.top import PARAMS_UPDATE_PERIOD
 from openpilot.top.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE, LIMIT_ADAPT_ACC, LIMIT_MIN_SPEED, \
-                                                             LIMIT_LAST_MAX_DISTANCE
+                                                             LIMIT_LAST_MAX_DISTANCE, MAX_SPEED_LIMIT
 from openpilot.top.selfdrive.controls.lib.speed_limit.common import Policy, OffsetType
 
 SpeedLimitSource = custom.LongitudinalPlanTOP.SpeedLimit.Source
@@ -155,7 +155,12 @@ class SpeedLimitResolver:
 
   def _get_from_car_state(self, sm: messaging.SubMaster) -> None:
     self._reset_limit_sources(SpeedLimitSource.car)
-    self.limit_solutions[SpeedLimitSource.car] = sm['carStateTOP'].speedLimit
+    # TOP (F-15): from a carStateTOP still coming, and only a number that is a limit (as the map's, MAX_SPEED_LIMIT): a
+    # stopped card's last limit stayed, and NaN, a negative or a unit mistake went on to the planner (NaN and inf fail
+    # the range check)
+    speed_limit = sm['carStateTOP'].speedLimit
+    if sm.alive['carStateTOP'] and MAX_SPEED_LIMIT > speed_limit > 0.:
+      self.limit_solutions[SpeedLimitSource.car] = speed_limit
     self.distance_solutions[SpeedLimitSource.car] = 0.
 
   def _get_from_map_data(self, sm: messaging.SubMaster) -> None:

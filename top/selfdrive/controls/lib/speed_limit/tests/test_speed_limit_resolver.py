@@ -36,8 +36,9 @@ def create_mock(properties, mocker):
 
 
 def setup_sm_mock(mocker):
-  cruise_speed_limit = random.uniform(0, 120)
-  live_map_data_limit = random.uniform(0, 120)
+  # m/s, within posted limits (TOP: a car limit past 151 km/h isn't one, MAX_SPEED_LIMIT)
+  cruise_speed_limit = random.uniform(0, 40)
+  live_map_data_limit = random.uniform(0, 40)
 
   car_state = create_mock({
     'gasPressed': False,
@@ -197,6 +198,17 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
                               (time.monotonic(), True)):  # no fix, the clock off, a time since boot
       resolver._get_from_map_data(self._map_sm(mocker, fix_time, has_fix))
       assert resolver.limit_solutions[SpeedLimitSource.map] == 0., (fix_time, has_fix)
+
+  def test_car_limit_only_while_current_and_a_limit(self, resolver_class, mocker):
+    # TOP (F-15): a stopped card's last limit stayed; NaN, a negative or a unit mistake went on to the planner
+    resolver = resolver_class()
+    for alive, limit, used in ((True, 25., 25.), (False, 25., 0.), (True, float("nan"), 0.), (True, float("inf"), 0.),
+                               (True, -5., 0.), (True, 152 / 3.6, 0.), (True, 150 / 3.6, 150 / 3.6)):
+      sm_mock = setup_sm_mock(mocker)
+      sm_mock['carStateTOP'].speedLimit = limit
+      sm_mock.alive = {'carStateTOP': alive}
+      resolver._get_from_car_state(sm_mock)
+      assert resolver.limit_solutions[SpeedLimitSource.car] == used, (alive, limit)
 
   def test_map_data_not_coming_or_invalid_ignored(self, resolver_class, mocker):
     # TOP (M23): map data that stopped coming, or that mapd_manager marked invalid (an old position), gives no limit
