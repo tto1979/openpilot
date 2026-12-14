@@ -76,6 +76,7 @@ closed loop on the 11 rlogs: the request lane centering adds (with the model's r
 the long curve 0.12 m inside; a held wheel (0.1 / 0.2 m/s^2) swings 0.13 / 0.41 m (0.10 / 0.27 m unsmoothed); when
 the model steers round something it gets 0.20 m over instead of 0.11 m.
 """
+import math
 from collections import deque
 
 import numpy as np
@@ -117,6 +118,9 @@ PROPORTIONAL_TC = 1.0  # s: the proportional part follows the offset this slowly
 class LaneCentering:
   def __init__(self) -> None:
     self.lane_width = LANE_WIDTH_INIT
+    self._clear()
+
+  def _clear(self) -> None:
     self.curvature = 0.0  # correction added to the model's desired curvature (1/m)
     self.target = 0.0
     self.offset = 0.0     # plan minus lane centre at the aim point (m)
@@ -129,6 +133,10 @@ class LaneCentering:
     self.centre_y = np.zeros(0)
     self.history: deque[tuple[float, float]] = deque(maxlen=HISTORY)  # (model's curvature, command)
     self.proportional = 0.0  # 1/m, smoothed
+
+  def reset(self) -> None:
+    """TOP (B-01): back to no correction, the learned lane width kept (it only learns finite widths)."""
+    self._clear()
 
   def compute(self, model_v2, v_ego: float) -> tuple[float, float, float]:
     """(correction curvature before the fade, offset, weight) for one modelV2 message; learns the lane width."""
@@ -162,7 +170,12 @@ class LaneCentering:
              * float(np.interp(v_ego, SPEED_BP, SPEED_V)) * float(np.interp(self.lane_width, NARROW_BP, NARROW_V))
     error = -np.sign(offset) * max(abs(offset) - DEADBAND, 0.0)  # toward the centre
     limit = MAX_LAT_ACCEL / max(v_ego, 1.0) ** 2
-    return float(np.clip(weight * 2.0 * error / dist ** 2, -limit, limit)), offset, weight
+    correction = float(np.clip(weight * 2.0 * error / dist ** 2, -limit, limit))
+    # TOP (B-01): a NaN or inf in the lane lines or the plan was kept in the correction for good: no correction this time
+    if not (math.isfinite(correction) and math.isfinite(offset) and math.isfinite(weight) and np.isfinite(self.centre_y).all()):
+      self.centre_x = np.zeros(0)
+      return 0.0, 0.0, 0.0
+    return correction, offset, weight
 
   @staticmethod
   def predict(measured: float, v_ego: float, lat_delay: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -216,7 +229,9 @@ class LaneCentering:
   def update(self, enabled: bool, model_v2, model_updated: bool, v_ego: float, steering_pressed: bool,
              curvature: float | None = None, model_curvature: float | None = None, lat_delay: float | None = None) -> float:
     """curvature: measured; model_curvature: the model's desired curvature; lat_delay: steering delay (s). Without
-    them the held wheel, recovery and road edge limits are off."""
+    them (or not finite) the held wheel, recovery and road edge limits are off."""
+    if not all(x is not None and math.isfinite(x) for x in (curvature, model_curvature, lat_delay)):
+      curvature = model_curvature = lat_delay = None
     active = enabled and not steering_pressed and model_v2.meta.laneChangeState == LaneChangeState.off
     limit = MAX_LAT_ACCEL / max(v_ego, 1.0) ** 2
     if model_updated:
@@ -249,6 +264,11 @@ class LaneCentering:
       self.history.clear()
     step = MAX_LAT_JERK / max(v_ego, 1.0) ** 2 * DT_CTRL
     self.curvature += float(np.clip(self.target - self.curvature, -step, step))
+    # TOP (B-01): the correction is only ever nudged toward the target, so a NaN in it (or what it's built from) stayed
+    # there for the rest of the drive, also through disengaging: start over
+    if not all(math.isfinite(x) for x in (self.curvature, self.target, self.integral, self.proportional)):
+      self.reset()
+      return 0.0
     if active and model_curvature is not None:
       self.history.append((model_curvature, model_curvature + self.curvature))
     return self.curvature

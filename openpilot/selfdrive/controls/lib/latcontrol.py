@@ -21,6 +21,10 @@ class LatControl(ABC):
   def reset(self):
     self.sat_time = 0.
 
+  def reset_integrals(self):
+    """TOP (B-01): after a NaN or inf output: what keeps it (an integral, a history of requests) starts over"""
+    self.reset()
+
   def _check_saturation(self, saturated, CS, steer_limited_by_safety, curvature_limited):
     # Saturated only if control output is not being limited by car torque/angle rate limits
     if (saturated or curvature_limited) and CS.vEgo > self.sat_check_min_speed and not steer_limited_by_safety and not CS.steeringPressed:

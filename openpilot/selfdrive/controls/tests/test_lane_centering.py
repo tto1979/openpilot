@@ -1,3 +1,5 @@
+import math
+
 import numpy as np
 
 from openpilot.common.test import OpenpilotTestCase
@@ -184,3 +186,32 @@ class TestLaneCentering(OpenpilotTestCase):
     for k in range(300):
       L.update(True, model(plan_y=0.1 if (k // 5) % 2 else -0.1), k % 5 == 0, V, False)
     assert abs(L.curvature) * V ** 2 < 0.01
+
+
+class TestLaneCenteringNotFinite(OpenpilotTestCase):
+  """TOP (B-01): a NaN in the lane lines or the inputs stayed in the correction for the rest of the drive"""
+  def test_nan_lane_line_gives_no_correction_and_centres_again(self):
+    md = model(**OFF_CENTRE)
+    md.laneLines[1].y = [float('nan')] * len(X)
+    L = LaneCentering()
+    for k in range(300):
+      out = L.update(True, md, k % 5 == 0, V, False, 0.0, 0.0, 0.4)
+      assert out == 0.0
+    assert settle_full(L, model(**OFF_CENTRE), secs=3.0) != 0.0
+
+  def test_nan_measured_or_model_curvature(self):
+    L = LaneCentering()
+    for k in range(300):
+      out = L.update(True, model(**OFF_CENTRE), k % 5 == 0, V, False, float('nan'), float('nan'), float('inf'))
+      assert math.isfinite(out)
+    assert out != 0.0
+
+  def test_a_nan_in_its_state_starts_it_over(self):
+    L = LaneCentering()
+    settle_full(L, model(**OFF_CENTRE), secs=3.0)
+    L.lane_width = 3.0  # learned, not the initial 3.2
+    L.integral = float('nan')
+    assert L.update(True, model(**OFF_CENTRE), True, V, False, 0.0, 0.0, 0.4) == 0.0
+    assert L.integral == 0.0 and L.curvature == 0.0
+    assert abs(L.lane_width - 3.0) < 0.01  # kept, but for this frame's learning
+    assert settle_full(L, model(**OFF_CENTRE), secs=3.0) != 0.0

@@ -1,3 +1,5 @@
+import math
+
 import numpy as np
 from openpilot.common.constants import ACCELERATION_DUE_TO_GRAVITY
 from openpilot.common.realtime import DT_CTRL, DT_MDL
@@ -26,6 +28,14 @@ def smooth_value(val, prev_val, tau, dt=DT_MDL):
 
 def clip_curvature(v_ego, prev_curvature, new_curvature, roll) -> tuple[float, bool]:
   # This function respects ISO lateral jerk and acceleration limits + a max curvature
+  # TOP (B-01): the limits come from the previous curvature, so one NaN (or inf) kept every curvature after it NaN, also
+  # once disengaged: steering stayed off for the rest of the drive. Each of them counts only when finite
+  if not math.isfinite(roll):
+    roll = 0.0
+  if not math.isfinite(new_curvature):
+    new_curvature = prev_curvature if math.isfinite(prev_curvature) else 0.0
+  if not math.isfinite(prev_curvature):
+    prev_curvature = new_curvature
   v_ego = max(v_ego, MIN_SPEED)
   max_curvature_rate = MAX_LATERAL_JERK / (v_ego ** 2)  # inexact calculation, check https://github.com/commaai/openpilot/pull/24755
   new_curvature = np.clip(new_curvature,

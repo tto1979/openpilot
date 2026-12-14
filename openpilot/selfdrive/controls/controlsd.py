@@ -155,6 +155,20 @@ class Controls:
     lat_delay = self.sm["lateralDelay"].lateralDelay + LAT_SMOOTH_SECONDS
     lane_centering = self.lane_centering.update(self.lane_centering_enabled and CC.latActive, model_v2, self.sm.updated['modelV2'],
                                                 CS.vEgo, CS.steeringPressed, self.curvature, model_v2.action.desiredCurvature, lat_delay)
+    # TOP (B-01): one NaN or inf curvature from a picked model or the maneuver plan, or in the lane centering correction,
+    # kept the desired curvature and the controller's integral NaN for the rest of the drive (clip_curvature's limits
+    # come from the previous curvature, the integral from the previous error): the torque was 0 from then on while
+    # latActive said openpilot steers. Unusable input is no request this frame; a NaN still in them starts them over
+    measured_curvature = self.curvature if math.isfinite(self.curvature) else 0.0
+    if not math.isfinite(lane_centering):
+      cloudlog.error(f"lane centering correction not finite: {lane_centering}")
+      self.lane_centering.reset()
+      lane_centering = 0.0
+    if not math.isfinite(new_desired_curvature):
+      cloudlog.error(f"desired curvature not finite: {new_desired_curvature}")
+      new_desired_curvature = measured_curvature
+    if not math.isfinite(self.desired_curvature):
+      self.desired_curvature = measured_curvature
     if CC.latActive:
       new_desired_curvature += lane_centering
     if isinstance(self.LaC, LatControlTorque):
@@ -167,6 +181,8 @@ class Controls:
                                                      self.steer_limited_by_safety, self.desired_curvature,
                                                      self.calibrated_pose, curvature_limited, lat_delay,
                                                      model_data=self.sm['modelV2'])
+    if not (math.isfinite(steer) and math.isfinite(lateral_output)):
+      self.LaC.reset_integrals()  # TOP (B-01): see above; the actuator check below sends 0 this frame
     actuators.torque = float(steer)
     if self.CP.steerControlType == car.CarParams.SteerControlType.curvature:
       actuators.curvature = float(lateral_output)

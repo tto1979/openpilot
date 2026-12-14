@@ -6,6 +6,10 @@ from openpilot.common.pid import PIDController
 
 
 class LatControlPID(LatControl):
+  def reset_integrals(self):
+    super().reset_integrals()
+    self.pid.reset()
+
   def __init__(self, CP, CI, dt):
     super().__init__(CP, CI, dt)
     self.pid = PIDController((CP.lateralTuning.pid.kpBP, CP.lateralTuning.pid.kpV),

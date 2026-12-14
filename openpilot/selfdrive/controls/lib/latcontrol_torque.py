@@ -211,6 +211,20 @@ class LatControlTorque(LatControl):
     super().reset()
     self.nn_fallback = False  # TOP (F-22): the NN gets another go from the next engagement
 
+  def reset_integrals(self):
+    # TOP (B-01): neither PID is reset on disengaging (nor upstream's), so a NaN integral stayed for the drive
+    super().reset_integrals()
+    self.pid_official.reset()
+    self.jerk_filter.x = 0.0
+    self.lat_accel_request_buffer.extend([0.] * self.lat_accel_request_buffer_len)
+    if self.use_nn:
+      self.pid_nnff.reset()
+      self.stuck_factor = 0.0
+      self.pitch.x = 0.0
+      self.lateral_accel_desired_deque.clear()
+      self.roll_deque.clear()
+      self.curvature_request_buffer.extend([0.] * self.lat_accel_request_buffer_len)
+
   def update(self, active, CS, VM, params, steer_limited_by_safety, desired_curvature, calibrated_pose, curvature_limited, lat_delay, model_data=None):
     pid_log = log.ControlsState.LateralTorqueState.new_message()
     pid_log.version = VERSION
