@@ -171,6 +171,25 @@ class TestVisionPlanValues(OpenpilotTestCase):
     assert scc_v.max_pred_lat_acc < 0.2
 
 
+  def test_short_curve_far_ahead(self):
+    # TOP (B-14): a short curve at the end of the plan is one point but 0.6 s of it: the points' 97th percentile took it
+    # as the straight road before it (no target), over the plan's time it counts
+    scc_v = self._calc([0.] * 32 + [0.2], [25.] * 33, v_ego=25.)
+    assert abs(scc_v.v_target - (_A_LAT_REG_MAX / (0.2 / 25.)) ** 0.5) < 1e-6  # 15.8 m/s
+
+  def test_one_point_blip_near_is_no_curve(self):
+    # a point near stands for 0.03 s: one there still isn't a curve
+    scc_v = self._calc([0.] * 3 + [0.2] + [0.] * 29, [25.] * 33, v_ego=25.)
+    assert scc_v.v_target == V_CRUISE_UNSET
+
+  def test_entering_target_not_under_min_v(self):
+    # TOP (B-14): at the -1.0 entering decel the horizon's -4 m/s took max(v_target, MIN_V) to 1.56 m/s
+    scc_v = SmartCruiseControlVision()
+    scc_v.is_active, scc_v.state, scc_v.v_target, scc_v.a_target = True, VisionState.entering, 3., -1.
+    assert scc_v.get_v_target_from_control() == MIN_V
+    scc_v.v_target = 20.
+    assert scc_v.get_v_target_from_control() == 16.
+
 def human_plan(curve_start: float, curve: float, v_ego: float) -> tuple[list[float], list[float]]:
   """The model's plan toward a curve curve_start m ahead: slowing at 1.5 m/s^2 to take it at 2 m/s^2 lat accel"""
   v_curve = (2. / curve) ** 0.5

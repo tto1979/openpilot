@@ -11,6 +11,7 @@ from openpilot.cereal import custom
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET
+from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.top import PARAMS_UPDATE_PERIOD
 from openpilot.top.selfdrive.controls.lib.smart_cruise_control import MIN_V
 
@@ -46,6 +47,20 @@ _TURNING_ACC_BP = [1.5, 2.3, 3.]  # absolute value of current lat acc
 
 _LEAVING_ACC = 0.5  # Conformable acceleration to regain speed while leaving a turn.
 
+# TOP (B-14): the time each plan point stands for (T_IDXS gets sparser ahead: 0.01 s near, 0.6 s at the end)
+_PLAN_POINT_TIMES = np.gradient(np.array(ModelConstants.T_IDXS, dtype=float))
+
+
+def _time_percentile(values: np.ndarray, q: float) -> float:
+  """TOP (B-14): the q-th percentile of the plan's values over its time, not over its points. A short curve far ahead
+  is one point (0.6 s of the plan), and the 97th percentile of the 33 points took it as the road around it until it
+  was closer; over time it's 6% of the plan and counts. A one-point blip near (0.01-0.2 s) still doesn't."""
+  n = len(values)
+  weights = _PLAN_POINT_TIMES[:n] if n <= len(_PLAN_POINT_TIMES) else np.ones(n)
+  order = np.argsort(values)
+  cumulative = np.cumsum(weights[order]) / weights.sum()
+  return float(values[order][min(int(np.searchsorted(cumulative, q / 100.)), n - 1)])
+
 
 class SmartCruiseControlVision:
   v_target: float = 0
@@ -75,7 +90,8 @@ class SmartCruiseControlVision:
   def get_v_target_from_control(self) -> float:
     if self.is_active:
       if self.state == VisionState.entering:
-        return max(self.v_target, MIN_V) + self.a_target * _NO_OVERSHOOT_TIME_HORIZON
+        # TOP (B-14): not under MIN_V either: at the -1.0 entering decel the horizon's -4 m/s took it to 1.56 m/s
+        return max(max(self.v_target, MIN_V) + self.a_target * _NO_OVERSHOOT_TIME_HORIZON, MIN_V)
       else:
         return max(self.v_target, MIN_V)
 
@@ -108,7 +124,7 @@ class SmartCruiseControlVision:
       # it) counts as MIN_V, so near a planned stop a small yaw rate isn't a sharp curve
       v_plan = np.maximum(vel_plan[:n], MIN_V)
       curvatures = np.minimum(rate_plan[:n] * v_plan, _MAX_PRED_LAT_ACC) / v_plan ** 2
-      max_curve = float(np.percentile(curvatures, 97))
+      max_curve = _time_percentile(curvatures, 97)
 
       # TOP (B-04): the lat accel the curve ahead gives at the current speed, what the states and the entering decel go
       # by. At the plan's (slowed) speeds it was 1.3-2 m/s^2 for a curve 4-8 m/s^2 at the current speed: the entering
