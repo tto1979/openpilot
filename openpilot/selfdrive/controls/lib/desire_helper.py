@@ -64,7 +64,13 @@ class DesireHelper:
 
       elif self.lane_change_state == LaneChangeState.preLaneChange:
         # Update lane change direction
-        self.lane_change_direction = self.get_lane_change_direction(carstate)
+        direction = self.get_lane_change_direction(carstate)
+        # TOP (B-10): the other blinker with no frame without one in between (at 20 Hz a quick flick can skip it) is a lane
+        # change to the other side: nudgeless waits its own lat_lca_auto_sec for it, watching that side's blind spot as
+        # long. It went on the first side's timer: 0.49 s left, then right, and it went right 0.01 s later
+        if direction != self.lane_change_direction:
+          self.lat_lca_auto_sec_start = time.monotonic()
+        self.lane_change_direction = direction
 
         torque_applied = self.steering_pressed and \
                          ((carstate.steeringTorque > 0 and self.lane_change_direction == LaneChangeDirection.left) or
@@ -73,8 +79,16 @@ class DesireHelper:
         blindspot_detected = (((carstate.leftBlindspot or left_edge_detected) and self.lane_change_direction == LaneChangeDirection.left) or
                               ((carstate.rightBlindspot or right_edge_detected) and self.lane_change_direction == LaneChangeDirection.right))
 
-        # TOP: nudgeless, start on its own after lat_lca_auto_sec without a blindspot (timer restarts while one is there)
-        if blindspot_detected:
+        # TOP (B-10): the driver braking or steering against it holds nudgeless back too, as the nudge it does without would
+        # have: it went at lat_lca_auto_sec whatever they did, the brake checked only before preLaneChange
+        driver_holds_back = carstate.brakePressed or \
+                            (carstate.steeringPressed and
+                             ((carstate.steeringTorque < 0 and self.lane_change_direction == LaneChangeDirection.left) or
+                              (carstate.steeringTorque > 0 and self.lane_change_direction == LaneChangeDirection.right)))
+
+        # TOP: nudgeless, start on its own after lat_lca_auto_sec without a blindspot (timer restarts while one is there, and
+        # while the driver holds it back)
+        if blindspot_detected or driver_holds_back:
           self.lat_lca_auto_sec_start = time.monotonic()
         elif self.nudgeless and not self.lane_change_completed and \
              (time.monotonic() - self.lat_lca_auto_sec_start) >= self.lat_lca_auto_sec:
