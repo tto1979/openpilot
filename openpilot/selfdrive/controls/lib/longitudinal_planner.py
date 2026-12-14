@@ -14,10 +14,10 @@ from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc, LongitudinalPlanSource
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import T_IDXS as T_IDXS_MPC
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan, should_stop
-from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
+from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.params import Params
-from openpilot.top.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerTOP
+from openpilot.top.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerTOP, set_speed_kph
 
 A_CRUISE_MAX_VALS = [1.6, 1.2, 0.8, 0.6]
 A_CRUISE_MAX_BP = [0., 10.0, 25., 40.]
@@ -290,7 +290,11 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
     v_ego = sm['carState'].vEgo
     personality = sm['selfdriveState'].personality
     experimental_mode = sm['selfdriveState'].experimentalMode or self.sng_experimental
-    v_cruise_kph = min(sm['carState'].vCruise, V_CRUISE_MAX)
+    # TOP (B-28): a set speed that isn't one is uninitialized, as upstream takes an unset one (255): unknown (-1, a car
+    # without it on CAN) aimed the cruise law at -0.28 m/s, braking toward a stop; NaN made a_cruise and its jerk limits
+    # NaN until a disengagement, and SCC/SLA never led (LongitudinalPlannerTOP)
+    v_cruise_set_kph = set_speed_kph(sm['carState'].vCruise)
+    v_cruise_kph = V_CRUISE_MAX if v_cruise_set_kph is None else v_cruise_set_kph
     v_cruise = v_cruise_kph * CV.KPH_TO_MS
     a_cruise_min = A_CRUISE_MIN
     if sm['controlsState'].forceDecel:
@@ -302,7 +306,7 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
     # Reset current state when not engaged, or user is controlling the speed
     reset_state = long_control_off if self.CP.openpilotLongitudinalControl else not sm['selfdriveState'].enabled
     # PCM cruise speed may be updated a few cycles later, check if initialized
-    v_cruise_initialized = sm['carState'].vCruise != V_CRUISE_UNSET
+    v_cruise_initialized = v_cruise_set_kph is not None
     reset_state = reset_state or not v_cruise_initialized
 
     throttle_probs = sm['modelV2'].meta.disengagePredictions.gasPressProbs

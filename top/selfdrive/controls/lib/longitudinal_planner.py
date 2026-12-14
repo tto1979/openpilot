@@ -4,11 +4,12 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+import math
 
 from openpilot.cereal import messaging, custom
 from opendbc.car import structs
 from openpilot.common.constants import CV
-from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
+from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.top.selfdrive.controls.lib.accel_personality.accel_controller import AccelController
 from openpilot.top.selfdrive.controls.lib.smart_cruise_control.smart_cruise_control import SmartCruiseControl
 from openpilot.top.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist
@@ -16,6 +17,16 @@ from openpilot.top.selfdrive.controls.lib.speed_limit.speed_limit_resolver impor
 from openpilot.selfdrive.selfdrived.events import Events
 
 LongitudinalPlanSource = custom.LongitudinalPlanTOP.LongitudinalPlanSource
+
+
+def set_speed_kph(v_cruise_kph: float) -> float | None:
+  """TOP (B-23, B-28): carState's set speed (vCruise, vCruiseCluster) capped at V_CRUISE_MAX, None when it isn't one:
+  unset (255), unknown (-1, a car without it on CAN), NaN or inf"""
+  if math.isfinite(v_cruise_kph) and 0. <= v_cruise_kph < V_CRUISE_UNSET:
+    return min(v_cruise_kph, V_CRUISE_MAX)
+  return None
+
+
 class LongitudinalPlannerTOP:
   def __init__(self, CP: structs.CarParams):
     self.events = Events()
@@ -42,11 +53,17 @@ class LongitudinalPlannerTOP:
 
   def _update_targets(self, sm: messaging.SubMaster, v_ego: float, a_ego: float, v_cruise: float) -> tuple[float, float]:
     CS = sm['carState']
-    v_cruise_cluster_kph = min(CS.vCruiseCluster, V_CRUISE_MAX)
-    v_cruise_cluster = v_cruise_cluster_kph * CV.KPH_TO_MS
+    # TOP (B-23): min(NaN, V_CRUISE_MAX) is NaN, and SLA's round() raised on it (on -inf too): plannerd crashed every
+    # frame, SLA off too. One that isn't a set speed is taken as an unset one always was, V_CRUISE_MAX
+    v_cruise_cluster_kph = set_speed_kph(CS.vCruiseCluster)
+    v_cruise_cluster = (V_CRUISE_MAX if v_cruise_cluster_kph is None else v_cruise_cluster_kph) * CV.KPH_TO_MS
 
     long_enabled = sm['carControl'].enabled
     long_override = sm['carControl'].cruiseControl.override
+
+    # TOP (B-28): the planner hands over a set speed it checked (set_speed_kph); one that still isn't a number is unset
+    if not math.isfinite(v_cruise):
+      v_cruise = V_CRUISE_MAX * CV.KPH_TO_MS
 
     # Smart Cruise Control
     self.scc.update(sm, long_enabled, long_override, v_ego, a_ego, v_cruise)
@@ -69,7 +86,10 @@ class LongitudinalPlannerTOP:
       LongitudinalPlanSource.speedLimitAssist: (self.sla.output_v_target, self.sla.output_a_target),
     }
 
-    self.source = min(targets, key=lambda k: targets[k][0])
+    # TOP (B-28): a v_target that isn't a number never leads. min() keeps a NaN it meets first (cruise's): SCC and SLA
+    # never did, their braking lost for as long as it lasted
+    finite = [source for source in targets if math.isfinite(targets[source][0])]
+    self.source = min(finite, key=lambda k: targets[k][0]) if finite else LongitudinalPlanSource.cruise
     self.output_v_target, self.output_a_target = targets[self.source]
     self.a_target_floor = self._decel_floor()
     return self.output_v_target, self.output_a_target

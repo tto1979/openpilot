@@ -12,8 +12,10 @@ from opendbc.car.honda.interface import CarInterface
 from opendbc.car.honda.values import CAR
 from opendbc.car.structs import car
 from openpilot.cereal import custom, log
+from openpilot.common.constants import CV
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.top.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerTOP
+from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
+from openpilot.top.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerTOP, LongitudinalPlanSource, set_speed_kph
 
 SpeedLimitSource = custom.LongitudinalPlanTOP.SpeedLimit.Source
 MANEUVER = "openpilot.selfdrive.test.longitudinal_maneuvers.maneuver"
@@ -79,3 +81,57 @@ class TestPlannerMessages(OpenpilotTestCase):
     assert update(0., True) == 0.     # engaged: not the one from before
     assert update(30., True) == 30.
     assert update(0., True) == 30.    # lost while engaged: kept
+
+
+class TestSetSpeedsThatArentOnes(OpenpilotTestCase):
+  """TOP (B-23, B-28): a set speed that's unset (255), unknown (-1), NaN or inf"""
+
+  def test_set_speed_kph(self):
+    assert set_speed_kph(100.) == 100. and set_speed_kph(0.) == 0.
+    assert set_speed_kph(200.) == V_CRUISE_MAX  # capped, as before
+    for v in (255., 300., -1., -5., math.nan, math.inf, -math.inf):
+      assert set_speed_kph(v) is None, v
+
+  def test_cluster_speed_doesnt_crash_the_planner(self):
+    # B-23: min(NaN, 145) is NaN, and SLA's round() raised on it (on -inf too): plannerd crashed every frame, SLA off too
+    CP = CarInterface.get_non_essential_params(CAR.HONDA_CIVIC)
+    for cluster in (math.nan, -math.inf, math.inf, -1., 255.):
+      for enabled in (False, True):
+        planner = LongitudinalPlannerTOP(CP)
+        sm: Any = messages(car_limit=25., enabled=enabled)
+        sm['carState'] = car.CarState(vEgo=20., vCruise=100., vCruiseCluster=cluster)
+        for _ in range(3):
+          v_target, a_target = planner.update_targets(sm, 20., 0., 30.)
+        assert math.isfinite(v_target) and math.isfinite(a_target), (cluster, enabled)
+        assert planner.sla.v_cruise_cluster == V_CRUISE_MAX * CV.KPH_TO_MS, (cluster, enabled)  # as an unset one
+
+  def test_nan_cruise_doesnt_keep_the_lead(self):
+    # B-28: min() keeps a NaN it meets first (cruise's), so SCC/SLA never led and their braking was lost
+    planner = LongitudinalPlannerTOP(CarInterface.get_non_essential_params(CAR.HONDA_CIVIC))
+    sm: Any = messages(enabled=True)
+    v_target, _ = planner.update_targets(sm, 20., 0., math.nan)
+    assert planner.source == LongitudinalPlanSource.cruise and v_target == V_CRUISE_MAX * CV.KPH_TO_MS  # as unset
+
+    sla_update = planner.sla.update
+
+    def sla_with_a_target(*args, **kwargs):
+      sla_update(*args, **kwargs)
+      planner.sla.output_v_target = 15.
+
+    planner.sla.update = sla_with_a_target  # type: ignore[method-assign]
+    v_target, _ = planner.update_targets(sm, 20., 0., math.nan)
+    assert planner.source == LongitudinalPlanSource.speedLimitAssist and v_target == 15.
+
+  def test_a_nan_target_never_leads(self):
+    planner = LongitudinalPlannerTOP(CarInterface.get_non_essential_params(CAR.HONDA_CIVIC))
+    sm: Any = messages(enabled=True)
+    sla_update = planner.sla.update
+
+    def sla_with_a_nan_target(*args, **kwargs):
+      sla_update(*args, **kwargs)
+      planner.sla.output_v_target = math.nan
+
+    planner.sla.update = sla_with_a_nan_target  # type: ignore[method-assign]
+    v_target, _ = planner.update_targets(sm, 20., 0., 30.)
+    assert planner.source == LongitudinalPlanSource.cruise and v_target == 30.
+
