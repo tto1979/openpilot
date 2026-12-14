@@ -102,13 +102,19 @@ class SmartCruiseControlVision:
       current_yaw_rate = rate_plan[0]
       self.current_lat_acc = float(current_yaw_rate * max(self.v_ego, 0.1))
 
-      # get the maximum lat accel from the model
-      predicted_lat_accels = rate_plan[:n] * vel_plan[:n]
-      self.max_pred_lat_acc = min(float(np.percentile(predicted_lat_accels, 97)), _MAX_PRED_LAT_ACC)
+      # TOP (B-04): a point's curvature is its yaw rate over the plan's speed there. The plan slows down for a curve, and
+      # its lat accel over the current speed squared took the curve as (v_plan / v_ego)^2 as sharp: 30 m/s toward a
+      # curve the plan takes at 15 m/s gave a v_target of 30.4 for 15.2. A plan speed under MIN_V (it doesn't run under
+      # it) counts as MIN_V, so near a planned stop a small yaw rate isn't a sharp curve
+      v_plan = np.maximum(vel_plan[:n], MIN_V)
+      curvatures = np.minimum(rate_plan[:n] * v_plan, _MAX_PRED_LAT_ACC) / v_plan ** 2
+      max_curve = float(np.percentile(curvatures, 97))
 
-      # get the maximum curve based on the current velocity
+      # TOP (B-04): the lat accel the curve ahead gives at the current speed, what the states and the entering decel go
+      # by. At the plan's (slowed) speeds it was 1.3-2 m/s^2 for a curve 4-8 m/s^2 at the current speed: the entering
+      # decel stayed at -0.2 to -0.5, so a correct v_target alone still entered the curve as fast
       v_ego = max(self.v_ego, 0.1)  # ensure a value greater than 0 for calculations
-      max_curve = self.max_pred_lat_acc / (v_ego**2)
+      self.max_pred_lat_acc = min(max_curve * v_ego ** 2, _MAX_PRED_LAT_ACC)
 
       # Get the target velocity for the maximum curve. No curve ahead: no target (it was inf, published as it was)
       self.v_target = (_A_LAT_REG_MAX / max_curve) ** 0.5 if max_curve > 0. else V_CRUISE_UNSET

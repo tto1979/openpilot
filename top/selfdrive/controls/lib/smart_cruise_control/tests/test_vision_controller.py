@@ -13,9 +13,13 @@ import numpy as np
 import openpilot.cereal.messaging as messaging
 from openpilot.cereal import custom, log
 from openpilot.common.params import Params
+from opendbc.car.toyota.interface import CarInterface
+from opendbc.car.toyota.values import CAR
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET
+from openpilot.selfdrive.controls.lib.longitudinal_planner import A_CRUISE_MIN, A_TOP_TARGET_MIN, get_cruise_accel
 from openpilot.selfdrive.modeld.constants import ModelConstants
+from openpilot.top.selfdrive.controls.lib.smart_cruise_control import MIN_V
 from openpilot.top.selfdrive.controls.lib.smart_cruise_control.vision_controller import SmartCruiseControlVision, _A_LAT_REG_MAX, \
   _MAX_PRED_LAT_ACC
 from openpilot.common.test import OpenpilotTestCase
@@ -151,3 +155,81 @@ class TestVisionPlanValues(OpenpilotTestCase):
     assert abs(scc_v.v_target - 20. * (_A_LAT_REG_MAX / _MAX_PRED_LAT_ACC) ** 0.5) < 1e-9
     scc_v = self._calc([0.4] * 33, [20.] * 33)  # 8 m/s^2: counted as it is
     assert abs(scc_v.max_pred_lat_acc - 8.) < 1e-9
+
+  def test_plan_slowing_for_the_curve(self):
+    # TOP (B-04): 30 m/s toward a curve the plan takes at 15 m/s (0.13 rad/s): its curvature is 0.13 / 15, not
+    # 0.13 * 15 / 30^2. The v_target was 30.4 (no slowing), the lat accel the states go by 1.95 (it's 7.8 at 30 m/s)
+    scc_v = self._calc([0.] * 20 + [0.13] * 13, [30.] * 10 + [22.] * 10 + [15.] * 13, v_ego=30.)
+    curve = 0.13 / 15.
+    assert abs(scc_v.v_target - (_A_LAT_REG_MAX / curve) ** 0.5) < 1e-6  # 15.2
+    assert abs(scc_v.max_pred_lat_acc - curve * 30. ** 2) < 1e-6  # 7.8
+
+  def test_plan_near_a_stop(self):
+    # a small yaw rate where the plan is all but stopped isn't a sharp curve: it counts at MIN_V
+    scc_v = self._calc([0.01] * 33, [0.5] * 33, v_ego=10.)
+    assert abs(scc_v.v_target - (_A_LAT_REG_MAX / (0.01 / MIN_V)) ** 0.5) < 1e-6  # 33 m/s: no target to speak of
+    assert scc_v.max_pred_lat_acc < 0.2
+
+
+def human_plan(curve_start: float, curve: float, v_ego: float) -> tuple[list[float], list[float]]:
+  """The model's plan toward a curve curve_start m ahead: slowing at 1.5 m/s^2 to take it at 2 m/s^2 lat accel"""
+  v_curve = (2. / curve) ** 0.5
+  v, x, rates, speeds = v_ego, 0., [], []
+  for i, t in enumerate(ModelConstants.T_IDXS):
+    if i:
+      x += v * (t - ModelConstants.T_IDXS[i - 1])
+      v = min(v_ego, (v_curve ** 2 + 2. * 1.5 * max(curve_start - x, 0.)) ** 0.5)
+    rates.append(curve * v if x >= curve_start else 0.)
+    speeds.append(v)
+  return rates, speeds
+
+
+def curve_entry_speed(v_ego: float, curve: float, old_formula: bool = False) -> float:
+  """The chill cruise law with the vision controller (as the planner floors its decel: A_TOP_TARGET_MIN at most), from
+  v_ego with a curve 300 m ahead: the speed it gets to the curve at"""
+  CP = CarInterface.get_non_essential_params(CAR.TOYOTA_PRIUS_V)
+  scc_v = SmartCruiseControlVision()
+  scc_v.enabled = True
+  scc_v._update_params = lambda: None  # type: ignore[method-assign]
+  v_cruise, a, s = v_ego, 0., 0.
+  while s < 300.:
+    rates, speeds = human_plan(300. - s, curve, v_ego)
+    sm: Any = {'modelV2': SimpleNamespace(orientationRate=SimpleNamespace(z=rates), velocity=SimpleNamespace(x=speeds))}
+    scc_v.update(sm, True, False, v_ego, a, v_cruise)
+    if old_formula:  # before B-04: the plan's lat accel, the curve from it over v_ego^2
+      lat = min(float(np.percentile(np.array(rates) * np.array(speeds), 97)), _MAX_PRED_LAT_ACC)
+      scc_v.max_pred_lat_acc = lat
+      scc_v.v_target = (_A_LAT_REG_MAX / (lat / v_ego ** 2)) ** 0.5 if lat > 0. else V_CRUISE_UNSET
+      scc_v.is_enabled, scc_v.is_active = scc_v._update_state_machine()
+      scc_v.a_target = scc_v._update_solution()
+      scc_v.output_v_target, scc_v.output_a_target = scc_v.get_v_target_from_control(), scc_v.get_a_target_from_control()
+    v_target = min(v_cruise, scc_v.output_v_target) if scc_v.is_active else v_cruise
+    min_accel = min(A_CRUISE_MIN, max(scc_v.output_a_target, A_TOP_TARGET_MIN)) if scc_v.is_active else A_CRUISE_MIN
+    a_prev = a
+    a = get_cruise_accel(False, v_target, v_ego, a, 0., CP, DT_MDL, 0., True, max_accel_cruise=1.0,
+                         min_accel_cruise=min_accel, a_target_prev=a_prev, v_pred=v_ego)
+    v_ego += a * DT_MDL
+    s += v_ego * DT_MDL
+  return v_ego
+
+
+class TestVisionCurveClosedLoop(OpenpilotTestCase):
+  """TOP (B-04): the curve's curvature from the plan's speeds, its lat accel at the current speed"""
+
+  def test_brakes_for_a_curve_the_plan_slows_for(self):
+    # 25 m/s toward a 150 m radius curve (17.3 m/s at 2 m/s^2): it got there at 20.0 m/s (2.7 m/s^2), now 16.9
+    curve = 1. / 150.
+    old, new = curve_entry_speed(25., curve, old_formula=True), curve_entry_speed(25., curve)
+    assert old > 20.
+    assert new < (2. / curve) ** 0.5 + 0.5
+
+  def test_sharp_curve_brakes_harder(self):
+    # 30 m/s toward a 115 m radius curve (15.2 m/s): still too fast (the plan shows it some 10 s ahead, the entering
+    # decel is -1.0 at most), but slower than before
+    curve = 1. / 115.
+    assert curve_entry_speed(30., curve) < curve_entry_speed(30., curve, old_formula=True) - 3.
+
+  def test_gentle_curve_unchanged(self):
+    # a 700 m radius curve at 30 m/s (1.3 m/s^2): no slowing, as before
+    assert curve_entry_speed(30., 1. / 700.) > 29.9
+
