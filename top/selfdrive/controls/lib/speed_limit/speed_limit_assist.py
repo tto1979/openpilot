@@ -86,7 +86,8 @@ class SpeedLimitAssist:
     self._minus_hold = 0.
     self._release_toggle_prev: int | None = None  # None until the first message
 
-    # TODO-SP: SLA's own output_a_target for planner
+    # TOP (B-02): the braking SLA asks for while adapting or active (output_a_request), from these
+    self.output_a_request: float | None = None
     # Solution functions mapped to respective states
     self.acceleration_solutions = {
       SpeedLimitAssistState.disabled: self.get_current_acceleration_as_target,
@@ -118,9 +119,17 @@ class SpeedLimitAssist:
     # Fallback
     return V_CRUISE_UNSET
 
-  # TODO-SP: SLA's own output_a_target for planner
+  # the planner's start accel when SLA leads: the current one (sunnypilot's); its braking is output_a_request
   def get_a_target_from_control(self) -> float:
     return self.a_ego
+
+  def get_a_request_from_control(self) -> float | None:
+    """TOP (B-02): the planner floored SLA's braking at its own last output, so -0.5 (stock), never the -1.0 the
+    resolver starts adapting with (LIMIT_ADAPT_ACC): from 25 m/s to a 15 m/s limit 200 m ahead it got there at
+    20.6 m/s. SLA asks for its adapting/active accel instead, for the planner's decel floor (A_TOP_TARGET_MIN at most)."""
+    if self.is_active:
+      return float(self.acceleration_solutions[self.state]())
+    return None
 
   def update_params(self) -> None:
     if self.frame % int(PARAMS_UPDATE_PERIOD / DT_MDL) == 0:
@@ -410,5 +419,6 @@ class SpeedLimitAssist:
 
     self.output_v_target = self.get_v_target_from_control()
     self.output_a_target = self.get_a_target_from_control()
+    self.output_a_request = self.get_a_request_from_control()
 
     self.frame += 1

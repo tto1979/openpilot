@@ -28,6 +28,7 @@ class LongitudinalPlannerTOP:
 
     self.output_v_target = 0.
     self.output_a_target = 0.
+    self.a_target_floor: float | None = None  # TOP (B-02, B-03): see _decel_floor
 
   def update_targets(self, sm: messaging.SubMaster, v_ego: float, a_ego: float, v_cruise: float) -> tuple[float, float]:
     self.events.clear()
@@ -70,7 +71,22 @@ class LongitudinalPlannerTOP:
 
     self.source = min(targets, key=lambda k: targets[k][0])
     self.output_v_target, self.output_a_target = targets[self.source]
+    self.a_target_floor = self._decel_floor()
     return self.output_v_target, self.output_a_target
+
+  def _decel_floor(self) -> float | None:
+    """The braking the active SCC/SLA controllers ask for, the lowest; None when none is active. The planner floors its
+    cruise accel at it (A_TOP_TARGET_MIN at most), whichever controller has the lowest v_target. TOP (B-03): it took
+    only the leading one's, so a set speed (or a tie, cruise first) or SLA target a bit under a curve's took the curve's
+    braking away: from 30 m/s to a 22 m/s curve under a 20 m/s set speed it got there at 26.2 m/s, at the stock -0.5."""
+    requests = []
+    if self.scc.vision.is_active:
+      requests.append(float(self.scc.vision.output_a_target))
+    if self.scc.map.is_active:
+      requests.append(float(self.scc.map.output_a_target))
+    if self.sla.output_a_request is not None:
+      requests.append(self.sla.output_a_request)
+    return min(requests) if requests else None
 
   def publish_longitudinal_plan_top(self, sm: messaging.SubMaster, pm: messaging.PubMaster) -> None:
     plan_top_send = messaging.new_message('longitudinalPlanTOP')

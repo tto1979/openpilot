@@ -18,7 +18,6 @@ from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.params import Params
 from openpilot.top.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerTOP
-from openpilot.top.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanSource as TopLongitudinalPlanSource
 
 A_CRUISE_MAX_VALS = [1.6, 1.2, 0.8, 0.6]
 A_CRUISE_MAX_BP = [0., 10.0, 25., 40.]
@@ -329,7 +328,7 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
     prev_output_a_target = float(self.output_a_target)
     # TOP: Smart Cruise Control and Speed Limit Assist lower v_cruise, and reseed the start accel when one of them leads
     v_cruise, self.output_a_target = LongitudinalPlannerTOP.update_targets(self, sm, self.v_desired_filter.x, self.output_a_target, v_cruise)
-    a_target_top = float(self.output_a_target) if self.source != TopLongitudinalPlanSource.cruise else None
+    a_target_top = self.a_target_floor  # TOP (B-02, B-03): every active SCC/SLA controller's braking, not the leader's
 
     self.mpc.set_weights(prev_accel_constraint, personality=personality)
     if self.CP.openpilotLongitudinalControl:
@@ -379,7 +378,7 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
       max_accel_cruise = get_max_accel_toyota(v_ego) if self.CP.brand == "toyota" else None
       min_accel_cruise = A_CRUISE_MIN
     if a_target_top is not None:
-      # the SCC/SLA controller's own decel, through upstream's jerk-limited cruise law
+      # the active SCC/SLA controllers' own decel, through upstream's jerk-limited cruise law
       min_accel_cruise = min(min_accel_cruise, max(a_target_top, A_TOP_TARGET_MIN))
     if sm['controlsState'].forceDecel:
       # upstream (#39574): an unresponsive driver (soft disable) keeps full braking, past any of the limits above
