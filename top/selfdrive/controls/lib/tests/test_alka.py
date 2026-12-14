@@ -1,4 +1,4 @@
-"""TOP: ALKA (dp_atl) only on cars where panda can gate it, and only while it may steer"""
+"""TOP: ALKA (dp_atl) only on the cars it's offered on, and only while it may steer"""
 from types import SimpleNamespace
 
 from openpilot.cereal import log

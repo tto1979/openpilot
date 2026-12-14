@@ -1,8 +1,9 @@
 """TOP: ALKA (dp_atl, lateral controls always on): which cars get it, and when controlsd steers with it.
 
-panda only lets ALKA steer (opendbc safety lateral.h alka_steering_allowed) with the ACC main switch on, the heartbeat
-saying openpilot steers (pandad sends it for ALKA too) and good RX checks, on the torque steering checks. So ALKA is
-offered only on safety modes that track the main switch and steer by torque: elsewhere panda would block it unseen.
+panda lets ALKA steer whenever its bit is set (opendbc safety lateral.h), on the same steering checks as openpilot
+engaged; controlsd decides when it steers (alka_can_steer). ALKA is offered only on these torque steering safety modes
+(2026-12-12): the panda rule that needed it (ACC main switch, heartbeat, RX checks) was taken back on 2026-12-14, after its
+heartbeat blocked ALKA's first torque frames and every one after (route 0000000c--8d60dd2d72, LKAS Fault).
 """
 from openpilot.cereal import log
 from opendbc.car.structs import car

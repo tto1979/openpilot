@@ -163,7 +163,7 @@ class Car:
 
     self.CP.alternativeExperience = 0
 
-    # TOP: ALKA only where panda can gate it (alka.py); selfdrived tells the driver when dp_atl is on and it isn't offered
+    # TOP: ALKA only on the cars alka.py offers it on; selfdrived tells the driver when dp_atl is on and it isn't offered
     if top_params & structs.TopFlags.LateralALKA:
       if alka_supported(self.CP):
         self.CP.alternativeExperience |= ALTERNATIVE_EXPERIENCE.ALKA

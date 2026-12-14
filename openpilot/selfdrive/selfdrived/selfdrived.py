@@ -80,7 +80,7 @@ class SelfdriveD(CruiseHelper):
     self.big_model_ready_t = 0.
 
     self.alka = (self.CP.alternativeExperience & ALTERNATIVE_EXPERIENCE.ALKA)
-    # TOP: dp_atl is on, but card didn't give this car ALKA (panda can't gate it here): say so once
+    # TOP: dp_atl is on, but card didn't give this car ALKA (alka.py alka_supported): say so once
     self.alka_unavailable = self.params.get_bool("dp_atl") and not self.alka
     self.alka_alert_shown = False
 

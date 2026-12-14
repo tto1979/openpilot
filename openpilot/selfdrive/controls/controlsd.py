@@ -71,7 +71,7 @@ class Controls:
     elif self.CP.lateralTuning.which() == 'torque':
       self.LaC = LatControlTorque(self.CP, self.CI, DT_CTRL)
 
-    # TOP: ALKA, as card set it from dp_atl where panda can gate it
+    # TOP: ALKA, as card set it from dp_atl on the cars alka.py offers it on
     self.alka = bool(self.CP.alternativeExperience & ALTERNATIVE_EXPERIENCE.ALKA)
     self.alka_active = False
 
