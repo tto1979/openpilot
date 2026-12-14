@@ -25,6 +25,7 @@ from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.top.selfdrive.car.car_params_top import get_car_params_top
 from openpilot.top.selfdrive.controls.lib.alka import alka_can_steer
+from openpilot.top.selfdrive.controls.lib.not_finite_log import NotFiniteLog
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 
 State = log.SelfdriveState.OpenpilotState
@@ -61,6 +62,7 @@ class Controls:
 
     self.LoC = LongControl(self.CP, self.CP_TOP)
     self.VM = VehicleModel(self.CP)
+    self.not_finite_log = NotFiniteLog()  # TOP (B-01)
     self.LaC: LatControl
     if self.CP.steerControlType == car.CarParams.SteerControlType.angle:
       self.LaC = LatControlAngle(self.CP, self.CI, DT_CTRL)
@@ -161,11 +163,11 @@ class Controls:
     # latActive said openpilot steers. Unusable input is no request this frame; a NaN still in them starts them over
     measured_curvature = self.curvature if math.isfinite(self.curvature) else 0.0
     if not math.isfinite(lane_centering):
-      cloudlog.error(f"lane centering correction not finite: {lane_centering}")
+      self.not_finite_log.report("lane centering correction", lane_centering)
       self.lane_centering.reset()
       lane_centering = 0.0
     if not math.isfinite(new_desired_curvature):
-      cloudlog.error(f"desired curvature not finite: {new_desired_curvature}")
+      self.not_finite_log.report("desired curvature", new_desired_curvature)
       new_desired_curvature = measured_curvature
     if not math.isfinite(self.desired_curvature):
       self.desired_curvature = measured_curvature

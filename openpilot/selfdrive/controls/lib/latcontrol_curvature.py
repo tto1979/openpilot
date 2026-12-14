@@ -30,6 +30,11 @@ class LatControlCurvature(LatControl):
     if self.pid is not None:
       self.pid.reset()
 
+  def reset_integrals(self):
+    # TOP (B-01): the saturation check's request history too, a NaN in it stayed for its 1 s
+    super().reset_integrals()
+    self.desired_curvature_buffer.extend([0.] * self.desired_curvature_buffer_len)
+
   def update(self, active, CS, VM, params, steer_limited_by_safety, desired_curvature, calibrated_pose, curvature_limited, lat_delay, model_data=None):
     curvature_log = log.ControlsState.LateralCurvatureState.new_message()
     actual_curvature = -VM.calc_curvature(math.radians(CS.steeringAngleDeg - params.angleOffsetDeg), CS.vEgo, params.roll)

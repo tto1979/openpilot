@@ -11,10 +11,12 @@ from opendbc.car.structs import car
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.toyota.values import CAR as TOYOTA
 from opendbc.car.honda.values import CAR as HONDA
+from opendbc.car.volkswagen.values import CAR as VOLKSWAGEN
 from opendbc.car.vehicle_model import VehicleModel
 from openpilot.common.realtime import DT_CTRL
 from openpilot.common.mock.generators import generate_deviceMotion
 from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
+from openpilot.selfdrive.controls.lib.latcontrol_curvature import LatControlCurvature
 from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
 from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
 from openpilot.selfdrive.locationd.helpers import Pose
@@ -89,3 +91,12 @@ class TestControllerIntegralsAfterNan(OpenpilotTestCase):
     controller.reset_integrals()
     assert np.isfinite(list(controller.lat_accel_request_buffer)).all()
     assert controller.jerk_filter.x == 0.0
+
+  def test_reset_integrals_clears_the_curvature_request_history(self):
+    # the saturation check reads it: a NaN stayed there for its 1 s
+    controller = self._setup(VOLKSWAGEN.VOLKSWAGEN_ID4_MK2, LatControlCurvature)[0]
+    controller.desired_curvature_buffer.append(NAN)
+    controller.reset_integrals()
+    assert np.isfinite(list(controller.desired_curvature_buffer)).all()
+    assert len(controller.desired_curvature_buffer) == controller.desired_curvature_buffer_len
+
