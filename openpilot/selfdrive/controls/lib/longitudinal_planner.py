@@ -108,11 +108,12 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
     self.dynamic_follow = self.params.get_bool("Dynamic_Follow")
 
     # StandstillMode
-    # TOP: sng_e2e turns ExperimentalMode on at a standstill and off at the green light, as in TOP01130: it shows, and
-    # everything that goes by experimental mode takes it (12/12 kept it in the planner, so nothing but the planner saw
-    # it). SngExperimental marks it as sng's: one left on (plannerd restarted, or the power went with it on) goes back
-    # off here, and the driver's own ExperimentalMode is never turned on or off by sng (sng_experimental plans with
-    # experimental mode while it's on, and on for the frames before selfdrived reads the param)
+    # TOP: sng_e2e turns ExperimentalMode on at a standstill and off at the green light (or the lead driving off), as in
+    # TOP01130: it shows, everything that goes by experimental mode takes it, and the drive after the light is in ACC
+    # whoever had turned it on. 12/12 kept it in the planner and never touched the param: one left on stayed on, and
+    # the whole drive was in experimental mode (00000019--86382eabe2, the param on from the start). SngExperimental
+    # marks it as sng's: one left on (plannerd restarted, or the power went with it on) goes back off here.
+    # sng_experimental plans with experimental mode while it's on, also for the frames before selfdrived reads the param
     self.sng_e2e = self.params.get_bool("sng_e2e")
     self.sng_experimental = False
     if self.params.get_bool("SngExperimental"):
@@ -228,13 +229,12 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
     return self.red_light_detected
 
   def _set_sng_experimental(self, on: bool) -> None:
-    """TOP: sng_e2e's experimental mode, the ExperimentalMode param with it (see __init__), the driver's own left alone"""
+    """TOP: sng_e2e's experimental mode, the ExperimentalMode param with it (see __init__)"""
     self.sng_experimental = on
     if on:
-      if not self.params.get_bool("ExperimentalMode"):
-        self.params.put_bool("SngExperimental", True)
-        self.params.put_bool("ExperimentalMode", True)
-    elif self.params.get_bool("SngExperimental"):
+      self.params.put_bool("SngExperimental", True)
+      self.params.put_bool("ExperimentalMode", True)
+    else:
       self.params.put_bool("ExperimentalMode", False)
       self.params.put_bool("SngExperimental", False)
 

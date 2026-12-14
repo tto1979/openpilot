@@ -66,15 +66,16 @@ class TestSngE2E(OpenpilotTestCase):
     assert states == [(False, False), (True, True), (False, False)]
     assert not Params().get_bool("SngExperimental")
 
-  def test_drivers_own_experimental_mode_left_alone(self):
-    # the driver's ExperimentalMode on: sng_e2e doesn't take it as its own, nor turn it off when it leaves
+  def test_on_from_before_is_off_after_the_standstill(self):
+    # ExperimentalMode already on (00000019--86382eabe2: on from the start of the drive): the drive after the standstill
+    # is in ACC, as in TOP01130. 12/12 left it on, and the whole drive was in experimental mode
     states = self._drive_stop_and_go_with_param(self._planner(True), True)
-    assert [param for _, param in states] == [True, True, True]
+    assert [param for _, param in states] == [True, True, False]
     assert not Params().get_bool("SngExperimental")
 
   def test_left_on_goes_back_off(self):
     # one sng_e2e left on (plannerd restarted, or the power went with it on) is off again when the planner starts;
-    # the driver's own isn't marked, so it stays
+    # one not marked as sng's stays until sng_e2e's next standstill ends
     params = Params()
     for marked in (True, False):
       params.put_bool("SngExperimental", marked, block=True)
