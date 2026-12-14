@@ -34,11 +34,17 @@ def make_sm(v_ego: float, standstill: bool, experimental_mode: bool, lead_d: flo
 class TestSngE2E(OpenpilotTestCase):
   def _drive_stop_and_go(self, planner: LongitudinalPlanner, experimental_param: bool = False) -> list[bool]:
     """approach a stopped lead, stand still behind it, drive off; the planner's sng experimental mode at each phase end"""
+    return [planner_state for planner_state, _ in self._drive_stop_and_go_with_param(planner, experimental_param)]
+
+  def _drive_stop_and_go_with_param(self, planner: LongitudinalPlanner, experimental_param: bool = False) -> list[tuple[bool, bool]]:
+    """as _drive_stop_and_go, with the ExperimentalMode param at each phase end (selfdrived's view: read back)"""
+    params = Params()
     states = []
     for v_ego, standstill in ((5.0, False), (0.0, True), (2.0, False)):
       for _ in range(2 * planner.STANDSTILL_TRANSIT_FRAMES):
-        planner.update(make_sm(v_ego, standstill, experimental_param))
-      states.append(planner.sng_experimental)
+        planner.update(make_sm(v_ego, standstill, params.get_bool("ExperimentalMode")))
+      time.sleep(0.2)  # a non-blocking write would land by now
+      states.append((planner.sng_experimental, params.get_bool("ExperimentalMode")))
     return states
 
   def _planner(self, experimental_mode: bool) -> LongitudinalPlanner:
@@ -53,13 +59,28 @@ class TestSngE2E(OpenpilotTestCase):
     # TOP drives in chill by default: sng_e2e plans in experimental mode at a standstill and goes back after
     assert self._drive_stop_and_go(self._planner(False)) == [False, True, False]
 
-  def test_experimental_mode_param_untouched(self):
-    # TOP: the driver's ExperimentalMode stays as it is: sng_e2e doesn't turn it on (it stayed on after a plannerd
-    # restart), nor off when the driver had it on
-    for experimental in (False, True):
-      self._drive_stop_and_go(self._planner(experimental), experimental)
-      time.sleep(0.2)  # a non-blocking write would land by now
-      assert Params().get_bool("ExperimentalMode") == experimental
+  def test_experimental_mode_shows_from_chill(self):
+    # TOP: sng_e2e turns ExperimentalMode on at the standstill and back off when it leaves, as in TOP01130: it shows,
+    # and selfdrived takes it as experimental mode (12/12 kept it in the planner: nothing else saw it)
+    states = self._drive_stop_and_go_with_param(self._planner(False))
+    assert states == [(False, False), (True, True), (False, False)]
+    assert not Params().get_bool("SngExperimental")
+
+  def test_drivers_own_experimental_mode_left_alone(self):
+    # the driver's ExperimentalMode on: sng_e2e doesn't take it as its own, nor turn it off when it leaves
+    states = self._drive_stop_and_go_with_param(self._planner(True), True)
+    assert [param for _, param in states] == [True, True, True]
+    assert not Params().get_bool("SngExperimental")
+
+  def test_left_on_goes_back_off(self):
+    # one sng_e2e left on (plannerd restarted, or the power went with it on) is off again when the planner starts;
+    # the driver's own isn't marked, so it stays
+    params = Params()
+    for marked in (True, False):
+      params.put_bool("SngExperimental", marked, block=True)
+      self._planner(True)
+      time.sleep(0.2)
+      assert params.get_bool("ExperimentalMode") == (not marked) and not params.get_bool("SngExperimental")
 
   def test_plans_in_experimental_mode(self):
     # the model's accel (with upstream's boost) is a candidate only in experimental mode: also while sng_e2e's is on

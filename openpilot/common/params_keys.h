@@ -182,6 +182,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"road_edge_detection", {PERSISTENT, BOOL, "1"}},
     {"SmoothStops", {PERSISTENT, BOOL, "0"}},
     {"sng_e2e", {PERSISTENT, BOOL}},
+    {"SngExperimental", {PERSISTENT, BOOL}},  // TOP: ExperimentalMode is on because sng_e2e turned it on (plannerd turns a left one off)
     {"StandstillMode", {PERSISTENT, BOOL}},
     {"TimSignals", {PERSISTENT, BOOL, "1"}},
     {"topsng", {PERSISTENT, BOOL}},
