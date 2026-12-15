@@ -56,6 +56,7 @@ class StreamSession:
     self.identifier = str(uuid.uuid4())
     self.params = Params()
     self.is_body = "testJoystick" in body.bridge_services_in
+    self.lan = lan_address is not None  # TOP: the opview app on the LAN, not comma connect through athenad
 
     if lan_address is not None:
       # TOP: the opview app on the LAN: ICE on the address it reached us on, without STUN
@@ -159,8 +160,9 @@ class StreamSession:
       self.logger.exception("Cereal incoming proxy failure")
 
   async def run_normal_session(self):
-    if opview_enabled(self.params):
-      # TOP: the opview app is the in-car display, no session timeout
+    if self.lan and opview_enabled(self.params):
+      # TOP: the opview app is the in-car display, no session timeout. TOP (B-60): only its own sessions, from the LAN:
+      # with opview on, comma connect's livestream (through athenad) went without one too, holding the stream for good
       await self.stream.wait_for_disconnection()
       return
     try:

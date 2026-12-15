@@ -1,4 +1,5 @@
-"""TOP (B-59): /stream requests that time out or whose client left make no session"""
+"""TOP (B-59, B-60): /stream requests that time out or whose client left make no session, and only the opview app's
+sessions (from the LAN) go without the session timeout"""
 import asyncio
 import json
 import socket
@@ -13,7 +14,7 @@ import requests
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.system.webrtc import webrtcd
-from openpilot.system.webrtc.webrtcd import ServerState, WebrtcdHandler, WebrtcdHTTPServer, client_gone, handle_get_stream
+from openpilot.system.webrtc.webrtcd import ServerState, StreamSession, WebrtcdHandler, WebrtcdHTTPServer, client_gone, handle_get_stream
 
 BODY = json.dumps({"sdp": "v=0", "cameras": ["driver"]}).encode()
 
@@ -130,3 +131,31 @@ class TestStreamTimeout(OpenpilotTestCase):
     time.sleep(0.1)
     assert len(FakeSession.made) == 1 and FakeSession.made[0].stopped and self.server.state.streams == {}
 
+
+class TestSessionTimeout(OpenpilotTestCase):
+  def _run(self, lan: bool, opview: bool) -> bool:
+    """whether run_normal_session ended on its timeout (0.05 s here) within 0.5 s"""
+    session = StreamSession.__new__(StreamSession)
+    session.lan = lan
+    session.identifier = "test"
+    session.logger = mock.Mock()
+    session.params = mock.Mock(get_bool=lambda key: opview if key == "dp_dev_opview" else False)
+    session.stream = mock.Mock()
+    session.stream.wait_for_disconnection = lambda: asyncio.sleep(3600)
+
+    async def run():
+      try:
+        await asyncio.wait_for(session.run_normal_session(), timeout=0.5)
+        return True
+      except TimeoutError:
+        return False
+
+    with mock.patch.object(webrtcd, "SESSION_TIMEOUT_SECONDS", 0.05):
+      return asyncio.run(run())
+
+  def test_only_lan_sessions_without_a_timeout(self):
+    # B-60: with opview on, every session went without one, comma connect's livestream (athenad, on this device) too
+    assert not self._run(lan=True, opview=True)  # the opview app: none
+    assert self._run(lan=False, opview=True)
+    assert self._run(lan=True, opview=False)
+    assert self._run(lan=False, opview=False)
