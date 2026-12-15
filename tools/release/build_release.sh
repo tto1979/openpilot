@@ -49,12 +49,18 @@ COMMIT_TITLE="Update to T.O.P v$VERSION"
 INSTALL_URL="${INSTALL_URL:-https://bit.ly/${RELEASE_BRANCH,,}}"
 COMMIT_MESSAGE=(-m "$COMMIT_TITLE" -m "$MODEL" -m "Install URL:"$'\n'"$INSTALL_URL")
 echo "[-] $RELEASE_BRANCH: \"$COMMIT_TITLE\" / \"$MODEL\" / $INSTALL_URL"
+# TOP (B-90): a name a prebuilt can be force-pushed to (not gh-pages, models, main-..., comma's migrated names)
+python3 "$DIR/release_names.py" "$RELEASE_BRANCH"
+# TOP (B-90): the branch and commit of the last build that got through every check, written at the end:
+# remote_release.sh push pushes nothing else
+BUILD_STAMP="${BUILD_STAMP:-/data/top_release_build}"
 
 
 # set git identity
 source "$DIR/identity.sh"
 
 echo "[-] Setting up repo T=$SECONDS"
+rm -f "$BUILD_STAMP"
 rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR"
 cd "$BUILD_DIR"
@@ -167,6 +173,9 @@ if [ -n "$RUN_TESTS" ]; then
   cd "$BUILD_DIR"
   RELEASE=1 ./openpilot/selfdrive/test/test_onroad.py
 fi
+
+BUILT_COMMIT="$(git rev-parse HEAD)"
+echo "$RELEASE_BRANCH $BUILT_COMMIT" > "$BUILD_STAMP"
 
 # Push from device (opt-in). Default flow pushes from WSL via tools/release/remote_release.sh
 if [ -n "$PUSH" ]; then

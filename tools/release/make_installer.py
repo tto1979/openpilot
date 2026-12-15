@@ -21,13 +21,14 @@ from pathlib import Path
 import re
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import release_names  # TOP (B-90, B-94): the names every release script takes
+
 PADDING = 64  # spaces after the '?' in installer.cc
 GENERIC_REPO = "https://github.com/commaai/openpilot.git"
 GENERIC_BRANCH = "release3"  # the branch SConscript builds installer_openpilot with
 ELF_MAGIC = b"\x7fELF"
-BRANCH_RE = re.compile(r"[A-Za-z0-9._-]+")
-# installer.cc's branchMigration() swaps these for comma's own branches on a comma three, 3X or four
-MIGRATED_BRANCHES = ("release3", "release3-staging", "release-tici", "nightly", "nightly-dev", "master")
+MIGRATED_BRANCHES = release_names.MIGRATED_BRANCHES
 # TOP (B-95): the repos an installer clones from. installer.cc runs `git clone <repo> -b <branch>` through popen (a
 # shell): anything but a GitHub owner and repo name there would be the shell's. And it clones without keys, so a push
 # URL (git@github.com:..., ssh://git@github.com/...) becomes its https one. Anything else is refused
@@ -66,10 +67,9 @@ def fill(data: bytes, generic: str, value: str) -> bytes:
 def make_installer(generic: bytes, repo: str, branch: str) -> bytes:
   if not generic.startswith(ELF_MAGIC):
     raise ValueError("not an ELF binary")
-  if not BRANCH_RE.fullmatch(branch):
-    raise ValueError(f"{branch!r}: branch names here are limited to letters, digits, '.', '_' and '-'")
-  if branch in MIGRATED_BRANCHES:
-    raise ValueError(f"{branch!r}: the installer would clone comma's branch instead (branchMigration() in installer.cc)")
+  problem = release_names.installer_problem(branch)
+  if problem:
+    raise ValueError(f"{branch!r}: {problem}")
   return fill(fill(generic, GENERIC_REPO, clone_url(repo)), GENERIC_BRANCH, branch)
 
 

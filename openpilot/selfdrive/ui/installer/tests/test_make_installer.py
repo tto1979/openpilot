@@ -198,7 +198,7 @@ class TestPublishInstallers(unittest.TestCase):
     self.git("init", "-q", self.repo)
     self.git("-C", self.repo, "remote", "add", "origin", self.url)
     os.makedirs(os.path.join(self.repo, "tools", "release"))
-    for script in ("publish_installers.sh", "make_installer.py"):
+    for script in ("publish_installers.sh", "make_installer.py", "release_names.py"):
       shutil.copy(os.path.join(BASEDIR, "tools", "release", script), os.path.join(self.repo, "tools", "release"))
     self.generic = os.path.join(self.tmp, "installer_openpilot")
     with open(self.generic, "wb") as f:
@@ -291,7 +291,7 @@ class TestMirrorRelease(unittest.TestCase):
       self.git("init", "-q", "--bare", bare)
     self.git("init", "-q", self.repo)
     os.makedirs(os.path.join(self.repo, "tools", "release"))
-    for script in ("mirror_release.sh", "publish_installers.sh", "make_installer.py"):
+    for script in ("mirror_release.sh", "publish_installers.sh", "make_installer.py", "release_names.py"):
       shutil.copy(os.path.join(BASEDIR, "tools", "release", script), os.path.join(self.repo, "tools", "release"))
     # the test repo: two release branches, and gh-pages with the generic installer (pushed by remote_release.sh)
     self.heads = {}

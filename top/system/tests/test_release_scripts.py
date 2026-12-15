@@ -1,10 +1,14 @@
 """TOP: tools/release/build_release.sh and remote_release.sh, the parts that run without a comma device"""
+import importlib.util
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
+import types
 import unittest
+from unittest import mock
 
 from openpilot.common.basedir import BASEDIR
 
@@ -14,6 +18,43 @@ RELEASE_TOOLS = os.path.isfile(os.path.join(RELEASE, "build_release.sh"))
 NO_RELEASE_TOOLS = "tools/release/ isn't in release branches"
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t",
            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+
+def load(name: str) -> types.ModuleType:
+  if not RELEASE_TOOLS:
+    return types.ModuleType(name)
+  spec = importlib.util.spec_from_file_location(name, os.path.join(RELEASE, f"{name}.py"))
+  assert spec is not None and spec.loader is not None
+  module = importlib.util.module_from_spec(spec)
+  spec.loader.exec_module(module)
+  return module
+
+
+release_names = load("release_names")
+check_release = load("check_release")
+make_installer = load("make_installer")
+
+# a comma device for remote_release.sh: ssh and scp run here, with /data/ in FAKE_DEVICE
+FAKE_SSH = """#!/usr/bin/env python3
+import os, subprocess, sys
+args = sys.argv[1:]
+while args and args[0].startswith("-"):
+  if args.pop(0) in ("-o", "-p", "-i", "-l", "-F", "-J") and args:
+    args.pop(0)
+args.pop(0)  # the device
+with open(os.environ["FAKE_DEVICE"] + "/ssh.log", "a") as log:
+  log.write(" ".join(args) + "\\n")
+sys.exit(subprocess.call(["bash", "-c", " ".join(args).replace("/data/", os.environ["FAKE_DEVICE"] + "/data/")]))
+"""
+FAKE_SCP = """#!/usr/bin/env python3
+import os, shutil, sys
+src, dst = [a for a in sys.argv[1:] if not a.startswith("-")]
+src = src.split(":", 1)[1].replace("/data/", os.environ["FAKE_DEVICE"] + "/data/")
+if not os.path.isfile(src):
+  sys.exit(1)
+shutil.copy(src, dst)
+"""
 
 
 def read(path: str) -> str:
@@ -74,6 +115,216 @@ class TestBuildRelease(unittest.TestCase):
                           env={**os.environ, "DIR": stub, "BUILD_DIR": self.tmp})
     self.assertNotEqual(proc.returncode, 0)
     self.assertNotIn("after", proc.stdout)
+
+
+  def test_release_branch_name_checked_before_anything(self):
+    # TOP (B-90): a prebuilt force-pushed to gh-pages, models or main-... had nothing in the way
+    script = read(os.path.join(RELEASE, "build_release.sh"))
+    check = script.index('python3 "$DIR/release_names.py" "$RELEASE_BRANCH"')
+    self.assertLess(check, script.index('rm -rf "$BUILD_DIR"'))
+    self.assertGreater(check, script.index('RELEASE_BRANCH="${RELEASE_BRANCH:-'))
+
+  def test_build_stamp_last(self):
+    # TOP (B-90): the stamp remote_release.sh push goes by: gone at the start, written once every check passed
+    script = read(os.path.join(RELEASE, "build_release.sh"))
+    written = script.index('echo "$RELEASE_BRANCH $BUILT_COMMIT" > "$BUILD_STAMP"')
+    self.assertLess(script.index('rm -f "$BUILD_STAMP"'), script.index('rm -rf "$BUILD_DIR"'))
+    for check in ("LFS_POINTERS", "submodules found", "BIG_FILES", "test_onroad.py", 'git commit --amend'):
+      self.assertLess(script.index(check), written, check)
+    self.assertGreater(script.index('if [ -n "$PUSH" ]'), written)
+
+
+@unittest.skipUnless(RELEASE_TOOLS, NO_RELEASE_TOOLS)
+class TestReleaseNames(unittest.TestCase):
+  def test_release_branches(self):
+    for name in ("TOP01130", "TOP01130-C3", "TOP99999", "c4-test", "TOP0.11_x", "a" * release_names.MAX_BYTES):
+      self.assertIsNone(release_names.release_problem(name), name)
+
+  def test_refused(self):
+    # TOP (B-90, B-94): what the scripts each refused, or not, in one list
+    for name in ("gh-pages", ".nojekyll", "installer_openpilot", "models", "main", "main-0.11.3-dev", "release3",
+                 "release3-staging", "release-tici", "nightly", "nightly-dev", "master", "feature/x", "-x", "", "a..b",
+                 "x.lock", "x.", "TOP 1", "TOP'x", "TOP;x", "a" * (release_names.MAX_BYTES + 1)):
+      self.assertIsNotNone(release_names.release_problem(name), name)
+
+  def test_development_branches_can_have_an_installer(self):
+    self.assertIsNone(release_names.installer_problem("main-0.11.3-dev"))
+    self.assertIsNotNone(release_names.installer_problem("gh-pages"))
+
+  def test_same_room_as_the_installer(self):
+    self.assertEqual(release_names.MAX_BYTES, len(make_installer.placeholder(make_installer.GENERIC_BRANCH)) - 1)
+
+  def test_cli(self):
+    script = os.path.join(RELEASE, "release_names.py")
+    self.assertEqual(subprocess.run([sys.executable, script, "TOP01130"], capture_output=True).returncode, 0)
+    proc = subprocess.run([sys.executable, script, "TOP01130", "gh-pages"], capture_output=True, text=True)
+    self.assertEqual(proc.returncode, 1)
+    self.assertIn("'gh-pages'", proc.stderr)
+    self.assertEqual(subprocess.run([sys.executable, script, "--installer", "main-0.11.3-dev"]).returncode, 0)
+
+
+@unittest.skipUnless(RELEASE_TOOLS, NO_RELEASE_TOOLS)
+class TestRemotePush(unittest.TestCase):
+  """TOP (B-90): remote_release.sh push, with a stand-in device (ssh and scp run here) and GitHub repos that are local"""
+  BRANCH = "TOP01130"
+
+  def setUp(self):
+    self.tmp = tempfile.mkdtemp()
+    self.addCleanup(shutil.rmtree, self.tmp)
+    self.github = os.path.join(self.tmp, "github.git")  # PUSH_REMOTE
+    config = os.path.join(self.tmp, "gitconfig")
+    with open(config, "w") as f:
+      f.write(f'[url "{self.github}"]\n\tinsteadOf = https://github.com/test-owner/openpilot.git\n')
+    self.device = os.path.join(self.tmp, "device")
+    self.home = os.path.join(self.tmp, "home")
+    bin_dir = os.path.join(self.tmp, "bin")
+    os.makedirs(bin_dir)
+    for name, text in (("ssh", FAKE_SSH), ("scp", FAKE_SCP)):
+      with open(os.path.join(bin_dir, name), "w") as f:
+        f.write(text)
+      os.chmod(os.path.join(bin_dir, name), 0o755)
+    self.env = {**os.environ, **GIT_ENV, "GIT_CONFIG_GLOBAL": config, "PATH": bin_dir + os.pathsep + os.environ["PATH"],
+                "GIT_SSH_COMMAND": os.path.join(bin_dir, "ssh"), "FAKE_DEVICE": self.device, "DEVICE": "comma@device",
+                "SRC_BRANCH": "main-0.11.3-dev", "PUSH_REMOTE": "https://github.com/test-owner/openpilot.git"}
+    self.env.pop("RELEASE_BRANCH", None)
+    self.git("init", "-q", "--bare", self.github)
+
+    # this checkout: the release tools and the version remote_release.sh reads
+    os.makedirs(os.path.join(self.home, "tools", "release"))
+    for script in os.listdir(RELEASE):
+      if script.endswith((".sh", ".py")):
+        shutil.copy(os.path.join(RELEASE, script), os.path.join(self.home, "tools", "release"))
+    os.makedirs(os.path.join(self.home, "openpilot", "common"))
+    with open(os.path.join(self.home, "openpilot", "common", "version.h"), "w") as f:
+      f.write('#define COMMA_VERSION "0.11.3.0 DEV. - 2026.12.15 (CH3 Model)"\n')
+    self.git("init", "-q", self.home)
+
+    # the device: a finished build of BRANCH, its stamp and the generic installer
+    self.built = self.device_build(self.BRANCH)
+    os.makedirs(os.path.join(self.device, "data", "top_installer"))
+    with open(os.path.join(self.device, "data", "top_installer", "installer_openpilot"), "wb") as f:
+      f.write(make_installer.ELF_MAGIC + b"\0" + make_installer.placeholder(make_installer.GENERIC_REPO) + b"\0" +
+              make_installer.placeholder(make_installer.GENERIC_BRANCH) + b"\0")
+
+  def git(self, *args: str, cwd: str | None = None) -> str:
+    return subprocess.check_output(["git", *args], env=self.env, text=True, cwd=cwd).strip()
+
+  def device_build(self, branch: str, prebuilt: bool = True, title: str = "Update to T.O.P v0.11.3.0 DEV. - 2026.12.15",
+                   stamp: bool = True) -> str:
+    repo = os.path.join(self.device, "data", "openpilot")
+    if not os.path.isdir(repo):
+      os.makedirs(repo)
+      self.git("init", "-q", repo)
+    exists = subprocess.run(["git", "-C", repo, "rev-parse", "-q", "--verify", f"refs/heads/{branch}"], env=self.env,
+                            capture_output=True).returncode == 0
+    self.git("-C", repo, "checkout", "-q", *((branch,) if exists else ("--orphan", branch)))
+    self.git("-C", repo, "rm", "-rqf", "--ignore-unmatch", ".")
+    with open(os.path.join(repo, "README"), "w") as f:
+      f.write(branch + title)
+    if prebuilt:
+      open(os.path.join(repo, "prebuilt"), "w").close()
+    self.git("-C", repo, "add", "-A")
+    self.git("-C", repo, "commit", "-q", "--allow-empty", "-m", title, "-m", "CH3 Model")
+    commit = self.git("-C", repo, "rev-parse", "HEAD")
+    if stamp:
+      with open(os.path.join(self.device, "data", "top_release_build"), "w") as f:
+        f.write(f"{branch} {commit}\n")
+    return commit
+
+  def push(self, **env: str) -> subprocess.CompletedProcess:
+    script = os.path.join(self.home, "tools", "release", "remote_release.sh")
+    return subprocess.run(["bash", script, "push"], env={**self.env, **env}, capture_output=True, text=True, cwd=self.home)
+
+  def pushed(self) -> dict[str, str]:
+    out = self.git("--git-dir", self.github, "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads/")
+    return dict(line.split() for line in out.splitlines())
+
+  def test_the_build_goes_out(self):
+    proc = self.push()
+    self.assertEqual(proc.returncode, 0, proc.stderr)
+    self.assertEqual(self.pushed()[self.BRANCH], self.built)
+
+  def test_not_once_the_device_moved_on(self):
+    # switched to another branch, or updated by updated, since the build: its HEAD isn't what was checked
+    self.device_build(self.BRANCH, stamp=False)
+    proc = self.push()
+    self.assertEqual(proc.returncode, 1)
+    self.assertIn("not the build", proc.stderr)
+    self.assertEqual(self.pushed(), {})
+
+  def test_not_without_a_finished_build(self):
+    os.remove(os.path.join(self.device, "data", "top_release_build"))  # a build that failed, or none yet
+    proc = self.push()
+    self.assertEqual(proc.returncode, 1)
+    self.assertIn("no finished build", proc.stderr)
+    self.assertEqual(self.pushed(), {})
+
+  def test_not_under_another_name(self):
+    proc = self.push(RELEASE_BRANCH="TOP01120")
+    self.assertEqual(proc.returncode, 1)
+    self.assertIn("not TOP01120", proc.stderr)
+    self.assertEqual(self.pushed(), {})
+
+  def test_not_to_a_reserved_name(self):
+    for branch in ("main-0.11.3-dev", "gh-pages", "models", "master"):
+      with self.subTest(branch):
+        self.device_build(branch)
+        proc = self.push()
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("not a release branch name", proc.stderr)
+        self.assertEqual(self.pushed(), {})
+
+  def test_not_what_isnt_a_prebuilt(self):
+    for name, build in (("no prebuilt file", lambda: self.device_build(self.BRANCH, prebuilt=False)),
+                        ("another title", lambda: self.device_build(self.BRANCH, title="WIP"))):
+      with self.subTest(name):
+        build()
+        proc = self.push()
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("check_release:", proc.stderr)
+        self.assertEqual(self.pushed(), {})
+
+  def test_not_over_a_development_branch(self):
+    # a branch on PUSH_REMOTE that isn't a prebuilt (someone's work) isn't overwritten, a prebuilt one is
+    other = os.path.join(self.tmp, "other")
+    self.git("init", "-q", other)
+    self.git("-C", other, "commit", "-q", "--allow-empty", "-m", "work in progress")
+    self.git("-C", other, "push", "-q", self.github, f"HEAD:refs/heads/{self.BRANCH}")
+    work = self.pushed()[self.BRANCH]
+    proc = self.push()
+    self.assertEqual(proc.returncode, 1)
+    self.assertIn("isn't a prebuilt release", proc.stderr)
+    self.assertEqual(self.pushed()[self.BRANCH], work)
+
+    self.git("-C", other, "commit", "-q", "--allow-empty", "-m", "Update to T.O.P v0.11.3.0 DEV. - 2026.12.01")
+    open(os.path.join(other, "prebuilt"), "w").close()
+    self.git("-C", other, "add", "prebuilt")
+    self.git("-C", other, "commit", "-q", "-m", "Update to T.O.P v0.11.3.0 DEV. - 2026.12.01")
+    self.git("-C", other, "push", "-q", "-f", self.github, f"HEAD:refs/heads/{self.BRANCH}")
+    proc = self.push()
+    self.assertEqual(proc.returncode, 0, proc.stderr)
+    self.assertEqual(self.pushed()[self.BRANCH], self.built)
+
+
+@unittest.skipUnless(RELEASE_TOOLS, NO_RELEASE_TOOLS)
+class TestCheckRelease(unittest.TestCase):
+  def test_big_file(self):
+    with tempfile.TemporaryDirectory() as tmp:
+      env = {**os.environ, **GIT_ENV}
+      subprocess.run(["git", "init", "-q", tmp], env=env, check=True)
+      for name, size in (("prebuilt", 0), ("model.bin", 2048)):
+        with open(os.path.join(tmp, name), "wb") as f:
+          f.write(b"x" * size)
+      subprocess.run(["git", "-C", tmp, "add", "-A"], env=env, check=True)
+      subprocess.run(["git", "-C", tmp, "commit", "-q", "-m", "Update to T.O.P v0.11.3.0"], env=env, check=True)
+      cwd = os.getcwd()
+      os.chdir(tmp)
+      try:
+        self.assertEqual(check_release.commit_problems("HEAD"), [])
+        with mock.patch.object(check_release, "MAX_FILE", 1024):
+          self.assertIn("model.bin", " ".join(check_release.commit_problems("HEAD")))
+      finally:
+        os.chdir(cwd)
 
 
 if __name__ == "__main__":

@@ -13,8 +13,10 @@
 #     The device has to be on the AGNOS the branch runs on: install the branch on it first.
 #
 #   DEVICE=comma@192.168.1.50 ./tools/release/remote_release.sh push
-#     Fetches the built commit from the device and force-pushes it to the same branch
-#     name using WSL's GitHub credentials, then publishes the branch's installer on PUSH_REMOTE's GitHub Pages:
+#     Fetches the build the device last finished (build_release.sh's /data/top_release_build) and force-pushes it to
+#     the same branch name using WSL's GitHub credentials, once it's checked (tools/release/check_release.py): still
+#     the device's branch, a prebuilt, a release branch name, and only over a prebuilt. Then it publishes the
+#     branch's installer on PUSH_REMOTE's GitHub Pages:
 #     https://<owner>.github.io/<repo>/<branch>, for a comma three on AGNOS 14+, where installer.comma.ai's
 #     no longer knows it. It clones the branch from PUSH_REMOTE. A main-0.11.3-dev build also brings the
 #     generic installer every branch's is filled in from (tools/release/publish_installers.sh).
@@ -85,16 +87,33 @@ EOF
       echo "Build failed. openpilot on the device is stopped; fix and rerun 'build', or 'sudo reboot' the device."
       exit 1
     fi
-    BUILT_BRANCH=$(ssh "$DEVICE" "git -C /data/openpilot rev-parse --abbrev-ref HEAD")
+    BUILT_BRANCH=$(ssh "$DEVICE" "cut -d ' ' -f 1 /data/top_release_build")
     echo "Build done ($BUILT_BRANCH), device is running the new build. After testing it, run: $0 push"
     ;;
   push)
     need_device
-    if [ -z "$RELEASE_BRANCH" ]; then
-      RELEASE_BRANCH=$(ssh "$DEVICE" "git -C /data/openpilot rev-parse --abbrev-ref HEAD")
+    # TOP (B-90): what's pushed is the last build build_release.sh finished (/data/top_release_build: its branch and
+    # commit), still the device's branch (not switched or updated since), a prebuilt, under a release branch name,
+    # and only over a prebuilt. It pushed whatever the device's branch had, under whatever name it was given
+    if ! BUILT="$(ssh "$DEVICE" "cat /data/top_release_build")" || [ -z "$BUILT" ]; then
+      echo "$DEVICE has no finished build (build_release.sh writes /data/top_release_build last): run '$0 build'" >&2
+      exit 1
     fi
+    read -r BUILT_BRANCH BUILT_COMMIT <<< "$BUILT"
+    if [ -n "$RELEASE_BRANCH" ] && [ "$RELEASE_BRANCH" != "$BUILT_BRANCH" ]; then
+      echo "the device's last build is $BUILT_BRANCH, not $RELEASE_BRANCH" >&2
+      exit 1
+    fi
+    RELEASE_BRANCH="$BUILT_BRANCH"
+    python3 tools/release/release_names.py "$RELEASE_BRANCH"
     git fetch "$DEVICE:/data/openpilot" "+refs/heads/$RELEASE_BRANCH:refs/remotes/device/$RELEASE_BRANCH"
-    git push -f "$PUSH_REMOTE" "refs/remotes/device/$RELEASE_BRANCH:refs/heads/$RELEASE_BRANCH"
+    FETCHED="$(git rev-parse "refs/remotes/device/$RELEASE_BRANCH")"
+    if [ "$FETCHED" != "$BUILT_COMMIT" ]; then
+      echo "the device's $RELEASE_BRANCH is $FETCHED, not the build ($BUILT_COMMIT): switched or updated since, build again" >&2
+      exit 1
+    fi
+    python3 tools/release/check_release.py --remote "$PUSH_REMOTE" "$RELEASE_BRANCH" "$FETCHED"
+    git push -f "$PUSH_REMOTE" "$FETCHED:refs/heads/$RELEASE_BRANCH"
     if [[ "$PUSH_REMOTE" =~ github\.com[:/]([^/]+)/([^/.]+)(\.git)?$ ]]; then
       echo "Pushed: https://github.com/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}/tree/$RELEASE_BRANCH"
       echo "Install URL: installer.comma.ai/${BASH_REMATCH[1]}/$RELEASE_BRANCH"
