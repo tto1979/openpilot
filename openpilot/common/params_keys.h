@@ -191,7 +191,6 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"toyota_bsm", {PERSISTENT, BOOL}},
     {"ToyotaDriveMode", {PERSISTENT, BOOL}},
     {"toyota_stock_long", {PERSISTENT, BOOL}},
-    {"UserExperimentalMode", {CLEAR_ON_MANAGER_START, BOOL}},
 
     // mapd
     {"MapAdvisorySpeedLimit", {CLEAR_ON_ONROAD_TRANSITION, FLOAT}},
