@@ -439,6 +439,20 @@ class ModelManager:
       self.restarted_for = picked
 
 
+def read_state(sm) -> tuple[bool, bool, bool, bool]:
+  """(onroad, engaged, standstill, metered) for ModelManager.update"""
+  # TOP (B-66): no deviceState yet (its zeros: offroad, not metered) or a stale one isn't Wi-Fi and parked: no download
+  # (cellular), no compile on all cores, no restart until it's there. The others were checked for alive, this one wasn't
+  if not sm.alive['deviceState']:
+    return True, True, False, True
+  onroad = sm['deviceState'].started
+  # steering without engaging (Lateral Controls Always On) counts too, and so does no selfdriveState: don't compile or restart
+  engaged = onroad and (not sm.alive['selfdriveState'] or sm['selfdriveState'].enabled or
+                        (sm.alive['carControl'] and sm['carControl'].latActive))
+  standstill = sm.alive['carState'] and sm['carState'].standstill
+  return onroad, engaged, standstill, sm['deviceState'].networkMetered
+
+
 def main() -> None:
   import openpilot.cereal.messaging as messaging
   params = Params()
@@ -446,12 +460,7 @@ def main() -> None:
   manager = ModelManager(params)
   while True:
     sm.update(1000)
-    onroad = sm['deviceState'].started
-    # steering without engaging (Lateral Controls Always On) counts too, and so does no selfdriveState: don't compile or restart
-    engaged = onroad and (not sm.alive['selfdriveState'] or sm['selfdriveState'].enabled or
-                          (sm.alive['carControl'] and sm['carControl'].latActive))
-    standstill = sm.alive['carState'] and sm['carState'].standstill
-    manager.update(onroad, engaged, standstill, sm['deviceState'].networkMetered)
+    manager.update(*read_state(sm))
 
 
 if __name__ == "__main__":

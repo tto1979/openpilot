@@ -7,6 +7,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from openpilot.common.test import OpenpilotTestCase
@@ -20,6 +21,14 @@ SHA = hashlib.sha256(DATA).hexdigest()
 
 def model_entry(**kw) -> dict:
   return entry(sha256=SHA, size=len(DATA)) | kw
+
+
+class FakeSM(dict):
+  def __init__(self, device: bool, started: bool, metered: bool, enabled: bool, lat: bool, standstill: bool):
+    super().__init__(deviceState=SimpleNamespace(started=started, networkMetered=metered),
+                     selfdriveState=SimpleNamespace(enabled=enabled), carControl=SimpleNamespace(latActive=lat),
+                     carState=SimpleNamespace(standstill=standstill))
+    self.alive = {'deviceState': device, 'selfdriveState': True, 'carControl': True, 'carState': True}
 
 
 def status(params) -> dict:
@@ -316,6 +325,17 @@ class TestModelManager(OpenpilotTestCase):
     self.params.values["DrivingModelActive"] = "m1"
     self._update(manager, times=3)
     assert "OnroadCycleRequested" not in self.params.values
+
+  def test_read_state(self):
+    # TOP (B-66): no deviceState yet, or a stale one: its zeros (offroad, not metered) started a download over cellular
+    # and a compile on all cores while driving
+    def sm(device: bool, started=True, metered=False, enabled=False, lat=False, standstill=True):
+      return FakeSM(device, started, metered, enabled, lat, standstill)
+
+    assert mm.read_state(sm(False, started=False)) == (True, True, False, True)
+    assert mm.read_state(sm(True, started=False)) == (False, False, True, False)
+    assert mm.read_state(sm(True, metered=True)) == (True, False, True, True)
+    assert mm.read_state(sm(True, enabled=True))[1] and mm.read_state(sm(True, lat=True))[1]
 
   def test_back_to_stock_restarts(self, monkeypatch, models_dir):
     use_models_dir(self, models_dir)
