@@ -1,5 +1,6 @@
 """TOP: tools/release/build_release.sh and remote_release.sh, the parts that run without a comma device"""
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -56,6 +57,23 @@ class TestBuildRelease(unittest.TestCase):
     proc = self.build(link)
     self.assertEqual(proc.returncode, 1)
     self.assertIn("holds the source", proc.stdout)
+
+
+  def test_root_version_failure_stops_the_build(self):
+    # TOP (B-87): its call sat in echo's argument, where set -e doesn't see a failure: the release went out with the
+    # root version.h the source had. The step as it is in the script, run with a root_version.sh that fails
+    script = read(os.path.join(RELEASE, "build_release.sh"))
+    step = re.search(r"\n(# a plain version in the root common/version\.h.*?)\n# make sure LFS objects", script, re.S)
+    assert step is not None
+    stub = os.path.join(self.tmp, "stub")
+    os.makedirs(stub)
+    with open(os.path.join(stub, "root_version.sh"), "w") as f:
+      f.write("#!/bin/sh\necho 'no x.y.z' >&2\nexit 1\n")
+    os.chmod(os.path.join(stub, "root_version.sh"), 0o755)
+    proc = subprocess.run(["bash", "-c", "set -e\n" + step.group(1) + "\necho after"], capture_output=True, text=True,
+                          env={**os.environ, "DIR": stub, "BUILD_DIR": self.tmp})
+    self.assertNotEqual(proc.returncode, 0)
+    self.assertNotIn("after", proc.stdout)
 
 
 if __name__ == "__main__":

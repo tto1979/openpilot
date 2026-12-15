@@ -73,8 +73,11 @@ cd "$BUILD_DIR"
 rm -f panda/board/obj/panda.bin.signed
 rm -f panda/board/obj/panda_h7.bin.signed
 
-# a plain version in the root common/version.h, or a comma four's setup won't install the branch
-echo "[-] common/version.h: $("$DIR/root_version.sh" "$BUILD_DIR") T=$SECONDS"
+# a plain version in the root common/version.h, or a comma four's setup won't install the branch. TOP (B-87): set
+# apart, so that its failure stops the build (set -e): inside echo's argument it was echo's status that counted, and
+# the release went out with the version.h of the source's last commit
+ROOT_VERSION="$("$DIR/root_version.sh" "$BUILD_DIR")"
+echo "[-] common/version.h: $ROOT_VERSION T=$SECONDS"
 
 # make sure LFS objects were pulled, not just pointer files (models, fonts, icons, sounds, acados libs)
 LFS_POINTERS="$(find . -type f -not -path './.git/*' -size -200c -exec grep -l '^version https://git-lfs.github.com/spec/v1' {} + || true)"
