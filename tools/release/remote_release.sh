@@ -75,6 +75,9 @@ if [ ! -d "$SRC/.git" ]; then
   git "${NOLFS[@]}" clone -b "$SRC_BRANCH" "$SRC_REPO" "$SRC"
 fi
 cd "$SRC"
+# TOP (B-88): SRC_REPO every time: cloned once, the source kept its first origin, and a build with another SRC_REPO
+# built the old repo's branch (checked against the new one here)
+git remote set-url origin "$SRC_REPO"
 git fetch origin "$SRC_BRANCH"
 git "${NOLFS[@]}" checkout -f -B "$SRC_BRANCH" "origin/$SRC_BRANCH"
 git clean -xdff

@@ -481,6 +481,17 @@ class TestRemoteBuild(unittest.TestCase):
         self.assertEqual(proc.returncode, 1)
         self.assertFalse(os.path.exists(os.path.join(self.device, "ssh.log")))
 
+  def test_another_source_repo(self):
+    # TOP (B-88): the source on the device kept the origin it was first cloned from: a build with another SRC_REPO
+    # built the old repo's branch
+    self.assertEqual(self.build().returncode, 0)
+    self.assertEqual(self.build_args(), "TOP01130||a")
+    proc = self.build(SRC_REPO="https://github.com/test-owner/source-b.git")
+    self.assertEqual(proc.returncode, 0, proc.stderr)
+    self.assertEqual(self.build_args(), "TOP01130||b")
+    source = os.path.join(self.device, "data", "openpilot_source")
+    self.assertEqual(self.git("-C", source, "config", "--get", "remote.origin.url"), "https://github.com/test-owner/source-b.git")
+
 
 @unittest.skipUnless(RELEASE_TOOLS, NO_RELEASE_TOOLS)
 class TestCheckRelease(unittest.TestCase):
