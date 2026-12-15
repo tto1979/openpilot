@@ -286,6 +286,37 @@ class TestModelManager(OpenpilotTestCase):
     assert FakePreparer.started == [] and "OnroadCycleRequested" not in self.params.values
     assert self.params.values["DrivingModelStatus"]["state"] == "failed"
 
+  def test_picked_while_modeld_loads(self, monkeypatch, models_dir):
+    # TOP (B-65): picked (already compiled) while modeld loaded: it read the pick before, ran stock, and that was taken
+    # for a failed load of this one: never restarted, the settings showed it picked while stock drove
+    use_models_dir(self, models_dir)
+    dm.pkl_path(make()).write_bytes(b"pkl")
+    manager = self._manager(monkeypatch, models_dir)
+    self._update(manager)  # onroad, modeld loading (no active model yet)
+    self.params.values["DrivingModel"] = model_entry()
+    self._update(manager)
+    self.params.values["DrivingModelActive"] = "stock"  # it had read the pick before
+    self._update(manager)
+    assert self.params.values.pop("OnroadCycleRequested")
+    # once: modeld comes back with stock again (it failed to load this one): no restart loop
+    self.params.remove("DrivingModelActive")
+    self._update(manager)
+    self.params.values["DrivingModelActive"] = "stock"
+    self._update(manager, times=3)
+    assert "OnroadCycleRequested" not in self.params.values
+
+  def test_picked_while_modeld_loads_it(self, monkeypatch, models_dir):
+    # it read the new pick: loaded, nothing to restart for
+    use_models_dir(self, models_dir)
+    dm.pkl_path(make()).write_bytes(b"pkl")
+    manager = self._manager(monkeypatch, models_dir)
+    self._update(manager)
+    self.params.values["DrivingModel"] = model_entry()
+    self._update(manager)
+    self.params.values["DrivingModelActive"] = "m1"
+    self._update(manager, times=3)
+    assert "OnroadCycleRequested" not in self.params.values
+
   def test_back_to_stock_restarts(self, monkeypatch, models_dir):
     use_models_dir(self, models_dir)
     dm.pkl_path(make()).write_bytes(b"pkl")

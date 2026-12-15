@@ -295,7 +295,8 @@ class ModelManager:
     self.status_at = 0.
     self.picked: str | None = None
     self.restarted_for: str | None = None    # the model an onroad restart was asked for (once per pick)
-    self.loaded_with: tuple[str, bool] | None = None  # (pick, ready) when modeld loaded its model this drive
+    self.loaded_with: tuple[str | None, bool] | None = None  # (pick, ready) when modeld loaded its model this drive
+    self.picked_while_loading = False  # TOP (B-65): the pick changed while modeld loaded (no active model yet)
     self.manifest_at = time.monotonic() + MANIFEST_DELAY
     self.manifest_thread: threading.Thread | None = None
     self.fetched: Any = None
@@ -366,6 +367,7 @@ class ModelManager:
 
     model = selected_model(self.params)
     picked = model.id if model is not None else ACTIVE_STOCK
+    picked_changed = self.picked is not None and picked != self.picked
     if picked != self.picked:
       self.picked = picked
       self.restarted_for = None
@@ -423,8 +425,13 @@ class ModelManager:
     active = self.params.get(ACTIVE_PARAM)  # None until modeld has loaded a model this drive
     if not onroad or active is None:
       self.loaded_with = None
+      # TOP (B-65): modeld may have read the pick before this one: it loaded that, not a failed load of this one
+      self.picked_while_loading = onroad and (self.picked_while_loading or picked_changed)
     elif self.loaded_with is None:
-      self.loaded_with = (picked, ready)
+      # which pick modeld read isn't known then: (None, ...) allows the one restart (restarted_for); a failed load of
+      # this one was compiled again or given up meanwhile (F-09, B-07), no restart loop either way
+      self.loaded_with = (None, ready) if self.picked_while_loading else (picked, ready)
+      self.picked_while_loading = False
     if (onroad and ready and active is not None and active != picked and self.loaded_with != (picked, True)
         and self.restarted_for != picked and not engaged and standstill):
       cloudlog.warning(f"driving model {picked} ready, restarting onroad (modeld has {active})")
