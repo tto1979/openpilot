@@ -25,6 +25,12 @@ MODEL_NAME = 'long'
 # a -4 deg slope: median stop gap 3.7 -> 4.0 m, softer typical landings (the plan brakes earlier, the guard less).
 DOWNHILL_STOP_BP = [0.02, 0.06]  # sin(grade): ~1.1 deg .. ~3.4 deg downhill
 DOWNHILL_STOP_DISTANCE = 1.0     # m, added at and beyond the steep end
+# TOP (B-16): downhill follows further back, ramped in with the grade and rate limited. It was +0.5 s past sin(grade)
+# 0.04 at once: at 30 m/s the desired distance moved 15 m in a frame, back and forth while the pitch (the body's under
+# braking included) hovered around it. The ramp reaches the full add where the step was: no grade gets less than before
+DOWNHILL_FOLLOW_BP = [0.02, 0.04]  # sin(grade): ~1.1 deg .. ~2.3 deg downhill
+DOWNHILL_FOLLOW_TIME = 0.5         # s added to t_follow at and beyond the steep end
+DOWNHILL_FOLLOW_RATE = 0.2         # s per s the add moves, either way: in full within 2.5 s
 LONG_MPC_DIR = os.path.dirname(os.path.abspath(__file__))
 EXPORT_DIR = os.path.join(LONG_MPC_DIR, "c_generated_code")
 JSON_FILE = os.path.join(LONG_MPC_DIR, "acados_ocp_long.json")
@@ -99,18 +105,25 @@ def get_T_FOLLOW(personality=log.LongitudinalPersonality.standard):
 
 def get_dynamic_follow(v_ego, personality=log.LongitudinalPersonality.standard):
   # The Dynamic follow function is adjusted by Marc(cgw1968-5779)
+  # TOP (B-16): the step from 10 to 10.01 m/s (up to +0.1 s at once) is a ramp from 8 m/s, at or above the old values
+  # everywhere (never closer); from 10 m/s on as before
   if personality==log.LongitudinalPersonality.relaxed:
-    x_vel =  [0.,  6,   10., 10.01, 15., 27.7]
-    y_dist = [1.7, 1.7, 1.9,  2.0,  2.1,  2.2]
+    x_vel =  [0.,  6,   8.,   10.,  15., 27.7]
+    y_dist = [1.7, 1.7, 1.8,  2.0,  2.1,  2.2]
   elif personality==log.LongitudinalPersonality.standard:
-    x_vel =  [0.,  6,   10., 10.01, 15., 27.7]
+    x_vel =  [0.,  6,   8.,   10.,  15., 27.7]
     y_dist = [1.3, 1.4, 1.4,  1.45, 1.45, 1.5]
   elif personality==log.LongitudinalPersonality.aggressive:
-    x_vel =  [0.,  6,   10., 10.01, 15., 27.7]
-    y_dist = [1.0, 1.2, 1.1, 1.15, 1.15,  1.2]
+    x_vel =  [0.,  6,   8.,   10.,  15., 27.7]
+    y_dist = [1.0, 1.2, 1.15, 1.15, 1.15, 1.2]
   else:
     raise NotImplementedError("Dynamic Follow personality not supported")
   return np.interp(v_ego, x_vel, y_dist)
+
+
+def downhill_grade(pitch_rad: float) -> float:
+  """sin(grade), downhill positive. TOP (B-16): a pitch that isn't one is flat, not NaN kept in the rate limited add"""
+  return float(-np.sin(pitch_rad)) if np.isfinite(pitch_rad) else 0.0
 
 
 def get_STOP_DISTANCE(personality=log.LongitudinalPersonality.standard):
@@ -272,6 +285,7 @@ class LongitudinalMpc:
     self.solver = AcadosOcpSolverCython(MODEL_NAME, ACADOS_SOLVER_TYPE, N)
     self.reset()
     self.source = LongitudinalPlanSource.cruise
+    self.downhill_follow: float | None = None  # TOP (B-16): s added to t_follow downhill, rate limited (not reset: grade)
     self.smooth_stops = Params().get_bool("SmoothStops")
     self.toyota_tune = Params().get_bool("ToyotaTune")
 
@@ -384,16 +398,24 @@ class LongitudinalMpc:
 
     return radar_xv
 
+  def follow_time(self, v_ego, personality, dynamic_follow, downhill_grade) -> float:
+    """t_follow, with TOP's downhill add (B-16: ramped with the grade, rate limited)"""
+    t_follow = get_T_FOLLOW(personality) if not dynamic_follow else get_dynamic_follow(v_ego, personality)
+    target = DOWNHILL_FOLLOW_TIME * float(np.interp(downhill_grade, DOWNHILL_FOLLOW_BP, [0.0, 1.0]))
+    if self.downhill_follow is None:
+      self.downhill_follow = target
+    else:
+      step = DOWNHILL_FOLLOW_RATE * self.dt
+      self.downhill_follow = float(np.clip(target, self.downhill_follow - step, self.downhill_follow + step))
+    return t_follow + self.downhill_follow
+
   def update(self, modelV2, radarstate, personality=log.LongitudinalPersonality.standard, dynamic_follow=False, pitch_rad=0.0):
     v_ego = self.x0[1]
-    t_follow = get_T_FOLLOW(personality) if not dynamic_follow else get_dynamic_follow(v_ego, personality)
+    grade = downhill_grade(pitch_rad)
+    t_follow = self.follow_time(v_ego, personality, dynamic_follow, grade)
     stop_distance = get_STOP_DISTANCE(personality)
-    self.downhill = np.sin(pitch_rad) < -0.04
 
-    if self.downhill:
-      t_follow += 0.5
-
-    stop_distance += float(np.interp(-np.sin(pitch_rad), DOWNHILL_STOP_BP, [0.0, DOWNHILL_STOP_DISTANCE]))
+    stop_distance += float(np.interp(grade, DOWNHILL_STOP_BP, [0.0, DOWNHILL_STOP_DISTANCE]))
 
     # TOP: ToyotaTune's 0.5 m further back is for Toyotas only, like Smooth Stops below (flags are per brand)
     if self.toyota_tune and self.CP.brand == "toyota" and not (self.CP.flags & ToyotaFlags.SMART_DSU):
