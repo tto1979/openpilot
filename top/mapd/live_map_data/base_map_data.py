@@ -21,6 +21,7 @@ class BaseMapData(ABC):
     self.localizer_valid = False
     self.last_valid_t: float | None = None  # TOP: when the localizer last had a position
     self.position_fresh = False
+    self.outputs_current = False  # TOP (B-08): mapd's outputs were written for the current position (OsmMapData)
     self.last_bearing = None
     self.last_position = coordinate_from_param("LastGPSPositionLLK", self.params)
 
@@ -45,13 +46,18 @@ class BaseMapData(ABC):
     it leaves as they were when it stops or crashes: an old road's, read as current"""
     return any(p.name == "mapd" and p.running for p in self.sm['managerState'].processes)
 
+  def mapd_pid(self) -> int | None:
+    """TOP (B-08): the running mapd's pid, None if it isn't running: another pid is another mapd"""
+    return next((p.pid for p in self.sm['managerState'].processes if p.name == "mapd" and p.running), None)
+
   def publish(self) -> None:
     speed_limit = self.get_current_speed_limit()
     next_speed_limit, next_speed_limit_distance = self.get_next_speed_limit_and_distance()
 
     mapd_top_send = messaging.new_message('liveMapDataTOP')
-    # TOP: and the position mapd looked them up at is current, else they're an old road's; and mapd is still there
-    current = self.position_fresh and self.mapd_running()
+    # TOP: and the position mapd looked them up at is current, else they're an old road's; and mapd is still there;
+    # and (B-08) it wrote them since it (re)started or the position came back, not an old road's or drive's
+    current = self.position_fresh and self.mapd_running() and self.outputs_current
     mapd_top_send.valid = bool(self.sm['liveLocationKalman'].gpsOK) and current
     live_map_data = mapd_top_send.liveMapDataTOP
 

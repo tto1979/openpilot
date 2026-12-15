@@ -6,16 +6,28 @@ See the LICENSE.md file in the root directory for more details.
 """
 import json
 import math
+import os
 import platform
 import time
 
 from openpilot.cereal import log
 from openpilot.common.params import Params
+from openpilot.common.swaglog import cloudlog
 from openpilot.top.mapd.live_map_data.base_map_data import BaseMapData
 from openpilot.top.navd.helpers import Coordinate
 
 # TOP: a position older than this isn't given to mapd (it looks up the speed limit there), nor its speed limit published
 POSITION_STALE_S = 5.
+
+# TOP (B-08): mapd's outputs read here and by SCC (map_controller). They're in /dev/shm/params, which manager doesn't
+# clear (CLEAR_ON_ONROAD_TRANSITION is for /data/params): an old road's or drive's, valid again as soon as mapd ran and
+# the position was fresh, before mapd had looked up the new one
+MAPD_OUTPUTS = ("MapSpeedLimit", "NextMapSpeedLimit", "MapAdvisorySpeedLimit", "RoadName", "MapTargetVelocities")
+# written by mapd (v1.12.0) on every loop, a new file each time: a loop reads LastGPSPosition, then writes them all
+MAPD_LOOP_PARAM = "MapTargetVelocities"
+# loops written after the reset before they're current: the first may have read the position before it, the second
+# read it at least a second after the first
+LOOPS_AFTER_RESET = 2
 
 
 def valid_position(lat: float, lon: float) -> bool:
@@ -33,6 +45,38 @@ class OsmMapData(BaseMapData):
   def __init__(self):
     super().__init__()
     self.mem_params = Params("/dev/shm/params") if platform.system() != "Darwin" else self.params
+    self.seen_mapd_pid: int | None = -1  # none yet: the first tick resets them
+    self.mapd_loops = 0
+    self.loop_stamp: tuple[int, int] | None = None
+
+  def mapd_loop_stamp(self) -> tuple[int, int] | None:
+    """which write of MAPD_LOOP_PARAM is there: mapd writes a new file and renames it over the old one"""
+    try:
+      st = os.stat(self.mem_params.get_param_path(MAPD_LOOP_PARAM))
+    except OSError:
+      return None
+    return st.st_ino, st.st_mtime_ns
+
+  def reset_outputs(self) -> None:
+    """TOP (B-08): mapd stopped, (re)started, or the position came back after it was stale (a new drive, the localizer
+    back): what's there was an old position's. Removed, and not current until mapd wrote LOOPS_AFTER_RESET loops"""
+    for key in MAPD_OUTPUTS:
+      try:
+        self.mem_params.remove(key)
+      except Exception:
+        cloudlog.exception(f"mapd: couldn't remove {key}")
+    self.mapd_loops = 0
+    self.loop_stamp = self.mapd_loop_stamp()
+
+  def update_outputs_current(self, position_came_back: bool) -> None:
+    pid = self.mapd_pid()
+    if pid != self.seen_mapd_pid or position_came_back:
+      self.seen_mapd_pid = pid
+      self.reset_outputs()
+    elif (stamp := self.mapd_loop_stamp()) is not None and stamp != self.loop_stamp:
+      self.loop_stamp = stamp
+      self.mapd_loops += 1
+    self.outputs_current = self.mapd_loops >= LOOPS_AFTER_RESET
 
   def update_location(self) -> None:
     location = self.sm['liveLocationKalman']
@@ -53,7 +97,9 @@ class OsmMapData(BaseMapData):
       self.last_valid_t = now
 
     # TOP: the position saved from an earlier drive, or the last one before the localizer lost it, isn't where the car is
+    was_fresh = self.position_fresh
     self.position_fresh = self.last_valid_t is not None and now - self.last_valid_t < POSITION_STALE_S
+    self.update_outputs_current(self.position_fresh and not was_fresh)
     if self.last_position is None or not self.position_fresh:
       return
 
