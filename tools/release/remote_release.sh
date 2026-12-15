@@ -83,6 +83,8 @@ sudo systemctl stop comma
 # TOP (B-90): push pushes the build recorded here once build_release.sh got through. main-0.11.3-dev's records it
 # itself; another branch's (main-0.11.2) doesn't, so it's recorded here too, after it succeeded
 rm -f /data/top_release_build
+# TOP (B-91): and the generic installer of an earlier build: main-0.11.2's build_release.sh makes none
+rm -rf /data/top_installer
 RELEASE_BRANCH="$RELEASE_BRANCH" INSTALL_URL="$INSTALL_URL" PANDA_DEBUG_BUILD=1 ./tools/release/build_release.sh
 BUILT_BRANCH="$(git -C /data/openpilot rev-parse --abbrev-ref HEAD)"
 BUILT_COMMIT="$(git -C /data/openpilot rev-parse HEAD)"
@@ -130,6 +132,14 @@ EOF
     GENERIC="$(mktemp)"
     HAS_GENERIC=0
     ssh "$DEVICE" "test -f /data/top_installer/installer_openpilot" || HAS_GENERIC=$?
+    # TOP (B-91): and checked again where it runs: one that can't start there (a build_release.sh that only noted it)
+    # would become every branch's generic installer
+    if [ "$HAS_GENERIC" -eq 0 ]; then
+      if ! LIBS="$(ssh "$DEVICE" "ldd /data/top_installer/installer_openpilot" 2>&1)" || grep -q "not found" <<< "$LIBS"; then
+        HAS_GENERIC=2
+        echo "Installer not published: the device's generic installer can't start there (ldd): $LIBS" >&2
+      fi
+    fi
     if [ "$HAS_GENERIC" -eq 0 ]; then
       if scp -q "$DEVICE:/data/top_installer/installer_openpilot" "$GENERIC"; then
         ./tools/release/publish_installers.sh -g "$GENERIC" "$PUSH_REMOTE" "$RELEASE_BRANCH" || echo "Installer not published, see above"
@@ -138,7 +148,7 @@ EOF
       fi
     elif [ "$HAS_GENERIC" -eq 1 ]; then
       ./tools/release/publish_installers.sh "$PUSH_REMOTE" "$RELEASE_BRANCH" || echo "Installer not published, see above"
-    else
+    elif [ "$HAS_GENERIC" -ne 2 ]; then
       echo "Installer not published: couldn't ask $DEVICE for its generic installer. Run '$0 push' again" >&2
     fi
     rm -f "$GENERIC"

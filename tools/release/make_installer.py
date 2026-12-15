@@ -19,6 +19,7 @@ import argparse
 import hashlib
 from pathlib import Path
 import re
+import struct
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -28,6 +29,7 @@ PADDING = 64  # spaces after the '?' in installer.cc
 GENERIC_REPO = "https://github.com/commaai/openpilot.git"
 GENERIC_BRANCH = "release3"  # the branch SConscript builds installer_openpilot with
 ELF_MAGIC = b"\x7fELF"
+EM_AARCH64 = 183
 MIGRATED_BRANCHES = release_names.MIGRATED_BRANCHES
 # TOP (B-95): the repos an installer clones from. installer.cc runs `git clone <repo> -b <branch>` through popen (a
 # shell): anything but a GitHub owner and repo name there would be the shell's. And it clones without keys, so a push
@@ -64,6 +66,20 @@ def fill(data: bytes, generic: str, value: str) -> bytes:
   return data.replace(slot, (raw + b"?").ljust(len(slot), b" "))
 
 
+def check_generic(data: bytes) -> None:
+  """TOP (B-91): a generic installer is a comma device's program: a 64-bit little-endian aarch64 ELF executable (or
+  PIE). Only its placeholders were checked: one built for another machine went out to every branch"""
+  if not data.startswith(ELF_MAGIC):
+    raise ValueError("not an ELF binary")
+  if len(data) < 20 or data[4] != 2 or data[5] != 1:
+    raise ValueError("not a 64-bit little-endian ELF: not a comma device's program")
+  e_type, e_machine = struct.unpack_from("<HH", data, 16)
+  if e_machine != EM_AARCH64:
+    raise ValueError(f"an ELF for machine {e_machine}, not a comma device's (aarch64, {EM_AARCH64})")
+  if e_type not in (2, 3):  # ET_EXEC, ET_DYN
+    raise ValueError("an ELF that isn't an executable")
+
+
 def make_installer(generic: bytes, repo: str, branch: str) -> bytes:
   if not generic.startswith(ELF_MAGIC):
     raise ValueError("not an ELF binary")
@@ -83,6 +99,7 @@ def main(argv: list[str] | None = None) -> int:
 
   generic = args.generic.read_bytes()
   try:
+    check_generic(generic)
     installers = {branch: make_installer(generic, args.repo, branch) for branch in args.branches}
   except ValueError as e:
     print(f"make_installer: {e}", file=sys.stderr)

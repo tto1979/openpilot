@@ -127,8 +127,11 @@ INSTALLER_NOTE="not built, see the installer step above"
 rm -rf "$INSTALLER_DIR"
 if scons --installers "$GENERIC_INSTALLER" && mkdir -p "$INSTALLER_DIR" && cp "$GENERIC_INSTALLER" "$INSTALLER_DIR/"; then
   INSTALLER_NOTE="$INSTALLER_DIR/installer_openpilot, for remote_release.sh push"
-  if MISSING="$(ldd "$INSTALLER_DIR/installer_openpilot" | grep 'not found')"; then
-    INSTALLER_NOTE="$INSTALLER_NOTE, but it can't start on this AGNOS: $MISSING"
+  # TOP (B-91): one that can't start on this AGNOS (a library missing, or ldd can't tell) isn't kept: it was only
+  # noted, and push made it every branch's generic installer on gh-pages
+  if ! LIBS="$(ldd "$INSTALLER_DIR/installer_openpilot" 2>&1)" || grep -q 'not found' <<< "$LIBS"; then
+    rm -rf "$INSTALLER_DIR"
+    INSTALLER_NOTE="not kept, it can't start on this AGNOS: $(grep 'not found' <<< "$LIBS" || echo "$LIBS")"
   fi
 fi
 rm -rf openpilot/selfdrive/ui/installer/installers

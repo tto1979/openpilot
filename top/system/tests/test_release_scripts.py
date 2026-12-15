@@ -47,6 +47,14 @@ with open(os.environ["FAKE_DEVICE"] + "/ssh.log", "a") as log:
   log.write(" ".join(args) + "\\n")
 sys.exit(subprocess.call(["bash", "-c", " ".join(args).replace("/data/", os.environ["FAKE_DEVICE"] + "/data/")]))
 """
+# ldd on the device, for the generic installer: FAKE_LDD_MISSING has a library missing
+FAKE_LDD = """#!/bin/sh
+if [ -n "$FAKE_LDD_MISSING" ]; then
+  echo "\\tlibzmq.so.5 => not found"
+else
+  echo "\\tlinux-vdso.so.1"
+fi
+"""
 FAKE_SCP = """#!/usr/bin/env python3
 import os, shutil, sys
 src, dst = [a for a in sys.argv[1:] if not a.startswith("-")]
@@ -124,6 +132,27 @@ class TestBuildRelease(unittest.TestCase):
     self.assertLess(check, script.index('rm -rf "$BUILD_DIR"'))
     self.assertGreater(check, script.index('RELEASE_BRANCH="${RELEASE_BRANCH:-'))
 
+  def test_generic_installer_that_cant_start_isnt_kept(self):
+    # TOP (B-91): the step as it is in the script, with scons making the installer and ldd finding a library missing
+    script = read(os.path.join(RELEASE, "build_release.sh"))
+    step = re.search(r"\n(INSTALLER_DIR=/data/top_installer\n.*?)\nrm -rf openpilot/selfdrive/ui/installer/installers", script, re.S)
+    assert step is not None
+    stubs = os.path.join(self.tmp, "stubs")
+    os.makedirs(stubs)
+    for name, body in (("scons", 'mkdir -p "$(dirname "$2")"; echo installer > "$2"'),
+                       ("ldd", 'if [ -n "$MISSING" ]; then echo "libzmq.so.5 => not found"; else echo "libc.so.6"; fi')):
+      with open(os.path.join(stubs, name), "w") as f:
+        f.write(f"#!/bin/sh\n{body}\n")
+      os.chmod(os.path.join(stubs, name), 0o755)
+    installer_dir = os.path.join(self.tmp, "top_installer")
+    code = step.group(1).replace("/data/top_installer", installer_dir) + '\necho "note: $INSTALLER_NOTE"'
+    for missing, kept in (("", True), ("1", False)):
+      proc = subprocess.run(["bash", "-c", "set -e\n" + code], capture_output=True, text=True, cwd=self.tmp,
+                            env={**os.environ, "PATH": stubs + os.pathsep + os.environ["PATH"], "MISSING": missing})
+      self.assertEqual(proc.returncode, 0, proc.stderr)
+      self.assertEqual(os.path.isfile(os.path.join(installer_dir, "installer_openpilot")), kept, proc.stdout)
+      self.assertEqual("not kept" in proc.stdout, not kept, proc.stdout)
+
   def test_build_stamp_last(self):
     # TOP (B-90): the stamp remote_release.sh push goes by: gone at the start, written once every check passed
     script = read(os.path.join(RELEASE, "build_release.sh"))
@@ -179,7 +208,7 @@ class TestRemotePush(unittest.TestCase):
     self.home = os.path.join(self.tmp, "home")
     bin_dir = os.path.join(self.tmp, "bin")
     os.makedirs(bin_dir)
-    for name, text in (("ssh", FAKE_SSH), ("scp", FAKE_SCP)):
+    for name, text in (("ssh", FAKE_SSH), ("scp", FAKE_SCP), ("ldd", FAKE_LDD)):
       with open(os.path.join(bin_dir, name), "w") as f:
         f.write(text)
       os.chmod(os.path.join(bin_dir, name), 0o755)
@@ -203,8 +232,8 @@ class TestRemotePush(unittest.TestCase):
     self.built = self.device_build(self.BRANCH)
     os.makedirs(os.path.join(self.device, "data", "top_installer"))
     with open(os.path.join(self.device, "data", "top_installer", "installer_openpilot"), "wb") as f:
-      f.write(make_installer.ELF_MAGIC + b"\0" + make_installer.placeholder(make_installer.GENERIC_REPO) + b"\0" +
-              make_installer.placeholder(make_installer.GENERIC_BRANCH) + b"\0")
+      f.write(b"\x7fELF\2\1\1" + bytes(9) + b"\3\0\xb7\0" + make_installer.placeholder(make_installer.GENERIC_REPO) + b"\0" +
+              make_installer.placeholder(make_installer.GENERIC_BRANCH) + b"\0")  # an aarch64 PIE's header
 
   def git(self, *args: str, cwd: str | None = None) -> str:
     return subprocess.check_output(["git", *args], env=self.env, text=True, cwd=cwd).strip()
@@ -320,6 +349,15 @@ class TestRemotePush(unittest.TestCase):
     self.assertEqual(proc.returncode, 0, proc.stderr)  # the branch is out, its installer isn't
     self.assertIn("couldn't copy the device's generic installer", proc.stderr)
     self.assertNotIn(self.BRANCH, self.pages())
+
+  def test_generic_that_cant_start(self):
+    # TOP (B-91): a build_release.sh that only noted it: it became every branch's generic installer
+    self.publish_old_generic()
+    pages = self.pages()
+    proc = self.push(FAKE_LDD_MISSING="1")
+    self.assertEqual(proc.returncode, 0, proc.stderr)
+    self.assertIn("can't start there", proc.stderr)
+    self.assertEqual(self.pages(), pages)
 
   def test_device_without_a_generic(self):
     # a main-0.11.2 build makes none: gh-pages' is used

@@ -3,6 +3,7 @@ import importlib.util
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -62,8 +63,13 @@ def read(*path: str) -> str:
     return f.read()
 
 
+def elf_header(machine: int = 183, elf_class: int = 2, e_type: int = 3) -> bytes:
+  # e_ident (64-bit, little-endian, version 1), e_type, e_machine: what check_generic reads
+  return b"\x7fELF" + bytes([elf_class, 1, 1]) + bytes(9) + struct.pack("<HH", e_type, machine)
+
+
 def generic() -> bytes:
-  return (mi.ELF_MAGIC + b"\0head\0" + mi.placeholder(mi.GENERIC_REPO) + b"\0" +
+  return (elf_header() + b"\0head\0" + mi.placeholder(mi.GENERIC_REPO) + b"\0" +
           mi.placeholder(mi.GENERIC_BRANCH) + b"\0release3\0tail")
 
 
@@ -156,6 +162,24 @@ class TestMakeInstaller(unittest.TestCase):
     for name, args in bad.items():
       with self.subTest(name), self.assertRaises(ValueError):
         mi.make_installer(*args)
+
+  def test_generic_is_a_comma_devices_program(self):
+    # TOP (B-91): only its placeholders were checked: a generic built for another machine went to every branch
+    mi.check_generic(generic())
+    body = generic()[20:]
+    for name, header in (("x86-64", elf_header(machine=62)), ("32-bit", elf_header(elf_class=1)),
+                         ("an object file", elf_header(e_type=1)), ("too short", b"\x7fELF\2\1")):
+      with self.subTest(name), self.assertRaises(ValueError):
+        mi.check_generic(header + body)
+    with tempfile.TemporaryDirectory() as tmp:
+      src = os.path.join(tmp, "installer_openpilot")
+      with open(src, "wb") as f:
+        f.write(elf_header(machine=62) + body)
+      proc = subprocess.run([sys.executable, SCRIPT, src, os.path.join(tmp, "out"), "TOP01130", "--repo", TOP_REPO],
+                            capture_output=True, text=True)
+      self.assertEqual(proc.returncode, 1)
+      self.assertIn("aarch64", proc.stderr)
+      self.assertFalse(os.path.exists(os.path.join(tmp, "out")))
 
   def test_cli_writes_one_executable_per_branch(self):
     with tempfile.TemporaryDirectory() as tmp:
