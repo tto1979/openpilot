@@ -35,7 +35,14 @@ TARGET_OFFSET = 1.0  # seconds - This controls how soon before the curve you rea
 def parse_velocities(raw) -> list[dict]:
   """TOP: mapd's MapTargetVelocities, a list of {latitude, longitude, velocity}. [] for anything else: a bad value
   used to crash plannerd (json.loads, or a missing key further on). And (F-08) for a negative velocity: it took the
-  target down to MIN_V"""
+  target down to MIN_V.
+
+  TOP (B-13): without its points of velocity 0. mapd (v1.12.0, GetTargetVelocities) leaves a point where the road is
+  straight (curvature 0) as its zero value, {0, 0, 0}, among the curves': no speed, not a stop. As the lowest, one in
+  reach was the target, and a v_target of 0 is none (_update_state_machine): it hid the curves after it and never
+  turned. Its own point is skipped, not the list: straight points are in most lists, and dropping those would have
+  turned the map's curve speeds off on most roads. (At 0, 0 they're out of reach on a road, but not at any position a
+  mapd puts them)"""
   try:
     velocities = json.loads(raw) if isinstance(raw, (str, bytes)) else raw
   except ValueError:
@@ -46,7 +53,7 @@ def parse_velocities(raw) -> list[dict]:
     if not isinstance(v, dict) or not all(isinstance(v.get(k), (int, float)) and not isinstance(v.get(k), bool) and
                                           math.isfinite(v[k]) for k in ("latitude", "longitude", "velocity")) or v["velocity"] < 0:
       return []
-  return velocities
+  return [v for v in velocities if v["velocity"] > 0]
 
 
 def velocities_from_param(param: str, params: Params):

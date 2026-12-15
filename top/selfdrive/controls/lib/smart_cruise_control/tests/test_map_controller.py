@@ -135,4 +135,37 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
       assert (self.scc_m.state == MapState.turning) == turning, (alive, valid, self.scc_m.state)
       assert (self.scc_m.output_v_target == V_CRUISE_UNSET) != turning, (alive, valid)
 
+  def _drive(self, points: list[dict], frames: int = 3) -> None:
+    self.mem_params.put("MapTargetVelocities", json.dumps(points), block=True)
+    for _ in range(frames):
+      self.scc_m.update(self.sm, True, False, 25.0, 0.0, 30.0)
+
+  def test_zero_velocity_point_doesnt_hide_a_curve(self):
+    # TOP (B-13): mapd leaves a straight point (curvature 0) as {0, 0, 0}. As the lowest one in reach it was the target, and
+    # a v_target of 0 is none: the curve after it never turned. One at the car (the tests' car is at 0, 0, as mapd puts
+    # them) and one at 20 m, each before a 15 m/s curve at 40 m
+    curve = {"latitude": 0.0, "longitude": (40.0 / R) * (180.0 / math.pi), "velocity": 15.0}
+    for zero in ({"latitude": 0.0, "longitude": 0.0, "velocity": 0.0},
+                 {"latitude": 0.0, "longitude": (20.0 / R) * (180.0 / math.pi), "velocity": 0.0}):
+      self.scc_m = SmartCruiseControlMap()
+      self._drive([zero, curve])
+      assert self.scc_m.target_velocities == [curve], zero
+      assert self.scc_m.v_target == 15.0 and self.scc_m.state == MapState.turning and self.scc_m.is_active, zero
+      assert self.scc_m.output_v_target == 15.0 and self.scc_m.output_a_target < 0., zero
+
+  def test_only_zero_velocity_points(self):
+    # straight road only: no target, no braking
+    self._drive([{"latitude": 0.0, "longitude": 0.0, "velocity": 0.0},
+                 {"latitude": 0.0, "longitude": (20.0 / R) * (180.0 / math.pi), "velocity": 0.0}])
+    assert self.scc_m.target_velocities == []
+    assert self.scc_m.state == MapState.enabled and not self.scc_m.is_active
+    assert self.scc_m.output_v_target == V_CRUISE_UNSET and self.scc_m.output_a_target == 0.
+
+  def test_negative_velocity_still_voids_the_list(self):
+    # F-08 as it was: a negative velocity is a bad list, not a point to skip
+    self._drive([{"latitude": 0.0, "longitude": (40.0 / R) * (180.0 / math.pi), "velocity": 15.0},
+                 {"latitude": 0.0, "longitude": 0.0, "velocity": 0.0},
+                 {"latitude": 0.0, "longitude": 0.0, "velocity": -1.0}])
+    assert self.scc_m.target_velocities == [] and not self.scc_m.is_active
+
   # TODO-TOP: mock data from modelV2 to test other states
