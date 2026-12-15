@@ -8,8 +8,20 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null && pwd)"
 
 cd "$DIR"
 
-BUILD_DIR=/data/openpilot
+BUILD_DIR="${BUILD_DIR:-/data/openpilot}"
 SOURCE_DIR="$(git rev-parse --show-toplevel)"
+
+# TOP (B-93): BUILD_DIR is emptied before the copy, so it can't be the source, nor a folder in it or above it. Run
+# from /data/openpilot itself (ssh in, the checkout openpilot runs from), it deleted the source, this script and the
+# installed openpilot. remote_release.sh builds from /data/openpilot_source
+SOURCE_REAL="$(realpath -m "$SOURCE_DIR")"
+BUILD_REAL="$(realpath -m "$BUILD_DIR")"
+SOURCE_REAL="${SOURCE_REAL%/}/" BUILD_REAL="${BUILD_REAL%/}/"  # "/" stays "/", not "//"
+if [[ "$SOURCE_REAL" == "$BUILD_REAL"* || "$BUILD_REAL" == "$SOURCE_REAL"* ]]; then
+  echo "build_release.sh empties $BUILD_DIR, which is or holds the source ($SOURCE_DIR) or is in it: run it from" \
+       "another checkout (tools/release/remote_release.sh builds from /data/openpilot_source)"
+  exit 1
+fi
 
 # prebuilt must be compiled on the comma device (comma_arm64 + Adreno GPU for tinygrad DEV=QCOM)
 if [ ! -f /AGNOS ]; then
