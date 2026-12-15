@@ -26,7 +26,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.top.selfdrive.modeld.driving_models import ACTIVE_PARAM, ACTIVE_STOCK, COMPILE_ENV, COMPILE_SCRIPT, LIST_PARAM, \
   STATUS_PARAM, TINYGRAD_DIR, DrivingModel, is_compiled, load_manifest, manifest_url, models_root, onnx_path, parse_manifest, \
-  failed_marker, pkl_path, selected_model
+  failed_marker, gave_up, pkl_path, selected_model
 
 MANIFEST_DELAY = 10            # first fetch after start
 MANIFEST_INTERVAL = 60 * 60
@@ -357,10 +357,13 @@ class ModelManager:
       if not self.stopping:
         self.prune()
 
-    ready = model is None or is_compiled(model)
+    # TOP (B-07): one modeld gave up on (it failed, was compiled again, failed again) isn't compiled again nor waited for
+    given_up = model is not None and gave_up(model)
+    ready = model is None or (is_compiled(model) and not given_up)
     # TOP (F-75): not while a cancelled one is still stopping (its join timed out): both ran at once, two downloads or
     # compiles, and the model picked back while its old preparer still went wrote the same files as that one
-    if model is not None and not ready and self.preparer is None and not self.stopping and now >= self.retry_at.get(model.id, 0):
+    if (model is not None and not ready and not given_up and self.preparer is None and not self.stopping and
+        now >= self.retry_at.get(model.id, 0)):
       cloudlog.warning(f"driving model {model.id}: preparing")
       self.preparer = Preparer(model)
       self.preparer.set_state(onroad, engaged, metered)
@@ -375,7 +378,9 @@ class ModelManager:
           self.retry_at[self.preparer.model.id] = now + RETRY_AFTER_FAILURE
         self.preparer = None
         self.prune()
-        ready = model is None or is_compiled(model)
+        ready = model is None or (is_compiled(model) and not given_up)
+    elif given_up:
+      status = {"id": picked, "state": "failed", "progress": 0, "error": "the model failed in modeld twice"}
     elif not ready and self.stopping:
       status = {"id": picked, "state": "waiting", "progress": 0}  # for the cancelled one to stop (shown as the model's name)
     elif not ready:

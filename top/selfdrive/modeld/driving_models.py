@@ -174,15 +174,29 @@ def failed_marker(model: DrivingModel) -> Path:
   return pkl.with_name(pkl.name + ".failed")
 
 
+GAVE_UP = "gave up"  # the failed marker's text once the compile made again failed too
+
+
+def gave_up(model: DrivingModel) -> bool:
+  """TOP (B-07): it failed in modeld, was compiled again and failed again: modeld doesn't load it, model_manager
+  doesn't compile it again, the stock model runs. Until tinygrad changes (another compile, another marker)"""
+  try:
+    return failed_marker(model).read_text().strip() == GAVE_UP
+  except OSError:
+    return False
+
+
 def discard_failed_compile(model: DrivingModel) -> bool:
-  """TOP (F-09): modeld couldn't load the compiled model. The first time, its file goes and model_manager compiles it
-  again: a damaged file counted as ready for good and never loaded. A marker remembers that; if the new one doesn't
-  load either, it stays (no compile after compile) and modeld runs the stock model. True if the file went. Never
-  raises: modeld calls it on its way to the stock model. The marker only once the file is gone: with the marker first,
-  a file that couldn't be removed was never compiled again."""
+  """TOP (F-09): modeld couldn't load the compiled model, or (B-07) it failed while driving. The first time, its file
+  goes and model_manager compiles it again: a damaged file counted as ready for good and never loaded. A marker
+  remembers that; if the new one fails too, the marker says it gave up (gave_up): it stays, isn't loaded again (it was,
+  every start, and a model failing only while driving restarted modeld again and again), and modeld runs the stock
+  model. True if the file went. Never raises: modeld calls it on its way to the stock model. The marker only once the
+  file is gone: with the marker first, a file that couldn't be removed was never compiled again."""
   try:
     marker = failed_marker(model)
     if marker.exists():
+      marker.write_text(GAVE_UP)
       return False
     pkl_path(model).unlink(missing_ok=True)
   except Exception:
@@ -195,7 +209,8 @@ def discard_failed_compile(model: DrivingModel) -> bool:
 
 
 def compile_loaded(model: DrivingModel) -> None:
-  """modeld loaded it: a later failure is compiled again once more. Never raises: the model is loaded"""
+  """modeld ran it a while (TOP, B-07: frames published, not only loaded): a later failure is compiled again once
+  more. Never raises: the model is running"""
   try:
     failed_marker(model).unlink(missing_ok=True)
   except Exception:
@@ -203,7 +218,7 @@ def compile_loaded(model: DrivingModel) -> None:
 
 
 def compiled_model(params) -> tuple[DrivingModel, Path] | None:
-  """The picked model and its compiled file, if model_manager has compiled it for this tinygrad."""
+  """The picked model and its compiled file, if model_manager has compiled it for this tinygrad (and it wasn't given up)."""
   if (model := selected_model(params)) is None:
     return None
-  return (model, pkl_path(model)) if is_compiled(model) else None
+  return (model, pkl_path(model)) if is_compiled(model) and not gave_up(model) else None

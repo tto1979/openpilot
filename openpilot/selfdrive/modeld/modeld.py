@@ -46,9 +46,9 @@ from openpilot.selfdrive.modeld.fill_model_msg import fill_model_msg, fill_drivi
 from openpilot.selfdrive.modeld.constants import ModelConstants, Plan
 from openpilot.selfdrive.modeld.helpers import MODELS_DIR, chestnut_present, chestnut_compiled, modeld_pkl_path, load_oob, wait_for_chestnut
 from openpilot.top.selfdrive.controls.lib.road_edge_detector import RoadEdgeDetector
-from openpilot.top.selfdrive.modeld.driving_models import ACTIVE_PARAM, ACTIVE_STOCK, compile_loaded, compiled_model, \
-  discard_failed_compile
+from openpilot.top.selfdrive.modeld.driving_models import ACTIVE_PARAM, ACTIVE_STOCK, compiled_model, discard_failed_compile
 from openpilot.top.selfdrive.modeld.light_warp import LIGHT_INPUT, get_light_warp_matrix
+from openpilot.top.selfdrive.modeld.model_checks import PickedModel, exercise_outputs, interface_problems
 
 SEND_RAW_PRED = os.getenv('SEND_RAW_PRED')
 
@@ -168,6 +168,7 @@ class ModelState:
 
     self.prev_desire = np.zeros(ModelConstants.DESIRE_LEN, dtype=np.float32)
     self.chestnut = chestnut
+    self.check_finite = chestnut  # TOP (B-07): and a model picked in settings
 
     stride, y_height, uv_height, _ = get_nv12_info(cam_w, cam_h)
     self.frame_copy_size = stride * (y_height + uv_height)
@@ -247,7 +248,7 @@ class ModelState:
     if after_enqueue is not None:
       after_enqueue()
     model_output = self.copy_outputs().numpy()[0]
-    if self.chestnut and not np.all(np.isfinite(model_output)):
+    if self.check_finite and not np.all(np.isfinite(model_output)):
       raise RuntimeError("model output not finite")
     for name, next_name in self.state_pairs.items():
       self.input_queues[name], self.outputs[next_name] = self.outputs[next_name], self.input_queues[name]
@@ -257,18 +258,25 @@ class ModelState:
       outputs_dict['raw_pred'] = model_output.copy()
     return outputs_dict
 
-  def warmup(self) -> None:
+  def warmup(self) -> dict[str, np.ndarray]:
     dummy_frames = {k: np.zeros(self.frame_copy_size, dtype=np.uint8) for k in self.vision_input_names}
     eye = np.eye(3, dtype=np.float32)
     dims = {'desire_pulse': ModelConstants.DESIRE_LEN, 'traffic_convention': 2, 'action_t': 2}
-    self.run(dummy_frames, dict.fromkeys((*self.vision_input_names, 'light'), eye), {k: np.zeros(v, dtype=np.float32) for k, v in dims.items()})
+    outputs = self.run(dummy_frames, dict.fromkeys((*self.vision_input_names, 'light'), eye),
+                       {k: np.zeros(v, dtype=np.float32) for k, v in dims.items()})
     self.packed_input[:] = 0
     for key in self.state_pairs:
       self.input_queues[key].assign(0).realize()
     self.prev_desire[:] = 0
+    return outputs
 
 
-def load_small_model(cam_w: int, cam_h: int, params: Params) -> ModelState:
+def load_stock_model(cam_w: int, cam_h: int, params: Params) -> ModelState:
+  params.put(ACTIVE_PARAM, ACTIVE_STOCK)
+  return ModelState(cam_w, cam_h, False)
+
+
+def load_small_model(cam_w: int, cam_h: int, params: Params) -> tuple[ModelState, PickedModel | None]:
   # TOP: the driving model picked in settings once model_manager has compiled it, else the stock one
   try:
     picked = compiled_model(params)
@@ -280,13 +288,16 @@ def load_small_model(cam_w: int, cam_h: int, params: Params) -> ModelState:
     model: ModelState | None = None
     try:
       model = ModelState(cam_w, cam_h, False, pkl)
+      model.check_finite = True
       if unknown := set(model.npy) - HOST_INPUTS:
         raise ValueError(f"inputs modeld doesn't fill: {sorted(unknown)}")
-      model.warmup()  # other inputs or outputs fail here, not while driving
+      # TOP (B-07): its inputs and outputs as modeld feeds and reads them, and the warmup's outputs through all of it
+      if problems := interface_problems(model.input_shapes, model.output_slices):
+        raise ValueError("; ".join(problems))
+      exercise_outputs(model.warmup(), get_action_from_model)
       params.put(ACTIVE_PARAM, entry.id)
-      compile_loaded(entry)
       cloudlog.warning(f"driving model {entry.id} loaded")
-      return model
+      return model, PickedModel(entry)  # its failed marker is cleared once it has driven a while
     except Exception:
       cloudlog.exception(f"driving model {entry.id} failed to load, using the stock model")
       # TOP (F-09): compiled again, once (a damaged file); the stock model meanwhile
@@ -295,8 +306,7 @@ def load_small_model(cam_w: int, cam_h: int, params: Params) -> ModelState:
     # gc is disabled: free the failed model's buffers (the traceback held them until here) before loading the stock one
     model = None
     gc.collect()
-  params.put(ACTIVE_PARAM, ACTIVE_STOCK)
-  return ModelState(cam_w, cam_h, False)
+  return load_stock_model(cam_w, cam_h, params), None
 
 
 def main(demo=False):
@@ -364,7 +374,7 @@ def main(demo=False):
     else:
       params.put_bool("ChestnutActive", model is not None)
 
-  small_model = load_small_model(cam_w, cam_h, params) if model is None or CHESTNUT else None
+  small_model, picked_model = load_small_model(cam_w, cam_h, params) if model is None or CHESTNUT else (None, None)
   if model is None:
     model = small_model
   assert model is not None
@@ -493,22 +503,38 @@ def main(demo=False):
     }
 
     mt1 = time.perf_counter()
+    picked_failed = False
     try:
       send_chestnut = (chestnut_state is not None and
                        run_count % round(ModelConstants.MODEL_RUN_FREQ / SERVICE_LIST['chestnutGpuState'].frequency) == 0)
       model_output = model.run(bufs, transforms, inputs, chestnut_state.send if send_chestnut else None)
     except Exception:
-      if not model.chestnut:
+      if model.chestnut:
+        # fallback to small model
+        cloudlog.exception("big model failed, fall back to small")
+        params.put_bool("ChestnutActive", False)
+        model = small_model
+        assert model is not None
+        if chestnut_state is not None:
+          chestnut_state.big = False
+      elif picked_model is not None and model is small_model:
+        # TOP (B-07): the model picked in settings failed while driving (its output not finite, or the run): the stock
+        # one from here, and it's compiled again once or given up (F-09). It raised on every frame, and modeld was
+        # restarted into it again and again
+        cloudlog.exception(f"driving model {picked_model.entry.id} failed while driving, using the stock model")
+        picked_failed = True
+      else:
         raise
-      # fallback to small model
-      cloudlog.exception("big model failed, fall back to small")
-      params.put_bool("ChestnutActive", False)
-      model = small_model
-      assert model is not None
-      if chestnut_state is not None:
-        chestnut_state.big = False
       run_count = 0
       model_output = None
+    if picked_failed and picked_model is not None:
+      # out of the except: the traceback held the failed model's buffers there (gc is disabled), next to the stock one's
+      if picked_model.failed():
+        cloudlog.warning(f"driving model {picked_model.entry.id}: compiling it again")
+      picked_model = None
+      model = small_model = None
+      gc.collect()
+      model = small_model = load_stock_model(cam_w, cam_h, params)
     mt2 = time.perf_counter()
     model_execution_time = mt2 - mt1
 
@@ -544,6 +570,8 @@ def main(demo=False):
       pm.send('drivingModelData', drivingdata_send)
       pm.send('cameraOdometry', posenet_send)
       pm.send('modelExt', model_ext_send)
+      if picked_model is not None and model is small_model:
+        picked_model.frame_published()
     last_vipc_frame_id = meta_main.frame_id
 
 if __name__ == "__main__":

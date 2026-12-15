@@ -269,6 +269,16 @@ class TestModelManager(OpenpilotTestCase):
     self._update(manager, times=3)
     assert FakePreparer.started == [] and "OnroadCycleRequested" not in self.params.values
 
+  def test_given_up_model(self, monkeypatch, models_dir):
+    # TOP (B-07): modeld gave up on it (failed, compiled again, failed again): not compiled again, not waited for
+    use_models_dir(self, models_dir)
+    dm.pkl_path(make()).write_bytes(b"pkl")
+    dm.failed_marker(make()).write_text(dm.GAVE_UP)
+    manager = self._manager(monkeypatch, models_dir, DrivingModel=model_entry(), DrivingModelActive="stock")
+    self._update(manager, times=3)
+    assert FakePreparer.started == [] and "OnroadCycleRequested" not in self.params.values
+    assert self.params.values["DrivingModelStatus"]["state"] == "failed"
+
   def test_back_to_stock_restarts(self, monkeypatch, models_dir):
     use_models_dir(self, models_dir)
     dm.pkl_path(make()).write_bytes(b"pkl")
