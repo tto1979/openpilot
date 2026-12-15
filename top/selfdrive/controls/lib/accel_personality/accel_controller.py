@@ -15,6 +15,9 @@ from openpilot.top.selfdrive.controls.lib.accel_personality.accel_profiles impor
 
 
 AccelPersonality = custom.LongitudinalPlanTOP.AccelerationPersonality
+# TOP (B-17): the personalities there are. carStateTOP.accelProfile is a UInt8 and the param an int: any other value
+# was taken as one (max accel from one curve, min from another), saved to the param, and given to the plan's enum
+ACCEL_PERSONALITIES = (AccelPersonality.sport, AccelPersonality.normal, AccelPersonality.eco, AccelPersonality.stock)
 
 class AccelController:
   def __init__(self, brand: str = ""):
@@ -29,12 +32,15 @@ class AccelController:
 
   def update_from_carstate(self, carstate):
     if (self.toyota_drive_mode_enabled and hasattr(carstate, 'accelProfile') and carstate.accelProfile is not None):
+      profile = int(carstate.accelProfile)
+      if profile not in ACCEL_PERSONALITIES:  # TOP (B-17): neither saved nor used; the param's stays
+        return False
 
-      if (not self.accel_profile_init or carstate.accelProfile != self.prev_car_accel_profile):
-        self.params.put('AccelPersonality', int(carstate.accelProfile))
-        self.personality = carstate.accelProfile
+      if (not self.accel_profile_init or profile != self.prev_car_accel_profile):
+        self.params.put('AccelPersonality', profile)
+        self.personality = profile
         self.accel_profile_init = True
-        self.prev_car_accel_profile = carstate.accelProfile
+        self.prev_car_accel_profile = profile
         return True
     return False
 
@@ -42,7 +48,7 @@ class AccelController:
     if self.frame % int(1. / DT_MDL) == 0:
       personality_int = self.params.get("AccelPersonality")
       if personality_int is not None:
-        if personality_int in [AccelPersonality.stock, AccelPersonality.normal, AccelPersonality.eco, AccelPersonality.sport]:
+        if personality_int in ACCEL_PERSONALITIES:
           self.personality = personality_int
 
   def _get_max_accel_for_speed(self, v_ego: float) -> float:

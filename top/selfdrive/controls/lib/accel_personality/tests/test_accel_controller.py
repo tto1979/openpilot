@@ -41,3 +41,23 @@ class TestToyotaDriveMode(OpenpilotTestCase):
     for _ in range(25):
       controller.update(SimpleNamespace(accelProfile=int(AccelPersonality.sport)))
     assert controller.personality == AccelPersonality.eco
+
+  def test_values_that_are_no_personality(self):
+    # TOP (B-17): accelProfile is a UInt8: 4..255 were used (max and min from different curves) and saved, and the
+    # param's personality was never read again over it
+    controller = AccelController("toyota")
+    for value in (4, 7, 255):
+      for _ in range(25):
+        controller.update(SimpleNamespace(accelProfile=value))
+      assert controller.personality == AccelPersonality.eco, value  # the param's
+    assert self.saved_personality(4, timeout=0.3) == int(AccelPersonality.eco)  # nothing saved
+    controller.update(SimpleNamespace(accelProfile=int(AccelPersonality.sport)))  # a real one still goes through
+    assert controller.personality == AccelPersonality.sport
+
+  def test_param_that_is_no_personality(self):
+    self.params.put("AccelPersonality", 9, block=True)
+    controller = AccelController("honda")
+    for _ in range(25):
+      controller.update()
+    assert controller.personality == AccelPersonality.stock
+
