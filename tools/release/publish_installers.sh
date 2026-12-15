@@ -27,14 +27,11 @@ shift $((OPTIND - 1))
 [ $# -ge 2 ] || { echo "$usage" >&2; exit 2; }
 REMOTE="$1"
 shift
-for branch in "$@"; do
-  if [ "$branch" = installer_openpilot ]; then
-    echo "installer_openpilot is the generic installer's name on gh-pages, not a branch to publish" >&2
-    exit 1
-  fi
-done
-
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# TOP (B-94): names that can have an installer (release_names.py): not gh-pages (an installer cloning the pages), not
+# .nojekyll (it replaced the file that keeps Pages from Jekyll, which hides dotfiles) nor installer_openpilot (the
+# generic one), not models or a name installer.cc migrates. Only installer_openpilot was refused
+python3 "$HERE/release_names.py" --installer "$@"
 cd "$HERE/../.."
 # the remote's URL as configured: get-url applies this machine's insteadOf rewrites, which the device doesn't have
 url="$(git config --get "remote.$REMOTE.url" 2>/dev/null || echo "$REMOTE")"

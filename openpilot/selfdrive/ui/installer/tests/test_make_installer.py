@@ -273,6 +273,24 @@ class TestPublishInstallers(unittest.TestCase):
     self.assertEqual(proc.returncode, 1)
     self.assertIn("generic installer's name", proc.stderr)
 
+  def test_refuses_names_that_are_something_else_on_gh_pages(self):
+    # TOP (B-94): gh-pages got an installer cloning the pages, .nojekyll's empty file was replaced (GitHub Pages then
+    # ran Jekyll, which hides dotfiles): only installer_openpilot was refused
+    self.assertEqual(self.publish("-g", self.generic, "origin", "TOP01130").returncode, 0)
+    before = self.pages()
+    for branch in ("gh-pages", ".nojekyll", "models", "release3", "a" * 73):
+      with self.subTest(branch):
+        proc = self.publish("origin", "TOP01120", branch)
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("not a release branch name", proc.stderr)
+        self.assertEqual(self.pages(), before)
+    self.assertEqual(self.served(".nojekyll"), b"")
+
+  def test_a_development_branch_can_have_an_installer(self):
+    proc = self.publish("-g", self.generic, "origin", "main-0.11.3-dev")
+    self.assertEqual(proc.returncode, 0, proc.stderr)
+    self.assertIn("main-0.11.3-dev", self.pages())
+
 
 @unittest.skipUnless(RELEASE_TOOLS, NO_RELEASE_TOOLS)
 class TestMirrorRelease(unittest.TestCase):
@@ -389,6 +407,16 @@ class TestMirrorRelease(unittest.TestCase):
     self.assertEqual(proc.returncode, 1)
     self.assertIn("not a release branch", proc.stderr)
     self.assertEqual(self.public_branches(), {})
+
+  def test_names_that_arent_release_branches(self):
+    # TOP (B-94): the names remote_release.sh push refuses, refused here too: it force-pushes them to the public repo
+    self.assertEqual(self.publish_generic().returncode, 0)
+    for branch in ("main-0.11.3-dev", "release3", ".nojekyll", "gh-pages", "a" * 73):
+      with self.subTest(branch):
+        proc = self.mirror("TOP01130", branch)
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("not a release branch name", proc.stderr)
+        self.assertEqual(self.public_branches(), {})
 
   def test_nothing_is_pushed_when_a_branch_is_missing(self):
     self.assertEqual(self.publish_generic().returncode, 0)

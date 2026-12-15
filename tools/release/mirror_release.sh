@@ -16,15 +16,12 @@ usage="usage: $0 FROM TO [BRANCH...]"
 FROM="$1"
 TO="$2"
 shift 2
-for branch in "$@"; do
-  if [[ ! "$branch" =~ ^[A-Za-z0-9._-]+$ ]] || [ "$branch" = gh-pages ] || [ "$branch" = installer_openpilot ] ||
-     [ "$branch" = models ]; then
-    echo "$branch: not a release branch to mirror" >&2
-    exit 1
-  fi
-done
-
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# TOP (B-94): release branch names, as remote_release.sh push takes them (release_names.py): also not .nojekyll,
+# main-..., a name installer.cc migrates, or one longer than the installer has room for
+if [ $# -gt 0 ]; then
+  python3 "$HERE/release_names.py" "$@"
+fi
 cd "$HERE/../.."
 scratch="$(mktemp -d)"
 cleanup() {
