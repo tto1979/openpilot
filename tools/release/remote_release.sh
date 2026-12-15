@@ -54,7 +54,16 @@ echo "source branch: $SRC_BRANCH"
 case "${1:-}" in
   build)
     need_device
-    if ! ssh "$DEVICE" "SRC_BRANCH='$SRC_BRANCH' RELEASE_BRANCH='$RELEASE_BRANCH' INSTALL_URL='${INSTALL_URL:-}' SRC_REPO='$SRC_REPO' bash -s" <<'EOF'
+    # TOP (B-97): the values go to the device's bash in the script it reads, quoted for it (printf %q), not in the ssh
+    # command line between single quotes: one with a ' in it (a branch name may have one, and ; $( ) too) ended the
+    # quote, and the rest ran in the device's shell
+    git check-ref-format --branch "$SRC_BRANCH" > /dev/null || { echo "SRC_BRANCH: not a branch name" >&2; exit 1; }
+    if [ -n "$RELEASE_BRANCH" ]; then
+      python3 tools/release/release_names.py "$RELEASE_BRANCH"
+    fi
+    build_script() {
+      printf 'SRC_BRANCH=%q RELEASE_BRANCH=%q INSTALL_URL=%q SRC_REPO=%q\n' "$SRC_BRANCH" "$RELEASE_BRANCH" "${INSTALL_URL:-}" "$SRC_REPO"
+      cat <<'EOF'
 source /etc/profile
 set -ex
 
@@ -91,6 +100,8 @@ BUILT_COMMIT="$(git -C /data/openpilot rev-parse HEAD)"
 echo "$BUILT_BRANCH $BUILT_COMMIT" > /data/top_release_build
 sudo systemctl start comma
 EOF
+    }
+    if ! build_script | ssh "$DEVICE" "bash -s"
     then
       echo "Build failed. openpilot on the device is stopped; fix and rerun 'build', or 'sudo reboot' the device."
       exit 1

@@ -43,9 +43,15 @@ while args and args[0].startswith("-"):
   if args.pop(0) in ("-o", "-p", "-i", "-l", "-F", "-J") and args:
     args.pop(0)
 args.pop(0)  # the device
-with open(os.environ["FAKE_DEVICE"] + "/ssh.log", "a") as log:
-  log.write(" ".join(args) + "\\n")
-sys.exit(subprocess.call(["bash", "-c", " ".join(args).replace("/data/", os.environ["FAKE_DEVICE"] + "/data/")]))
+dev = os.environ["FAKE_DEVICE"]
+cmd = " ".join(args)
+with open(dev + "/ssh.log", "a") as log:
+  log.write(cmd + "\\n")
+local = cmd.replace("/data/", dev + "/data/")
+if cmd.endswith("bash -s"):  # a script on stdin: its /data/ too
+  script = sys.stdin.read().replace("/data/", dev + "/data/")
+  sys.exit(subprocess.run(["bash", "-c", local], input=script, text=True).returncode)
+sys.exit(subprocess.call(["bash", "-c", local]))
 """
 # ldd on the device, for the generic installer: FAKE_LDD_MISSING has a library missing
 FAKE_LDD = """#!/bin/sh
@@ -373,6 +379,107 @@ class TestRemotePush(unittest.TestCase):
     script = os.path.join(self.home, "tools", "release", "publish_installers.sh")
     subprocess.run(["bash", script, "-g", old, self.env["PUSH_REMOTE"], "TOP01120"], env=self.env, check=True,
                    capture_output=True, cwd=self.home)
+
+
+# the source branch's build_release.sh, on the stand-in device: what it got, and a release branch in /data/openpilot
+STUB_BUILD = """#!/bin/sh
+set -e
+printf '%s|%s|%s\\n' "$RELEASE_BRANCH" "$INSTALL_URL" "$(cat which_repo)" > ../build_args
+rm -rf ../openpilot
+git init -q ../openpilot
+git -C ../openpilot checkout -q -b "$RELEASE_BRANCH"
+git -C ../openpilot commit -q --allow-empty -m "Update to T.O.P v test"
+"""
+
+
+@unittest.skipUnless(RELEASE_TOOLS, NO_RELEASE_TOOLS)
+class TestRemoteBuild(unittest.TestCase):
+  """remote_release.sh build on a stand-in device: the build script it sends runs here, /data in a scratch dir"""
+  SRC_BRANCH = "main-0.11.3-dev"
+
+  def setUp(self):
+    self.tmp = tempfile.mkdtemp()
+    self.addCleanup(shutil.rmtree, self.tmp)
+    self.device = os.path.join(self.tmp, "device")
+    os.makedirs(os.path.join(self.device, "data"))
+    self.home = os.path.join(self.tmp, "home")
+    bin_dir = os.path.join(self.tmp, "bin")
+    os.makedirs(bin_dir)
+    for name, text in (("ssh", FAKE_SSH), ("sudo", '#!/bin/sh\nexec "$@"\n'), ("systemctl", "#!/bin/sh\n")):
+      with open(os.path.join(bin_dir, name), "w") as f:
+        f.write(text)
+      os.chmod(os.path.join(bin_dir, name), 0o755)
+    config = os.path.join(self.tmp, "gitconfig")
+    self.sources = {}
+    with open(config, "w") as f:
+      for name in ("a", "b"):
+        self.sources[name] = os.path.join(self.tmp, f"source-{name}.git")
+        f.write(f'[url "{self.sources[name]}"]\n\tinsteadOf = https://github.com/test-owner/source-{name}.git\n')
+    self.env = {**os.environ, **GIT_ENV, "GIT_CONFIG_GLOBAL": config, "PATH": bin_dir + os.pathsep + os.environ["PATH"],
+                "FAKE_DEVICE": self.device, "DEVICE": "comma@device", "SRC_BRANCH": self.SRC_BRANCH,
+                "RELEASE_BRANCH": "TOP01130", "SRC_REPO": "https://github.com/test-owner/source-a.git"}
+    os.makedirs(os.path.join(self.home, "tools", "release"))
+    for script in os.listdir(RELEASE):
+      if script.endswith((".sh", ".py")):
+        shutil.copy(os.path.join(RELEASE, script), os.path.join(self.home, "tools", "release"))
+    os.makedirs(os.path.join(self.home, "openpilot", "common"))
+    with open(os.path.join(self.home, "openpilot", "common", "version.h"), "w") as f:
+      f.write('#define COMMA_VERSION "0.11.3.0 DEV. - 2026.12.15 (CH3 Model)"\n')
+    for name in ("a", "b"):
+      self.make_source(name, self.SRC_BRANCH)
+
+  def git(self, *args: str) -> str:
+    return subprocess.check_output(["git", *args], env=self.env, text=True).strip()
+
+  def make_source(self, name: str, branch: str) -> None:
+    work = os.path.join(self.tmp, f"work-{name}")
+    if not os.path.isdir(work):
+      self.git("init", "-q", "--bare", self.sources[name])
+      os.makedirs(os.path.join(work, "tools", "release"))
+      self.git("init", "-q", work)
+      files = {"which_repo": (name + "\n", 0o644), "lfs.py": ("#!/bin/sh\n", 0o755),
+               "tools/release/build_release.sh": (STUB_BUILD, 0o755)}
+      for path, (text, mode) in files.items():
+        with open(os.path.join(work, path), "w") as f:
+          f.write(text)
+        os.chmod(os.path.join(work, path), mode)
+      self.git("-C", work, "add", "-A")
+      self.git("-C", work, "commit", "-q", "-m", f"source {name}")
+    self.git("-C", work, "push", "-q", self.sources[name], f"HEAD:refs/heads/{branch}")
+
+  def build(self, **env: str) -> subprocess.CompletedProcess:
+    script = os.path.join(self.home, "tools", "release", "remote_release.sh")
+    return subprocess.run(["bash", script, "build"], env={**self.env, **env}, capture_output=True, text=True, cwd=self.home)
+
+  def build_args(self) -> str:
+    return read(os.path.join(self.device, "data", "build_args")).rstrip("\n")
+
+  def test_a_build(self):
+    proc = self.build()
+    self.assertEqual(proc.returncode, 0, proc.stderr)
+    self.assertEqual(self.build_args(), "TOP01130||a")
+    stamp = read(os.path.join(self.device, "data", "top_release_build")).split()
+    self.assertEqual(stamp[0], "TOP01130")  # recorded for push (B-90), whichever build_release.sh built it
+
+  def test_values_reach_the_device_as_they_are(self):
+    # TOP (B-97): put between single quotes in the ssh command line: a ' in one ended the quote, the rest ran there
+    pwned = os.path.join(self.tmp, "pwned")
+    branch = "x';touch${IFS}" + pwned + ";'"
+    self.make_source("a", branch)
+    url = "https://bit.ly/top01130?a='$(touch${IFS}" + pwned + ")'&b=`id`"
+    proc = self.build(SRC_BRANCH=branch, INSTALL_URL=url)
+    self.assertEqual(proc.returncode, 0, proc.stderr)
+    self.assertFalse(os.path.exists(pwned))
+    self.assertEqual(self.build_args(), f"TOP01130|{url}|a")
+    log = read(os.path.join(self.device, "ssh.log")).splitlines()
+    self.assertEqual(log[0], "bash -s")  # nothing of theirs in the command line
+
+  def test_names_checked_here(self):
+    for env in ({"RELEASE_BRANCH": "gh-pages"}, {"SRC_BRANCH": "a..b"}):
+      with self.subTest(**env):
+        proc = self.build(**env)
+        self.assertEqual(proc.returncode, 1)
+        self.assertFalse(os.path.exists(os.path.join(self.device, "ssh.log")))
 
 
 @unittest.skipUnless(RELEASE_TOOLS, NO_RELEASE_TOOLS)
