@@ -2,12 +2,15 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <vector>
 
 
 #include <libusb-1.0/libusb.h>
+
+#include "selfdrive/pandad/usb_retry.h"
 
 #define TIMEOUT 0
 #define SPI_BUF_SIZE 4096
@@ -51,8 +54,10 @@ private:
   libusb_context *ctx = NULL;
   libusb_device_handle *dev_handle = NULL;
   std::recursive_mutex hw_lock;
+  usb_retry::Link link;  // TOP (B-51): failed tries in a row and the last good transfer, across calls and threads
   void handle_usb_issue(int err, const char func[]);
-  bool retry_usb(int err, int *attempts, const char func[]);  // TOP: false once it gives up
+  // TOP (B-51): try_once under hw_lock as usb_retry::transfer has it, logging a lost device
+  usb_retry::Try run(int max_tries, const char func[], const std::function<usb_retry::Try()> &try_once);
 };
 
 class PandaSpiHandle : public PandaCommsHandle {

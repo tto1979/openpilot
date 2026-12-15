@@ -9,3 +9,5 @@ if arch != "Darwin":
 
   if GetOption('extras'):
     env.Program('tests/test_pandad_canprotocol', ['tests/test_pandad_canprotocol.cc'], LIBS=[panda] + libs)
+    # TOP (B-51): how USB transfers are tried again, no libusb
+    env.Program('tests/test_usb_retry', ['tests/test_usb_retry.cc'])
