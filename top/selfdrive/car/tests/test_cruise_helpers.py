@@ -49,6 +49,7 @@ class TestCruiseHelper(OpenpilotTestCase):
     self.params = Params()
     self.params.put_bool("ExperimentalMode", False, block=True)
     self.params.put_bool("sng_e2e", False, block=True)
+    self.params.put_bool("SngExperimental", False, block=True)
 
   def toggles(self, helper: Selfdrive) -> int:
     return helper.events.names.count(EventName.experimentalModeSwitched)
@@ -71,9 +72,22 @@ class TestCruiseHelper(OpenpilotTestCase):
     assert self.toggles(helper) == 2 and not self.params.get_bool("ExperimentalMode") and helper.personality_changes == 1
 
   def test_long_press_with_sng_e2e(self):
-    # sng_e2e turns experimental mode on at a standstill and off when it ends; a long press still toggles it
+    # sng_e2e turns experimental mode on at a standstill and off when it ends: elsewhere a long press toggles it
     self.params.put_bool("sng_e2e", True, block=True)
     helper = Selfdrive()
+    helper.press(DISTANCE_LONG_PRESS + 5)
+    assert self.toggles(helper) == 1 and self.params.get_bool("ExperimentalMode")
+
+  def test_long_press_while_sng_experimental(self):
+    # its own experimental mode on (its standstill): the long press is taken (no personality change), nothing toggled
+    self.params.put_bool("sng_e2e", True, block=True)
+    self.params.put_bool("SngExperimental", True, block=True)
+    self.params.put_bool("ExperimentalMode", True, block=True)
+    helper = Selfdrive()
+    helper.press(DISTANCE_LONG_PRESS + 5)
+    assert self.toggles(helper) == 0 and self.params.get_bool("ExperimentalMode") and helper.personality_changes == 0
+    self.params.put_bool("SngExperimental", False, block=True)  # the standstill ended (and sng turned it off)
+    self.params.put_bool("ExperimentalMode", False, block=True)
     helper.press(DISTANCE_LONG_PRESS + 5)
     assert self.toggles(helper) == 1 and self.params.get_bool("ExperimentalMode")
 

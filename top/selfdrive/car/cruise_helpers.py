@@ -21,7 +21,8 @@ class CruiseHelper:
   A second counted the button's presses and never cleared them on release (only past 150 or on another change of the
   mode): the 151st short press, which changes the personality, toggled experimental mode too. It's gone, with
   UserExperimentalMode, which only it wrote and nothing read. Cars whose CarParamsTOP.experimentalModeViaWheel is
-  off don't toggle it (it was stored and never read): their long press changes the personality, as a short one does"""
+  off don't toggle it (it was stored and never read): their long press changes the personality, as a short one does.
+  While sng_e2e's own experimental mode is on (SngExperimental: its standstill), a long press doesn't toggle it"""
   def __init__(self, CP: structs.CarParams, CP_TOP: custom.CarParamsTOP):
     self.CP = CP
     self.params = Params()
@@ -55,7 +56,11 @@ class CruiseHelper:
 
   def update_experimental_mode(self, events, experimental_mode) -> None:
     if self.button_frame_counts[ButtonType.gapAdjustCruise] >= DISTANCE_LONG_PRESS and not self.experimental_mode_switched:
+      self.experimental_mode_switched = True  # a long press either way: its release doesn't change the personality
+      # TOP (B-49): not while sng_e2e's own experimental mode is on: the planner keeps planning with it until the
+      # standstill ends (its sng_experimental) whatever the param says, and turns it off then. Read once per long press
+      if self.params.get_bool("SngExperimental"):
+        return
       self._experimental_mode = not experimental_mode
       self.params.put_bool("ExperimentalMode", self._experimental_mode)
       events.add(EventName.experimentalModeSwitched)
-      self.experimental_mode_switched = True
