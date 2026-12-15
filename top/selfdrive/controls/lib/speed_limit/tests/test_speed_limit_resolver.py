@@ -37,9 +37,9 @@ def create_mock(properties, mocker):
 
 
 def setup_sm_mock(mocker):
-  # m/s, within posted limits (TOP: a car limit past 151 km/h isn't one, MAX_SPEED_LIMIT)
-  cruise_speed_limit = random.uniform(0, 40)
-  live_map_data_limit = random.uniform(0, 40)
+  # m/s, within posted limits (TOP: a car limit past 151 km/h isn't one, MAX_SPEED_LIMIT; B-24: nor one under LIMIT_MIN_SPEED)
+  cruise_speed_limit = random.uniform(LIMIT_MIN_SPEED, 40)
+  live_map_data_limit = random.uniform(LIMIT_MIN_SPEED, 40)
 
   car_state = create_mock({
     'gasPressed': False,
@@ -314,3 +314,69 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
       resolver.update_params()
     assert (resolver.policy, resolver.offset_type, resolver.offset_value) == (Policy.combined, OffsetType.fixed, 5)
     assert warning.call_count == 0  # settings it can use: nothing logged
+
+
+class TestSpeedLimitResolverNotLimits(OpenpilotTestCase):
+  """TOP (B-24): a limit or a distance from the map or the car that isn't one is none"""
+
+  @staticmethod
+  def _map_sm(mocker, limit: float = 25., ahead: float = 15., distance: float = 50.):
+    map_data = create_mock({'speedLimit': limit, 'speedLimitValid': True, 'speedLimitAhead': ahead, 'speedLimitAheadValid': True,
+                            'speedLimitAheadDistance': distance}, mocker)
+    gps = create_mock({'unixTimestampMillis': gps_now() * 1e3, 'hasFix': True}, mocker)
+    messages = {'liveMapDataTOP': map_data, 'gpsLocation': gps, 'gpsLocationExternal': gps,
+                'carStateTOP': create_mock({'speedLimit': 0.}, mocker)}
+    sm_mock = mocker.MagicMock()
+    sm_mock.__getitem__.side_effect = lambda key: messages[key]
+    sm_mock.alive = dict.fromkeys(messages, True)
+    sm_mock.valid = dict.fromkeys(messages, True)
+    return sm_mock
+
+  def test_map_limit_that_isnt_one(self, mocker):
+    # inf went on to SLA (round() raised: plannerd crashed every frame); NaN, 0.1 m/s and 5 m/s (18 km/h) aren't ones either
+    for limit in (float("inf"), float("nan"), 0.1, 5., -5., 152 / 3.6):
+      resolver = SpeedLimitResolver()
+      resolver.v_ego = 20.
+      resolver._get_from_map_data(self._map_sm(mocker, limit=limit, ahead=0.))
+      assert resolver.limit_solutions[SpeedLimitSource.map] == 0., limit
+      resolver.policy = Policy.map_data_only
+      resolver.update(20., self._map_sm(mocker, limit=limit, ahead=0.))
+      assert resolver.speed_limit == 0. and resolver.speed_limit_final_last == 0., limit
+
+  def test_map_limit_ahead_that_isnt_one(self, mocker):
+    # the limit ahead the same: not taken at any distance
+    for ahead in (float("inf"), float("nan"), 0.1, 5.):
+      resolver = SpeedLimitResolver()
+      resolver.v_ego = 25.
+      resolver._get_from_map_data(self._map_sm(mocker, ahead=ahead, distance=50.))
+      assert resolver.limit_solutions[SpeedLimitSource.map] == 25., ahead
+
+  def test_distance_that_isnt_one(self, mocker):
+    # max(0., NaN) is 0: the 15 m/s ahead was taken as here, as a negative distance was
+    for distance in (float("nan"), -5., float("inf"), -float("inf")):
+      resolver = SpeedLimitResolver()
+      resolver.v_ego = 25.
+      resolver._get_from_map_data(self._map_sm(mocker, distance=distance))
+      assert resolver.limit_solutions[SpeedLimitSource.map] == 25., distance
+      assert resolver.distance_solutions[SpeedLimitSource.map] == 0., distance
+
+  def test_map_values_that_are_ones_unchanged(self, mocker):
+    resolver = SpeedLimitResolver()
+    resolver.v_ego = 25.
+    resolver._get_from_map_data(self._map_sm(mocker, distance=50.))  # 15 m/s 50 m ahead, within the 200 m to adapt
+    assert resolver.limit_solutions[SpeedLimitSource.map] == 15.
+    assert 49. < resolver.distance_solutions[SpeedLimitSource.map] <= 50.
+    resolver._get_from_map_data(self._map_sm(mocker, distance=0.))  # at the sign
+    assert resolver.limit_solutions[SpeedLimitSource.map] == 15. and resolver.distance_solutions[SpeedLimitSource.map] == 0.
+
+  def test_car_limit_valid_and_in_range(self, mocker):
+    # a carStateTOP decoded from bad CAN (valid false), 0.1 m/s or 5 m/s isn't one; 30 km/h (8.333 m/s) is
+    for valid, limit, used in ((True, 25., 25.), (False, 25., 0.), (True, 0.1, 0.), (True, 5., 0.), (True, 30 / 3.6, 30 / 3.6),
+                               (True, LIMIT_MIN_SPEED, LIMIT_MIN_SPEED)):
+      resolver = SpeedLimitResolver()
+      sm_mock = setup_sm_mock(mocker)
+      sm_mock['carStateTOP'].speedLimit = limit
+      sm_mock.valid = {'carStateTOP': valid}
+      resolver._get_from_car_state(sm_mock)
+      assert resolver.limit_solutions[SpeedLimitSource.car] == used, (valid, limit)
+

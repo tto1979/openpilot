@@ -4,6 +4,7 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+import math
 import time
 
 import openpilot.cereal.messaging as messaging
@@ -33,6 +34,15 @@ def _enum(cls, value, default):
     return cls(value)
   except (ValueError, TypeError):
     return default
+
+
+def usable_limit(speed_limit: float) -> float:
+  """TOP (B-24): a speed limit from the map or the car if it is one, finite and from LIMIT_MIN_SPEED (30 km/h, 8.333 m/s,
+  is one) to MAX_SPEED_LIMIT, else 0. (none). The map's inf went on to SLA (round() raised: plannerd crashed every
+  frame), and the car's 0.1 m/s was a limit to brake to. LIMIT_MIN_SPEED is what the limit controllers take as the
+  lowest one; posted limits under 30 km/h (a 20 km/h lane, a 15 mph school zone) are left to the driver, as a
+  decoding error's small number is"""
+  return float(speed_limit) if math.isfinite(speed_limit) and LIMIT_MIN_SPEED <= speed_limit < MAX_SPEED_LIMIT else 0.
 
 
 def gps_fix_age(gps_data) -> float:
@@ -173,9 +183,10 @@ class SpeedLimitResolver:
     # TOP (F-15): from a carStateTOP still coming, and only a number that is a limit (as the map's, MAX_SPEED_LIMIT): a
     # stopped card's last limit stayed, and NaN, a negative or a unit mistake went on to the planner (NaN and inf fail
     # the range check)
-    speed_limit = sm['carStateTOP'].speedLimit
-    if MAX_SPEED_LIMIT > speed_limit > 0. and current(sm, 'carStateTOP'):
-      self.limit_solutions[SpeedLimitSource.car] = speed_limit
+    # TOP (B-24): and valid (card: canValid), as the map's must be: a carStateTOP decoded from bad CAN is no limit; and one
+    # usable_limit takes
+    if current(sm, 'carStateTOP', valid=True):
+      self.limit_solutions[SpeedLimitSource.car] = usable_limit(sm['carStateTOP'].speedLimit)
     self.distance_solutions[SpeedLimitSource.car] = 0.
 
   def _get_from_map_data(self, sm: messaging.SubMaster) -> None:
@@ -193,8 +204,9 @@ class SpeedLimitResolver:
     if not current(sm, 'liveMapDataTOP', valid=True):
       return
 
-    speed_limit = map_data.speedLimit if map_data.speedLimitValid else 0.
-    next_speed_limit = map_data.speedLimitAhead if map_data.speedLimitAheadValid else 0.
+    # TOP (B-24): the Valid flags said only that mapd has one, not that it's a number: one usable_limit takes
+    speed_limit = usable_limit(map_data.speedLimit) if map_data.speedLimitValid else 0.
+    next_speed_limit = usable_limit(map_data.speedLimitAhead) if map_data.speedLimitAheadValid else 0.
 
     self._calculate_map_data_limits(sm, speed_limit, next_speed_limit)
 
@@ -203,7 +215,13 @@ class SpeedLimitResolver:
     map_data = sm['liveMapDataTOP']
 
     distance_since_fix = self.v_ego * max(0., gps_fix_age(gps_data))
-    distance_to_speed_limit_ahead = max(0., map_data.speedLimitAheadDistance - distance_since_fix)
+    # TOP (B-24): a limit ahead at a distance that isn't one (NaN, inf, negative) isn't one: max(0., NaN) is 0, and a
+    # negative one went to 0 too, the limit ahead taken as here
+    ahead_distance = map_data.speedLimitAheadDistance
+    if not (math.isfinite(ahead_distance) and ahead_distance >= 0.):
+      next_speed_limit = 0.
+      ahead_distance = 0.
+    distance_to_speed_limit_ahead = max(0., ahead_distance - distance_since_fix)
 
     self.limit_solutions[SpeedLimitSource.map] = speed_limit
     self.distance_solutions[SpeedLimitSource.map] = 0.
