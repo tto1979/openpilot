@@ -204,8 +204,8 @@ class TestPublishInstallers(unittest.TestCase):
     with open(self.generic, "wb") as f:
       f.write(generic())
 
-  def git(self, *args: str) -> str:
-    return subprocess.check_output(["git", *args], env=self.env, text=True)
+  def git(self, *args: str, input_text: str | None = None) -> str:
+    return subprocess.check_output(["git", *args], env=self.env, text=True, input=input_text)
 
   def publish(self, *args: str) -> subprocess.CompletedProcess:
     script = os.path.join(self.repo, "tools", "release", "publish_installers.sh")
@@ -267,6 +267,32 @@ class TestPublishInstallers(unittest.TestCase):
     self.assertEqual(proc.returncode, 1)
     self.assertIn("not a GitHub repo", proc.stderr)
     self.assertEqual(self.git("--git-dir", self.remote, "branch", "--list", "gh-pages").strip(), "")
+
+  def test_a_fetch_elsewhere_meanwhile(self):
+    # TOP (B-96): it built on FETCH_HEAD, which any other fetch in the repo meanwhile changes (a mirror, another
+    # publish): the commit then sat on another repo's gh-pages. Here every fetch is followed by another one's
+    self.assertEqual(self.publish("-g", self.generic, "origin", "TOP01130").returncode, 0)
+    empty_tree = self.git("-C", self.repo, "hash-object", "-t", "tree", "-w", "--stdin", input_text="").strip()
+    other = self.git("-C", self.repo, "commit-tree", empty_tree, "-m", "another repo's gh-pages").strip()
+    real_git = shutil.which("git")
+    assert real_git is not None
+    shim = os.path.join(self.tmp, "bin")
+    os.makedirs(shim)
+    with open(os.path.join(shim, "git"), "w") as f:
+      f.write("\n".join([
+        "#!/bin/sh",
+        f'"{real_git}" "$@"; ret=$?',
+        f'case " $* " in *" fetch "*) echo "{other}\tbranch gh-pages of elsewhere" > "$("{real_git}" rev-parse --git-dir)/FETCH_HEAD";; esac',
+        "exit $ret",
+      ]) + "\n")
+    os.chmod(os.path.join(shim, "git"), 0o755)
+    before = self.git("--git-dir", self.remote, "rev-parse", "gh-pages").strip()
+    script = os.path.join(self.repo, "tools", "release", "publish_installers.sh")
+    proc = subprocess.run(["bash", script, "origin", "TOP01120"], env={**self.env, "PATH": shim + os.pathsep + self.env["PATH"]},
+                          capture_output=True, text=True, cwd=self.repo)
+    self.assertEqual(proc.returncode, 0, proc.stderr)
+    self.assertEqual(self.git("--git-dir", self.remote, "rev-parse", "gh-pages^").strip(), before)
+    self.assertEqual(self.git("-C", self.repo, "for-each-ref", "refs/top-publish/").strip(), "")  # its own ref gone
 
   def test_refuses_the_generic_name_as_a_branch(self):
     proc = self.publish("-g", self.generic, "origin", "installer_openpilot")
@@ -350,6 +376,15 @@ class TestMirrorRelease(unittest.TestCase):
                                              env=self.env)
     self.assertEqual(generic_served, generic())
     self.assertEqual(self.git("-C", self.repo, "for-each-ref", "refs/top-mirror/").strip(), "")  # scratch refs gone
+
+  def test_another_mirror_running(self):
+    # TOP (B-96): it used and deleted the whole of refs/top-mirror/, another run's refs in the middle of its run too
+    self.assertEqual(self.publish_generic().returncode, 0)
+    theirs = "refs/top-mirror/tmp.another-run/TOP01120"
+    self.git("-C", self.repo, "update-ref", theirs, self.heads["TOP01120"])
+    proc = self.mirror("TOP01130")
+    self.assertEqual(proc.returncode, 0, proc.stderr)
+    self.assertEqual(self.git("-C", self.repo, "for-each-ref", "--format=%(refname)", "refs/top-mirror/").split(), [theirs])
 
   def test_a_new_build_replaces_the_public_branch(self):
     self.assertEqual(self.publish_generic().returncode, 0)

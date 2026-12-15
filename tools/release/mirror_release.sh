@@ -25,8 +25,11 @@ if [ $# -gt 0 ]; then
 fi
 cd "$HERE/../.."
 scratch="$(mktemp -d)"
+# TOP (B-96): this run's own refs. All of refs/top-mirror/ was used and deleted at the end, another mirror's in the
+# middle of its run too: it then pushed whatever its refs had become, or failed
+refs="refs/top-mirror/$(basename "$scratch")"
 cleanup() {
-  git for-each-ref --format='%(refname)' refs/top-mirror/ | while read -r ref; do git update-ref -d "$ref"; done
+  git for-each-ref --format='%(refname)' "$refs/" | while read -r ref; do git update-ref -d "$ref"; done
   rm -rf "$scratch"
 }
 trap cleanup EXIT
@@ -36,26 +39,26 @@ push=()
 if [ $# -gt 0 ]; then
   fetch=()
   for branch in "$@"; do
-    fetch+=("+refs/heads/$branch:refs/top-mirror/$branch")
+    fetch+=("+refs/heads/$branch:$refs/$branch")
   done
   if ! git fetch -q "$FROM" "${fetch[@]}"; then
     echo "$FROM doesn't have all of: $*" >&2
     exit 1
   fi
-  if ! git fetch -q "$FROM" "+refs/heads/gh-pages:refs/top-mirror/gh-pages" 2>/dev/null ||
-     ! git cat-file -e refs/top-mirror/gh-pages:installer_openpilot 2>/dev/null; then
+  if ! git fetch -q "$FROM" "+refs/heads/gh-pages:$refs/gh-pages" 2>/dev/null ||
+     ! git cat-file -e "$refs/gh-pages:installer_openpilot" 2>/dev/null; then
     echo "$FROM has no generic installer on gh-pages: push a main-0.11.3-dev release there first" >&2
     exit 1
   fi
-  git cat-file blob refs/top-mirror/gh-pages:installer_openpilot > "$scratch/installer_openpilot"
+  git cat-file blob "$refs/gh-pages:installer_openpilot" > "$scratch/installer_openpilot"
   for branch in "$@"; do
-    echo "$branch: $(git rev-parse --short "refs/top-mirror/$branch") $(git log -1 --format=%s "refs/top-mirror/$branch")"
-    push+=("+refs/top-mirror/$branch:refs/heads/$branch")
+    echo "$branch: $(git rev-parse --short "$refs/$branch") $(git log -1 --format=%s "$refs/$branch")"
+    push+=("+$refs/$branch:refs/heads/$branch")
   done
 fi
-if git fetch -q "$FROM" "+refs/heads/models:refs/top-mirror/models" 2>/dev/null; then
-  echo "models: $(git rev-parse --short refs/top-mirror/models) (driving model list)"
-  push+=("+refs/top-mirror/models:refs/heads/models")
+if git fetch -q "$FROM" "+refs/heads/models:$refs/models" 2>/dev/null; then
+  echo "models: $(git rev-parse --short "$refs/models") (driving model list)"
+  push+=("+$refs/models:refs/heads/models")
 elif [ $# -eq 0 ]; then
   echo "$FROM has no models branch, nothing to mirror" >&2
   exit 1

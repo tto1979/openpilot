@@ -40,12 +40,15 @@ cd "$HERE/../.."
 url="$(git config --get "remote.$REMOTE.url" 2>/dev/null || echo "$REMOTE")"
 
 scratch="$(mktemp -d)"
-trap 'rm -rf "$scratch"' EXIT
+# TOP (B-96): REMOTE's gh-pages in this run's own ref, not FETCH_HEAD: a fetch elsewhere in the repo (another publish,
+# a mirror) meanwhile changed it, and the commit was built on that repo's gh-pages
+pages_ref="refs/top-publish/$(basename "$scratch")/gh-pages"
+trap 'git update-ref -d "$pages_ref" 2>/dev/null; rm -rf "$scratch"' EXIT
 export GIT_INDEX_FILE="$scratch/index"
 
 parent=""
-if git fetch -q "$REMOTE" gh-pages 2>/dev/null; then
-  parent="$(git rev-parse FETCH_HEAD)"
+if git fetch -q "$REMOTE" "+refs/heads/gh-pages:$pages_ref" 2>/dev/null; then
+  parent="$(git rev-parse "$pages_ref")"
   git read-tree "$parent"
 fi
 
