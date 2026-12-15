@@ -33,6 +33,9 @@ MANIFEST_INTERVAL = 60 * 60
 MANIFEST_RETRY = 5 * 60        # after a failed fetch
 RETRY_AFTER_FAILURE = 15 * 60  # download or compile failed: try again later, or when another model is picked
 COMPILE_TIMEOUT = 60 * 60      # compile time, not counting pauses
+COMPILE_PID = "compile.pid"    # TOP (B-76): the running compile's process group (it's in a session of its own)
+STATUS_REFRESH_S = 30.         # TOP (B-76): the status written again while busy (power_monitoring's BUSY_MODEL_STALE_S)
+BUSY_STATES = ("downloading", "compiling", "paused")
 ONROAD_CORES = {1, 2, 3}       # the realtime processes run on 0 (ui) and 4-7
 CHUNK = 1 << 20
 COMPILE_LOG = "compile.log"
@@ -139,6 +142,25 @@ def lower_priority(pid: int, cores: set[int]) -> None:
   set_affinity(pid, cores)
 
 
+def kill_orphan_compile(root: Path) -> None:
+  """TOP (B-76): a compile left by a model_manager that died (restarted now): in a session of its own, it ran on (or
+  stayed stopped, paused) next to the one the new model_manager starts. Only if it's still a compile: the pid can be
+  another process by now"""
+  path = root / COMPILE_PID
+  try:
+    pid = int(path.read_text())
+  except (OSError, ValueError):
+    return
+  try:
+    cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
+  except OSError:
+    cmdline = b""
+  if os.fsencode(str(COMPILE_SCRIPT)) in cmdline.split(b"\0"):
+    cloudlog.warning(f"driving model: stopping the compile left running ({pid})")
+    signal_group(pid, signal.SIGKILL)  # a stopped one too
+  path.unlink(missing_ok=True)
+
+
 def last_line(path: Path) -> str:
   try:
     lines = [line for line in path.read_text(errors="replace").splitlines() if line.strip()]
@@ -223,6 +245,8 @@ class Preparer(threading.Thread):
       proc = subprocess.Popen(cmd, cwd=work, env=os.environ | COMPILE_ENV | {"PYTHONPATH": pythonpath},
                               stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
       self.pid = proc.pid
+      pid_path = models_root() / COMPILE_PID
+      pid_path.write_text(str(proc.pid))
       cores = self._cores()
       lower_priority(proc.pid, cores)
       paused, compile_time, last = False, 0., time.monotonic()
@@ -249,6 +273,7 @@ class Preparer(threading.Thread):
           signal_group(proc.pid, signal.SIGKILL)  # stopped or not
           proc.wait()
           tmp.unlink(missing_ok=True)
+        pid_path.unlink(missing_ok=True)
 
     if proc.returncode != 0:
       tmp.unlink(missing_ok=True)
@@ -267,12 +292,14 @@ class ModelManager:
     self.stopping: list[Preparer] = []      # cancelled, not finished yet: no pruning until they are
     self.retry_at: dict[str, float] = {}     # model id -> when to try again after a failure
     self.last_status: dict[str, Any] = {}
+    self.status_at = 0.
     self.picked: str | None = None
     self.restarted_for: str | None = None    # the model an onroad restart was asked for (once per pick)
     self.loaded_with: tuple[str, bool] | None = None  # (pick, ready) when modeld loaded its model this drive
     self.manifest_at = time.monotonic() + MANIFEST_DELAY
     self.manifest_thread: threading.Thread | None = None
     self.fetched: Any = None
+    kill_orphan_compile(models_root())
     self.prune()
 
   # *** model list ***
@@ -385,9 +412,11 @@ class ModelManager:
       status = {"id": picked, "state": "waiting", "progress": 0}  # for the cancelled one to stop (shown as the model's name)
     elif not ready:
       status = self.last_status if self.last_status.get("id") == picked else {"id": picked, "state": "failed"}
-    if status != self.last_status:
-      self.params.put(STATUS_PARAM, status)
+    # TOP (B-76): with when, and again while busy: one a dead model_manager left isn't busy for good (power_monitoring)
+    if status != self.last_status or (status.get("state") in BUSY_STATES and now - self.status_at >= STATUS_REFRESH_S):
+      self.params.put(STATUS_PARAM, status | {"t": now})
       self.last_status = status
+      self.status_at = now
 
     # restart onroad so modeld loads the picked model, once it's ready (a model still compiling keeps the current one).
     # Not when modeld started with it already ready and still has another: it failed to load and fell back to stock

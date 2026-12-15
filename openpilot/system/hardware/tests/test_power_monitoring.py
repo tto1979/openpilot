@@ -3,7 +3,7 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.common.params import Params, UnknownKeyName
 from openpilot.system.hardware.power_monitoring import PowerMonitoring, CAR_BATTERY_CAPACITY_uWh, \
                                                 CAR_CHARGING_RATE_W, VBATT_PAUSE_CHARGING, DELAY_SHUTDOWN_TIME_S, \
-                                                MAX_TIME_OFFROAD_S, MAX_TIME_OFFROAD_BUSY_S
+                                                MAX_TIME_OFFROAD_S, MAX_TIME_OFFROAD_BUSY_S, BUSY_MODEL_STALE_S
 
 # Create fake time
 ssb = 0.
@@ -129,10 +129,12 @@ class TestPowerMonitoring(OpenpilotTestCase):
       busy = [b for b in busy if b[0] != "DrivingModelStatus"]
     for key, value in busy:
       self.params.remove("UpdaterState")
+      start_time = ssb
+      if isinstance(value, dict):  # DrivingModelStatus: model_manager writes it again every 30 s while busy
+        value = value | {"t": start_time + MAX_TIME_OFFROAD_S - 20}
       self.params.put(key, value, block=True)
       pm = PowerMonitoring()
       pm.car_battery_capacity_uWh = CAR_BATTERY_CAPACITY_uWh
-      start_time = ssb
       set_mock_time(start_time + MAX_TIME_OFFROAD_S + 1)
       assert not pm.should_shutdown(False, True, start_time, True), (key, value)
       set_mock_time(start_time + MAX_TIME_OFFROAD_BUSY_S + 1)
@@ -148,6 +150,24 @@ class TestPowerMonitoring(OpenpilotTestCase):
     start_time = ssb
     set_mock_time(start_time + MAX_TIME_OFFROAD_S + 1)
     assert pm.should_shutdown(False, True, start_time, True)
+
+  def test_busy_model_status_left_by_a_dead_model_manager(self, mocker):
+    # TOP (B-76): model_manager died compiling: its "compiling" stayed, on for the hour offroad after every drive
+    pm_patch(mocker, "HARDWARE.get_current_power_draw", 0)
+    self.params.remove("UpdaterState")
+    start_time = ssb
+    check = start_time + MAX_TIME_OFFROAD_S + 1
+    try:
+      for t in (check - BUSY_MODEL_STALE_S - 1, None, True, "x", check + 500):  # old, none, not a time, another boot's
+        status = {"id": "m", "state": "compiling", "progress": 0} | ({} if t is None else {"t": t})
+        self.params.put("DrivingModelStatus", status, block=True)
+        pm = PowerMonitoring()
+        pm.car_battery_capacity_uWh = CAR_BATTERY_CAPACITY_uWh
+        set_mock_time(check)
+        assert pm.should_shutdown(False, True, start_time, True), t
+        set_mock_time(start_time)
+    except UnknownKeyName:  # a branch without the driving model selector
+      pass
 
   def test_busy_low_battery_still_shuts_down(self, mocker):
     pm_patch(mocker, "HARDWARE.get_current_power_draw", 0)

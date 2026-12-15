@@ -143,10 +143,12 @@ procs = [
   # TOP: Flask ships in third_party/flask, nothing to install first
   NativeProcess("fleetmanager", "openpilot/system/fleetmanager", ["./fleet_manager.py"], fleetmanager, restart_if_crash=True),
   NativeProcess("mapd", Paths.mapd_root(), ["bash", "-c", f"{MAPD_PATH} > /dev/null 2>&1"], mapd_ready, restart_if_crash=True),
-  PythonProcess("mapd_manager", "openpilot.top.mapd.mapd_manager", always_run),
+  # TOP (B-76): restarted too: a dead mapd_manager stopped liveMapDataTOP (the speed limits) for the rest of the drive, a
+  # dead locationd_llk the map position, and model_manager left its DrivingModelStatus (busy: on for an hour offroad)
+  PythonProcess("mapd_manager", "openpilot.top.mapd.mapd_manager", always_run, restart_if_crash=True),
   # downloads and compiles the driving model picked in settings (top/selfdrive/modeld)
-  PythonProcess("model_manager", "openpilot.top.selfdrive.modeld.model_manager", always_run),
-  NativeProcess("locationd_llk", "top/selfdrive/locationd", ["./locationd"], only_onroad),
+  PythonProcess("model_manager", "openpilot.top.selfdrive.modeld.model_manager", always_run, restart_if_crash=True),
+  NativeProcess("locationd_llk", "top/selfdrive/locationd", ["./locationd"], only_onroad, restart_if_crash=True),
 
   # debug procs
   # TOP: also runs the whole time opview is on, it serves the opview app's API (top/system/opview_api)

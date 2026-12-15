@@ -1,5 +1,7 @@
 import hashlib
 import os
+import signal
+import subprocess
 import sys
 import tempfile
 import threading
@@ -18,6 +20,11 @@ SHA = hashlib.sha256(DATA).hexdigest()
 
 def model_entry(**kw) -> dict:
   return entry(sha256=SHA, size=len(DATA)) | kw
+
+
+def status(params) -> dict:
+  """DrivingModelStatus without when it was written"""
+  return {k: v for k, v in params.values["DrivingModelStatus"].items() if k != "t"}
 
 
 def make(**kw) -> dm.DrivingModel:
@@ -205,7 +212,7 @@ class TestModelManager(OpenpilotTestCase):
     manager = self._manager(monkeypatch, models_dir, DrivingModelActive="stock")
     self._update(manager)
     assert FakePreparer.started == []
-    assert self.params.values["DrivingModelStatus"] == {"id": "stock", "state": "ready", "progress": 100}
+    assert status(self.params) == {"id": "stock", "state": "ready", "progress": 100}
     assert "OnroadCycleRequested" not in self.params.values
 
   def test_prepare_then_restart_once(self, monkeypatch, models_dir):
@@ -328,7 +335,7 @@ class TestModelManager(OpenpilotTestCase):
     assert old_onnx.exists(), "not pruned while it may still write"
     # TOP (F-75): nor m2's started meanwhile: two at once, or the same model's files written by both if picked back
     assert FakePreparer.started == ["m1"] and manager.preparer is None
-    assert self.params.values["DrivingModelStatus"] == {"id": "m2", "state": "waiting", "progress": 0}
+    assert status(self.params) == {"id": "m2", "state": "waiting", "progress": 0}
     vars(old).update(is_alive=lambda: False)
     manager.update(False, False, True)
     assert manager.stopping == [] and not old_onnx.exists()
@@ -400,6 +407,48 @@ class TestModelManager(OpenpilotTestCase):
     preparer = self._compile(monkeypatch, models_dir, script, engaged_for=1.5)
     assert preparer.ok and preparer.status["state"] == "ready"
     assert dm.pkl_path(preparer.model).read_bytes() == b"pkl"
+    assert not (models_dir / mm.COMPILE_PID).exists()  # B-76: written while it ran
+
+  def test_status_written_again_while_busy(self, monkeypatch, models_dir):
+    # TOP (B-76): with when, and again every STATUS_REFRESH_S while busy: power_monitoring keeps the device on for a
+    # busy model_manager, not for the status a dead one left
+    class Compiling(FakePreparer):
+      def set_state(self, onroad, engaged, metered=False):
+        pass
+
+      def is_alive(self):
+        return True
+
+    manager = self._manager(monkeypatch, models_dir, DrivingModel=model_entry())
+    monkeypatch.setattr(mm, "Preparer", Compiling)
+    for now, t in ((1000., 1000.), (1000. + mm.STATUS_REFRESH_S - 1, 1000.), (1000. + mm.STATUS_REFRESH_S, 1000. + mm.STATUS_REFRESH_S)):
+      with mock.patch.object(mm.time, "monotonic", return_value=now):
+        manager.update(False, False, True)
+      assert status(self.params)["state"] == "compiling" and self.params.values["DrivingModelStatus"]["t"] == t, now
+
+  def test_compile_left_by_a_dead_model_manager(self, monkeypatch, models_dir):
+    # TOP (B-76): in a session of its own, it ran on (or stayed stopped) next to the new model_manager's compile
+    use_models_dir(self, models_dir)
+    fake = models_dir / "fake_compile.py"
+    fake.write_text("import time; time.sleep(60)\n")
+    monkeypatch.setattr(mm, "COMPILE_SCRIPT", fake)
+    procs = [subprocess.Popen([sys.executable, str(fake), "x", "y"], start_new_session=True) for _ in range(2)]
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+    try:
+      time.sleep(0.5)
+      os.kill(procs[1].pid, signal.SIGSTOP)  # paused when it died
+      for proc in procs:
+        (models_dir / mm.COMPILE_PID).write_text(str(proc.pid))
+        mm.ModelManager(FakeParams(), fetch=lambda: {"models": []})
+        assert proc.wait(timeout=10) == -signal.SIGKILL and not (models_dir / mm.COMPILE_PID).exists()
+      # the pid is another process by now: left alone
+      (models_dir / mm.COMPILE_PID).write_text(str(other.pid))
+      mm.ModelManager(FakeParams(), fetch=lambda: {"models": []})
+      assert other.poll() is None and not (models_dir / mm.COMPILE_PID).exists()
+    finally:
+      for proc in (*procs, other):
+        proc.kill()
+        proc.wait()
 
   def test_compile_fails(self, monkeypatch, models_dir):
     preparer = self._compile(monkeypatch, models_dir, "import sys; print('bad op Foo'); sys.exit(3)\n")

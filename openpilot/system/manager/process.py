@@ -255,7 +255,8 @@ def ensure_running(procs: ValuesView[ManagerProcess], started: bool, params: Par
     if p.enabled and p.name not in not_run and p.should_run(started, params, CP):
       # TOP: upstream dropped its restarter (#38566); webrtcd still needs one, a dead webrtcd leaves the opview app
       # without its live view and API until the next reboot. So do fleetmanager and mapd (F-31): the speed limits
-      # stopped for the rest of the drive, the fleet manager page until the toggle went off and on
+      # stopped for the rest of the drive, the fleet manager page until the toggle went off and on. And (B-76)
+      # mapd_manager, model_manager, locationd_llk
       if p.restart_if_crash and p.proc is not None and not p.proc.is_alive():
         restart_crashed(p)
       running.append(p)

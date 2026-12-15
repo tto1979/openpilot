@@ -22,9 +22,10 @@ class TestProcessConfigTop(OpenpilotTestCase):
     assert not managed_processes["fleetmanager"].should_run(False, params, CP)
 
   def test_restarted_after_a_crash(self):
-    # F-31: a dead mapd stopped the map speed limits for the rest of the drive (restart_crashed backs off)
+    # F-31: a dead mapd stopped the map speed limits for the rest of the drive (restart_crashed backs off). B-76: and the
+    # processes TOP added after: liveMapDataTOP, the driving model's status, the map position stopped with them
     restarted = {name for name, p in managed_processes.items() if p.restart_if_crash}
-    assert {"webrtcd", "fleetmanager", "mapd"} <= restarted, restarted
+    assert {"webrtcd", "fleetmanager", "mapd", "mapd_manager", "model_manager", "locationd_llk"} <= restarted, restarted
 
   def test_mapd_only_with_a_map_region(self):
     # F-40: the closed-source mapd ran with no maps to read
