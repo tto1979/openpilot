@@ -24,7 +24,7 @@ class TestTiciRotator(OpenpilotTestCase):
                       os.path.join(HERE, "test_tici_rotator.c"), "-ldl", "-lpthread"], check=True)
       out = subprocess.run([binary], check=True, capture_output=True, text=True).stdout
     for check in ("transforms ok", "raylib sequence ok", "errors and restarts ok", "passthrough ok", "hardware jobs ok",
-                  "fallback ok", "settings ok", "buffers ok", "querycap ok", "forks and signals ok"):
+                  "fallback ok", "settings ok", "extra rotation ok", "buffers ok", "querycap ok", "forks and signals ok"):
       self.assertIn(check, out)
 
   def test_library_builds(self):

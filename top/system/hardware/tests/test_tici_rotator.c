@@ -13,6 +13,7 @@ static int fake_fd = -1;
 static struct {
   int qbuf, dqbuf, other, interrupted, fail;
   int out_queued, cap_queued, cap_index;
+  int rotation, refuse_rotation;  // the last V4L2_CID_ROTATE it took; refuses any but 0 and 90 when set
   int querycap_fail;              // QUERYCAPs that fail with EINTR first
   int raise_in_driver;            // raises SIGUSR1 in the next S_CTRL, as a signal landing in the driver's call
 } drv;
@@ -74,11 +75,18 @@ static int fake_driver(int fd, unsigned long request, ...) {
       strcpy((char *)((struct v4l2_capability *)arg)->driver, "sde_rotator");
       return 0;
     case VIDIOC_S_CTRL: {
+      struct v4l2_control *c = arg;
       drv.other++;
       if (drv.raise_in_driver) {
         drv.raise_in_driver = 0;
         raise(SIGUSR1);
       }
+      if (c->id != V4L2_CID_ROTATE) return 0;
+      if (drv.refuse_rotation && c->value != 0 && c->value != 90) {
+        errno = EINVAL;
+        return -1;
+      }
+      drv.rotation = c->value;
       return 0;
     }
     default:  // S_FMT, STREAMON, REQBUFS
@@ -195,6 +203,19 @@ static int cpu_job(int rotator, int src_fd, size_t src_size, int dst_fd, size_t 
   int error = (done.flags & V4L2_BUF_FLAG_ERROR) != 0;
   assert(dqbuf(rotator, V4L2_BUF_TYPE_VIDEO_OUTPUT, &done) == 0);
   return error;
+}
+
+// whether dst is src turned as the rotator would (rotation, vflip, hflip of rot.*, extra_rotation added)
+static int turned(const uint8_t *src, const uint8_t *dst) {
+  int w = (int)rot.source.width, h = (int)rot.source.height, rotate = (rot.rotate + extra_rotation) % 360;
+  for (uint32_t r = 0; r < rot.dest.height; r++) {
+    for (uint32_t c = 0; c < rot.dest.width; c++) {
+      uint32_t got;
+      memcpy(&got, dst + r * rot.dest.bytesperline + c * 4, 4);
+      if (got != reference((const uint32_t *)src, w, h, rotate, rot.vflip, rot.hflip, (int)r, (int)c)) return 0;
+    }
+  }
+  return 1;
 }
 
 // runs fn in a child that's killed after 2 s: 1 if it returned 0, 0 if it failed or hung (a deadlock)
@@ -488,6 +509,37 @@ int main(void) {
   read_settings();
   assert(mode == MODE_AUTO && !cpu_jobs && extra_rotation == 180);
   printf("settings ok\n");
+
+  // ---- TOP (B-79): the extra 180 on the hardware too, it went to the driver as raylib set it ----
+  memset(&drv, 0, sizeof(drv));
+  assert(ioctl(rotator, VIDIOC_S_CTRL, &rotate) == 0);
+  assert(drv.rotation == 270 && rotate.value == 90);  // the driver turns by 270, raylib's control as it set it
+  assert(rot.rotate == 90 && rot.hw_turned && !cpu_jobs);
+  // the CPU's jobs (a fallback) turn by the same: 90 + 180 with raylib's vflip
+  cpu_jobs = 1;
+  forget_mappings();
+  forget_queues();
+  set_formats(64, 32, 90, 1, 0, 0);
+  uint8_t *rsrc, *rdst;
+  int rsrc_fd = make_buffer(rot.source.sizeimage, &rsrc), rdst_fd = make_buffer(rot.dest.sizeimage, &rdst);
+  fill(rsrc, rot.source.sizeimage, 0x20000000u);
+  assert(cpu_job(rotator, rsrc_fd, rot.source.sizeimage, rdst_fd, rot.dest.sizeimage) == 0 && turned(rsrc, rdst));
+  // a driver that refuses 270: raylib's 90 goes to it, the CPU does the jobs, with the extra 180
+  cpu_jobs = 0;
+  memset(&drv, 0, sizeof(drv));
+  drv.refuse_rotation = 1;
+  assert(ioctl(rotator, VIDIOC_S_CTRL, &rotate) == 0 && drv.rotation == 90 && rotate.value == 90);
+  assert(cpu_jobs && !rot.hw_turned && rot.rotate == 90);
+  // hardware only (TICI_HW_ROTATOR): it stays on the hardware, without the extra 180
+  mode = MODE_HW;
+  cpu_jobs = 0;
+  assert(ioctl(rotator, VIDIOC_S_CTRL, &rotate) == 0 && drv.rotation == 90 && !cpu_jobs);
+  // without TICI_DISPLAY_ROT180: as raylib sets it
+  unsetenv("TICI_DISPLAY_ROT180");
+  read_settings();
+  memset(&drv, 0, sizeof(drv));
+  assert(ioctl(rotator, VIDIOC_S_CTRL, &rotate) == 0 && drv.rotation == 90 && rot.hw_turned && extra_rotation == 0);
+  printf("extra rotation ok\n");
 
   // ---- TOP (B-80): the buffers' mappings ----
   mode = MODE_CPU;

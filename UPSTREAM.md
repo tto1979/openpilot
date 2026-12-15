@@ -83,7 +83,7 @@ AGNOS 20 的 `boot.sh` 只替 3X/four 設定 GPIO：C3 的內建 panda 和數據
 官方 UI 改用 CPU 繪圖後（raylib `399a3d3`，openpilot `ed7db706d`），畫面交給顯示旋轉器（sde_rotator）轉成直向；C3 的舊 tici 核心上旋轉器曾經每格都回 EIO，螢幕出不來（AGNOS 20.4 起的 updater 畫面也一樣），到 AGNOS 20.8 同一台 C3 的旋轉器又能用了。`launch_chffrplus.sh` 在 C3 上編譯 `top/system/hardware/tici_rotator.c` 並 `LD_PRELOAD`：
 - 預設交給旋轉器。msgq 每送一則訊息就用 SIGUSR2 叫醒訂閱的執行緒（UI 每秒幾百次），落在等旋轉完成的期間，核心就記一行 `<SDEROT_ERR> fail dqbuf ... r:-512` 再重等，每秒約 90 行，journald 吃掉約 10% 的核心、rlog 每分鐘多約 5 MB；等待期間先擋住 SIGUSR2，等完馬上送達。
 - 旋轉器有一格失敗（raylib 丟掉那一格並重啟佇列），之後就改由 CPU 做同樣的旋轉，螢幕照樣出得來。實測 C3 用旋轉器時 UI 每格省約 12 ms CPU（87% → 70%）。
-- `/data/tici_cpu_rotator` 一律用 CPU；`/data/tici_hw_rotator` 只用旋轉器、失敗也不換（測試用）；`/data/tici_display_rot180` 畫面再轉 180 度。
+- `/data/tici_cpu_rotator` 一律用 CPU；`/data/tici_hw_rotator` 只用旋轉器、失敗也不換（測試用）；`/data/tici_display_rot180` 畫面再轉 180 度：raylib 設給旋轉器的角度加 180 再交給 driver，CPU 也照同樣的角度轉；driver 不接受時改由 CPU 轉（B-79，以前只有 CPU 轉）。
 
 之後官方再改 raylib 的 COMMA 顯示路徑時要一起檢查。
 

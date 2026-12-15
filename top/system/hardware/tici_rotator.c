@@ -18,7 +18,8 @@
 //
 //   TICI_CPU_ROTATOR=1     the CPU does the jobs from the start
 //   TICI_HW_ROTATOR=1      the hardware only, even when its jobs fail (to test it)
-//   TICI_DISPLAY_ROT180=1  turn the picture by another 180 degrees
+//   TICI_DISPLAY_ROT180=1  turn the picture by another 180 degrees: the rotation raylib sets goes to the driver with
+//                          180 more, and the CPU's jobs turn by it too
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
@@ -141,6 +142,7 @@ static struct {
   // is checked to still be the same buffer before a job uses it: a closed fd's number comes back for the next one
   mapping maps[MAX_MAPPINGS];
   unsigned long jobs;
+  int hw_turned;  // the driver took raylib's rotation with extra_rotation added (TOP, B-79)
   int announced, warned, hw_announced;
 } rot;
 
@@ -392,6 +394,38 @@ static int dequeue_buffer(struct v4l2_buffer *b) {
   return 0;
 }
 
+// TOP (B-79): raylib's rotation goes to the driver with extra_rotation added, so the hardware's jobs turn the picture
+// too: only the CPU's did (its transform adds it), the driver got raylib's as it was. A driver that refuses it
+// gets raylib's, and the CPU does the jobs (unless TICI_HW_ROTATOR). The CPU's transform keeps raylib's in rot.rotate
+static int set_rotation(int fd, struct v4l2_control *c) {
+  int asked = c->value, saved;
+  c->value = (asked + extra_rotation) % 360;
+  int ret = call_real(fd, VIDIOC_S_CTRL, c);
+  int turned = ret == 0;
+  if (!turned && extra_rotation) {
+    saved = errno;
+    c->value = asked;
+    ret = call_real(fd, VIDIOC_S_CTRL, c);
+    if (ret == 0 && mode == MODE_AUTO && !cpu_jobs) {
+      cpu_jobs = 1;
+      forget_queues();
+      note("tici_rotator: the display's rotator refused rotation %d (%s), the CPU rotates by it from now on",
+           (asked + extra_rotation) % 360, strerror(saved));
+    } else if (ret == 0 && mode == MODE_HW) {
+      note("tici_rotator: the display's rotator refused rotation %d (%s): not turned by another %d",
+           (asked + extra_rotation) % 360, strerror(saved), extra_rotation);
+    }
+  }
+  saved = errno;
+  c->value = asked;  // the caller's control as it set it
+  if (ret == 0) {
+    rot.rotate = asked;
+    rot.hw_turned = turned;
+  }
+  errno = saved;
+  return ret;
+}
+
 // -1 with errno set, as ioctl() returns
 static int fail(int ret) {
   if (ret < 0) {
@@ -422,9 +456,9 @@ static int rotator_ioctl(int fd, unsigned long request, void *arg) {
       return ret;
     }
     case VIDIOC_S_CTRL: {
+      struct v4l2_control *c = arg;
+      if (c->id == V4L2_CID_ROTATE) return set_rotation(fd, c);
       int ret = call_real(fd, request, arg);
-      const struct v4l2_control *c = arg;
-      if (ret == 0 && c->id == V4L2_CID_ROTATE) rot.rotate = c->value;
       if (ret == 0 && c->id == V4L2_CID_VFLIP) rot.vflip = !!c->value;
       if (ret == 0 && c->id == V4L2_CID_HFLIP) rot.hflip = !!c->value;
       return ret;
@@ -469,7 +503,7 @@ static int hardware_job(int fd, unsigned long request, struct v4l2_buffer *b) {
     forget_queues();
     note("tici_rotator: the display's rotator failed a job (%s), the CPU rotates from now on", ret ? strerror(saved) : "error flag");
   } else if (!failed && !ret && request == VIDIOC_DQBUF && b->type == V4L2_BUF_TYPE_VIDEO_CAPTURE && !rot.hw_announced) {
-    note("tici_rotator: the display's rotator turns the frames (%s)", mode_name());
+    note("tici_rotator: the display's rotator turns the frames (%s, extra %d)", mode_name(), rot.hw_turned ? extra_rotation : 0);
     rot.hw_announced = 1;
   }
   shim_unlock();
