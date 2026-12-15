@@ -56,7 +56,17 @@ if [ $# -gt 0 ]; then
     push+=("+$refs/$branch:refs/heads/$branch")
   done
 fi
-if git fetch -q "$FROM" "+refs/heads/models:$refs/models" 2>/dev/null; then
+# TOP (B-92): a models branch FROM has but that can't be fetched stops it. A failed fetch was taken for no branch:
+# the branches were pushed without it, the public model list left behind, and it said nothing
+if ! models="$(git ls-remote --heads "$FROM" refs/heads/models)"; then
+  echo "can't list $FROM's branches" >&2
+  exit 1
+fi
+if [ -n "$models" ]; then
+  if ! git fetch -q "$FROM" "+refs/heads/models:$refs/models"; then
+    echo "$FROM has a models branch that can't be fetched: nothing pushed" >&2
+    exit 1
+  fi
   echo "models: $(git rev-parse --short "$refs/models") (driving model list)"
   push+=("+$refs/models:refs/heads/models")
 elif [ $# -eq 0 ]; then

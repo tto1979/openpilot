@@ -29,6 +29,23 @@ else:
 CXX = shutil.which("clang++") or shutil.which("c++")
 
 
+def break_branch(bare: str, branch: str, env: dict[str, str]) -> None:
+  """a branch that's there (ls-remote lists it) but can't be fetched: a file added elsewhere whose object is gone"""
+  with tempfile.TemporaryDirectory() as other:
+    def git(*args: str) -> str:
+      return subprocess.check_output(["git", "-C", other, *args], env=env, text=True).strip()
+    git("init", "-q")
+    git("fetch", "-q", bare, f"refs/heads/{branch}")
+    git("checkout", "-q", "FETCH_HEAD")
+    with open(os.path.join(other, "lost"), "w") as f:
+      f.write(f"only on {bare}\n")
+    git("add", "lost")
+    git("commit", "-q", "-m", "a file whose object goes")
+    blob = git("rev-parse", "HEAD:lost")
+    git("push", "-q", bare, f"HEAD:refs/heads/{branch}")
+  os.remove(os.path.join(bare, "objects", blob[:2], blob[2:]))
+
+
 def github_remotes(tmp: str, **repos: str) -> dict[str, str]:
   """git's environment for the scripts, with each https://github.com/test-owner/<name>.git (what the installer takes,
   B-95) sent to the local bare repo given for it"""
@@ -294,6 +311,14 @@ class TestPublishInstallers(unittest.TestCase):
     self.assertEqual(self.git("--git-dir", self.remote, "rev-parse", "gh-pages^").strip(), before)
     self.assertEqual(self.git("-C", self.repo, "for-each-ref", "refs/top-publish/").strip(), "")  # its own ref gone
 
+  def test_a_gh_pages_that_cant_be_fetched(self):
+    # TOP (B-92): taken for none, a new gh-pages was started without the other installers
+    self.assertEqual(self.publish("-g", self.generic, "origin", "TOP01130").returncode, 0)
+    break_branch(self.remote, "gh-pages", self.env)
+    proc = self.publish("-g", self.generic, "origin", "TOP01120")
+    self.assertEqual(proc.returncode, 1)
+    self.assertIn("can't be fetched", proc.stderr)
+
   def test_refuses_the_generic_name_as_a_branch(self):
     proc = self.publish("-g", self.generic, "origin", "installer_openpilot")
     self.assertEqual(proc.returncode, 1)
@@ -423,6 +448,21 @@ class TestMirrorRelease(unittest.TestCase):
     self.assertEqual(branches["TOP01130"], self.heads["TOP01130"])
     pages = self.git("--git-dir", self.public, "ls-tree", "--name-only", "gh-pages").split()
     self.assertNotIn("models", pages)  # the list isn't a release: no installer for it
+
+  def test_a_model_list_that_cant_be_fetched(self):
+    # TOP (B-92): taken for no model list, the branches went without it and nothing was said
+    self.assertEqual(self.publish_generic().returncode, 0)
+    self.git("-C", self.repo, "checkout", "-q", "--orphan", "models")
+    with open(os.path.join(self.repo, "driving_models.json"), "w") as f:
+      f.write("[]\n")
+    self.git("-C", self.repo, "add", "driving_models.json")
+    self.git("-C", self.repo, "commit", "-q", "-m", "driving model list")
+    self.git("-C", self.repo, "push", "-q", self.test_repo, "HEAD:refs/heads/models")
+    break_branch(self.test_repo, "models", self.env)
+    proc = self.mirror("TOP01130")
+    self.assertEqual(proc.returncode, 1)
+    self.assertIn("can't be fetched", proc.stderr)
+    self.assertEqual(self.public_branches(), {})
 
   def test_only_the_model_list(self):
     models = self.push_model_list()

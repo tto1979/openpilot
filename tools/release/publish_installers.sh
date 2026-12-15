@@ -46,8 +46,18 @@ pages_ref="refs/top-publish/$(basename "$scratch")/gh-pages"
 trap 'git update-ref -d "$pages_ref" 2>/dev/null; rm -rf "$scratch"' EXIT
 export GIT_INDEX_FILE="$scratch/index"
 
+# TOP (B-92): a gh-pages REMOTE has but that can't be fetched stops it. A failed fetch was taken for no gh-pages: a
+# new one was started without the other branches' installers (and refused as not a fast-forward, at best)
+if ! pages="$(git ls-remote --heads "$REMOTE" refs/heads/gh-pages)"; then
+  echo "can't list $url's branches" >&2
+  exit 1
+fi
 parent=""
-if git fetch -q "$REMOTE" "+refs/heads/gh-pages:$pages_ref" 2>/dev/null; then
+if [ -n "$pages" ]; then
+  if ! git fetch -q "$REMOTE" "+refs/heads/gh-pages:$pages_ref"; then
+    echo "$url has a gh-pages that can't be fetched" >&2
+    exit 1
+  fi
   parent="$(git rev-parse "$pages_ref")"
   git read-tree "$parent"
 fi

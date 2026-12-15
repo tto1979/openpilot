@@ -118,12 +118,22 @@ EOF
       echo "Pushed: https://github.com/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}/tree/$RELEASE_BRANCH"
       echo "Install URL: installer.comma.ai/${BASH_REMATCH[1]}/$RELEASE_BRANCH"
     fi
-    # TOP: the branch's installer on GitHub Pages, with the generic one a main-0.11.3-dev build made
+    # TOP: the branch's installer on GitHub Pages, with the generic one a main-0.11.3-dev build made. TOP (B-92): a
+    # device without one (a main-0.11.2 build) leaves gh-pages' as it is; one it has but that doesn't come over (scp,
+    # ssh) publishes nothing: that was taken for none, and the installer made from gh-pages' older one
     GENERIC="$(mktemp)"
-    if scp -q "$DEVICE:/data/top_installer/installer_openpilot" "$GENERIC" 2>/dev/null; then
-      ./tools/release/publish_installers.sh -g "$GENERIC" "$PUSH_REMOTE" "$RELEASE_BRANCH" || echo "Installer not published, see above"
-    else
+    HAS_GENERIC=0
+    ssh "$DEVICE" "test -f /data/top_installer/installer_openpilot" || HAS_GENERIC=$?
+    if [ "$HAS_GENERIC" -eq 0 ]; then
+      if scp -q "$DEVICE:/data/top_installer/installer_openpilot" "$GENERIC"; then
+        ./tools/release/publish_installers.sh -g "$GENERIC" "$PUSH_REMOTE" "$RELEASE_BRANCH" || echo "Installer not published, see above"
+      else
+        echo "Installer not published: couldn't copy the device's generic installer. Run '$0 push' again" >&2
+      fi
+    elif [ "$HAS_GENERIC" -eq 1 ]; then
       ./tools/release/publish_installers.sh "$PUSH_REMOTE" "$RELEASE_BRANCH" || echo "Installer not published, see above"
+    else
+      echo "Installer not published: couldn't ask $DEVICE for its generic installer. Run '$0 push' again" >&2
     fi
     rm -f "$GENERIC"
     ;;

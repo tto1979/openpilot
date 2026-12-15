@@ -51,7 +51,7 @@ FAKE_SCP = """#!/usr/bin/env python3
 import os, shutil, sys
 src, dst = [a for a in sys.argv[1:] if not a.startswith("-")]
 src = src.split(":", 1)[1].replace("/data/", os.environ["FAKE_DEVICE"] + "/data/")
-if not os.path.isfile(src):
+if not os.path.isfile(src) or os.environ.get("FAKE_SCP_FAILS"):
   sys.exit(1)
 shutil.copy(src, dst)
 """
@@ -304,6 +304,37 @@ class TestRemotePush(unittest.TestCase):
     proc = self.push()
     self.assertEqual(proc.returncode, 0, proc.stderr)
     self.assertEqual(self.pushed()[self.BRANCH], self.built)
+
+  def pages(self) -> list[str]:
+    return self.git("--git-dir", self.github, "ls-tree", "--name-only", "gh-pages").split()
+
+  def test_installer_published_with_the_new_generic(self):
+    proc = self.push()
+    self.assertEqual(proc.returncode, 0, proc.stderr)
+    self.assertIn(self.BRANCH, self.pages())
+
+  def test_generic_that_doesnt_come_over(self):
+    # TOP (B-92): scp failed, taken for no generic: the installer was made from gh-pages' older one
+    self.publish_old_generic()
+    proc = self.push(FAKE_SCP_FAILS="1")
+    self.assertEqual(proc.returncode, 0, proc.stderr)  # the branch is out, its installer isn't
+    self.assertIn("couldn't copy the device's generic installer", proc.stderr)
+    self.assertNotIn(self.BRANCH, self.pages())
+
+  def test_device_without_a_generic(self):
+    # a main-0.11.2 build makes none: gh-pages' is used
+    self.publish_old_generic()
+    os.remove(os.path.join(self.device, "data", "top_installer", "installer_openpilot"))
+    proc = self.push()
+    self.assertEqual(proc.returncode, 0, proc.stderr)
+    self.assertIn(self.BRANCH, self.pages())
+
+  def publish_old_generic(self) -> None:
+    old = os.path.join(self.tmp, "old_generic")
+    shutil.copy(os.path.join(self.device, "data", "top_installer", "installer_openpilot"), old)
+    script = os.path.join(self.home, "tools", "release", "publish_installers.sh")
+    subprocess.run(["bash", script, "-g", old, self.env["PUSH_REMOTE"], "TOP01120"], env=self.env, check=True,
+                   capture_output=True, cwd=self.home)
 
 
 @unittest.skipUnless(RELEASE_TOOLS, NO_RELEASE_TOOLS)
