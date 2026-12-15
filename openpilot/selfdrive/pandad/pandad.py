@@ -3,6 +3,7 @@
 import os
 import signal
 import subprocess
+import time
 
 from panda import Panda, PandaDFU
 from openpilot.common.basedir import BASEDIR
@@ -81,8 +82,9 @@ def flash_panda(force: bool = False) -> None:
 
 # TOP: "Flash Panda" in settings (top/system/flash_panda.py) sets FLASH_REQUEST and stops ./pandad; this reflashes
 # even an up-to-date panda and answers in FLASH_RESULT
-FLASH_REQUEST = "PandaFlashRequest"
+FLASH_REQUEST = "PandaFlashRequest"  # TOP (B-67): the time.monotonic() by which to take it
 FLASH_RESULT = "PandaFlashResult"
+FLASH_TAKEN = "taken"  # FLASH_RESULT once taken, the button then waits for the answer
 
 
 def panda_ignition() -> bool | None:
@@ -104,9 +106,24 @@ def panda_ignition() -> bool | None:
 def drop_stale_flash_request(params) -> None:
   """TOP (F-11): a request is only for the Flash Panda button waiting for its answer (flash_panda.py, 2 min). One left
   from before pandad.py started (it stopped, the device restarted) would flash at the next start, maybe with the car on"""
-  if params.get_bool(FLASH_REQUEST):
+  if params.get(FLASH_REQUEST) is not None:
     cloudlog.warning("panda flash request from before pandad.py started: dropped")
     params.remove(FLASH_REQUEST)
+
+
+def take_flash_request(params) -> bool:
+  """TOP (B-67): True when there's a request the button still waits for, now taken (FLASH_TAKEN): the button waits for
+  the answer then. One past its time is dropped: the button has said it failed. The button removed the request when
+  its wait ran out, which raced with this having just read it: a flash after the button said it failed"""
+  take_by = params.get(FLASH_REQUEST)
+  if take_by is None:
+    return False
+  params.remove(FLASH_REQUEST)
+  if isinstance(take_by, bool) or not isinstance(take_by, (int, float)) or time.monotonic() >= take_by:
+    cloudlog.warning(f"panda flash request past its time: dropped ({take_by})")
+    return False
+  params.put(FLASH_RESULT, FLASH_TAKEN)
+  return True
 
 
 def forced_flash(params) -> bool:
@@ -165,7 +182,7 @@ def main() -> None:
       count += 1
 
       HARDWARE.reset_internal_panda()
-      flashed = params.get_bool(FLASH_REQUEST) and forced_flash(params)
+      flashed = take_flash_request(params) and forced_flash(params)
       if not flashed and not panda_ready():
         flash_panda()
         assert panda_ready(), "panda not ready after flashing"

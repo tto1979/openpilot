@@ -1,8 +1,14 @@
+import ast
 import inspect
+import os
 import re
+import threading
+import time
 import unittest
 from unittest import mock
 
+from openpilot.cereal import log
+from openpilot.common.basedir import BASEDIR
 from openpilot.selfdrive.pandad import pandad
 from openpilot.top.system import flash_panda as flash_button
 
@@ -166,10 +172,11 @@ class TestFlashPandaButton(unittest.TestCase):
 
     def pandad_loop():
       # ./pandad stopped: pandad.py's loop sees the request
-      self.assertTrue(params.get_bool(pandad.FLASH_REQUEST))
+      self.assertIsNotNone(params.get(pandad.FLASH_REQUEST))
       with mock.patch.object(pandad, "flash_panda", side_effect=flash_error) as flash, \
            mock.patch.object(pandad, "panda_ready", return_value=ready), mock.patch.object(pandad, "panda_ignition", return_value=False):
         try:
+          self.assertTrue(pandad.take_flash_request(params))
           pandad.forced_flash(params)
         except Exception:
           pass  # pandad.py logs it and loops
@@ -177,10 +184,11 @@ class TestFlashPandaButton(unittest.TestCase):
       pandad_ran.append(True)
       return True
 
-    with mock.patch.object(flash_button, "stop_pandad", side_effect=pandad_loop):
+    with mock.patch.object(flash_button, "stop_pandad", side_effect=pandad_loop), \
+         mock.patch.object(flash_button, "read_ignition", return_value=False):
       ok = flash_button.trigger_panda_flash(params, timeout=2.)
     self.assertEqual(pandad_ran, [True])
-    self.assertFalse(params.get_bool(pandad.FLASH_REQUEST))  # taken once, even when flashing fails
+    self.assertIsNone(params.get(pandad.FLASH_REQUEST))  # taken once, even when flashing fails
     return ok, params.values.get(pandad.FLASH_RESULT)
 
   def test_reflashed(self):
@@ -199,13 +207,91 @@ class TestFlashPandaButton(unittest.TestCase):
   def test_no_answer(self):
     # the old button said "Flashed!" when it couldn't find pandad
     params = FakeParams()
-    with mock.patch.object(flash_button, "stop_pandad", return_value=False):
-      self.assertFalse(flash_button.trigger_panda_flash(params, timeout=0.6))
-    self.assertFalse(params.get_bool(pandad.FLASH_REQUEST))  # withdrawn
+    with mock.patch.object(flash_button, "stop_pandad", return_value=False), mock.patch.object(flash_button, "TAKE_GRACE", 0.1), \
+         mock.patch.object(flash_button, "read_ignition", return_value=None):
+      self.assertFalse(flash_button.trigger_panda_flash(params, take_timeout=0.4))
+    self.assertIsNone(params.get(pandad.FLASH_REQUEST))  # withdrawn
+
+  def test_taken_late_not_flashed(self):
+    # TOP (B-67): the button removed the request when its wait ran out, racing with pandad.py having just read it: the
+    # button said it failed and the flash went on. pandad.py now drops one past its time, and the button waits for it
+    # to be taken until a little after that
+    params = FakeParams()
+    read = []
+
+    def pandad_reads():  # pandad.py reads the request now and gets to it after the button's wait ran out
+      read.append(params.get(pandad.FLASH_REQUEST))
+      return True
+
+    with mock.patch.object(flash_button, "stop_pandad", side_effect=pandad_reads), mock.patch.object(flash_button, "TAKE_GRACE", 0.1), \
+         mock.patch.object(flash_button, "read_ignition", return_value=False):
+      self.assertFalse(flash_button.trigger_panda_flash(params, take_timeout=0.3))
+    params.put(pandad.FLASH_REQUEST, read[0])  # what pandad.py had read, before the button tidied it up
+    with mock.patch.object(pandad, "flash_panda") as flash:
+      self.assertFalse(pandad.take_flash_request(params) and pandad.forced_flash(params))
+    flash.assert_not_called()
+    self.assertIsNone(params.get(pandad.FLASH_REQUEST))
+    self.assertNotEqual(params.get(pandad.FLASH_RESULT), pandad.FLASH_TAKEN)
+
+  def test_taken_waits_for_the_answer(self):
+    # once taken, the flash has its own time, past the time to take it
+    params = FakeParams()
+
+    def pandad_loop():
+      def run():
+        self.assertTrue(pandad.take_flash_request(params))
+        time.sleep(0.8)  # past take_timeout + TAKE_GRACE
+        with mock.patch.object(pandad, "flash_panda"), mock.patch.object(pandad, "panda_ready", return_value=True), \
+             mock.patch.object(pandad, "panda_ignition", return_value=False):
+          pandad.forced_flash(params)
+      threading.Thread(target=run, daemon=True).start()
+      return True
+
+    with mock.patch.object(flash_button, "stop_pandad", side_effect=pandad_loop), mock.patch.object(flash_button, "TAKE_GRACE", 0.1), \
+         mock.patch.object(flash_button, "read_ignition", return_value=False):
+      self.assertTrue(flash_button.trigger_panda_flash(params, take_timeout=0.3, timeout=5.))
+    self.assertEqual(params.get(pandad.FLASH_RESULT), "ok")
+
+  def test_take_flash_request(self):
+    params = FakeParams()
+    self.assertFalse(pandad.take_flash_request(params))  # none
+    params.put(pandad.FLASH_REQUEST, time.monotonic() + 10.)
+    self.assertTrue(pandad.take_flash_request(params))
+    self.assertIsNone(params.get(pandad.FLASH_REQUEST))
+    self.assertEqual(params.get(pandad.FLASH_RESULT), pandad.FLASH_TAKEN)
+    params.remove(pandad.FLASH_RESULT)
+    for stale in (time.monotonic() - 1., True):  # past its time, or the old BOOL request
+      params.put(pandad.FLASH_REQUEST, stale)
+      self.assertFalse(pandad.take_flash_request(params))
+      self.assertIsNone(params.get(pandad.FLASH_REQUEST))
+    src = inspect.getsource(pandad.main)
+    self.assertIn("take_flash_request(params) and forced_flash(params)", src)
+
+  def test_refused_with_the_ignition_on_before_stopping_pandad(self):
+    # TOP (B-67): it checked offroad only before stopping ./pandad: forced offroad, or the car started with the dialog
+    # open, pandad.py refused only after ./pandad was stopped
+    params = FakeParams()
+    with mock.patch.object(flash_button, "stop_pandad") as stop, mock.patch.object(flash_button, "read_ignition", return_value=True):
+      self.assertFalse(flash_button.trigger_panda_flash(params, take_timeout=0.3))
+    stop.assert_not_called()
+    self.assertIsNone(params.get(pandad.FLASH_REQUEST))
+
+  def test_read_ignition(self):
+    def states(*items):
+      return [mock.MagicMock(pandaType=t, ignitionLine=line, ignitionCan=can) for t, line, can in items]
+    PandaType = log.PandaState.PandaType
+    cases = ((states((PandaType.dos, False, False)), False), (states((PandaType.dos, True, False)), True),
+             (states((PandaType.tres, False, True)), True), (states((PandaType.unknown, True, True)), None), (None, None))
+    for panda_states, ignition in cases:
+      sm = mock.MagicMock()
+      sm.updated = {"pandaStates": panda_states is not None}
+      sm.__getitem__.return_value = panda_states
+      with mock.patch("openpilot.cereal.messaging.SubMaster", return_value=sm):
+        self.assertEqual(flash_button.read_ignition(wait=0.2), ignition, panda_states)
 
   def test_forced_flash_returns_flashed(self):
     params = FakeParams()
-    params.put_bool(pandad.FLASH_REQUEST, True)
+    params.put(pandad.FLASH_REQUEST, time.monotonic() + 10.)
     with mock.patch.object(pandad, "flash_panda") as flash, mock.patch.object(pandad, "panda_ready", return_value=True), \
          mock.patch.object(pandad, "panda_ignition", return_value=None):  # can't tell (bootstub): IsOffroad decides
       self.assertTrue(pandad.forced_flash(params))
@@ -214,11 +300,11 @@ class TestFlashPandaButton(unittest.TestCase):
   def test_refused_with_the_car_on(self):
     # TOP (F-11): offroad (forced, or before onroad starts) with the ignition on, or started since the button
     params = FakeParams()
-    params.put_bool(pandad.FLASH_REQUEST, True)
+    params.put(pandad.FLASH_REQUEST, time.monotonic() + 10.)
     with mock.patch.object(pandad, "flash_panda") as flash, mock.patch.object(pandad, "panda_ignition", return_value=True):
       self.assertFalse(pandad.forced_flash(params))
     flash.assert_not_called()
-    self.assertFalse(params.get_bool(pandad.FLASH_REQUEST))
+    self.assertIsNone(params.get(pandad.FLASH_REQUEST))
     self.assertEqual(params.get(pandad.FLASH_RESULT), "refused: ignition on")
 
   def test_panda_ignition(self):
@@ -240,9 +326,9 @@ class TestFlashPandaButton(unittest.TestCase):
   def test_stale_request_dropped_at_start(self):
     # TOP (F-11): a request left from before pandad.py started would flash at the next start, maybe with the car on
     params = FakeParams()
-    params.put_bool(pandad.FLASH_REQUEST, True)
+    params.put(pandad.FLASH_REQUEST, time.monotonic() + 10.)
     pandad.drop_stale_flash_request(params)
-    self.assertFalse(params.get_bool(pandad.FLASH_REQUEST))
+    self.assertIsNone(params.get(pandad.FLASH_REQUEST))
     src = inspect.getsource(pandad.main)
     self.assertLess(src.index("drop_stale_flash_request(params)"), src.index("while not do_exit"))
 
@@ -256,20 +342,21 @@ class TestFlashPandaButton(unittest.TestCase):
   def test_refused_onroad(self):
     # TOP (F-11): with the car on (ALKA may be steering without openpilot engaged) the button doesn't stop ./pandad...
     params = FakeParams(offroad=False)
-    with mock.patch.object(flash_button, "stop_pandad") as stop:
-      self.assertFalse(flash_button.trigger_panda_flash(params, timeout=0.6))
+    with mock.patch.object(flash_button, "stop_pandad") as stop, mock.patch.object(flash_button, "read_ignition", return_value=False):
+      self.assertFalse(flash_button.trigger_panda_flash(params, take_timeout=0.3))
     stop.assert_not_called()
-    self.assertFalse(params.get_bool(pandad.FLASH_REQUEST))
+    self.assertIsNone(params.get(pandad.FLASH_REQUEST))
     # ...and pandad.py doesn't flash on a request made some other way
-    params.put_bool(pandad.FLASH_REQUEST, True)
+    params.put(pandad.FLASH_REQUEST, time.monotonic() + 10.)
     with mock.patch.object(pandad, "flash_panda") as flash:
-      self.assertFalse(pandad.forced_flash(params))
+      self.assertFalse(pandad.take_flash_request(params) and pandad.forced_flash(params))
     flash.assert_not_called()
-    self.assertFalse(params.get_bool(pandad.FLASH_REQUEST))  # taken, not left for later
+    self.assertIsNone(params.get(pandad.FLASH_REQUEST))  # taken, not left for later
     self.assertEqual(params.get(pandad.FLASH_RESULT), "refused: onroad")
 
   def test_same_params_on_both_sides(self):
-    self.assertEqual((flash_button.FLASH_REQUEST, flash_button.FLASH_RESULT), (pandad.FLASH_REQUEST, pandad.FLASH_RESULT))
+    self.assertEqual((flash_button.FLASH_REQUEST, flash_button.FLASH_RESULT, flash_button.TAKEN),
+                     (pandad.FLASH_REQUEST, pandad.FLASH_RESULT, pandad.FLASH_TAKEN))
 
   def test_stops_only_pandads_child(self):
     with mock.patch.object(flash_button.subprocess, "run") as run:
@@ -279,6 +366,86 @@ class TestFlashPandaButton(unittest.TestCase):
     self.assertIsNotNone(re.search(pattern, "./pandad"))  # pandad.py starts it as ["./pandad"]
     for other in ("python3 -m openpilot.selfdrive.pandad.pandad", "openpilot.selfdrive.pandad.pandad", "./pandad_test"):
       self.assertIsNone(re.search(pattern, other), other)
+
+
+
+def ui_function(path: str, cls: str, name: str, namespace: dict):
+  """a settings method out of its file (it imports raylib), run against the given names"""
+  tree = ast.parse(open(os.path.join(BASEDIR, path)).read())
+  klass = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == cls)
+  func = next(n for n in klass.body if isinstance(n, ast.FunctionDef) and n.name == name)
+  module = ast.Module(body=[func], type_ignores=[])
+  exec(compile(module, path, "exec"), namespace)
+  return namespace[name]
+
+
+class FakeUIState:
+  def __init__(self, ignition=False):
+    self.ignition = ignition
+    self.params = FakeParams()
+
+  def is_offroad(self):
+    return True
+
+
+class TestFlashPandaSettings(unittest.TestCase):
+  """TOP (B-67): the settings check the car is off again on confirming and before rebooting"""
+
+  def names(self, ui_state, flashed=True, ignition_after_sleeps=None):
+    sleeps = []
+
+    def sleep(t):
+      sleeps.append(t)
+      if ignition_after_sleeps is not None and len(sleeps) >= ignition_after_sleeps:
+        ui_state.ignition = True  # the car started while it waited
+
+    pushed = []
+    gui_app = mock.MagicMock()
+    gui_app.push_widget.side_effect = pushed.append
+    thread = mock.MagicMock(side_effect=lambda target, daemon: mock.MagicMock(start=target))
+    return {"ui_state": ui_state, "flash_allowed": flash_button.flash_allowed, "run_flash_panda": lambda: flashed,
+            "time": mock.MagicMock(sleep=sleep), "threading": mock.MagicMock(Thread=thread), "tr": lambda t: t,
+            "gui_app": gui_app, "BigDialog": lambda *a: ("BigDialog", a)}, pushed
+
+  def tici(self, ui_state, **kw):
+    names, _ = self.names(ui_state, **kw)
+    flash = ui_function("openpilot/selfdrive/ui/layouts/settings/device.py", "DeviceLayout", "_flash_panda", names)
+    me = mock.MagicMock(_params=ui_state.params)
+    flash(me)
+    return ui_state.params.get_bool("DoReboot"), me._flash_status
+
+  def mici(self, ui_state, **kw):
+    names, pushed = self.names(ui_state, **kw)
+    start = ui_function("openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py", "DeviceLayoutMici",
+                        "_start_flash_panda", names)
+    me = mock.MagicMock()
+    start(me)
+    return ui_state.params.get_bool("DoReboot"), me._flash_status, pushed
+
+  def test_tici_reboots_with_the_car_off(self):
+    self.assertEqual(self.tici(FakeUIState()), (True, "Rebooting..."))
+
+  def test_tici_no_reboot_once_started(self):
+    # it rebooted unconditionally after a few seconds: started meanwhile, it rebooted while driving
+    for sleeps in (1, 2):  # while it showed "Flashed!", or "Rebooting..."
+      self.assertEqual(self.tici(FakeUIState(), ignition_after_sleeps=sleeps), (False, ""), sleeps)
+
+  def test_mici_rechecks_on_confirming(self):
+    # the slide checked engaged only: forced offroad isn't engaged, the car started with it open
+    rebooted, status, pushed = self.mici(FakeUIState(ignition=True))
+    self.assertFalse(rebooted)
+    self.assertEqual(len(pushed), 1)
+    self.assertNotIsInstance(status, str)  # no flash started
+
+  def test_mici_reboots_with_the_car_off(self):
+    self.assertEqual(self.mici(FakeUIState())[:2], (True, "flashed, rebooting..."))
+
+  def test_mici_no_reboot_once_started(self):
+    self.assertEqual(self.mici(FakeUIState(), ignition_after_sleeps=1)[:2], (False, ""))
+
+  def test_failed_flash_no_reboot(self):
+    self.assertFalse(self.tici(FakeUIState(), flashed=False)[0])
+    self.assertFalse(self.mici(FakeUIState(), flashed=False)[0])
 
 
 if __name__ == "__main__":

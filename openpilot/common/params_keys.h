@@ -150,7 +150,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"Version", {PERSISTENT, STRING}},
 
     // TOP
-    {"PandaFlashRequest", {CLEAR_ON_MANAGER_START, BOOL}},  // "Flash Panda" in settings asks pandad.py to reflash
+    {"PandaFlashRequest", {CLEAR_ON_MANAGER_START, FLOAT}},  // "Flash Panda" in settings asks pandad.py to reflash, by this time.monotonic()
     {"PandaFlashResult", {CLEAR_ON_MANAGER_START, STRING}},  // pandad.py's answer: "ok" or what failed
     {"OpviewPairingCode", {PERSISTENT | DONT_LOG, STRING}},  // opview app API (top/system/opview_api)
     {"AccelPersonality", {PERSISTENT, INT}},

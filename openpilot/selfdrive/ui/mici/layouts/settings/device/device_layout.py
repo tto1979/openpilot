@@ -303,12 +303,24 @@ class DeviceLayoutMici(NavScroller):
   # *** TOP ***
 
   def _start_flash_panda(self):
+    # TOP (B-67): checked again on confirming: the slide checks engaged only (not engaged in forced offroad), and the
+    # car may have been started while it was open
+    if not flash_allowed(ui_state.is_offroad(), ui_state.ignition):
+      gui_app.push_widget(BigDialog("", "turn the car off to flash the panda"))
+      return
+
     def flash():
       self._flash_status = "flashing..."
       if run_flash_panda():
         self._flash_status = "flashed, rebooting..."
         time.sleep(3)
-        ui_state.params.put_bool("DoReboot", True)
+        # TOP (B-67): only with the car still off: the panda already runs the new firmware, the reboot can wait
+        if flash_allowed(ui_state.is_offroad(), ui_state.ignition):
+          ui_state.params.put_bool("DoReboot", True)
+          return
+        self._flash_status = "flashed"
+        time.sleep(3)
+        self._flash_status = ""
       else:
         self._flash_status = "failed"
         time.sleep(3)

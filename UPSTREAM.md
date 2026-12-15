@@ -14,7 +14,7 @@
 
 上面以外，review 修正（F-xx 是 review 的編號）還改了這些官方檔案。合併有衝突時照這裡接回去，括號裡的測試會檢查：
 
-- `openpilot/selfdrive/pandad/pandad.py` 的 `forced_flash()`：行駛中（不是 `IsOffroad`）拒絕設定頁的「刷寫 Panda」，寫 `refused: onroad`；panda 回報 ignition 時也拒絕（`panda_ignition()`，讀不到就只看 IsOffroad），寫 `refused: ignition on`。`main()` 開頭用 `drop_stale_flash_request()` 丟掉 pandad.py 啟動前留下的請求（F-11；`test_pandad_flash.py`）。
+- `openpilot/selfdrive/pandad/pandad.py` 的 `forced_flash()`：行駛中（不是 `IsOffroad`）拒絕設定頁的「刷寫 Panda」，寫 `refused: onroad`；panda 回報 ignition 時也拒絕（`panda_ignition()`，讀不到就只看 IsOffroad），寫 `refused: ignition on`。`main()` 開頭用 `drop_stale_flash_request()` 丟掉 pandad.py 啟動前留下的請求（F-11；`test_pandad_flash.py`）。請求（`PandaFlashRequest`，FLOAT）存的是 pandad.py 最晚要接手的 `time.monotonic()`：`take_flash_request()` 丟掉過期的，接手時把 `PandaFlashResult` 寫成 `taken`，按鈕看到才改等結果，所以不會在按鈕回報失敗之後才開始刷（B-67）。
 - `openpilot/system/webrtc/webrtcd.py`：Host／Origin 只接受裝置自己的位址或區網名稱（`top/system/local_host.py`）、request body 最多 1 MiB、連線 60 秒沒有收送就關掉（`SOCKET_TIMEOUT`）；`WebrtcdHandler` 繼承 `top/system/request_deadline.py` 的 `RequestDeadline`：request 從進來到開始回覆最多 60 秒，一點一點送的 request 會被切斷、不處理，開始回覆後不限（F-25、F-27；`test_opview_api.py`、`test_local_host.py`、`test_request_deadline.py`）。
 - `openpilot/system/manager/process.py`：`NativeProcess` 也接受 `restart_if_crash`；`process_config.py` 的 fleetmanager、mapd 用它，mapd 另外要有 `OsmLocal`（選了地圖區域）才跑（F-31、F-40；`test_restart_crashed.py`、`test_process_config_top.py`）。
 - `openpilot/selfdrive/modeld/modeld.py`：載入自選模型時呼叫 `compile_loaded()`，載不起來就 `discard_failed_compile()` 丟掉編譯檔、重編一次，期間用原廠模型（F-09；`test_driving_models.py`）。
@@ -29,7 +29,7 @@
 - `openpilot/selfdrive/car/card.py`：寫完 CarParams 後呼叫 `top/selfdrive/car/car_model_check.py` 的 `check_car_model()`：設定裡強制的車型和車子 ECU 韌體對到的車不同時，設 `Offroad_CarModelMismatch` 離線警示（`alerts_offroad.json`、`params_keys.h` 各加一筆）（F-14；`test_car_model_check.py`）。
 - `openpilot/selfdrive/car/cruise.py`：`update_v_cruise()` 多一個 `reverse_acc`（ReverseAccChange：openpilot 自己設巡航速度的車，短按、長按的步進對調；Toyota 的步進由車子決定，走 opendbc 的旗標）。大的步進和官方一樣是 5（km/h 或 mph），TOP 原本公制是 10：開關關閉時是長按，打開時（預設）是短按。現有非 Toyota、openpilot 自己設速度的公制使用者會感覺到，發布說明要寫（F-18；`test_top_cruise_step.py`）。
 - `openpilot/common/hardware/comma/amplifier.py`：沒有設定的機型不動擴大機，不再 KeyError 讓 hardwared 一啟動就當（F-72；`top/system/hardware/tests/test_amplifier_model.py`）。
-- `openpilot/selfdrive/ui/layouts/settings/device.py`、`mici/.../device_layout.py`：「刷寫 Panda」要熄火才能按（`top/system/flash_panda.py` 的 `flash_allowed()`，F-11；`test_pandad_flash.py`）。
+- `openpilot/selfdrive/ui/layouts/settings/device.py`、`mici/.../device_layout.py`：「刷寫 Panda」要熄火才能按（`top/system/flash_panda.py` 的 `flash_allowed()`，F-11；`test_pandad_flash.py`）。確認時、`flash_panda.py` 停掉 ./pandad 之前（從 pandaStates 讀 ignition）、刷完要重開機之前都會再查一次，車子已發動就不重開（B-67）。
 - 會重啟 openpilot 的官方設定，官方只在 engaged 時鎖，TOP 在 ALKA 單獨轉向時也鎖（`top_common.py` 的 `restart_locked()`，F-17；`test_top_restart_lock.py`）：
   - `openpilot/selfdrive/ui/layouts/settings/toggles.py`：啟用 openpilot、錄車內鏡頭、錄音。鎖改成即時判斷（lambda），因為這頁只在 engaged 變化時更新。
   - `openpilot/selfdrive/ui/layouts/settings/developer.py`：openpilot 縱向控制（Alpha），開關和確認對話框都檢查（對話框開著時可能開始轉向）。

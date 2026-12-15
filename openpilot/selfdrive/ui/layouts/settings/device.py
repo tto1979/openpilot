@@ -130,9 +130,17 @@ class DeviceLayout(Widget):
     if run_flash_panda():
       self._flash_status = tr("Flashed!")
       time.sleep(2.5)
-      self._flash_status = tr("Rebooting...")
-      time.sleep(2.5)
-      self._params.put_bool("DoReboot", True)
+      # TOP (B-67): reboot only with the car still off, checked again right before: it may have been started meanwhile.
+      # The panda already runs the new firmware (pandad.py checked it), the reboot can wait
+      if flash_allowed(ui_state.is_offroad(), ui_state.ignition):
+        self._flash_status = tr("Rebooting...")
+        time.sleep(2.5)
+        if flash_allowed(ui_state.is_offroad(), ui_state.ignition):
+          self._params.put_bool("DoReboot", True)
+          return
+      self._flash_status = tr("Flashed!")
+      time.sleep(3)
+      self._flash_status = ""
     else:
       self._flash_status = tr("Failed!")
       time.sleep(3)
