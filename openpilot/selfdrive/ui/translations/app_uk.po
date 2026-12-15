@@ -1374,6 +1374,10 @@ msgstr ""
 msgid "Failed, trying again later: {}"
 msgstr ""
 
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "It failed in openpilot twice and isn't loaded again. Pick it again to retry."
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
 msgid "Percent"

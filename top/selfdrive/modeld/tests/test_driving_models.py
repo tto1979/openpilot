@@ -1,3 +1,4 @@
+import ast
 import json
 import os
 import re
@@ -138,6 +139,35 @@ class TestDrivingModels(OpenpilotTestCase):
     dm.compile_loaded(model)
     assert not dm.failed_marker(model).exists()
     assert dm.discard_failed_compile(model) and not dm.is_compiled(model)
+
+  def test_picked_again_after_giving_up(self, models_dir):
+    # TOP: picked again in settings after modeld gave up on it: loaded once more with the file it has; failing again
+    # gives it up again, no compile
+    use_models_dir(self, models_dir)
+    model = make_model()
+    params = FakeParams(DrivingModel=entry())
+    dm.pkl_path(model).write_bytes(b"compiled again")
+    dm.failed_marker(model).write_text(dm.GAVE_UP)
+    assert dm.compiled_model(params) is None
+    dm.retry_given_up(model)
+    assert not dm.gave_up(model) and dm.compiled_model(params) == (model, dm.pkl_path(model))
+    assert not dm.discard_failed_compile(model) and dm.gave_up(model) and dm.is_compiled(model)
+    # one that wasn't given up: left as it is
+    dm.compile_loaded(model)
+    dm.retry_given_up(model)
+    assert not dm.failed_marker(model).exists()
+
+  def test_settings_retry_a_given_up_model(self):
+    # both settings panels pick through pick_driving_model, the same model again too: it retries before the pick
+    # (read from the source: the UI needs raylib)
+    path = os.path.join(BASEDIR, "openpilot", "selfdrive", "ui", "layouts", "settings", "top_common.py")
+    tree = ast.parse(open(path).read())
+    pick = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "pick_driving_model")
+    calls = [n for n in ast.walk(pick) if isinstance(n, ast.Call)]
+    names = [c.func.id if isinstance(c.func, ast.Name) else c.func.attr for c in calls if isinstance(c.func, (ast.Name, ast.Attribute))]
+    assert "retry_given_up" in names and names.index("retry_given_up") < names.index("put"), names
+    texts = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "driving_model_texts")
+    assert "given_up" in {n.value for n in ast.walk(texts) if isinstance(n, ast.Constant)}
 
   def test_failed_compile_that_cant_be_removed(self, models_dir, mocker):
     # the marker came first: a file that couldn't be removed then was never compiled again

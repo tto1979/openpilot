@@ -13,7 +13,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.top.system.opview_api.pairing import pairing_code
 from openpilot.top.selfdrive.modeld.driving_models import ACTIVE_PARAM, ACTIVE_STOCK, SELECTED_PARAM, STATUS_PARAM, DrivingModel, \
-  load_manifest, selected_model
+  load_manifest, retry_given_up, selected_model
 
 CARS_DIR = os.path.join(BASEDIR, "openpilot", "selfdrive", "car", "top_tmp")
 ALL_CARS_FILE = os.path.join(CARS_DIR, "AllCars")
@@ -210,6 +210,7 @@ def pick_driving_model(params: Params, model: DrivingModel | None) -> None:
   if model is None:
     params.remove(SELECTED_PARAM)
   else:
+    retry_given_up(model)  # TOP: picked again (the same one too) after modeld gave up on it: tried once more
     params.put(SELECTED_PARAM, model.to_dict())
 
 
@@ -230,6 +231,7 @@ def driving_model_texts(params: Params) -> tuple[str, str, str]:
     "compiling": tr("Compiling"),
     "paused": tr("Paused While Engaged"),
     "failed": tr("Failed"),
+    "given_up": tr("Failed"),
   }.get(state, name)
 
   lines = [tr(DRIVING_MODEL_DESC)]
@@ -239,6 +241,8 @@ def driving_model_texts(params: Params) -> tuple[str, str, str]:
     lines.append(tr("Driving with: {}").format(active_name))
   if state == "failed":
     lines.append(tr("Failed, trying again later: {}").format(status.get("error", "")))
+  elif state == "given_up":  # TOP: modeld gave up on it, not tried again until it's picked again (retry_given_up)
+    lines.append(tr("It failed in openpilot twice and isn't loaded again. Pick it again to retry."))
   if picked is not None and picked.description:
     lines.append(picked.description)
   return picked_id, short, "\n\n".join(lines)

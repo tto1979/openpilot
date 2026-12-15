@@ -293,7 +293,7 @@ class TestModelManager(OpenpilotTestCase):
     manager = self._manager(monkeypatch, models_dir, DrivingModel=model_entry(), DrivingModelActive="stock")
     self._update(manager, times=3)
     assert FakePreparer.started == [] and "OnroadCycleRequested" not in self.params.values
-    assert self.params.values["DrivingModelStatus"]["state"] == "failed"
+    assert self.params.values["DrivingModelStatus"]["state"] == "given_up"
 
   def test_picked_while_modeld_loads(self, monkeypatch, models_dir):
     # TOP (B-65): picked (already compiled) while modeld loaded: it read the pick before, ran stock, and that was taken
@@ -336,6 +336,28 @@ class TestModelManager(OpenpilotTestCase):
     assert mm.read_state(sm(True, started=False)) == (False, False, True, False)
     assert mm.read_state(sm(True, metered=True)) == (True, False, True, True)
     assert mm.read_state(sm(True, enabled=True))[1] and mm.read_state(sm(True, lat=True))[1]
+
+  def test_picked_again_after_giving_up(self, monkeypatch, models_dir):
+    # TOP: modeld loaded it, it failed while driving (compiled again before: given up now), modeld runs stock. Picked
+    # again in settings: one more restart this drive, at a stop; failing again gives it up again, no restart loop
+    use_models_dir(self, models_dir)
+    dm.pkl_path(make()).write_bytes(b"pkl")
+    dm.failed_marker(make()).touch()  # failed once, compiled again
+    manager = self._manager(monkeypatch, models_dir, DrivingModel=model_entry(), DrivingModelActive="m1")
+    self._update(manager)
+    dm.discard_failed_compile(make())  # modeld: failed while driving, the stock model in its place
+    self.params.values["DrivingModelActive"] = "stock"
+    self._update(manager, times=3)
+    assert status(self.params)["state"] == "given_up" and "OnroadCycleRequested" not in self.params.values
+    dm.retry_given_up(make())  # picked again
+    self._update(manager, standstill=False)
+    assert status(self.params)["state"] == "ready" and "OnroadCycleRequested" not in self.params.values
+    self._update(manager)
+    assert self.params.values.pop("OnroadCycleRequested") and FakePreparer.started == []
+    dm.discard_failed_compile(make())  # failed again
+    self._update(manager, times=3)
+    assert status(self.params)["state"] == "given_up" and "OnroadCycleRequested" not in self.params.values
+    assert FakePreparer.started == [] and dm.is_compiled(make())
 
   def test_back_to_stock_restarts(self, monkeypatch, models_dir):
     use_models_dir(self, models_dir)

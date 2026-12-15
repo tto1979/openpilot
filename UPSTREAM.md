@@ -21,7 +21,7 @@
 - `openpilot/selfdrive/modeld/modeld.py`：自選模型（F-09、B-07；`test_driving_models.py`、`test_model_checks.py`）：
   - 載入時先比對輸入輸出（`model_checks.interface_problems`：host 填的 desire/traffic_convention/action_t 要是 8/2/2 個 float32、light_img 要 uint8，lane_lines_prob/meta/lead_prob 寬度要剛好、action 至少 2），warmup 的輸出再走一遍 `get_action_from_model`、`fill_model_msg`、`fill_driving_model_data`、`fill_pose_msg`（`exercise_outputs`，含 finite 檢查）。載不起來就 `discard_failed_compile()` 丟掉編譯檔、重編一次，期間用原廠模型。
   - `ModelState.check_finite`：自選模型每幀都檢查輸出是否 finite（原本只有 chestnut）。行駛中出錯（主迴圈 except 的 `picked_failed`）就丟掉/放棄它、當場換原廠模型，不讓 modeld 一直重啟。
-  - `compile_loaded()` 延到自選模型發佈 `LOADED_AFTER_FRAMES` 幀後才呼叫（`PickedModel.frame_published`），不是一載入就清 failed marker。第二次失敗時 marker 寫 `gave up`，modeld 不再載入、model_manager 不再重編。
+  - `compile_loaded()` 延到自選模型發佈 `LOADED_AFTER_FRAMES` 幀後才呼叫（`PickedModel.frame_published`），不是一載入就清 failed marker。第二次失敗時 marker 寫 `gave up`，modeld 不再載入、model_manager 不再重編（狀態 `given_up`）；設定裡重新選它（同一個也行）會用現有的編譯檔再試一次（`retry_given_up`），再失敗就直接放棄、不重編。
   - 官方改了 `fill_model_msg`/`get_action_from_model` 讀的輸出或 host 輸入時，`model_checks.py` 的 `HOST_INPUT_SIZES`/`OUTPUT_WIDTHS` 要跟著改（`GENERATION` 也要加一）。
 - `openpilot/selfdrive/controls/plannerd.py`：Speed Limit Assist 的按鈕只在 `selfdriveStateTOP` 有新訊息時更新（F-07；`test_speed_limit_assist.py`）。
 - `openpilot/selfdrive/controls/lib/latcontrol_torque.py`：NNFF 算出不是數字（NaN、inf）時，兩個 PID 重來，改用官方的扭矩控制器直到解除；`update_torque_parameters()` 的 latAccelFactor、latAccelOffset、friction 有一個不是數字，或 latAccelFactor ≤ 0，三個都不收、保留原值，跟上一組沒用的值相同就不再記 log（中間來過正常值也不重置）；latAccelFactor、friction 超出 torqued 自己的範圍（車子離線值的 ±50%、±80%，`TORQUED_*_SANITY`，等於 torqued 的 qlog sanity）也不收。`takes_torqued_values()`：useParams 為 false 時，只有 NN 路徑在跑（`use_nn`）才用 torqued 的值（F-22；`test_latcontrol.py`）。

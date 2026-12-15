@@ -1393,6 +1393,10 @@ msgstr "目前使用：{}"
 msgid "Failed, trying again later: {}"
 msgstr "失敗，稍後重試：{}"
 
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "It failed in openpilot twice and isn't loaded again. Pick it again to retry."
+msgstr "在 openpilot 中失敗兩次，不再載入。重新選擇它即可再試一次。"
+
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
 msgid "Percent"

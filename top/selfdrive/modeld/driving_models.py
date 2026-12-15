@@ -186,6 +186,17 @@ def gave_up(model: DrivingModel) -> bool:
     return False
 
 
+def retry_given_up(model: DrivingModel) -> None:
+  """TOP: picked again in settings after modeld gave up on it: loaded once more, with the compiled file it has (it was
+  compiled again already, the same tinygrad makes the same one). Its marker goes back to failed once: failing again
+  gives it up again, without another compile. Never raises: the pick is written anyway"""
+  try:
+    if gave_up(model):
+      failed_marker(model).write_text("")
+  except OSError:
+    pass
+
+
 def discard_failed_compile(model: DrivingModel) -> bool:
   """TOP (F-09): modeld couldn't load the compiled model, or (B-07) it failed while driving. The first time, its file
   goes and model_manager compiles it again: a damaged file counted as ready for good and never loaded. A marker

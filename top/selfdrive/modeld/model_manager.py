@@ -297,6 +297,7 @@ class ModelManager:
     self.restarted_for: str | None = None    # the model an onroad restart was asked for (once per pick)
     self.loaded_with: tuple[str | None, bool] | None = None  # (pick, ready) when modeld loaded its model this drive
     self.picked_while_loading = False  # TOP (B-65): the pick changed while modeld loaded (no active model yet)
+    self.given_up_pick: str | None = None  # the pick modeld had given up on at the last update
     self.manifest_at = time.monotonic() + MANIFEST_DELAY
     self.manifest_thread: threading.Thread | None = None
     self.fetched: Any = None
@@ -388,6 +389,12 @@ class ModelManager:
 
     # TOP (B-07): one modeld gave up on (it failed, was compiled again, failed again) isn't compiled again nor waited for
     given_up = model is not None and gave_up(model)
+    if self.given_up_pick == picked and not given_up:
+      # picked again in settings (retry_given_up): one more onroad restart this drive to load it, at a stop as always
+      self.restarted_for = None
+      if self.loaded_with is not None:
+        self.loaded_with = (None, self.loaded_with[1])
+    self.given_up_pick = picked if given_up else None
     ready = model is None or (is_compiled(model) and not given_up)
     # TOP (F-75): not while a cancelled one is still stopping (its join timed out): both ran at once, two downloads or
     # compiles, and the model picked back while its old preparer still went wrote the same files as that one
@@ -409,7 +416,7 @@ class ModelManager:
         self.prune()
         ready = model is None or (is_compiled(model) and not given_up)
     elif given_up:
-      status = {"id": picked, "state": "failed", "progress": 0, "error": "the model failed in modeld twice"}
+      status = {"id": picked, "state": "given_up", "progress": 0}  # settings: pick it again to retry
     elif not ready and self.stopping:
       status = {"id": picked, "state": "waiting", "progress": 0}  # for the cancelled one to stop (shown as the model's name)
     elif not ready:
