@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import select
 import socket
 import time
 import argparse
@@ -12,6 +13,7 @@ import signal
 import threading
 from http.server import ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
+from collections.abc import Callable
 from typing import Any
 
 from openpilot.system.webrtc.device.bitrate import LivestreamBitrateController
@@ -251,7 +253,7 @@ def _text_response(text: str, status: int = 200) -> tuple[int, bytes, str]:
 
 
 async def handle_get_stream(state: ServerState, raw_body: bytes, content_type: str,
-                            lan_address: str | None = None) -> tuple[int, bytes, str]:
+                            lan_address: str | None = None, still_wanted: Callable[[], bool] | None = None) -> tuple[int, bytes, str]:
   if content_type != "application/json":
     return _json_response({"error": "unsupported media type"}, status=415)
 
@@ -259,6 +261,12 @@ async def handle_get_stream(state: ServerState, raw_body: bytes, content_type: s
   body = StreamRequestBody(**json.loads(raw_body))
 
   async with state.stream_lock:
+    # TOP (B-59): a request that waited here for another's session to be made, and whose client has gone or whose time
+    # is up, makes none: each queued /stream made its session in turn, closing the one before it, also for a client
+    # long gone (a session nobody is on, and the live view it closed)
+    if still_wanted is not None and not still_wanted():
+      return _json_response({"error": "gone", "message": "the request's client is gone or its time is up"}, status=408)
+
     # don't remove existing connection on prewarm request
     enabled = any(s.run_task and not s.run_task.done() and s.video_enabled for s in stream_dict.values())
     if enabled and not body.enabled:
@@ -273,6 +281,10 @@ async def handle_get_stream(state: ServerState, raw_body: bytes, content_type: s
           pass
       await s.stop()
       stream_dict.pop(sid, None)
+    # TOP (B-59): and again after closing those: StreamSession.stop suppresses CancelledError around its run task, the
+    # request's cancel too when it lands there, and its time is up by then
+    if still_wanted is not None and not still_wanted():
+      return _json_response({"error": "gone", "message": "the request's client is gone or its time is up"}, status=408)
 
     session = StreamSession(body, lan_address)
     stream_dict[session.identifier] = session
@@ -297,6 +309,11 @@ async def handle_get_stream(state: ServerState, raw_body: bytes, content_type: s
       logging.getLogger("webrtcd").exception("Failed to create stream answer")
       with cloudlog.ctx(session_id=session.identifier):
         cloudlog.exception("webrtcd.session.answer_exception")
+      raise
+    except asyncio.CancelledError:
+      # TOP (B-59): the request timed out (WebrtcdHandler._run) while its answer was being made: nobody will take it
+      await session.stop()
+      stream_dict.pop(session.identifier, None)
       raise
     session.start()
 
@@ -342,10 +359,22 @@ async def on_shutdown(state: ServerState):
 
 # TOP (F-25): the largest request body taken, webrtcd's and the opview API's (an SDP offer, a setting: a few kB)
 MAX_BODY = 1024 * 1024
+# TOP (B-59): s a /stream request waits for its session (another's before it, then its own answer, up to 30 s): past it,
+# it's cancelled, wherever it is. Inside the request's deadline (RequestDeadline, 60 s)
+STREAM_WAIT = 45.
 # TOP (F-25): s a connection may sit without sending or taking anything: a client that sent a request bit by bit, or
 # went quiet, kept one of the server's threads for good. A recording the opview app stopped taking is cut, and the app
 # asks for the rest again (Range). Waiting for an answer (/stream, up to 30 s) isn't socket time
 SOCKET_TIMEOUT = 60.
+
+
+def client_gone(conn: socket.socket) -> bool:
+  """TOP (B-59): whether the other end closed the connection (or it's broken), without taking anything from it"""
+  try:
+    readable, _, _ = select.select([conn], [], [], 0)
+    return bool(readable) and conn.recv(1, socket.MSG_PEEK) == b""
+  except (OSError, ValueError):
+    return True
 
 
 class WebrtcdHandler(RequestDeadline):  # TOP (F-25): and a deadline for the request (sent bit by bit) to start being answered
@@ -371,9 +400,20 @@ class WebrtcdHandler(RequestDeadline):  # TOP (F-25): and a deadline for the req
     length = int(self.headers.get("Content-Length", 0))
     return self.rfile.read(length) if length else b""
 
-  def _run(self, coro) -> tuple[int, bytes, str]:
+  def _run(self, coro, timeout: float | None = None) -> tuple[int, bytes, str]:
     assert isinstance(self.server, WebrtcdHTTPServer)
-    return asyncio.run_coroutine_threadsafe(coro, self.server.loop).result()
+    future = asyncio.run_coroutine_threadsafe(coro, self.server.loop)
+    try:
+      return future.result(timeout)
+    except TimeoutError:
+      # TOP (B-59): and it's cancelled on the loop: waiting for stream_lock, or making its session. Before, only the
+      # socket was cut (RequestDeadline), and the coroutine went on to make a session for nobody
+      future.cancel()
+      raise
+
+  def _still_wanted(self, deadline: float) -> bool:
+    """TOP (B-59): the request's client is still there and its time isn't up"""
+    return not getattr(self, "_request_cut", False) and time.monotonic() < deadline and not client_gone(self.connection)
 
   def _dispatch_request(self) -> None:
     assert isinstance(self.server, WebrtcdHTTPServer)
@@ -415,7 +455,12 @@ class WebrtcdHandler(RequestDeadline):  # TOP (F-25): and a deadline for the req
       elif parsed.path == "/stream":
         # TOP: the opview app connects from the LAN, comma connect through athenad on this device
         lan_address = self.connection.getsockname()[0] if lan_client(self.client_address[0]) else None
-        result = self._run(handle_get_stream(self.server.state, self._read_body(), self.headers.get_content_type(), lan_address))
+        deadline = time.monotonic() + STREAM_WAIT
+        try:
+          result = self._run(handle_get_stream(self.server.state, self._read_body(), self.headers.get_content_type(), lan_address,
+                                               still_wanted=lambda: self._still_wanted(deadline)), timeout=STREAM_WAIT)
+        except TimeoutError:
+          result = _json_response({"error": "timeout", "message": "no stream session in time"}, status=504)
       else:  # /notify
         try:
           payload = json.loads(self._read_body())
