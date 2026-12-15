@@ -80,7 +80,13 @@ else
 fi
 
 sudo systemctl stop comma
+# TOP (B-90): push pushes the build recorded here once build_release.sh got through. main-0.11.3-dev's records it
+# itself; another branch's (main-0.11.2) doesn't, so it's recorded here too, after it succeeded
+rm -f /data/top_release_build
 RELEASE_BRANCH="$RELEASE_BRANCH" INSTALL_URL="$INSTALL_URL" PANDA_DEBUG_BUILD=1 ./tools/release/build_release.sh
+BUILT_BRANCH="$(git -C /data/openpilot rev-parse --abbrev-ref HEAD)"
+BUILT_COMMIT="$(git -C /data/openpilot rev-parse HEAD)"
+echo "$BUILT_BRANCH $BUILT_COMMIT" > /data/top_release_build
 sudo systemctl start comma
 EOF
     then
