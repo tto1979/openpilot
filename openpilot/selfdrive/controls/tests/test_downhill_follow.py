@@ -30,11 +30,14 @@ class TestDownhillFollow(OpenpilotTestCase):
       t = m.follow_time(20., Personality.standard, False, grade)
     return t - get_T_FOLLOW(Personality.standard)
 
-  def test_ramped_never_less_than_before(self):
+  def test_ramped_centered_on_the_old_step(self):
     assert self.steady(0.0) == 0.0 and self.steady(-0.07) == 0.0  # flat, uphill
-    assert self.steady(0.02) == 0.0 and abs(self.steady(0.03) - 0.25) < 1e-6
-    for grade in np.linspace(-0.1, 0.1, 201):
-      assert self.steady(grade) >= old_add(grade) - 1e-9, grade
+    assert self.steady(0.03) == 0.0 and abs(self.steady(0.04) - 0.25) < 1e-6 and self.steady(0.05) == DOWNHILL_FOLLOW_TIME
+    grades = np.linspace(-0.1, 0.1, 2001)
+    diffs = np.array([self.steady(g) - old_add(g) for g in grades])
+    band = (grades > 0.03) & (grades < 0.05)
+    assert (np.abs(diffs[~band]) < 1e-9).all()  # as before outside 0.03 .. 0.05
+    assert np.abs(diffs).max() <= 0.25 + 1e-9 and abs(diffs[band].mean()) < 0.01  # as much more below 0.04 as less above
 
   def test_no_step(self):
     # it went +0.5 s in a frame at 0.04: 15 m of desired distance at 30 m/s

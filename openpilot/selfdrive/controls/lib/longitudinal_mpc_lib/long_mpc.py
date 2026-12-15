@@ -27,8 +27,9 @@ DOWNHILL_STOP_BP = [0.02, 0.06]  # sin(grade): ~1.1 deg .. ~3.4 deg downhill
 DOWNHILL_STOP_DISTANCE = 1.0     # m, added at and beyond the steep end
 # TOP (B-16): downhill follows further back, ramped in with the grade and rate limited. It was +0.5 s past sin(grade)
 # 0.04 at once: at 30 m/s the desired distance moved 15 m in a frame, back and forth while the pitch (the body's under
-# braking included) hovered around it. The ramp reaches the full add where the step was: no grade gets less than before
-DOWNHILL_FOLLOW_BP = [0.02, 0.04]  # sin(grade): ~1.1 deg .. ~2.3 deg downhill
+# braking included) hovered around it. The ramp is centered on where the step was: half the add at 0.04, up to 0.25 s
+# more than before below it (from 0.03), up to 0.25 s less above it (to 0.05), as before outside
+DOWNHILL_FOLLOW_BP = [0.03, 0.05]  # sin(grade): ~1.7 deg .. ~2.9 deg downhill
 DOWNHILL_FOLLOW_TIME = 0.5         # s added to t_follow at and beyond the steep end
 DOWNHILL_FOLLOW_RATE = 0.2         # s per s the add moves, either way: in full within 2.5 s
 LONG_MPC_DIR = os.path.dirname(os.path.abspath(__file__))
