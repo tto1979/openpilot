@@ -36,7 +36,8 @@ done
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 cd "$HERE/../.."
-url="$(git remote get-url "$REMOTE" 2>/dev/null || echo "$REMOTE")"
+# the remote's URL as configured: get-url applies this machine's insteadOf rewrites, which the device doesn't have
+url="$(git config --get "remote.$REMOTE.url" 2>/dev/null || echo "$REMOTE")"
 
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT

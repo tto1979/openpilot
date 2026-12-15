@@ -29,6 +29,17 @@ else:
 CXX = shutil.which("clang++") or shutil.which("c++")
 
 
+def github_remotes(tmp: str, **repos: str) -> dict[str, str]:
+  """git's environment for the scripts, with each https://github.com/test-owner/<name>.git (what the installer takes,
+  B-95) sent to the local bare repo given for it"""
+  config = os.path.join(tmp, "gitconfig")
+  with open(config, "w") as f:
+    for name, path in repos.items():
+      f.write(f'[url "{path}"]\n\tinsteadOf = https://github.com/test-owner/{name}.git\n')
+  return {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+          "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": config, "GIT_CONFIG_NOSYSTEM": "1"}
+
+
 def read(*path: str) -> str:
   with open(os.path.join(*path)) as f:
     return f.read()
@@ -80,10 +91,23 @@ class TestMakeInstaller(unittest.TestCase):
 
   def test_push_url_becomes_clone_url(self):
     # remote_release.sh passes its push remote: the installer clones it over https, without keys
-    for repo in ("git@github.com:test-owner/openpilot.git", "git@github.com:test-owner/openpilot", TOP_REPO):
+    for repo in ("git@github.com:test-owner/openpilot.git", "git@github.com:test-owner/openpilot", TOP_REPO,
+                 "https://github.com/test-owner/openpilot", "ssh://git@github.com/test-owner/openpilot.git",
+                 "ssh://git@github.com/test-owner/openpilot"):
       with self.subTest(repo):
         self.assertEqual(mi.clone_url(repo), TOP_REPO)
         self.assertIn(TOP_REPO.encode() + b"?", mi.make_installer(generic(), repo, "TOP01130"))
+
+  def test_only_github_repos(self):
+    # TOP (B-95): installer.cc puts the repo into a shell command (popen): what isn't a GitHub owner/repo is refused,
+    # ssh:// too was left as it was (no keys on the device: the clone failed)
+    for repo in ("https://github.com/a/b;reboot", "https://github.com/a/$(id)", "https://github.com/a/`id`",
+                 "https://github.com/a/b|sh", "https://github.com/a/b&&x", "git@github.com:a/b';x;'",
+                 "https://gitlab.com/a/b.git", "http://github.com/a/b.git", "https://github.com/a/b/c.git",
+                 "https://github.com/-a/b.git", "https://github.com/a/...git", "/tmp/repo.git", "origin",
+                 "ssh://git@github.com:22/a/b.git", "https://user@github.com/a/b.git", ""):
+      with self.subTest(repo), self.assertRaises(ValueError):
+        mi.make_installer(generic(), repo, "TOP01130")
 
   def test_repo_is_required(self):
     with tempfile.TemporaryDirectory() as tmp:
@@ -167,12 +191,12 @@ class TestPublishInstallers(unittest.TestCase):
     self.tmp = tempfile.mkdtemp()
     self.addCleanup(shutil.rmtree, self.tmp)
     self.remote = os.path.join(self.tmp, "remote.git")
+    self.url = "https://github.com/test-owner/pages.git"  # self.remote, to git
     self.repo = os.path.join(self.tmp, "repo")
-    self.env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
-                "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    self.env = github_remotes(self.tmp, pages=self.remote)
     self.git("init", "-q", "--bare", self.remote)
     self.git("init", "-q", self.repo)
-    self.git("-C", self.repo, "remote", "add", "origin", self.remote)
+    self.git("-C", self.repo, "remote", "add", "origin", self.url)
     os.makedirs(os.path.join(self.repo, "tools", "release"))
     for script in ("publish_installers.sh", "make_installer.py"):
       shutil.copy(os.path.join(BASEDIR, "tools", "release", script), os.path.join(self.repo, "tools", "release"))
@@ -204,11 +228,11 @@ class TestPublishInstallers(unittest.TestCase):
     self.assertEqual(self.pages(), {".nojekyll": "100644", "installer_openpilot": "100755", "TOP01130": "100755"})
     self.assertEqual(self.served("installer_openpilot"), generic())
 
-    proc = self.publish(self.remote, "TOP01120")  # by URL, as remote_release.sh passes PUSH_REMOTE
+    proc = self.publish(self.url, "TOP01120")  # by URL, as remote_release.sh passes PUSH_REMOTE
     self.assertEqual(proc.returncode, 0, proc.stderr)
     self.assertEqual(set(self.pages()), {".nojekyll", "installer_openpilot", "TOP01130", "TOP01120"})
-    self.assertEqual(self.served("TOP01120"), mi.make_installer(generic(), self.remote, "TOP01120"))
-    self.assertEqual(self.served("TOP01130"), mi.make_installer(generic(), self.remote, "TOP01130"))
+    self.assertEqual(self.served("TOP01120"), mi.make_installer(generic(), self.url, "TOP01120"))
+    self.assertEqual(self.served("TOP01130"), mi.make_installer(generic(), self.url, "TOP01130"))
 
     proc = self.publish("origin", "TOP01120")
     self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -230,6 +254,20 @@ class TestPublishInstallers(unittest.TestCase):
     self.assertIn("not a generic installer_openpilot", proc.stderr)
     self.assertEqual(self.git("--git-dir", self.remote, "branch", "--list", "gh-pages").strip(), "")
 
+  def test_the_remote_as_configured(self):
+    # TOP (B-95): the installer gets the remote's URL as configured, not as this machine's insteadOf rewrites it (to
+    # a local path here, ssh with keys elsewhere): refused before, the device couldn't clone it
+    proc = self.publish("-g", self.generic, "origin", "TOP01130")
+    self.assertEqual(proc.returncode, 0, proc.stderr)
+    self.assertEqual(self.served("TOP01130"), mi.make_installer(generic(), self.url, "TOP01130"))
+
+  def test_a_remote_that_isnt_github(self):
+    self.git("-C", self.repo, "remote", "add", "local", self.remote)
+    proc = self.publish("-g", self.generic, "local", "TOP01130")
+    self.assertEqual(proc.returncode, 1)
+    self.assertIn("not a GitHub repo", proc.stderr)
+    self.assertEqual(self.git("--git-dir", self.remote, "branch", "--list", "gh-pages").strip(), "")
+
   def test_refuses_the_generic_name_as_a_branch(self):
     proc = self.publish("-g", self.generic, "origin", "installer_openpilot")
     self.assertEqual(proc.returncode, 1)
@@ -242,10 +280,12 @@ class TestMirrorRelease(unittest.TestCase):
   def setUp(self):
     self.tmp = tempfile.mkdtemp()
     self.addCleanup(shutil.rmtree, self.tmp)
-    self.env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
-                "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
     self.test_repo = os.path.join(self.tmp, "test.git")
     self.public = os.path.join(self.tmp, "public.git")
+    # the URLs the scripts get, as remote_release.sh gives them: GitHub's, which the installers clone (B-95)
+    self.test_url = "https://github.com/test-owner/test.git"
+    self.public_url = "https://github.com/test-owner/public.git"
+    self.env = github_remotes(self.tmp, test=self.test_repo, public=self.public)
     self.repo = os.path.join(self.tmp, "home")
     for bare in (self.test_repo, self.public):
       self.git("init", "-q", "--bare", bare)
@@ -262,7 +302,7 @@ class TestMirrorRelease(unittest.TestCase):
     generic_path = os.path.join(self.tmp, "installer_openpilot")
     with open(generic_path, "wb") as f:
       f.write(generic())
-    self.publish_generic = lambda: self.run_script("publish_installers.sh", "-g", generic_path, self.test_repo, "TOP01130")
+    self.publish_generic = lambda: self.run_script("publish_installers.sh", "-g", generic_path, self.test_url, "TOP01130")
 
   def git(self, *args: str) -> str:
     return subprocess.check_output(["git", *args], env=self.env, text=True)
@@ -272,7 +312,7 @@ class TestMirrorRelease(unittest.TestCase):
     return subprocess.run(["bash", path, *args], env=self.env, capture_output=True, text=True)
 
   def mirror(self, *branches: str) -> subprocess.CompletedProcess:
-    return self.run_script("mirror_release.sh", self.test_repo, self.public, *branches)
+    return self.run_script("mirror_release.sh", self.test_url, self.public_url, *branches)
 
   def public_branches(self) -> dict[str, str]:
     out = self.git("--git-dir", self.public, "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads/")
@@ -287,7 +327,7 @@ class TestMirrorRelease(unittest.TestCase):
     self.assertEqual(branches["TOP01120"], self.heads["TOP01120"])
     for branch in ("TOP01130", "TOP01120"):
       served = subprocess.check_output(["git", "--git-dir", self.public, "show", f"gh-pages:{branch}"], env=self.env)
-      self.assertEqual(served, mi.make_installer(generic(), self.public, branch))  # clones from the public repo
+      self.assertEqual(served, mi.make_installer(generic(), self.public_url, branch))  # clones from the public repo
     generic_served = subprocess.check_output(["git", "--git-dir", self.public, "show", "gh-pages:installer_openpilot"],
                                              env=self.env)
     self.assertEqual(generic_served, generic())
@@ -311,7 +351,7 @@ class TestMirrorRelease(unittest.TestCase):
     self.assertEqual(proc.returncode, 0, proc.stderr)
     self.assertIn("TOP99999", self.public_branches())
     served = subprocess.check_output(["git", "--git-dir", self.public, "show", "gh-pages:TOP99999"], env=self.env)
-    self.assertEqual(served, mi.make_installer(generic(), self.public, "TOP99999"))
+    self.assertEqual(served, mi.make_installer(generic(), self.public_url, "TOP99999"))
 
   def push_model_list(self) -> str:
     tree = subprocess.check_output(["git", "-C", self.repo, "mktree"], input="", env=self.env, text=True).strip()

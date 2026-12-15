@@ -28,13 +28,22 @@ ELF_MAGIC = b"\x7fELF"
 BRANCH_RE = re.compile(r"[A-Za-z0-9._-]+")
 # installer.cc's branchMigration() swaps these for comma's own branches on a comma three, 3X or four
 MIGRATED_BRANCHES = ("release3", "release3-staging", "release-tici", "nightly", "nightly-dev", "master")
-SSH_RE = re.compile(r"git@github\.com:([^/]+/[^/]+?)(?:\.git)?")
+# TOP (B-95): the repos an installer clones from. installer.cc runs `git clone <repo> -b <branch>` through popen (a
+# shell): anything but a GitHub owner and repo name there would be the shell's. And it clones without keys, so a push
+# URL (git@github.com:..., ssh://git@github.com/...) becomes its https one. Anything else is refused
+_OWNER = r"(?P<owner>[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)"
+_NAME = r"(?P<name>[A-Za-z0-9._-]+?)(?:\.git)?"
+REPO_FORMS = tuple(re.compile(prefix + _OWNER + "/" + _NAME) for prefix in
+                   (r"https://github\.com/", r"git@github\.com:", r"ssh://git@github\.com/"))
 
 
 def clone_url(repo: str) -> str:
-  # the installer clones without keys: a push URL like git@github.com:owner/repo.git becomes its https one
-  m = SSH_RE.fullmatch(repo)
-  return f"https://github.com/{m.group(1)}.git" if m else repo
+  for form in REPO_FORMS:
+    m = form.fullmatch(repo)
+    if m and m.group("name") not in (".", ".."):
+      return f"https://github.com/{m.group('owner')}/{m.group('name')}.git"
+  forms = "https://github.com/OWNER/REPO, git@github.com:OWNER/REPO or ssh://git@github.com/OWNER/REPO"
+  raise ValueError(f"{repo!r}: not a GitHub repo ({forms}): the installer clones it over https")
 
 
 def placeholder(value: str) -> bytes:
