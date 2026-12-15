@@ -434,6 +434,24 @@ class TestOpviewAPI(OpenpilotTestCase):
     assert resp.status == 206 and len(body) == 5
     assert self.request("GET", f"/media/{ROUTE}--0/qcamera.ts", headers={"Range": "bytes=200-"})[0].status == 416
 
+  def test_file_sends_limited(self):
+    # TOP (B-58): each held a server thread and its file for as long as the client took, as many as came
+    turns = self.server.opview_api.file_turns
+    taken = [turns.take() for _ in range(server.FILE_JOBS)]
+    try:
+      resp, _ = self.request("GET", f"/media/{ROUTE}--0/qcamera.ts")
+      assert resp.status == 503 and resp.headers["Retry-After"] == "1"
+      assert self.request("HEAD", f"/media/{ROUTE}--0/qcamera.ts")[0].status == 200  # nothing sent: no turn
+    finally:
+      for turn in taken:
+        turn.release()
+    resp, body = self.request("GET", f"/download/{ROUTE}--2/fcamera.hevc")
+    assert resp.status == 200 and len(body) == 1000
+    taken = [turns.take() for _ in range(server.FILE_JOBS)]
+    assert all(t is not None for t in taken)  # given back
+    for turn in taken:
+      turn.release()
+
   def test_unknown_paths(self):
     assert self.request("GET", "/api/nope")[0].status == 404
     assert self.request("POST", "/api/routes")[0].status == 405

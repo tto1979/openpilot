@@ -41,6 +41,7 @@ from openpilot.tools.lib.route import SegmentName
 
 # otisserv conversion
 from openpilot.common.params import Params
+from openpilot.top.system.connection_limit import Turns
 
 pi = 3.1415926535897932384626
 x_pi = 3.14159265358979324 * 3000.0 / 180.0
@@ -130,6 +131,13 @@ MAX_SEGMENTS_BACK = 3  # segments without a clocks message to look past before u
 
 _route_times_lock = threading.Lock()
 _route_times = None  # {route: [last segment num, start epoch or None]}
+# TOP (B-58): one scan of the logs for routes' start times at a time (single flight): a request during one gets what's
+# known (the rest "unknown time", sorted last), instead of waiting for it. The scan (reading and decompressing logs)
+# ran holding _route_times_lock, and every /footage queued behind it
+_route_scan_lock = threading.Lock()
+# TOP (B-58): routes still being recorded, as of their last segment: kept in memory only (the clock can still go valid
+# in them), scanned again when a segment is added. They were scanned on every /footage while driving
+_active_route_times: dict[str, list] = {}
 
 
 def _time_plausible(t):
@@ -244,28 +252,45 @@ def _save_route_times(times):
 
 
 def routes_by_time():
-  """[(route, start epoch or None)], newest first; routes with no valid clock go last."""
+  """[(route, start epoch or None)], newest first; routes with no valid clock go last. TOP (B-58): the logs are scanned
+  outside _route_times_lock, by one request at a time (_route_scan_lock): one coming during a scan gets None for the
+  routes not known yet. A route being recorded is known as of its last segment (_active_route_times)."""
   index = route_index()
-  routes = []
   with _route_times_lock:
-    times = _load_route_times()
-    changed = False
+    known = dict(_load_route_times())
+  known_active = dict(_active_route_times)
+  scanning = _route_scan_lock.acquire(blocking=False)
+  found: dict[str, list] = {}
+  active: dict[str, list] = {}
+  routes = []
+  try:
     for route, segments in index.items():
       last = segment_num(segments[-1])
-      cached = times.get(route)
+      finished = not os.path.exists(os.path.join(Paths.log_root(), segments[-1], "rlog.lock"))
+      cached = known.get(route) if finished else known_active.get(route)
       if cached is not None and cached[0] == last:
         start = cached[1]
-      else:
+      elif scanning:
         start = route_start_time(segments)
-        if not os.path.exists(os.path.join(Paths.log_root(), segments[-1], "rlog.lock")):  # finished route
-          times[route] = [last, start]
-          changed = True
+        (found if finished else active)[route] = [last, start]
+      else:
+        start = None  # being scanned by another request
       routes.append((route, start))
-    for route in [r for r in times if r not in index]:
-      del times[route]
-      changed = True
-    if changed:
-      _save_route_times(times)
+  finally:
+    if scanning:
+      _route_scan_lock.release()
+  if scanning:
+    with _route_times_lock:
+      times = _load_route_times()
+      gone = [r for r in times if r not in index]
+      for route in gone:
+        del times[route]
+      times.update(found)
+      if found or gone:
+        _save_route_times(times)
+    for route in [r for r in _active_route_times if r not in index or r in found]:
+      del _active_route_times[route]
+    _active_route_times.update(active)
   routes.sort(key=lambda r: (r[1] is not None, r[1] or 0, r[0]), reverse=True)
   return routes
 
@@ -280,7 +305,16 @@ def route_time_utc(start):
 # ---- thumbnails ----
 # The device ffmpeg is now comma-deps-ffmpeg (v0.11.2): no gif encoder/muxer, so make a jpeg (mjpeg + image2).
 THUMBNAIL_NAMES = ("preview.jpg", "preview.gif")  # preview.gif: made by older builds' full ffmpeg
-_thumbnail_sem = threading.Semaphore(2)
+# TOP (B-58): 2 thumbnails made at once, each waiting for a turn up to THUMBNAIL_WAIT s, with at most THUMBNAIL_QUEUE
+# waiting (each holds a server thread): past either, ThumbnailBusy (503, the page asks again). They waited without
+# a limit, as many as came. A browser has up to 6 requests going: 2 made, 4 waiting
+THUMBNAIL_WAIT = 30.
+THUMBNAIL_QUEUE = 4
+_thumbnail_turns = Turns(2, wait=THUMBNAIL_WAIT, queue=THUMBNAIL_QUEUE)
+
+
+class ThumbnailBusy(Exception):
+  pass
 
 
 def route_thumbnail(route):
@@ -303,7 +337,10 @@ def route_thumbnail(route):
   src = os.path.join(seg_dir, "qcamera.ts")
   if not os.path.isfile(src):
     return None
-  with _thumbnail_sem:
+  turn = _thumbnail_turns.take()
+  if turn is None:
+    raise ThumbnailBusy(route)
+  try:
     if (fn := existing()) is not None:  # made by a concurrent request
       return fn
     tmp = out + ".tmp"
@@ -321,6 +358,8 @@ def route_thumbnail(route):
     finally:
       if os.path.exists(tmp):
         os.remove(tmp)
+  finally:
+    turn.release()
   return None
 
 

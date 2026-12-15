@@ -218,7 +218,16 @@ class TestFleetManager(unittest.TestCase):
       fm.main()
     handler = run.call_args.kwargs.get("request_handler")
     assert handler is fm.FleetRequestHandler and issubclass(handler, RequestDeadline)
-    assert handler.timeout is None  # a video paused in the browser isn't cut: it couldn't resume
+    # TOP (B-58): and a limit on an answer's write: without one, a paused video (or a download nobody reads) held its
+    # thread and its ffmpeg turn for good. And at most MAX_CONNECTIONS at once
+    from openpilot.top.system.connection_limit import ConnectionLimit
+    assert handler.timeout == fm.SOCKET_TIMEOUT and issubclass(handler, ConnectionLimit)
+    taken = 0
+    while handler.connection_slots.acquire(blocking=False):
+      taken += 1
+    for _ in range(taken):
+      handler.connection_slots.release()
+    assert taken == fm.MAX_CONNECTIONS
 
   def test_internal_error_without_the_traceback(self):
     with mock.patch.object(fm.fleet, "list_file", side_effect=RuntimeError("secret in the traceback")):
@@ -236,3 +245,127 @@ class TestFleetManager(unittest.TestCase):
 
 if __name__ == "__main__":
   unittest.main()
+
+  def test_rlog_downloads_limited(self):
+    # TOP (B-58): each held a server thread and its files for as long as the client took, as many as came
+    with tempfile.TemporaryDirectory() as tmp:
+      fn = os.path.join(tmp, "rlog.zst")
+      with open(fn, "wb") as f:
+        f.write(b"x" * 1000)
+      with mock.patch.object(fm.fleet, "rlog_path", return_value=fn), mock.patch.object(fm.fleet, "dongle_prefix", return_value=""):
+        url = "/rlog/00000001--0123456789--0"
+        taken = [fm._rlog_turns.take() for _ in range(fm.RLOG_JOBS)]
+        try:
+          assert self.client.get(url).status_code == 503
+        finally:
+          for turn in taken:
+            assert turn is not None
+            turn.release()
+        response = self.client.get(url)
+        assert response.status_code == 200 and response.data == b"x" * 1000
+        response.close()  # read to the end, then closed: its turn given back once
+        response = self.client.get(url, buffered=False)  # closed before it was read
+        response.close()
+        taken = [fm._rlog_turns.take() for _ in range(fm.RLOG_JOBS)]
+        assert fm._rlog_turns.take() is None
+        for turn in taken:
+          assert turn is not None
+          turn.release()
+
+  def test_thumbnail_busy(self):
+    # TOP (B-58): thumbnails waiting for a turn are limited: past it, 503 and the page asks again
+    with mock.patch.object(fm.fleet, "route_thumbnail", side_effect=fm.fleet.ThumbnailBusy("r")):
+      response = self.client.get("/thumbnail/0123456789abcdefghij")
+    assert response.status_code == 503 and response.headers["Retry-After"] == "2"
+
+
+class TestFleetHelpers(unittest.TestCase):
+  """TOP (B-58): thumbnails' waiting limited, and the routes' start times scanned outside the lock, once at a time"""
+  def setUp(self):
+    self.tmp = tempfile.TemporaryDirectory()
+    self.addCleanup(self.tmp.cleanup)
+    self.root = self.tmp.name
+    for target, attr, value in ((fm.fleet.Paths, "log_root", lambda: self.root),
+                                (fm.fleet, "ROUTE_TIMES_PATH", os.path.join(self.root, "cache", "route_times.json")),
+                                (fm.fleet, "_route_times", None)):
+      patcher = mock.patch.object(target, attr, value)
+      patcher.start()
+      self.addCleanup(patcher.stop)
+    fm.fleet._active_route_times.clear()
+    self.addCleanup(fm.fleet._active_route_times.clear)
+
+  def _segment(self, route, n, recording=False):
+    d = os.path.join(self.root, f"{route}--{n}")
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, "qcamera.ts"), "wb") as f:
+      f.write(b"x")
+    if recording:
+      open(os.path.join(d, "rlog.lock"), "w").close()
+    return f"{route}--{n}"
+
+  def test_thumbnail_waiting_limited(self):
+    seg = self._segment("00000001--0123456789", 0)
+    turns = fm.fleet.Turns(1, wait=0.2, queue=1)
+
+    def make(cmd, **kw):
+      with open(cmd[-1], "wb") as f:
+        f.write(b"jpg")
+
+    with mock.patch.object(fm.fleet, "_thumbnail_turns", turns), mock.patch.object(fm.fleet.subprocess, "run", side_effect=make), \
+         mock.patch.object(fm.fleet, "segments_in_route", return_value=[seg]):
+      held = turns.take()  # one being made
+      assert held is not None
+      t0 = time.monotonic()
+      with self.assertRaises(fm.fleet.ThumbnailBusy):  # waited its THUMBNAIL_WAIT, not for good
+        fm.fleet.route_thumbnail("00000001--0123456789")
+      assert 0.15 < time.monotonic() - t0 < 2.
+      waiter = threading.Thread(target=lambda: self.assertRaises(fm.fleet.ThumbnailBusy, fm.fleet.route_thumbnail, "00000001--0123456789"))
+      waiter.start()
+      deadline = time.monotonic() + 2.
+      while turns.waiting < 1 and time.monotonic() < deadline:
+        time.sleep(0.01)
+      t0 = time.monotonic()
+      with self.assertRaises(fm.fleet.ThumbnailBusy):  # the queue full: at once
+        fm.fleet.route_thumbnail("00000001--0123456789")
+      assert time.monotonic() - t0 < 0.1
+      waiter.join()
+      held.release()
+      assert fm.fleet.route_thumbnail("00000001--0123456789").endswith("preview.jpg")
+      assert turns.take() is not None  # given back
+
+  def test_routes_scanned_once_at_a_time(self):
+    # the scan (reading logs) held _route_times_lock, every /footage behind it: one during a scan gets what's known
+    finished = [self._segment("00000001--aaaaaaaaaa", i) for i in range(2)]
+    index = {"00000001--aaaaaaaaaa": finished}
+    with mock.patch.object(fm.fleet, "route_index", return_value=index), \
+         mock.patch.object(fm.fleet, "route_start_time", return_value=1700000000.) as scan:
+      with fm.fleet._route_scan_lock:  # another request scanning
+        t0 = time.monotonic()
+        assert fm.fleet.routes_by_time() == [("00000001--aaaaaaaaaa", None)]
+        assert time.monotonic() - t0 < 0.5 and scan.call_count == 0
+      assert fm.fleet.routes_by_time() == [("00000001--aaaaaaaaaa", 1700000000.)]
+      assert fm.fleet.routes_by_time() == [("00000001--aaaaaaaaaa", 1700000000.)]
+      assert scan.call_count == 1  # finished: kept
+      assert fm.fleet._route_times_lock.acquire(blocking=False)  # not held during the scan, nor after
+      fm.fleet._route_times_lock.release()
+
+  def test_route_being_recorded_scanned_per_segment(self):
+    # it was scanned on every /footage while driving
+    route = "00000002--bbbbbbbbbb"
+    segments = [self._segment(route, 0, recording=True)]
+    index = {route: segments}
+    with mock.patch.object(fm.fleet, "route_index", return_value=index), \
+         mock.patch.object(fm.fleet, "route_start_time", return_value=None) as scan:
+      for _ in range(3):
+        fm.fleet.routes_by_time()
+      assert scan.call_count == 1
+      os.remove(os.path.join(self.root, segments[0], "rlog.lock"))
+      segments.append(self._segment(route, 1, recording=True))  # a new segment: scanned again (the clock may be valid now)
+      for _ in range(3):
+        fm.fleet.routes_by_time()
+      assert scan.call_count == 2
+      os.remove(os.path.join(self.root, segments[1], "rlog.lock"))  # finished: scanned once more and kept
+      for _ in range(3):
+        fm.fleet.routes_by_time()
+      assert scan.call_count == 3 and fm.fleet._route_times == {route: [1, None]}
+

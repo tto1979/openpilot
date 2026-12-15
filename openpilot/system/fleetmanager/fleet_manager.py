@@ -40,6 +40,7 @@ from openpilot.common.realtime import set_core_affinity
 import openpilot.system.fleetmanager.helpers as fleet
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.swaglog import cloudlog
+from openpilot.top.system.connection_limit import ConnectionLimit, Turn, Turns, released
 from openpilot.top.system.local_host import request_allowed
 from openpilot.top.system.request_deadline import RequestDeadline
 
@@ -57,6 +58,15 @@ FFMPEG_QUEUE = 4
 _ffmpeg_sem = threading.BoundedSemaphore(FFMPEG_JOBS)
 _ffmpeg_waiting = 0
 _ffmpeg_waiting_lock = threading.Lock()
+# TOP (B-58): rlog downloads at once, each holding a server thread and the files for as long as the client takes
+RLOG_JOBS = 2
+_rlog_turns = Turns(RLOG_JOBS)
+# TOP (B-58): s an answer's write may take (a video paused in the browser, a download a client stopped or barely
+# reads): it had none, and two paused videos held both ffmpeg turns for good. A video paused longer is cut: the
+# browser can't resume it (no Range), the page is loaded again
+SOCKET_TIMEOUT = 120.
+# TOP (B-58): connections served at once (a thread each): past it, 503 at once. A browser opens up to 6
+MAX_CONNECTIONS = 16
 
 
 def take_ffmpeg_turn() -> bool:
@@ -109,6 +119,8 @@ def full(cameratype, route):
   if not take_ffmpeg_turn():
     return busy()
 
+  turn = Turn(_ffmpeg_sem)
+
   def generate_buffered_stream():
     process = fleet.ffmpeg_mp4_concat_wrap_process_builder(vidlist, cameratype, chunk_size)
     try:
@@ -117,9 +129,10 @@ def full(cameratype, route):
     finally:  # also runs when the client disconnects mid-download
       process.kill()
       process.wait()
+      turn.release()  # TOP (B-58): also when werkzeug doesn't close the response (see Turn)
   response = Response(generate_buffered_stream(), status=200, mimetype='video/mp4')
   # its turn ends when the response is closed, read to the end or not (the browser went away)
-  response.call_on_close(_ffmpeg_sem.release)
+  response.call_on_close(turn.release)
   return response
 
 
@@ -132,6 +145,8 @@ def fcamera(cameratype, segment):
     return busy()
   chunk_size = 1024 * 512
 
+  turn = Turn(_ffmpeg_sem)
+
   # TOP (F-25): streamed as the whole route is (full), not read into memory first: a segment's video, each request
   def generate_stream():
     process = fleet.ffmpeg_mp4_wrap_process_builder(file_name)
@@ -141,8 +156,9 @@ def fcamera(cameratype, segment):
     finally:  # also when the client goes away mid video
       process.kill()
       process.wait()
+      turn.release()  # TOP (B-58): also when werkzeug doesn't close the response (see Turn)
   response = Response(generate_stream(), status=200, mimetype='video/mp4')
-  response.call_on_close(_ffmpeg_sem.release)  # its turn ends with the response, read to the end or not
+  response.call_on_close(turn.release)  # its turn ends with the response, read to the end or not
   return response
 
 
@@ -180,7 +196,11 @@ def rlog_segment(segment):
     return render_template("error.html", error="rlog not found (or still recording): " + segment)
   # flat name the nnlc tools recognize: <dongle>_<route>--<seg>--rlog.zst
   filename = fleet.dongle_prefix() + segment + "--" + os.path.basename(fn)
-  return attachment(fleet.file_stream(fn), filename, "application/octet-stream", os.path.getsize(fn))
+  if (turn := _rlog_turns.take()) is None:  # TOP (B-58)
+    return busy()
+  response = attachment(released(fleet.file_stream(fn), turn.release), filename, "application/octet-stream", os.path.getsize(fn))
+  response.call_on_close(turn.release)
+  return response
 
 
 @app.route("/rlog/full/<route>")
@@ -190,7 +210,11 @@ def rlog_route(route):
   files = fleet.rlogs_in_route(route)
   if not files:
     return render_template("error.html", error="no finished rlogs in route: " + route)
-  return attachment(fleet.zip_stream(files), fleet.dongle_prefix() + route + "--rlog.zip", "application/zip")
+  if (turn := _rlog_turns.take()) is None:  # TOP (B-58)
+    return busy()
+  response = attachment(released(fleet.zip_stream(files), turn.release), fleet.dongle_prefix() + route + "--rlog.zip", "application/zip")
+  response.call_on_close(turn.release)
+  return response
 
 
 @app.route("/footage/")
@@ -203,7 +227,10 @@ def footage():
 
 @app.route("/thumbnail/<route>")
 def thumbnail(route):
-  fn = fleet.route_thumbnail(route)
+  try:
+    fn = fleet.route_thumbnail(route)
+  except fleet.ThumbnailBusy:  # TOP (B-58): the page asks again
+    return Response(status=503, headers={"Retry-After": "2"})
   if fn is None:
     return Response(status=404)
   with open(fn, "rb") as f:
@@ -233,9 +260,12 @@ def open_error_log(file_name):
     error = f.read()
   return render_template("error_log.html", file_name=file_name, file_content=error)
 
-class FleetRequestHandler(RequestDeadline, WSGIRequestHandler):
+class FleetRequestHandler(ConnectionLimit, RequestDeadline, WSGIRequestHandler):
   """TOP (F-25): werkzeug's handler, with a deadline for a request (sent bit by bit, or never) to start being answered.
-  No socket timeout once a video is going: one paused in the browser would be cut, and it can't resume (no Range)"""
+  TOP (B-58): at most MAX_CONNECTIONS at once, and SOCKET_TIMEOUT for an answer's write: without one, a paused video
+  (or a download a client stopped reading) held its thread, and its ffmpeg turn, for good"""
+  timeout = SOCKET_TIMEOUT
+  connection_slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
 
 
 def main():

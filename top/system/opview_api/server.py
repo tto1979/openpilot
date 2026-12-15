@@ -22,6 +22,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.hardware import HARDWARE
 from openpilot.system.ui.lib.multilang import tr_noop
+from openpilot.top.system.connection_limit import Turns
 from openpilot.top.system.opview_api import routes
 from openpilot.top.system.opview_api.pairing import pairing_code
 from openpilot.top.system.opview_api.i18n import Translator, resolve_language
@@ -39,6 +40,10 @@ ONROAD_TEXT = tr_noop("Not available while driving.")
 PARAM_PATH_RE = re.compile(r"^/api/settings/params/(?P<key>[^/]+)$")
 RANGE_RE = re.compile(r"^bytes=(?P<start>\d*)-(?P<end>\d*)$")
 CHUNK_SIZE = 256 * 1024
+# TOP (B-58): files sent at once (/media, /download), each holding a server thread and the file for as long as the
+# client takes: past it, 503, and webrtcd's connections are left for the API and the live view (the app's players ask
+# again)
+FILE_JOBS = 4
 CONTENT_TYPES = {".ts": "video/mp2t", ".hevc": "video/hevc", ".zst": "application/zstd"}  # system mime.types may lack them
 
 
@@ -96,6 +101,7 @@ class OpviewAPI:
   def __init__(self, params: Params | None = None, root: str | None = None):
     self.params = params or Params()
     self.root = os.path.realpath(root or routes.log_root())
+    self.file_turns = Turns(FILE_JOBS)  # TOP (B-58)
     os.makedirs(self.root, exist_ok=True)
     pairing_code(self.params)
     self.settings = SettingsAPI(self.params)
@@ -227,7 +233,29 @@ class OpviewAPI:
     if attachment:
       name = os.path.relpath(path, self.root).replace(os.sep, "_")  # 0000002a--b4c8e1f2d3--7_fcamera.hevc
       headers["Content-Disposition"] = f'attachment; filename="{name}"'
+    if req.method == "HEAD":
+      return self._file_headers(req, path, status, start, end, headers)
 
+    # TOP (B-58): a turn to send it (FILE_JOBS), given back however the sending ends
+    turn = self.file_turns.take()
+    if turn is None:
+      return req.send(503, b"busy sending other files, try again", "text/plain", {"Retry-After": "1"})
+    try:
+      self._file_headers(req, path, status, start, end, headers)
+      with open(path, "rb") as f:
+        f.seek(start)
+        remaining = end - start + 1
+        while remaining > 0:
+          chunk = f.read(min(CHUNK_SIZE, remaining))
+          if not chunk:
+            break
+          req.handler.wfile.write(chunk)
+          remaining -= len(chunk)
+    finally:
+      turn.release()
+
+  @staticmethod
+  def _file_headers(req: Request, path: str, status: int, start: int, end: int, headers: dict[str, str]) -> None:
     h = req.handler
     h.send_response(status)
     content_type = CONTENT_TYPES.get(os.path.splitext(path)[1]) or mimetypes.guess_type(path)[0] or "application/octet-stream"
@@ -236,14 +264,3 @@ class OpviewAPI:
     for k, v in headers.items():
       h.send_header(k, v)
     h.end_headers()
-    if req.method == "HEAD":
-      return
-    with open(path, "rb") as f:
-      f.seek(start)
-      remaining = end - start + 1
-      while remaining > 0:
-        chunk = f.read(min(CHUNK_SIZE, remaining))
-        if not chunk:
-          break
-        h.wfile.write(chunk)
-        remaining -= len(chunk)

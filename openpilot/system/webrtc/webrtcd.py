@@ -24,6 +24,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.cereal import messaging, log
 from openpilot.top.system.opview_api.stream import bind_host, lan_answer_builder, lan_client, opview_enabled
+from openpilot.top.system.connection_limit import ConnectionLimit
 from openpilot.top.system.local_host import request_allowed
 from openpilot.top.system.request_deadline import RequestDeadline
 
@@ -368,6 +369,9 @@ STREAM_WAIT = 45.
 # went quiet, kept one of the server's threads for good. A recording the opview app stopped taking is cut, and the app
 # asks for the rest again (Range). Waiting for an answer (/stream, up to 30 s) isn't socket time
 SOCKET_TIMEOUT = 60.
+# TOP (B-58): connections served at once (a thread each), the opview API's and comma connect's: past it, 503 at once.
+# The opview app keeps a few (the live view, its API calls, a video or a download), and athenad one
+MAX_CONNECTIONS = 16
 
 
 def client_gone(conn: socket.socket) -> bool:
@@ -379,9 +383,13 @@ def client_gone(conn: socket.socket) -> bool:
     return True
 
 
-class WebrtcdHandler(RequestDeadline):  # TOP (F-25): and a deadline for the request (sent bit by bit) to start being answered
+# TOP (F-25): and a deadline for the request (sent bit by bit) to start being answered. TOP (B-58): and at most
+# MAX_CONNECTIONS at once. An answer's write that stalls (a client that stopped reading, or reads a byte now and then)
+# is cut at SOCKET_TIMEOUT: socket.sendall's timeout is the whole write's, not each byte's
+class WebrtcdHandler(ConnectionLimit, RequestDeadline):
   protocol_version = "HTTP/1.1"
   timeout = SOCKET_TIMEOUT
+  connection_slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
 
   # path -> allowed methods (aiohttp registered POST /stream, POST /notify, GET /schema + its auto HEAD)
   _routes = {
