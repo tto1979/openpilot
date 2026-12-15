@@ -66,9 +66,12 @@ static void read_settings(void) {
   extra_rotation = env_set("TICI_DISPLAY_ROT180") ? 180 : 0;
 }
 
+static void after_fork(void);
+
 __attribute__((constructor)) static void init(void) {
   real_ioctl = (ioctl_fn)dlsym(RTLD_NEXT, "ioctl");
   read_settings();
+  pthread_atfork(NULL, NULL, after_fork);
 }
 
 typedef struct {
@@ -82,7 +85,37 @@ typedef struct {
   size_t length;
 } queued;
 
+// TOP (B-86): the lock covers what the CPU's jobs and the driver's setup share, CPU jobs included (raylib's one thread
+// does them, nothing else waits). It's preloaded into every process: a fork's child starts with it free
+// (after_fork), an intercepted ioctl from a signal handler on a thread holding it goes straight to the driver
+// (in_shim), and messages are written after letting go of it (a full stderr pipe would hold it)
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+#define THREAD_LOCAL __thread __attribute__((tls_model("initial-exec")))
+static THREAD_LOCAL int in_shim;
+static THREAD_LOCAL char note_text[320];
+
+// a message to write once the lock is let go
+__attribute__((format(printf, 1, 2))) static void note(const char *fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(note_text, sizeof(note_text), fmt, ap);
+  va_end(ap);
+}
+
+static void shim_lock(void) {
+  pthread_mutex_lock(&lock);
+  in_shim = 1;
+}
+
+static void shim_unlock(void) {
+  in_shim = 0;
+  pthread_mutex_unlock(&lock);
+  if (note_text[0]) {
+    fprintf(stderr, "%s\n", note_text);
+    note_text[0] = 0;
+  }
+}
+
 static struct {
   // devices seen on the ioctls below: the rotator's, and the ones that aren't
   int rotator_known;
@@ -131,6 +164,18 @@ static uint8_t *map_buffer(int fd, size_t length) {
   if (slot->map) munmap(slot->map, slot->length);
   *slot = (mapping){.fd = fd, .length = length, .map = map};
   return map;
+}
+
+// TOP (B-86): a fork's child has only the thread that forked: the lock another one held, and what it was in the middle
+// of, would stay so. The child starts with the lock free and nothing queued; its mappings are left alone (an exec
+// drops them)
+static void after_fork(void) {
+  pthread_mutex_init(&lock, NULL);
+  in_shim = 0;
+  note_text[0] = 0;
+  for (int i = 0; i < MAX_MAPPINGS; i++) rot.maps[i] = (mapping){.fd = -1};
+  rot.next_map = 0;
+  forget_queues();
 }
 
 // whether fd is the rotator: its device is looked up once, by the driver's name
@@ -226,8 +271,8 @@ static int run_job(const queued *dest) {
   rotate_frame(src, dst, base, step_r, step_c);
 
   if (!rot.announced) {
-    fprintf(stderr, "tici_rotator: rotating %ux%u -> %ux%u on the CPU (rotate %d, vflip %d, hflip %d, extra %d)\n",
-            rot.source.width, rot.source.height, rot.dest.width, rot.dest.height, rot.rotate, rot.vflip, rot.hflip, extra_rotation);
+    note("tici_rotator: rotating %ux%u -> %ux%u on the CPU (rotate %d, vflip %d, hflip %d, extra %d)",
+         rot.source.width, rot.source.height, rot.dest.width, rot.dest.height, rot.rotate, rot.vflip, rot.hflip, extra_rotation);
     rot.announced = 1;
   }
   return 0;
@@ -278,9 +323,9 @@ static int dequeue_buffer(struct v4l2_buffer *b) {
 
   int ret = run_job(&dest);
   if (ret && !rot.warned) {
-    fprintf(stderr, "tici_rotator: can't rotate %ux%u (%u bytes per line) -> %ux%u (%u bytes per line): %s\n",
-            rot.source.width, rot.source.height, rot.source.bytesperline,
-            rot.dest.width, rot.dest.height, rot.dest.bytesperline, strerror(-ret));
+    note("tici_rotator: can't rotate %ux%u (%u bytes per line) -> %ux%u (%u bytes per line): %s",
+         rot.source.width, rot.source.height, rot.source.bytesperline,
+         rot.dest.width, rot.dest.height, rot.dest.bytesperline, strerror(-ret));
     rot.warned = 1;
   }
   rot.source_done = 1;
@@ -361,17 +406,16 @@ static int hardware_job(int fd, unsigned long request, struct v4l2_buffer *b) {
   }
   int failed = ret ? (saved != EAGAIN && saved != EINTR) : (request == VIDIOC_DQBUF && (b->flags & V4L2_BUF_FLAG_ERROR));
 
-  pthread_mutex_lock(&lock);
+  shim_lock();
   if (failed && mode == MODE_AUTO && !cpu_jobs) {
     cpu_jobs = 1;
     forget_queues();
-    fprintf(stderr, "tici_rotator: the display's rotator failed a job (%s), the CPU rotates from now on\n",
-            ret ? strerror(saved) : "error flag");
+    note("tici_rotator: the display's rotator failed a job (%s), the CPU rotates from now on", ret ? strerror(saved) : "error flag");
   } else if (!failed && !ret && request == VIDIOC_DQBUF && b->type == V4L2_BUF_TYPE_VIDEO_CAPTURE && !rot.hw_announced) {
-    fprintf(stderr, "tici_rotator: the display's rotator turns the frames (%s)\n", mode_name());
+    note("tici_rotator: the display's rotator turns the frames (%s)", mode_name());
     rot.hw_announced = 1;
   }
-  pthread_mutex_unlock(&lock);
+  shim_unlock();
   errno = saved;
   return ret;
 }
@@ -394,15 +438,17 @@ int ioctl(int fd, unsigned long request, ...) {
     default:
       return call_real(fd, request, arg);
   }
+  // TOP (B-86): from a signal handler on a thread that holds the lock: straight to the driver, not a deadlock
+  if (in_shim) return call_real(fd, request, arg);
 
   int job = request == VIDIOC_QBUF || request == VIDIOC_DQBUF;
-  pthread_mutex_lock(&lock);
+  shim_lock();
   int rotator = is_rotator(fd);
   int on_hardware = rotator && job && !cpu_jobs;
   // the CPU's jobs, and the formats, controls and queue resets either way (the driver takes those too)
   int ret = rotator && !on_hardware ? rotator_ioctl(fd, request, arg) : 0;
   int saved = errno;
-  pthread_mutex_unlock(&lock);
+  shim_unlock();
   if (!rotator) return call_real(fd, request, arg);
   if (on_hardware) {
     struct v4l2_buffer *b = arg;

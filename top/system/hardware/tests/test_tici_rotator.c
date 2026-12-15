@@ -1,16 +1,19 @@
 // tests for ../tici_rotator.c: the transform, raylib's call sequence, passthrough, the hardware's jobs with
-// msgq's SIGUSR2 coming in, the fallback to the CPU and the settings. run by test_tici_rotator.py
+// msgq's SIGUSR2 coming in, the fallback to the CPU and the settings, then TOP's later fixes (B-xx), a section each.
+// run by test_tici_rotator.py
 #include "tici_rotator.c"
 
 #include <assert.h>
 #include <fcntl.h>
 #include <sys/mman.h>
+#include <sys/wait.h>
 
 // a stand-in sde_rotator for the hardware's jobs: real_ioctl points here
 static int fake_fd = -1;
 static struct {
   int qbuf, dqbuf, other, interrupted, fail;
   int out_queued, cap_queued, cap_index;
+  int raise_in_driver;            // raises SIGUSR1 in the next S_CTRL, as a signal landing in the driver's call
 } drv;
 
 static int fake_driver(int fd, unsigned long request, ...) {
@@ -61,7 +64,15 @@ static int fake_driver(int fd, unsigned long request, ...) {
       if (*(int *)arg == V4L2_BUF_TYPE_VIDEO_OUTPUT) drv.out_queued = 0;
       else drv.cap_queued = 0;
       return 0;
-    default:  // S_FMT, S_CTRL, STREAMON, REQBUFS
+    case VIDIOC_S_CTRL: {
+      drv.other++;
+      if (drv.raise_in_driver) {
+        drv.raise_in_driver = 0;
+        raise(SIGUSR1);
+      }
+      return 0;
+    }
+    default:  // S_FMT, STREAMON, REQBUFS
       drv.other++;
       return 0;
   }
@@ -160,6 +171,104 @@ static void check_transpose(const uint8_t *panel) {
       assert(got == (uint32_t)(c * 2160 + r));
     }
   }
+}
+
+// a CPU job from src to dst: 0, or the error flag
+static int cpu_job(int rotator, int src_fd, size_t src_size, int dst_fd, size_t dst_size) {
+  struct v4l2_buffer done;
+  assert(qbuf(rotator, V4L2_BUF_TYPE_VIDEO_OUTPUT, 0, src_fd, src_size) == 0);
+  assert(qbuf(rotator, V4L2_BUF_TYPE_VIDEO_CAPTURE, 0, dst_fd, dst_size) == 0);
+  assert(dqbuf(rotator, V4L2_BUF_TYPE_VIDEO_CAPTURE, &done) == 0);
+  int error = (done.flags & V4L2_BUF_FLAG_ERROR) != 0;
+  assert(dqbuf(rotator, V4L2_BUF_TYPE_VIDEO_OUTPUT, &done) == 0);
+  return error;
+}
+
+// runs fn in a child that's killed after 2 s: 1 if it returned 0, 0 if it failed or hung (a deadlock)
+static int in_child(int (*fn)(int), int rotator) {
+  pid_t pid = fork();
+  assert(pid >= 0);
+  if (pid == 0) {
+    alarm(2);
+    _exit(fn(rotator));
+  }
+  int status;
+  assert(waitpid(pid, &status, 0) == pid);
+  return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+// another thread holds the lock as the process forks
+static volatile int holding, release_lock;
+static void *hold_lock(void *unused) {
+  (void)unused;
+  shim_lock();
+  holding = 1;
+  while (!release_lock) usleep(1000);
+  shim_unlock();
+  return NULL;
+}
+
+static int ioctl_in_child(int rotator) {
+  struct v4l2_control vflip = {.id = V4L2_CID_VFLIP, .value = 1};
+  return ioctl(rotator, VIDIOC_S_CTRL, &vflip) == 0 ? 0 : 1;
+}
+
+// a signal handler's ioctl on the thread that holds the lock (the driver's call is interrupted)
+static int handler_rotator = -1;
+static volatile int handler_ret = -1;
+static void on_usr1(int signal) {
+  (void)signal;
+  struct v4l2_control hflip = {.id = V4L2_CID_HFLIP, .value = 0};
+  handler_ret = ioctl(handler_rotator, VIDIOC_S_CTRL, &hflip);
+}
+
+static int ioctl_from_handler(int rotator) {
+  handler_rotator = rotator;
+  signal(SIGUSR1, on_usr1);
+  drv.raise_in_driver = 1;
+  struct v4l2_control vflip = {.id = V4L2_CID_VFLIP, .value = 1};
+  return ioctl(rotator, VIDIOC_S_CTRL, &vflip) == 0 && handler_ret == 0 ? 0 : 1;
+}
+
+// a message while stderr is a full pipe (nobody reading): it was written holding the lock
+static int failing_job_rotator = -1;
+static void *failing_job(void *unused) {
+  (void)unused;
+  uint8_t *src, *dst;
+  int src_fd = make_buffer(4096, &src), dst_fd = make_buffer(rot.dest.sizeimage, &dst);
+  cpu_job(failing_job_rotator, src_fd, 4096, dst_fd, rot.dest.sizeimage);  // too small: a job error, a message
+  return NULL;
+}
+
+static double now_ms(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return (double)t.tv_sec * 1e3 + (double)t.tv_nsec / 1e6;
+}
+
+static int message_while_stderr_full(int rotator) {
+  int p[2];
+  if (pipe(p)) return 1;
+  fcntl(p[1], F_SETFL, O_NONBLOCK);
+  char block[4096] = {0};
+  while (write(p[1], block, sizeof(block)) > 0) {}
+  fcntl(p[1], F_SETFL, 0);
+  dup2(p[1], STDERR_FILENO);
+
+  rot.warned = 0;
+  failing_job_rotator = rotator;
+  pthread_t job;
+  pthread_create(&job, NULL, failing_job, NULL);
+  usleep(100000);  // its message is blocked in the write by now
+
+  double t0 = now_ms();
+  struct v4l2_control vflip = {.id = V4L2_CID_VFLIP, .value = 1};
+  int ret = ioctl(rotator, VIDIOC_S_CTRL, &vflip);
+  double took = now_ms() - t0;
+
+  while (read(p[0], block, sizeof(block)) == (ssize_t)sizeof(block)) {}  // the reader comes back
+  pthread_join(job, NULL);
+  return ret == 0 && took < 50. ? 0 : 1;
 }
 
 int main(void) {
@@ -366,5 +475,19 @@ int main(void) {
   read_settings();
   assert(mode == MODE_AUTO && !cpu_jobs && extra_rotation == 180);
   printf("settings ok\n");
+
+  // ---- TOP (B-86): forks and signals while the lock is held, messages with stderr full ----
+  mode = MODE_CPU;
+  cpu_jobs = 1;
+  pthread_t holder;
+  assert(pthread_create(&holder, NULL, hold_lock, NULL) == 0);
+  while (!holding) usleep(1000);
+  assert(in_child(ioctl_in_child, rotator));  // the child's lock is free
+  release_lock = 1;
+  pthread_join(holder, NULL);
+  assert(in_child(ioctl_from_handler, rotator));
+  set_formats(64, 32, 0, 0, 0, 0);
+  assert(in_child(message_while_stderr_full, rotator));
+  printf("forks and signals ok\n");
   return 0;
 }
