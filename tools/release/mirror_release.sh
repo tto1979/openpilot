@@ -4,8 +4,9 @@
 #
 #   tools/release/mirror_release.sh FROM TO [BRANCH...]
 #
-# Force-pushes each BRANCH to TO as it is on FROM, then puts each one's installer on TO's gh-pages
+# Force-pushes each BRANCH to TO as it is on FROM, with each one's installer on TO's gh-pages
 # (publish_installers.sh), filled in from the generic installer on FROM's gh-pages so that it clones from TO.
+# Everything is made first, then pushed in one atomic push: all of it lands, or none (TOP, B-89).
 # Devices installed from TO update from TO: mirror every release meant for them.
 # FROM's models branch (the driving model list, top/selfdrive/modeld/driving_models.py) goes along too: devices
 # fetch the list from the repo they were installed from. With no BRANCH, only the list is mirrored.
@@ -59,7 +60,25 @@ elif [ $# -eq 0 ]; then
   echo "$FROM has no models branch, nothing to mirror" >&2
   exit 1
 fi
-git push "$TO" "${push[@]}"
+# TOP (B-89): the installers and gh-pages' commit are made before anything is pushed, and go in the same atomic push
+# as the branches. The branches went first, alone, then publish_installers.sh: when it failed (a branch name the
+# installer has no room for, no git identity for gh-pages' commit, a push refused), the public branches were new and
+# their installers missing or old. gh-pages isn't forced: if TO's moved meanwhile, nothing is pushed
 if [ $# -gt 0 ]; then
-  "$HERE/publish_installers.sh" -g "$scratch/installer_openpilot" "$TO" "$@"
+  if ! git var GIT_COMMITTER_IDENT > /dev/null; then
+    echo "no git identity for gh-pages' commit (user.name, user.email): nothing pushed" >&2
+    exit 1
+  fi
+  "$HERE/publish_installers.sh" -g "$scratch/installer_openpilot" -o "$scratch/pages" "$TO" "$@"
+  pages="$(cat "$scratch/pages")"
+  if [ -n "$pages" ]; then
+    push+=("$pages:refs/heads/gh-pages")
+  fi
+fi
+git push --atomic "$TO" "${push[@]}"
+url="$(git config --get "remote.$TO.url" 2>/dev/null || echo "$TO")"
+if [ $# -gt 0 ] && [[ "$url" =~ github\.com[:/]([^/]+)/([^/.]+)(\.git)?$ ]]; then
+  for branch in "$@"; do
+    echo "Install URL (comma three on AGNOS 14+): ${BASH_REMATCH[1],,}.github.io/${BASH_REMATCH[2]}/$branch"
+  done
 fi

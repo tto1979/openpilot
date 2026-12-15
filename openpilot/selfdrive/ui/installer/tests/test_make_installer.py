@@ -425,6 +425,38 @@ class TestMirrorRelease(unittest.TestCase):
     self.assertIn("doesn't have all of", proc.stderr)
     self.assertEqual(self.public_branches(), {})
 
+  def test_nothing_is_pushed_when_the_installers_cant_be_made(self):
+    # TOP (B-89): the branches went first, alone: when the installers then failed, the public branches were new and
+    # their installers missing (or the old ones)
+    self.assertEqual(self.publish_generic().returncode, 0)
+    proc = self.run_script("mirror_release.sh", self.test_url, self.public, "TOP01130")  # the installer can't clone it
+    self.assertEqual(proc.returncode, 1)
+    self.assertIn("not a GitHub repo", proc.stderr)
+    self.assertEqual(self.public_branches(), {})
+
+  def test_nothing_is_pushed_without_a_git_identity(self):
+    # gh-pages' commit needs one: it failed after the branches had gone
+    self.assertEqual(self.publish_generic().returncode, 0)
+    with open(self.env["GIT_CONFIG_GLOBAL"], "a") as f:
+      f.write("[user]\n\tuseConfigOnly = true\n")
+    env = {k: v for k, v in self.env.items() if not k.startswith(("GIT_AUTHOR_", "GIT_COMMITTER_"))}
+    path = os.path.join(self.repo, "tools", "release", "mirror_release.sh")
+    proc = subprocess.run(["bash", path, self.test_url, self.public_url, "TOP01130"], env=env, capture_output=True, text=True)
+    self.assertEqual(proc.returncode, 1)
+    self.assertIn("no git identity", proc.stderr)
+    self.assertEqual(self.public_branches(), {})
+
+  def test_all_or_nothing(self):
+    # the public repo refuses gh-pages' update: the branches don't land either (one atomic push)
+    self.assertEqual(self.publish_generic().returncode, 0)
+    hook = os.path.join(self.public, "hooks", "update")
+    with open(hook, "w") as f:
+      f.write('#!/bin/sh\n[ "$1" != refs/heads/gh-pages ]\n')
+    os.chmod(hook, 0o755)
+    proc = self.mirror("TOP01130", "TOP01120")
+    self.assertNotEqual(proc.returncode, 0)
+    self.assertEqual(self.public_branches(), {})
+
   def test_nothing_is_pushed_without_a_generic_installer(self):
     proc = self.mirror("TOP01130")
     self.assertEqual(proc.returncode, 1)

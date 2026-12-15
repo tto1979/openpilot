@@ -3,7 +3,7 @@
 # https://<owner>.github.io/<repo>/<branch>. A comma three on AGNOS 14+ can't use installer.comma.ai's,
 # which no longer knows a comma three. Each installer clones its branch from REMOTE.
 #
-#   tools/release/publish_installers.sh [-g GENERIC] REMOTE BRANCH...
+#   tools/release/publish_installers.sh [-g GENERIC] [-o COMMIT_FILE] REMOTE BRANCH...
 #
 # Every branch's installer is filled in (make_installer.py) from one generic installer_openpilot, kept on
 # gh-pages next to them; -g replaces it with a new one. It comes from a main-0.11.3-dev release build
@@ -12,14 +12,17 @@
 # An installer built from main-0.11.2 wouldn't start on AGNOS 20, which has no libzmq.
 #
 # REMOTE is a remote's name or URL. What's on gh-pages for other branches is kept. Nothing is checked
-# out: the commit is built in a scratch index on top of REMOTE's gh-pages.
+# out: the commit is built in a scratch index on top of REMOTE's gh-pages. With -o it isn't pushed: its id goes to
+# COMMIT_FILE (nothing, when gh-pages already has these installers), for mirror_release.sh to push with its branches.
 set -euo pipefail
 
-usage="usage: $0 [-g GENERIC] REMOTE BRANCH..."
+usage="usage: $0 [-g GENERIC] [-o COMMIT_FILE] REMOTE BRANCH..."
 GENERIC=""
-while getopts g: opt; do
+COMMIT_FILE=""
+while getopts g:o: opt; do
   case "$opt" in
     g) GENERIC="$(realpath "$OPTARG")" ;;
+    o) COMMIT_FILE="$(realpath -m "$OPTARG")" ;;
     *) echo "$usage" >&2; exit 2 ;;
   esac
 done
@@ -65,6 +68,7 @@ for branch in "$@"; do
 done
 
 tree="$(git write-tree)"
+commit=""
 if [ -n "$parent" ] && [ "$tree" = "$(git rev-parse "$parent^{tree}")" ]; then
   echo "gh-pages already has these installers"
 else
@@ -73,6 +77,12 @@ else
     parents=(-p "$parent")
   fi
   commit="$(git commit-tree "$tree" "${parents[@]}" -m "installers: $*")"
+fi
+if [ -n "$COMMIT_FILE" ]; then
+  echo "$commit" > "$COMMIT_FILE"
+  exit 0
+fi
+if [ -n "$commit" ]; then
   git push "$REMOTE" "$commit:refs/heads/gh-pages"
 fi
 
