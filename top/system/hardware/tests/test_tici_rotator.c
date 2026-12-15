@@ -13,6 +13,7 @@ static int fake_fd = -1;
 static struct {
   int qbuf, dqbuf, other, interrupted, fail;
   int out_queued, cap_queued, cap_index;
+  int querycap_fail;              // QUERYCAPs that fail with EINTR first
   int raise_in_driver;            // raises SIGUSR1 in the next S_CTRL, as a signal landing in the driver's call
 } drv;
 
@@ -63,6 +64,14 @@ static int fake_driver(int fd, unsigned long request, ...) {
     case VIDIOC_STREAMOFF:
       if (*(int *)arg == V4L2_BUF_TYPE_VIDEO_OUTPUT) drv.out_queued = 0;
       else drv.cap_queued = 0;
+      return 0;
+    case VIDIOC_QUERYCAP:
+      if (drv.querycap_fail > 0) {
+        drv.querycap_fail--;
+        errno = EINTR;
+        return -1;
+      }
+      strcpy((char *)((struct v4l2_capability *)arg)->driver, "sde_rotator");
       return 0;
     case VIDIOC_S_CTRL: {
       drv.other++;
@@ -475,6 +484,25 @@ int main(void) {
   read_settings();
   assert(mode == MODE_AUTO && !cpu_jobs && extra_rotation == 180);
   printf("settings ok\n");
+
+  // ---- TOP (B-81): a QUERYCAP that fails (EINTR) isn't kept as "not the rotator" ----
+  mode = MODE_CPU;
+  cpu_jobs = 1;
+  set_formats(64, 32, 0, 0, 0, 0);
+  uint8_t *qmap;
+  size_t qsize = rot.source.sizeimage;
+  int q_fd = make_buffer(qsize, &qmap);
+  rot.rotator_known = 0;
+  rot.n_others = 0;
+  memset(&drv, 0, sizeof(drv));
+  drv.querycap_fail = 1;
+  forget_queues();
+  assert(qbuf(rotator, V4L2_BUF_TYPE_VIDEO_OUTPUT, 0, q_fd, qsize) == 0 && drv.qbuf == 1);  // to the driver, this once
+  assert(!rot.rotator_known && rot.n_others == 0);
+  assert(qbuf(rotator, V4L2_BUF_TYPE_VIDEO_OUTPUT, 0, q_fd, qsize) == 0 && drv.qbuf == 1);  // asked again: the rotator
+  assert(rot.rotator_known && rot.n_others == 0);
+  forget_queues();
+  printf("querycap ok\n");
 
   // ---- TOP (B-86): forks and signals while the lock is held, messages with stderr full ----
   mode = MODE_CPU;

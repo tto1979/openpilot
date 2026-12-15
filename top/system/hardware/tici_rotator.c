@@ -188,7 +188,12 @@ static int is_rotator(int fd) {
   }
   struct v4l2_capability cap;
   memset(&cap, 0, sizeof(cap));
-  int rotator = call_real(fd, VIDIOC_QUERYCAP, &cap) == 0 && strcmp((const char *)cap.driver, "sde_rotator") == 0;
+  int ret = call_real(fd, VIDIOC_QUERYCAP, &cap);
+  // TOP (B-81): kept as not the rotator only when that's its answer: another driver's name, or no V4L2 at all. A
+  // QUERYCAP that failed otherwise (EINTR, EAGAIN) is asked again next time: kept, the shim stayed out of the whole
+  // process, the jobs without the CPU to fall back on nor SIGUSR2 held off
+  if (ret && errno != ENOTTY && errno != EINVAL) return 0;
+  int rotator = ret == 0 && strcmp((const char *)cap.driver, "sde_rotator") == 0;
   if (rotator) {
     rot.rotator = st.st_rdev;
     rot.rotator_known = 1;
