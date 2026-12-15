@@ -17,6 +17,20 @@ NO_STEERING_SAFETY_MODELS = (SafetyModel.noOutput, SafetyModel.silent, SafetyMod
 # forward gears, not park, neutral, reverse or unknown
 ALKA_GEARS = (GearShifter.drive, GearShifter.sport, GearShifter.low, GearShifter.brake, GearShifter.eco, GearShifter.manumatic)
 
+# TOP (B-09): what controlsd's steering reads from, alive, on time and valid as selfdrived has them for openpilot engaged
+# (commIssue). ALKA doesn't go through selfdrived, and steered on with the last message of a daemon that had stopped:
+# - modelV2: the path; carState: gear, doors, main switch, speed and steering angle (F-05)
+# - vehicleParameters (paramsd): steer ratio, stiffness, angle offset and roll, read every frame
+# - lateralDelay (lagd): the lag the desired curvature is smoothed over, read every frame
+# - lateralTorqueParameters (torqued): the torque controller's learned values (they stop updating when it isn't valid)
+# - deviceMotion (locationd): the calibrated pose the lateral controller takes
+# - carOutput (card): what panda let through, for the controller's steer_limited_by_safety
+# - selfdriveState (selfdrived): controlsd polls on it, and it shows ALKA's alerts
+# Each sets valid from its own inputs, true while they're OK, and each runs onroad on every car: none is invalid on its
+# own as driverMonitoringState is on a comma three lite (F-05: alive only, below)
+ALKA_CHECKED_SERVICES = ('modelV2', 'carState', 'vehicleParameters', 'lateralDelay', 'lateralTorqueParameters', 'deviceMotion',
+                         'carOutput', 'selfdriveState')
+
 
 def alka_supported(CP) -> bool:
   models = [cfg.safetyModel for cfg in CP.safetyConfigs if cfg.safetyModel not in NO_STEERING_SAFETY_MODELS]
@@ -31,10 +45,11 @@ def alka_can_steer(CS, sm) -> bool:
   the gear, doors and main switch above are from it, and a stale one kept them as they last were. And with driver
   monitoring still sending: a stopped dmonitoringd's last message never locks out. Alive, not valid: on a comma three
   lite it sends without driver frames, marked invalid. And calibration still sending (F-05): a stopped calibrationd's
-  last "calibrated" stayed."""
+  last "calibrated" stayed. TOP (B-09): and with the rest of what the steering reads from as for openpilot engaged
+  (ALKA_CHECKED_SERVICES)."""
   dm = sm['driverMonitoringState']
   return bool(CS.cruiseState.available and CS.gearShifter in ALKA_GEARS and not CS.doorOpen and not CS.seatbeltUnlatched and
-              sm.all_checks(['modelV2', 'carState']) and sm.alive['driverMonitoringState'] and
+              sm.all_checks(list(ALKA_CHECKED_SERVICES)) and sm.alive['driverMonitoringState'] and
               sm.alive['extrinsicsCalibration'] and
               sm['extrinsicsCalibration'].calStatus == log.ExtrinsicsCalibration.Status.calibrated and
               not dm.lockout and not dm.alwaysOnLockout)
