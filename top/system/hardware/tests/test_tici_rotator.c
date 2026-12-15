@@ -182,6 +182,10 @@ static void check_transpose(const uint8_t *panel) {
   }
 }
 
+static void fill(uint8_t *map, size_t size, uint32_t first) {
+  for (size_t i = 0; i < size / 4; i++) ((uint32_t *)map)[i] = first + (uint32_t)i;
+}
+
 // a CPU job from src to dst: 0, or the error flag
 static int cpu_job(int rotator, int src_fd, size_t src_size, int dst_fd, size_t dst_size) {
   struct v4l2_buffer done;
@@ -484,6 +488,47 @@ int main(void) {
   read_settings();
   assert(mode == MODE_AUTO && !cpu_jobs && extra_rotation == 180);
   printf("settings ok\n");
+
+  // ---- TOP (B-80): the buffers' mappings ----
+  mode = MODE_CPU;
+  cpu_jobs = 1;
+  extra_rotation = 0;  // the buffers' contents compared as they are
+  forget_mappings();
+  forget_queues();
+  set_formats(64, 32, 0, 0, 0, 0);
+  size_t fsize = rot.source.sizeimage;
+  uint8_t *a, *d;
+  int a_fd = make_buffer(fsize, &a), d_fd = make_buffer(fsize, &d);
+  fill(a, fsize, 0x30000000u);
+  assert(cpu_job(rotator, a_fd, fsize, d_fd, fsize) == 0 && memcmp(a, d, fsize) == 0);
+  uint8_t *kept = rot.maps[0].map;
+  assert(cpu_job(rotator, a_fd, fsize, d_fd, fsize) == 0 && rot.maps[0].map == kept);  // the same buffer: mapped once
+  // a closed fd's number comes back for another buffer: the job reads that one, not the old mapping
+  munmap(a, fsize);
+  close(a_fd);
+  uint8_t *nb;
+  int nb_fd = make_buffer(fsize, &nb);
+  assert(nb_fd == a_fd);
+  fill(nb, fsize, 0x40000000u);
+  assert(cpu_job(rotator, nb_fd, fsize, d_fd, fsize) == 0 && memcmp(nb, d, fsize) == 0);
+  // more buffers than mappings: the source's mapping is never the one dropped for the destination's (the next one
+  // in turn was, and the job then read memory no longer mapped)
+  uint8_t *dsts[MAX_MAPPINGS + 1];
+  int dst_fds[MAX_MAPPINGS + 1];
+  for (int i = 0; i <= MAX_MAPPINGS; i++) dst_fds[i] = make_buffer(fsize, &dsts[i]);
+  for (int round = 0; round < 3; round++) {
+    for (int i = 0; i <= MAX_MAPPINGS; i++) {
+      memset(dsts[i], 0, fsize);
+      assert(cpu_job(rotator, nb_fd, fsize, dst_fds[i], fsize) == 0 && memcmp(nb, dsts[i], fsize) == 0);
+    }
+  }
+  // a buffer smaller than raylib says: an error, not a SIGBUS on the CPU's writes past its end
+  uint8_t *small;
+  int small_fd = make_buffer(fsize / 2, &small);
+  assert(cpu_job(rotator, nb_fd, fsize, small_fd, fsize) == 1);
+  assert(cpu_job(rotator, nb_fd, fsize, d_fd, fsize) == 0);  // and on to the next frame
+  forget_mappings();
+  printf("buffers ok\n");
 
   // ---- TOP (B-81): a QUERYCAP that fails (EINTR) isn't kept as "not the rotator" ----
   mode = MODE_CPU;

@@ -22,6 +22,7 @@
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -75,9 +76,11 @@ __attribute__((constructor)) static void init(void) {
 }
 
 typedef struct {
-  int fd;
+  int fd;   // the caller's number for the buffer
+  int own;  // our dup of it: the same open file as long as fd still names that buffer (TOP, B-80)
   size_t length;
   uint8_t *map;
+  unsigned long used;  // when a job last used it: the least recently used one is dropped for a new one
 } mapping;
 
 typedef struct {
@@ -134,18 +137,23 @@ static struct {
   uint32_t sequence;
 
   // mappings of the buffers' dmabuf fds, kept while raylib keeps them: the target's pages fault in
-  // only once. raylib's buffers change only with a new setup, which starts with VIDIOC_REQBUFS
+  // only once. raylib's buffers change only with a new setup, which starts with VIDIOC_REQBUFS. TOP (B-80): each
+  // is checked to still be the same buffer before a job uses it: a closed fd's number comes back for the next one
   mapping maps[MAX_MAPPINGS];
-  int next_map;
+  unsigned long jobs;
   int announced, warned, hw_announced;
 } rot;
 
-static void forget_mappings(void) {
-  for (int i = 0; i < MAX_MAPPINGS; i++) {
-    if (rot.maps[i].map) munmap(rot.maps[i].map, rot.maps[i].length);
-    rot.maps[i] = (mapping){.fd = -1};
+static void drop_mapping(mapping *m) {
+  if (m->map) {  // own is ours only with a mapping: an empty slot's may be 0 (zeroed), stdin
+    munmap(m->map, m->length);
+    close(m->own);
   }
-  rot.next_map = 0;
+  *m = (mapping){.fd = -1, .own = -1};
+}
+
+static void forget_mappings(void) {
+  for (int i = 0; i < MAX_MAPPINGS; i++) drop_mapping(&rot.maps[i]);
 }
 
 static void forget_queues(void) {
@@ -153,28 +161,70 @@ static void forget_queues(void) {
   rot.n_capture = 0;
 }
 
-static uint8_t *map_buffer(int fd, size_t length) {
+// whether fd and own (a dup) are still the same open file. A dup shares the open file's status flags: one turned on own
+// shows on fd only when it's the same file. Not by st_ino: the comma three's kernel (4.9) gives every dma-buf the same
+// anonymous inode (one each since 5.3). dma-bufs don't use O_NONBLOCK, it's put back right away
+static int same_file(int fd, int own) {
+  int flags = fcntl(own, F_GETFL);
+  if (flags < 0 || fcntl(fd, F_GETFL) != flags) return 0;
+  if (fcntl(own, F_SETFL, flags ^ O_NONBLOCK)) return 0;
+  int same = fcntl(fd, F_GETFL) == (flags ^ O_NONBLOCK);
+  fcntl(own, F_SETFL, flags);
+  return same;
+}
+
+// the slot of fd's mapping (length bytes at least), mapped now if it isn't: >= 0, or -errno. The new one takes an
+// empty slot or the least recently used one, never keep's: the job's source, already mapped (TOP, B-80: the next
+// slot in turn was dropped, which could be the source's, and the job then read memory no longer mapped)
+static int map_buffer(int fd, size_t length, int keep) {
   for (int i = 0; i < MAX_MAPPINGS; i++) {
-    if (rot.maps[i].map && rot.maps[i].fd == fd && rot.maps[i].length >= length) return rot.maps[i].map;
+    mapping *m = &rot.maps[i];
+    if (!m->map || m->fd != fd) continue;
+    if (m->length >= length && same_file(fd, m->own)) {
+      m->used = rot.jobs;
+      return i;
+    }
+    if (i != keep) drop_mapping(m);  // fd names another buffer now (or a bigger one)
+  }
+
+  // TOP (B-80): a mapping past the buffer's end faults (SIGBUS) on the job's first touch there. lseek gives a
+  // dma-buf's size (and a memfd's), anything else is left to mmap
+  off_t size = lseek(fd, 0, SEEK_END);
+  if (size >= 0) {
+    lseek(fd, 0, SEEK_SET);
+    if ((size_t)size < length) return -EINVAL;
   }
   void *map = mmap(NULL, length, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-  if (map == MAP_FAILED) return NULL;
-  mapping *slot = &rot.maps[rot.next_map];
-  rot.next_map = (rot.next_map + 1) % MAX_MAPPINGS;
-  if (slot->map) munmap(slot->map, slot->length);
-  *slot = (mapping){.fd = fd, .length = length, .map = map};
-  return map;
+  if (map == MAP_FAILED) return -errno;
+  int own = fcntl(fd, F_DUPFD_CLOEXEC, 0);
+  if (own < 0) {
+    int err = errno;
+    munmap(map, length);
+    return -err;
+  }
+
+  int slot = -1;
+  for (int i = 0; i < MAX_MAPPINGS; i++) {
+    if (i == keep) continue;
+    if (!rot.maps[i].map) {
+      slot = i;
+      break;
+    }
+    if (slot < 0 || rot.maps[i].used < rot.maps[slot].used) slot = i;
+  }
+  drop_mapping(&rot.maps[slot]);
+  rot.maps[slot] = (mapping){.fd = fd, .own = own, .length = length, .map = map, .used = rot.jobs};
+  return slot;
 }
 
 // TOP (B-86): a fork's child has only the thread that forked: the lock another one held, and what it was in the middle
 // of, would stay so. The child starts with the lock free and nothing queued; its mappings are left alone (an exec
-// drops them)
+// drops them, our dups are close-on-exec)
 static void after_fork(void) {
   pthread_mutex_init(&lock, NULL);
   in_shim = 0;
   note_text[0] = 0;
-  for (int i = 0; i < MAX_MAPPINGS; i++) rot.maps[i] = (mapping){.fd = -1};
-  rot.next_map = 0;
+  for (int i = 0; i < MAX_MAPPINGS; i++) rot.maps[i] = (mapping){.fd = -1, .own = -1};
   forget_queues();
 }
 
@@ -270,10 +320,12 @@ static int run_job(const queued *dest) {
   size_t source_size = frame_size(&rot.source), dest_size = frame_size(&rot.dest);
   if (rot.source_buffer.length < source_size || dest->length < dest_size) return -EINVAL;
 
-  const uint8_t *src = map_buffer(rot.source_buffer.fd, rot.source_buffer.length);
-  uint8_t *dst = map_buffer(dest->fd, dest->length);
-  if (!src || !dst) return -errno ? -errno : -ENOMEM;
-  rotate_frame(src, dst, base, step_r, step_c);
+  rot.jobs++;
+  int src = map_buffer(rot.source_buffer.fd, rot.source_buffer.length, -1);
+  if (src < 0) return src;
+  int dst = map_buffer(dest->fd, dest->length, src);
+  if (dst < 0) return dst;
+  rotate_frame(rot.maps[src].map, rot.maps[dst].map, base, step_r, step_c);
 
   if (!rot.announced) {
     note("tici_rotator: rotating %ux%u -> %ux%u on the CPU (rotate %d, vflip %d, hflip %d, extra %d)",
