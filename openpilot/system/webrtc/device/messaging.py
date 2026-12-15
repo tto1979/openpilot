@@ -7,19 +7,20 @@ from typing import Any
 import capnp
 
 from openpilot.cereal import messaging
-from openpilot.top.system.opview_api.stream import MAX_BUFFERED_BYTES, MAX_RATE_HZ, model_for_display, rate_limited, shared_submaster
+from openpilot.top.system.opview_api.stream import MAX_BUFFERED_BYTES, MAX_RATE_HZ, model_for_display, rate_limited, raw_sockets, \
+                                                   shared_submaster
 
 
 class CerealOutgoingMessageProxy:
   def __init__(self, services: list[str], enabled: bool = True, raw: bool = False):
     self.logger = logging.getLogger("webrtcd")
     self.raw = raw
+    # TOP (B-57): webrtcd's one socket per service (opview_api/stream.py), not the session's own: a reconnecting client
+    # (opview switching camera), or one asking for other service sets, subscribing again pushed carState over msgq's
+    # 15 reader slots and evicted openpilot's own subscribers
     if raw:
-      self.services = list(services)
-      self.socks = [messaging.sub_sock(s) for s in self.services]
+      self.services, self.socks = raw_sockets(services)
     else:
-      # TOP: one SubMaster per service set for the whole process: a reconnecting client (opview switching camera)
-      # subscribing again pushed carState over msgq's 15 reader slots and evicted openpilot's own subscribers
       self.names, self.sm = shared_submaster(services)
       self.services = list(self.names)
     self.channels = []
