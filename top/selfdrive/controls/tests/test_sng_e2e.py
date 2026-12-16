@@ -1,4 +1,3 @@
-import time
 from unittest import mock
 
 import numpy as np
@@ -7,6 +6,7 @@ import openpilot.cereal.messaging as messaging
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
+from openpilot.selfdrive.controls.lib import longitudinal_planner
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
 from openpilot.selfdrive.modeld.constants import ModelConstants
 
@@ -31,6 +31,14 @@ def make_sm(v_ego: float, standstill: bool, experimental_mode: bool, lead_d: flo
   return {s: getattr(m, s) for s, m in msgs.items()}
 
 
+class BlockingParams(Params):
+  """the planner writes ExperimentalMode/SngExperimental without blocking (plannerd shouldn't wait on the disk); read
+  back right after, a write may not have landed yet (CI, loaded: a 0.2 s wait wasn't always enough), so the tests'
+  planner writes blocking"""
+  def put_bool(self, key, val, block=False):
+    super().put_bool(key, val, block=True)
+
+
 class TestSngE2E(OpenpilotTestCase):
   def _drive_stop_and_go(self, planner: LongitudinalPlanner, experimental_param: bool = False) -> list[bool]:
     """approach a stopped lead, stand still behind it, drive off; the planner's sng experimental mode at each phase end"""
@@ -43,7 +51,6 @@ class TestSngE2E(OpenpilotTestCase):
     for v_ego, standstill in ((5.0, False), (0.0, True), (2.0, False)):
       for _ in range(2 * planner.STANDSTILL_TRANSIT_FRAMES):
         planner.update(make_sm(v_ego, standstill, params.get_bool("ExperimentalMode")))
-      time.sleep(0.2)  # a non-blocking write would land by now
       states.append((planner.sng_experimental, params.get_bool("ExperimentalMode")))
     return states
 
@@ -53,7 +60,8 @@ class TestSngE2E(OpenpilotTestCase):
     params = Params()
     params.put_bool("sng_e2e", True, block=True)
     params.put_bool("ExperimentalMode", experimental_mode, block=True)
-    return LongitudinalPlanner(CarInterface.get_non_essential_params(CAR.TOYOTA_PRIUS_V))
+    with mock.patch.object(longitudinal_planner, "Params", BlockingParams):  # its writes at the start too
+      return LongitudinalPlanner(CarInterface.get_non_essential_params(CAR.TOYOTA_PRIUS_V))
 
   def test_temporary_experimental_mode_from_chill(self):
     # TOP drives in chill by default: sng_e2e plans in experimental mode at a standstill and goes back after
@@ -80,7 +88,6 @@ class TestSngE2E(OpenpilotTestCase):
     for marked in (True, False):
       params.put_bool("SngExperimental", marked, block=True)
       self._planner(True)
-      time.sleep(0.2)
       assert params.get_bool("ExperimentalMode") == (not marked) and not params.get_bool("SngExperimental")
 
   def test_plans_in_experimental_mode(self):
