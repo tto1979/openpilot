@@ -6,6 +6,7 @@ import ast
 import importlib.util
 import math
 import time
+from types import SimpleNamespace
 from typing import Any
 
 from opendbc.car.honda.interface import CarInterface
@@ -86,6 +87,32 @@ class TestPlannerMessages(OpenpilotTestCase):
 
 class TestSetSpeedsThatArentOnes(OpenpilotTestCase):
   """TOP (B-23, B-28): a set speed that's unset (255), unknown (-1), NaN or inf"""
+
+  def test_close_follow_terms_logged(self):
+    # the long MPC's lead ease, a-change relief and danger zone start, in longitudinalPlanTOP for rlogs
+    class SM(dict):
+      def all_checks(self, service_list=None):
+        return True
+
+    class PM:
+      def __init__(self):
+        self.sent: list = []
+
+      def send(self, name, msg):
+        self.sent.append((name, msg))
+
+    planner = LongitudinalPlannerTOP(CarInterface.get_non_essential_params(CAR.HONDA_CIVIC))
+    sm: Any = SM(messages())
+    planner.update_targets(sm, 20., 0., 30.)
+    pm: Any = PM()
+    planner.publish_longitudinal_plan_top(sm, pm, SimpleNamespace(lead_ease=0.5, close_relief=0.55, lead_danger_factor=0.825))
+    planner.publish_longitudinal_plan_top(sm, pm)  # without the MPC: left at 0
+    (name, eased), (_, without) = pm.sent
+    assert name == 'longitudinalPlanTOP'
+    plan = eased.longitudinalPlanTOP
+    assert math.isclose(plan.leadEase, 0.5, rel_tol=1e-6) and math.isclose(plan.closeRelief, 0.55, rel_tol=1e-6)
+    assert math.isclose(plan.leadDangerFactor, 0.825, rel_tol=1e-6)
+    assert without.longitudinalPlanTOP.leadEase == 0. and without.longitudinalPlanTOP.leadDangerFactor == 0.
 
   def test_set_speed_kph(self):
     assert set_speed_kph(100.) == 100. and set_speed_kph(0.) == 0.

@@ -128,6 +128,9 @@ class TestCloseFollow(OpenpilotTestCase):
     relief = CLOSE_RELIEF_V[0] + 0.5 * (1.0 - CLOSE_RELIEF_V[0])
     assert abs(W[4, 4] - self.base * relief) < 1e-6
     assert self.danger_factors() == {LEAD_DANGER_FACTOR + 0.5 * (UPSTREAM_LEAD_DANGER_FACTOR - LEAD_DANGER_FACTOR)}
+    # what longitudinalPlanTOP logs (leadEase, closeRelief, leadDangerFactor): the values the solver got
+    assert self.mpc.lead_ease == 0.5 and abs(self.mpc.close_relief - relief) < 1e-9
+    assert {self.mpc.lead_danger_factor} == self.danger_factors()
     # the same lead braking: none
     W = self.update(3.0, 8.0, a_lead=-1.0)
     assert self.mpc.lead_ease == 0.0 and abs(W[4, 4] - self.base * CLOSE_RELIEF_V[0]) < 1e-6

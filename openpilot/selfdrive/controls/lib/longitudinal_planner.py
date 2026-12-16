@@ -454,4 +454,4 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
     longitudinalPlan.allowThrottle = bool(self.allow_throttle)
 
     pm.send('longitudinalPlan', plan_send)
-    self.publish_longitudinal_plan_top(sm, pm)
+    self.publish_longitudinal_plan_top(sm, pm, self.mpc)

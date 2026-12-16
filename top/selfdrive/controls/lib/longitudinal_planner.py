@@ -5,6 +5,7 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 import math
+from typing import Protocol
 
 from openpilot.cereal import messaging, custom
 from opendbc.car import structs
@@ -25,6 +26,13 @@ def set_speed_kph(v_cruise_kph: float) -> float | None:
   if math.isfinite(v_cruise_kph) and 0. <= v_cruise_kph < V_CRUISE_UNSET:
     return min(v_cruise_kph, V_CRUISE_MAX)
   return None
+
+
+class CloseFollowTerms(Protocol):
+  """the long MPC's close-follow terms the TOP plan logs (long_mpc.py)"""
+  lead_ease: float
+  close_relief: float
+  lead_danger_factor: float
 
 
 class LongitudinalPlannerTOP:
@@ -108,7 +116,7 @@ class LongitudinalPlannerTOP:
       requests.append(self.sla.output_a_request)
     return min(requests) if requests else None
 
-  def publish_longitudinal_plan_top(self, sm: messaging.SubMaster, pm: messaging.PubMaster) -> None:
+  def publish_longitudinal_plan_top(self, sm: messaging.SubMaster, pm: messaging.PubMaster, mpc: CloseFollowTerms | None = None) -> None:
     plan_top_send = messaging.new_message('longitudinalPlanTOP')
 
     plan_top_send.valid = sm.all_checks(service_list=['carState', 'controlsState'])
@@ -117,6 +125,10 @@ class LongitudinalPlannerTOP:
     longitudinalPlanTOP.longitudinalPlanSource = self.source
     longitudinalPlanTOP.vTarget = float(self.output_v_target)
     longitudinalPlanTOP.aTarget = float(self.output_a_target)
+    if mpc is not None:  # TOP: an rlog shows how the MPC weighed a close lead (00000015--33's cut-in had to be rebuilt)
+      longitudinalPlanTOP.leadEase = float(mpc.lead_ease)
+      longitudinalPlanTOP.closeRelief = float(mpc.close_relief)
+      longitudinalPlanTOP.leadDangerFactor = float(mpc.lead_danger_factor)
 
     # Smart Cruise Control
     smartCruiseControl = longitudinalPlanTOP.smartCruiseControl

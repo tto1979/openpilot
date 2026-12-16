@@ -323,6 +323,7 @@ class LongitudinalMpc:
     self.reset()
     self.source = LongitudinalPlanSource.cruise
     self.lead_ease = 0.0  # TOP: see LEAD_EASE_T
+    self.lead_danger_factor = LEAD_DANGER_FACTOR  # TOP: as set, after the ease
     self.downhill_follow: float | None = None  # TOP (B-16): s added to t_follow downhill, rate limited (not reset: grade)
     self.smooth_stops = Params().get_bool("SmoothStops")
     self.toyota_tune = Params().get_bool("ToyotaTune")
@@ -499,7 +500,8 @@ class LongitudinalMpc:
     self.params[:,2] = np.min(x_obstacles, axis=1)
     self.params[:,3] = np.copy(self.a_prev)
     self.params[:,4] = t_follow
-    self.params[:,5] = LEAD_DANGER_FACTOR + self.lead_ease * (UPSTREAM_LEAD_DANGER_FACTOR - LEAD_DANGER_FACTOR)
+    self.lead_danger_factor = LEAD_DANGER_FACTOR + self.lead_ease * (UPSTREAM_LEAD_DANGER_FACTOR - LEAD_DANGER_FACTOR)
+    self.params[:,5] = self.lead_danger_factor
     self.params[:,6] = stop_distance
 
     self.run()

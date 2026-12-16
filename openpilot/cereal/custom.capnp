@@ -29,6 +29,11 @@ struct LongitudinalPlanTOP @0xaedffd8f31e7b55d {
   speedLimit @3 :SpeedLimit;
   vTarget @4 :Float32;
   aTarget @5 :Float32;
+  # TOP: the long MPC's close-follow terms (long_mpc.py), for rlogs: leadEase 0..1 (LEAD_EASE_T), closeRelief the
+  # a-change weight's factor (CLOSE_RELIEF, after the ease), leadDangerFactor where the danger zone starts
+  leadEase @6 :Float32;
+  closeRelief @7 :Float32;
+  leadDangerFactor @8 :Float32;
 
   enum AccelerationPersonality {
     sport @0;
