@@ -110,7 +110,7 @@ def get_T_FOLLOW(personality=log.LongitudinalPersonality.standard):
   elif personality==log.LongitudinalPersonality.standard:
     return 1.35
   elif personality==log.LongitudinalPersonality.aggressive:
-    return 1.0  # TOP: as on main-0.11.2 (8cfac875, Dec 5), it never came over: 0.9 before
+    return 0.9
   else:
     raise NotImplementedError("Longitudinal personality not supported")
 
