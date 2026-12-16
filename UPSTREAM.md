@@ -50,11 +50,11 @@
 
 process replay 在 fork 上不跑（`tests.yaml` 的 `if: github.repository == 'commaai/openpilot'`，官方的 ci-artifacts 參考檔不在 fork 上），所以 controls、cereal schema 這些改動沒有 replay 的回歸基準（F-13）。取而代之的是 `top/` 和各檔案旁的單元測試，以及用實車 rlog 跑的模擬；改到控制的合併，要在實車上看過再發布。
 
-## main-0.11.3-dev（2026-12-11）
+## main-0.11.3-dev（2026-12-17）
 
 | repo | TOP 分支 | 跟進的官方 commit | 合併前的 TOP 基底 |
 |---|---|---|---|
-| openpilot | `main-0.11.3-dev` | commaai/openpilot master `4f3eb3f8fe76d8359ff7c14a57489bf269998250`（2026-12-10，mici DMoji: retune pose bias #39611），0.11.3 開發中，AGNOS 20.8，Springbock 模型 | `main-0.11.2` `0bdb187526a07e0468046f9349e73a29ac418c63`（官方 v0.11.2 `6939d172e85e3b91f16d90cc8de72e8f938cc196`）；依序合併官方 master `8f5859c9`、`21a937c1`（12-03）、`ad0171a7`、`c06483b9`（12-05）和 `4f3eb3f8`（12-11） |
+| openpilot | `main-0.11.3-dev` | commaai/openpilot master `6c03e6e9c2501340804721e3d69432996ac21758`（2026-12-16，modeld: run the big model on chestnut again #39650），官方已發布 1.0（TOP 的版本字串仍是 0.11.3.0），AGNOS 20.8，Scarab 模型 | `main-0.11.2` `0bdb187526a07e0468046f9349e73a29ac418c63`（官方 v0.11.2 `6939d172e85e3b91f16d90cc8de72e8f938cc196`）；依序合併官方 master `8f5859c9`、`21a937c1`（12-03）、`ad0171a7`、`c06483b9`（12-05）、`4f3eb3f8`（12-11）和 `6c03e6e9`（12-17） |
 | opendbc | `top-0.11.3-dev` | commaai/opendbc `66b4002800e30b0ca28f91f73e7dd872da147c76`（2026-11-25，safety: reset heartbeat mismatches on every engagement #4102），即官方 openpilot master 所 pin 的版本 | `top-0.11.2` `a2ad28a5240c75e7be8175ee9de520c7626b7394` |
 | panda | `top-0.11.3-dev` | commaai/panda `2ac5253ddb7f7533b7f082796cb7016ef71fdd1e`（2026-11-27，reflash_internal_panda: support the upstream kernel's GPIO numbering #2494），即官方 openpilot master 所 pin 的版本 | `top-0.11.2` `25250556d28783c7c5b7daf4f453d2d4c144c912` |
 
