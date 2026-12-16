@@ -7,7 +7,8 @@ stopped, on a comma three and a 3X (six rlogs, Dec 2026). A real -5% downhill re
 follow/stop adds (they start at 2-3%), and the stops on the 3X's drive read +1.5-3.7% uphill (llk ~0).
 
 The offset is learned here against locationd_llk while it has GPS (gpsOK, valid), as a mean over OFFSET_TAU, and
-kept in the PitchOffset param for the next drive. Without llk (no GPS, not running) the last offset stays. Upstream's
+kept in the PitchOffset param for the next drive; only from a pitch with the extrinsics calibrated and a deviceMotion
+of the llk's moment (learn_now). Without llk (no GPS, not running) the last offset stays. Upstream's
 own uses of the pitch (carControl.orientationNED, the planner's coast accel) are left as they are.
 """
 import math
@@ -27,6 +28,7 @@ SAMPLE_LIMIT = 0.15     # rad: a sample this far off is a filter transient, not 
 SAVE_INTERVAL = 60.0    # s between param writes
 SAVE_DELTA = 0.002      # rad of change worth a write
 LLK_DT = 0.05           # llk's period (20 Hz)
+POSE_MAX_AGE = 0.1      # s: the deviceMotion a pitch came from, at most this far from the llk it's learned against
 
 
 def llk_pitch(llk) -> float | None:
@@ -36,6 +38,15 @@ def llk_pitch(llk) -> float | None:
     return None
   pitch = float(ori.value[1])
   return pitch if math.isfinite(pitch) else None
+
+
+def learn_now(sm, calib_valid: bool) -> bool:
+  """a new llk, and controlsd's pitch worth learning against it: the extrinsics calibrated (calib_valid; before, the
+  pitch is in the wrong frame) and from a deviceMotion of the llk's moment. deviceMotion stopped (locationd down, llk
+  still up) would teach its last pitch, frozen, and keep it in the param"""
+  if not sm.updated["liveLocationKalman"] or not calib_valid:
+    return False
+  return abs(sm.logMonoTime["liveLocationKalman"] - sm.logMonoTime["deviceMotion"]) <= POSE_MAX_AGE * 1e9
 
 
 def top_pitch(sm, fallback: float) -> float:

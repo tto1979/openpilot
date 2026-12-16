@@ -27,7 +27,7 @@ from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.top.selfdrive.car.car_params_top import get_car_params_top
 from openpilot.top.selfdrive.controls.lib.alka import alka_can_steer
 from openpilot.top.selfdrive.controls.lib.not_finite_log import NotFiniteLog
-from openpilot.top.selfdrive.controls.lib.pitch_offset import PitchOffset
+from openpilot.top.selfdrive.controls.lib.pitch_offset import PitchOffset, learn_now
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 
 State = log.SelfdriveState.OpenpilotState
@@ -94,7 +94,7 @@ class Controls:
     if self.sm.updated["deviceMotion"]:
       device_motion = Pose.from_device_motion(self.sm['deviceMotion'])
       self.calibrated_pose = self.pose_calibrator.build_calibrated_pose(device_motion)
-    if self.sm.updated["liveLocationKalman"] and self.calibrated_pose is not None:
+    if self.calibrated_pose is not None and learn_now(self.sm, self.pose_calibrator.calib_valid):
       self.pitch_offset.learn(float(self.calibrated_pose.orientation.xyz[1]), self.sm['liveLocationKalman'], time.monotonic())
 
   def state_control(self):
@@ -262,7 +262,7 @@ class Controls:
     ncs.laneCenteringHeld = self.lane_centering.held
     ncs.laneCenteringRecovery = float(self.lane_centering.recovery)
     ncs.laneCenteringEdge = float(self.lane_centering.edge)
-    if self.calibrated_pose is not None:
+    if self.calibrated_pose is not None:  # before the first deviceMotion: 0.0, as carControl.orientationNED's
       ncs.pitch = float(self.pitch_offset.corrected(float(self.calibrated_pose.orientation.xyz[1])))
     ncs.pitchOffset = float(self.pitch_offset.offset)
     self.pm.send('topControlsState', dat)

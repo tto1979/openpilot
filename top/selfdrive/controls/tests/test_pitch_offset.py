@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from openpilot.cereal import log
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.top.selfdrive.controls.lib import pitch_offset as PO
-from openpilot.top.selfdrive.controls.lib.pitch_offset import PitchOffset, top_pitch
+from openpilot.top.selfdrive.controls.lib.pitch_offset import PitchOffset, learn_now, top_pitch
 
 
 class FakeParams:
@@ -88,6 +88,34 @@ class TestPitchOffset(OpenpilotTestCase):
     assert abs(lo.corrected(math.asin(0.03))) < 1e-9
     assert math.isnan(lo.corrected(float("nan")))
     assert PitchOffset(FakeParams()).corrected(-0.04) == -0.04  # nothing learned: as before
+
+
+class TestLearnNow(OpenpilotTestCase):
+  @staticmethod
+  def sm(llk_t: float, dm_t: float, llk_updated: bool = True):
+    return SimpleNamespace(updated={"liveLocationKalman": llk_updated, "deviceMotion": False},
+                           logMonoTime={"liveLocationKalman": int(llk_t * 1e9), "deviceMotion": int(dm_t * 1e9)})
+
+  def test_pitch_of_the_llk_moment(self):
+    assert learn_now(self.sm(100.0, 99.97), True)
+    assert learn_now(self.sm(100.0, 100.05), True)  # deviceMotion's a cycle ahead of llk
+    assert not learn_now(self.sm(100.0, 100.0, llk_updated=False), True)  # one sample per llk
+
+  def test_not_calibrated(self):
+    # extrinsicsCalibration not calibrated yet: the pitch is in the wrong frame
+    assert not learn_now(self.sm(100.0, 100.0), False)
+
+  def test_device_motion_stopped(self):
+    # locationd down, locationd_llk still up: the last pitch, frozen, isn't learned (nor kept in the param a minute on)
+    assert not learn_now(self.sm(100.0, 100.0 - 2 * PO.POSE_MAX_AGE), True)
+    assert not learn_now(self.sm(100.0, 0.0), True)  # none yet
+    params = FakeParams()
+    lo = PitchOffset(params)
+    for i in range(int(120 / PO.LLK_DT)):  # deviceMotion's last at 100.0, llk on from 100.2 for two minutes
+      t = 100.0 + 2 * PO.POSE_MAX_AGE + i * PO.LLK_DT
+      if learn_now(self.sm(t, 100.0), True):
+        lo.learn(0.03, llk(0.0), t)
+    assert lo.offset == 0.0 and params.puts == []
 
 
 class TestTopPitch(OpenpilotTestCase):
