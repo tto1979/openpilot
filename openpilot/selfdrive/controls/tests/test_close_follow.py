@@ -9,7 +9,7 @@ import numpy as np
 from openpilot.cereal import log
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib import long_mpc
-from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import A_CHANGE_COST, CLOSE_RELIEF_V, J_EGO_COST, LEAD_DANGER_FACTOR, \
+from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import A_CHANGE_COST, CLOSE_RELIEF_BP, CLOSE_RELIEF_V, J_EGO_COST, LEAD_DANGER_FACTOR, \
                                                                        LongitudinalMpc, get_close_relief, get_jerk_factor
 
 Personality = log.LongitudinalPersonality
@@ -73,8 +73,13 @@ class TestCloseFollow(OpenpilotTestCase):
     assert get_close_relief(10., 0.) == 1.0  # no distance to keep (stopped, nothing ahead): not inside it
 
   def test_weights_inside_the_distance(self):
-    # 6 m behind a lead 0.5 m/s slower at 8 m/s: 17 m of obstacle for 25 m of comfort distance
-    W = self.update(6.0, 7.5)
+    # 3 m behind a lead 0.5 m/s slower at 8 m/s: 14 m of obstacle for ~25 m of comfort distance, deep inside the
+    # relief whatever aggressive's T_FOLLOW is (6 m sat at 0.68-0.70 of it with 1.0-0.9 s, on the edge)
+    x_obstacle = 3.0 + 7.5 ** 2 / (2 * long_mpc.COMFORT_BRAKE)
+    desired = long_mpc.get_safe_obstacle_distance(8.0, long_mpc.get_T_FOLLOW(Personality.aggressive),
+                                                  long_mpc.get_STOP_DISTANCE(Personality.aggressive))
+    assert x_obstacle / desired < CLOSE_RELIEF_BP[0] - 0.05, "the lead has to be well inside the relief for this test"
+    W = self.update(3.0, 7.5)
     assert abs(W[4, 4] - self.base * CLOSE_RELIEF_V[0]) < 1e-6  # the a-change weight, at the start of the plan
     assert W[5, 5] == self.jerk  # jerk as before
     assert all(abs(w[4, 4] - self.base * CLOSE_RELIEF_V[0] * np.interp(long_mpc.T_IDXS[i], [0.0, 1.0, 2.0], [1.0, 1.0, 0.0])) < 1e-6
