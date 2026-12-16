@@ -265,6 +265,49 @@ def create_cutin_adv_maneuvers(kwargs):
   ]
 
 
+# TOP: the two near-misses in TOP01130 rlogs (Prius v, aggressive, 00000012--38/--55): close behind a lead that slows
+# gently (or stops accelerating), then brakes. TOP's danger zone and close relief (long_mpc) keep at least
+# CLOSE_FOLLOW_MARGIN m less than the stop distance; before them 2.6-4.0 m, under it for every personality (emulated)
+CLOSE_FOLLOW_MARGIN = 1.3
+
+
+def create_close_follow_maneuvers(personality):
+  stop = get_STOP_DISTANCE(personality)
+  t_follow = {log.LongitudinalPersonality.relaxed: 1.8, log.LongitudinalPersonality.standard: 1.35,
+              log.LongitudinalPersonality.aggressive: 1.0}[personality]
+  v0 = 9.0
+  out = []
+  for decel, model in ((2., None), (3., None), (2., 0.), (3., 0.)):
+    model_kw = {"only_radar": True} if model is None else {"model_speed_lead_values": [v0, v0], "model_breakpoints": [0., 60.]}
+    out.append(Maneuver(
+      f"close following ({v0:g}m/s), lead eases to 6.4m/s then brakes (-{decel:g}m/s^2), "
+      + ("radar only" if model is None else "model predicts a constant speed"),
+      duration=30.,
+      initial_speed=v0,
+      cruise_values=[v0] * 5,
+      lead_relevancy=True,
+      initial_distance_lead=t_follow * v0 + stop,
+      speed_lead_values=[v0, v0, 6.4, 6.4, 0.],
+      breakpoints=[0., 5., 10.2, 13., 13. + 6.4 / decel],
+      personality=personality,
+      **model_kw,
+    ))
+  for decel in (2., 3.):
+    out.append(Maneuver(
+      f"following a lead that launches to 7m/s, eases, then brakes (-{decel:g}m/s^2), radar only",
+      duration=30.,
+      initial_speed=2.,
+      cruise_values=[12.] * 6,
+      lead_relevancy=True,
+      initial_distance_lead=stop + 2.,
+      speed_lead_values=[2., 2., 7., 7., 6., 0.],
+      breakpoints=[0., 1., 5.2, 6., 8.5, 8.5 + 6. / decel],
+      personality=personality,
+      only_radar=True,
+    ))
+  return out
+
+
 def create_adv_maneuvers(kwargs):
   return (
     create_approach_stopped_adv_maneuvers(kwargs)
@@ -287,3 +330,11 @@ class TestLongitudinalControl(OpenpilotTestCase):
   def test_adv_maneuver(self, maneuver):
     valid, _ = maneuver.evaluate()
     assert valid
+
+  @parameterized.expand([m for p in LONGITUDINAL_PERSONALITY_MAP for m in create_close_follow_maneuvers(p)],
+                        ids=lambda m: f"{m.title}_personality_{LONGITUDINAL_PERSONALITY_MAP[m.personality]}")
+  def test_close_follow_maneuver(self, maneuver):
+    valid, logs = maneuver.evaluate()
+    assert valid
+    min_gap = float(logs[:, 6].min())
+    assert min_gap >= get_STOP_DISTANCE(maneuver.personality) - CLOSE_FOLLOW_MARGIN, min_gap

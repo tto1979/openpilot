@@ -53,7 +53,18 @@ J_EGO_COST = 5.0
 A_CHANGE_COST = 200.
 DANGER_ZONE_COST = 100.
 CRASH_DISTANCE = .25
-LEAD_DANGER_FACTOR = 0.75
+# TOP: upstream 0.75. With TOP's closer follow distances the danger zone (DANGER_ZONE_COST) only started once the gap
+# was already short: two TOP01130 rlogs (Prius v, aggressive, 00000012--38/--55) closed to 6-7 m at 23-30 km/h while
+# the plan asked for -0.4 to -1 m/s^2, and the lead's -2 m/s^2 brake left 2.6 m and 3.7 m after the driver's brake
+# (closed-loop replays without the driver: 1.5 m and 2.8 m). From 0.9 of the comfort distance, with CLOSE_RELIEF below:
+# 3.2 m and 5.2 m in the replays; stop-and-go sims (216) fewer brakes under -2.5 m/s^2 (5 -> 1), the closest gap 1.6 ->
+# 2.2 m, launches unchanged; upstream's adversarial maneuvers all pass (closest 1.3 -> 3.6 m)
+LEAD_DANGER_FACTOR = 0.9
+# TOP: closer than the comfort distance (x_obstacle / desired distance now), less weight on changing the accel from
+# the last plan (A_CHANGE_COST): the plan held on to its accel and moved to braking slowly, the gap kept closing (in
+# --55 still +0.45 m/s^2 when 5 km/h faster than the lead and 3 m inside the distance). Jerk keeps its weight
+CLOSE_RELIEF_BP = [0.7, 1.0]
+CLOSE_RELIEF_V = [0.1, 1.0]
 LIMIT_COST = 1e6
 ACADOS_SOLVER_TYPE = 'SQP_RTI'
 
@@ -149,6 +160,12 @@ def get_safe_obstacle_distance(v_ego, t_follow, stop_distance=None):
   if stop_distance is None:
     stop_distance = get_STOP_DISTANCE()
   return (v_ego**2) / (2 * COMFORT_BRAKE) + t_follow * v_ego + stop_distance
+
+
+def get_close_relief(x_obstacle, desired_distance):
+  """TOP: the factor on A_CHANGE_COST, see CLOSE_RELIEF_BP"""
+  ratio = x_obstacle / max(desired_distance, 1e-3)
+  return float(np.interp(ratio, CLOSE_RELIEF_BP, CLOSE_RELIEF_V))
 
 def gen_long_model():
   model = AcadosModel()
@@ -339,6 +356,8 @@ class LongitudinalMpc:
     cost_weights = [X_EGO_OBSTACLE_COST, X_EGO_COST, V_EGO_COST, A_EGO_COST, jerk_factor * a_change_cost, jerk_factor * J_EGO_COST]
     constraint_cost_weights = [LIMIT_COST, LIMIT_COST, LIMIT_COST, DANGER_ZONE_COST]
     self.set_cost_weights(cost_weights, constraint_cost_weights)
+    self.cost_weights, self.constraint_cost_weights = cost_weights, constraint_cost_weights
+    self.close_relief = 1.0  # TOP: the weights as set, see update()
 
   def set_cur_state(self, v, a):
     v_prev = self.x0[1]
@@ -438,6 +457,14 @@ class LongitudinalMpc:
 
     x_obstacles = np.column_stack([lead_0_obstacle, lead_1_obstacle])
     self.source = MPC_SOURCES[np.argmin(x_obstacles[0])]
+
+    # TOP: closer than the comfort distance, the plan moves its accel faster (CLOSE_RELIEF_BP)
+    relief = get_close_relief(np.min(x_obstacles[0]), get_safe_obstacle_distance(v_ego, t_follow, stop_distance))
+    if relief != self.close_relief:
+      weights = list(self.cost_weights)
+      weights[4] *= relief
+      self.set_cost_weights(weights, self.constraint_cost_weights)
+      self.close_relief = relief
 
     self.yref[:,:] = 0.0
     for i in range(N):
