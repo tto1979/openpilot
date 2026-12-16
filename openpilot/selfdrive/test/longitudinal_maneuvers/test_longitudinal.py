@@ -2,6 +2,7 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.common.parameterized import parameterized
 
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import STOP_DISTANCE  # upstream 6 m, the adversarial starts
+from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import get_T_FOLLOW  # TOP: the eased cut-ins
 # TOP: the MPC stop distance is per personality, see get_STOP_DISTANCE below
 from openpilot.selfdrive.selfdrived.selfdrived import LONGITUDINAL_PERSONALITY_MAP
 from openpilot.selfdrive.test.longitudinal_maneuvers.maneuver import Maneuver
@@ -308,6 +309,28 @@ def create_close_follow_maneuvers(personality):
   return out
 
 
+# TOP (long_mpc LEAD_EASE_T): a car cutting in at 0.4 of the comfort distance at our speed, then speeding up, isn't
+# braked for like a closing one: emulated -0.12 to -0.23 m/s^2 (-0.57 to -0.88 without the ease; 00000015--33 on the
+# road, re-engaged behind a cut-in like it: -0.96, and the driver pressed the gas)
+EASED_CUTIN_MIN_ACCEL = -0.45
+
+
+def create_eased_cutin_maneuvers(personality):
+  v0 = 8.0
+  return [Maneuver(
+    f"cut-in at 0.4 of the distance ({v0:g}m/s), as fast, then speeding up (+0.7m/s^2), radar only",
+    duration=15.,
+    initial_speed=v0,
+    cruise_values=[v0 + 5.] * 3,
+    lead_relevancy=True,
+    initial_distance_lead=0.4 * (get_T_FOLLOW(personality) * v0 + get_STOP_DISTANCE(personality)),
+    speed_lead_values=[v0, v0 + 2., v0 + 2.],
+    breakpoints=[0., 3., 15.],
+    personality=personality,
+    only_radar=True,
+  )]
+
+
 def create_adv_maneuvers(kwargs):
   return (
     create_approach_stopped_adv_maneuvers(kwargs)
@@ -338,3 +361,11 @@ class TestLongitudinalControl(OpenpilotTestCase):
     assert valid
     min_gap = float(logs[:, 6].min())
     assert min_gap >= get_STOP_DISTANCE(maneuver.personality) - CLOSE_FOLLOW_MARGIN, min_gap
+
+  @parameterized.expand([m for p in LONGITUDINAL_PERSONALITY_MAP for m in create_eased_cutin_maneuvers(p)],
+                        ids=lambda m: f"{m.title}_personality_{LONGITUDINAL_PERSONALITY_MAP[m.personality]}")
+  def test_eased_cutin_maneuver(self, maneuver):
+    valid, logs = maneuver.evaluate()
+    assert valid
+    min_accel = float(logs[:, 5].min())
+    assert min_accel >= EASED_CUTIN_MIN_ACCEL, min_accel

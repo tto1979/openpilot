@@ -65,6 +65,17 @@ LEAD_DANGER_FACTOR = 0.9
 # --55 still +0.45 m/s^2 when 5 km/h faster than the lead and 3 m inside the distance). Jerk keeps its weight
 CLOSE_RELIEF_BP = [0.7, 1.0]
 CLOSE_RELIEF_V = [0.1, 1.0]
+# TOP: both of the above go back toward upstream's (no relief, 0.75) while the lead isn't closing in and isn't braking:
+# a car cutting in close at about our speed, or pulling away, had the plan brake ~-1 m/s^2 for a gap that wasn't
+# shrinking (00000015--33: re-engaged 5.7 m behind a cut-in at 26 km/h, 2-3 km/h slower and speeding up, -0.96, the
+# driver pressed the gas; closed-loop replays -0.68, --31's cut-in at 53 km/h -0.74 -> -0.57). The lead's speed
+# LEAD_EASE_T on (with its accel) against ours: from 1 m/s slower to as fast; and its accel: braking -0.3 to -1 m/s^2
+# takes it back. Replays of --38/--55 without the driver 3.88/4.75 -> 3.74/4.73 m, stop-and-go sims and launches the
+# same, upstream's adversarial maneuvers all pass (closest 3.52 -> 3.50 m)
+LEAD_EASE_T = 1.0
+LEAD_EASE_VREL_BP = [-1.0, 0.0]
+LEAD_EASE_ALEAD_BP = [-1.0, -0.3]
+UPSTREAM_LEAD_DANGER_FACTOR = 0.75
 LIMIT_COST = 1e6
 ACADOS_SOLVER_TYPE = 'SQP_RTI'
 
@@ -166,6 +177,14 @@ def get_close_relief(x_obstacle, desired_distance):
   """TOP: the factor on A_CHANGE_COST, see CLOSE_RELIEF_BP"""
   ratio = x_obstacle / max(desired_distance, 1e-3)
   return float(np.interp(ratio, CLOSE_RELIEF_BP, CLOSE_RELIEF_V))
+
+def get_lead_ease(radar_lead, v_ego):
+  """TOP: 0..1, how far CLOSE_RELIEF and LEAD_DANGER_FACTOR go back to upstream's for this lead (see LEAD_EASE_T)"""
+  if radar_lead is None or not radar_lead.present:
+    return 0.0
+  v_rel = radar_lead.vLead + LEAD_EASE_T * radar_lead.aLeadK - v_ego
+  return float(np.interp(v_rel, LEAD_EASE_VREL_BP, [0.0, 1.0]) * np.interp(radar_lead.aLeadK, LEAD_EASE_ALEAD_BP, [0.0, 1.0]))
+
 
 def gen_long_model():
   model = AcadosModel()
@@ -303,6 +322,7 @@ class LongitudinalMpc:
     self.solver = AcadosOcpSolverCython(MODEL_NAME, ACADOS_SOLVER_TYPE, N)
     self.reset()
     self.source = LongitudinalPlanSource.cruise
+    self.lead_ease = 0.0  # TOP: see LEAD_EASE_T
     self.downhill_follow: float | None = None  # TOP (B-16): s added to t_follow downhill, rate limited (not reset: grade)
     self.smooth_stops = Params().get_bool("SmoothStops")
     self.toyota_tune = Params().get_bool("ToyotaTune")
@@ -458,8 +478,11 @@ class LongitudinalMpc:
     x_obstacles = np.column_stack([lead_0_obstacle, lead_1_obstacle])
     self.source = MPC_SOURCES[np.argmin(x_obstacles[0])]
 
-    # TOP: closer than the comfort distance, the plan moves its accel faster (CLOSE_RELIEF_BP)
+    # TOP: closer than the comfort distance, the plan moves its accel faster (CLOSE_RELIEF_BP), unless the lead that sets
+    # the obstacle isn't closing in or braking (LEAD_EASE_T)
+    self.lead_ease = get_lead_ease(radarstate.leadOne if np.argmin(x_obstacles[0]) == 0 else radarstate.leadTwo, v_ego)
     relief = get_close_relief(np.min(x_obstacles[0]), get_safe_obstacle_distance(v_ego, t_follow, stop_distance))
+    relief += self.lead_ease * (1.0 - relief)
     if relief != self.close_relief:
       weights = list(self.cost_weights)
       weights[4] *= relief
@@ -476,7 +499,7 @@ class LongitudinalMpc:
     self.params[:,2] = np.min(x_obstacles, axis=1)
     self.params[:,3] = np.copy(self.a_prev)
     self.params[:,4] = t_follow
-    self.params[:,5] = LEAD_DANGER_FACTOR
+    self.params[:,5] = LEAD_DANGER_FACTOR + self.lead_ease * (UPSTREAM_LEAD_DANGER_FACTOR - LEAD_DANGER_FACTOR)
     self.params[:,6] = stop_distance
 
     self.run()
