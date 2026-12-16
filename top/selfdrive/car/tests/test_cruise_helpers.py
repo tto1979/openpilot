@@ -19,11 +19,19 @@ def car_state(pressed: bool | None = None, available: bool = True):
   return car.CarState.new_message(buttonEvents=events, cruiseState={"available": available})
 
 
+class BlockingParams(Params):
+  """the helper's writes are asynchronous (put_bool's default): selfdrived reads the mode back a cycle later, these
+  tests on the next frame, which read the old value before the write landed (CI with the real Params)"""
+  def put_bool(self, key, val, block=False):
+    super().put_bool(key, val, block=True)
+
+
 class Selfdrive(CruiseHelper):
   """selfdrived's part: the mode read back from the param, a release clearing the switch latch"""
   def __init__(self, via_wheel: bool = True):
     CP = car.CarParams.new_message(openpilotLongitudinalControl=True)
     super().__init__(CP, custom.CarParamsTOP.new_message(experimentalModeViaWheel=via_wheel))
+    self.params = BlockingParams()
     self.events = Events()
     self.personality_changes = 0
 
