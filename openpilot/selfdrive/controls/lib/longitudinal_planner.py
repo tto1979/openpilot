@@ -18,6 +18,7 @@ from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.params import Params
 from openpilot.top.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerTOP, set_speed_kph
+from openpilot.top.selfdrive.controls.lib.pitch_offset import top_pitch
 
 A_CRUISE_MAX_VALS = [1.6, 1.2, 0.8, 0.6]
 A_CRUISE_MAX_BP = [0., 10.0, 25., 40.]
@@ -303,6 +304,9 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
     else:
       accel_coast = ACCEL_MAX
       pitch_rad = 0.0
+    # TOP: the MPC's downhill follow/stop adds read controlsd's pitch without upstream locationd's offset
+    # (top/selfdrive/controls/lib/pitch_offset.py); upstream's coast accel keeps the calibrated one
+    pitch_rad = top_pitch(sm, pitch_rad)
 
     v_ego = sm['carState'].vEgo
     personality = sm['selfdriveState'].personality

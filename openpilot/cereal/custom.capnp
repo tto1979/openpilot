@@ -18,6 +18,8 @@ struct TopControlsState @0x81c2f05a394cf4af {
   laneCenteringHeld @4 :Bool;          # integral stopped: the car lagged the command (held wheel)
   laneCenteringRecovery @5 :Float32;   # share of the proportional part kept: the car is already heading back
   laneCenteringEdge @6 :Float32;       # share of the correction kept by the road edge limit
+  pitch @7 :Float32;                   # the calibrated pitch without the learned offset (rad, downhill negative): TOP's downhill features
+  pitchOffset @8 :Float32;             # the offset learned against locationd_llk (top/selfdrive/controls/lib/pitch_offset.py)
 }
 
 struct LongitudinalPlanTOP @0xaedffd8f31e7b55d {

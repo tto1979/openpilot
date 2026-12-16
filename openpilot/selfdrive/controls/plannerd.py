@@ -24,7 +24,7 @@ def main():
   pm = messaging.PubMaster(['longitudinalPlan', 'driverAssistance', 'longitudinalPlanTOP'])
   # TOP: map data, carStateTOP and GPS are optional inputs, keep them out of the validity checks
   # as sunnypilot: run on modelV2, cruise button releases come from selfdriveStateTOP as a bitmask
-  top_services = ['liveMapDataTOP', 'carStateTOP', 'selfdriveStateTOP', gps_location_service]
+  top_services = ['liveMapDataTOP', 'carStateTOP', 'selfdriveStateTOP', gps_location_service, 'topControlsState']
   sm = messaging.SubMaster(['carControl', 'carState', 'controlsState', 'vehicleParameters', 'radarState', 'modelV2', 'selfdriveState'] +
                            top_services, ignore_alive=top_services, ignore_avg_freq=top_services, ignore_valid=top_services,
                            poll='modelV2')

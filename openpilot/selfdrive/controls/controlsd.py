@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import math
+import time
 from numbers import Number
 
 from openpilot.cereal import log
@@ -26,6 +27,7 @@ from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.top.selfdrive.car.car_params_top import get_car_params_top
 from openpilot.top.selfdrive.controls.lib.alka import alka_can_steer
 from openpilot.top.selfdrive.controls.lib.not_finite_log import NotFiniteLog
+from openpilot.top.selfdrive.controls.lib.pitch_offset import PitchOffset
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 
 State = log.SelfdriveState.OpenpilotState
@@ -48,9 +50,12 @@ class Controls:
     top_params = structs.TopFlags.NNFF if self.CP_TOP.twilsoncoNNFF else 0
     self.CI = interfaces[self.CP.carFingerprint](self.CP, top_params)
 
+    # TOP: locationd_llk (GPS aided) for the pitch offset, optional (no GPS, not running): out of the checks
     self.sm = messaging.SubMaster(['lateralDelay', 'vehicleParameters', 'lateralTorqueParameters', 'modelV2', 'selfdriveState',
                                    'extrinsicsCalibration', 'deviceMotion', 'longitudinalPlan', 'lateralManeuverPlan', 'carState', 'carOutput',
-                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance', 'radarState'], poll='selfdriveState')
+                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance', 'radarState', 'liveLocationKalman'],
+                                  ignore_alive=['liveLocationKalman'], ignore_avg_freq=['liveLocationKalman'], ignore_valid=['liveLocationKalman'],
+                                  poll='selfdriveState')
     self.pm = messaging.PubMaster(['carControl', 'controlsState', 'topControlsState'])
 
     self.steer_limited_by_safety = False
@@ -59,6 +64,7 @@ class Controls:
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
+    self.pitch_offset = PitchOffset()  # TOP: the pitch TOP's downhill features read
 
     self.LoC = LongControl(self.CP, self.CP_TOP)
     self.VM = VehicleModel(self.CP)
@@ -88,6 +94,8 @@ class Controls:
     if self.sm.updated["deviceMotion"]:
       device_motion = Pose.from_device_motion(self.sm['deviceMotion'])
       self.calibrated_pose = self.pose_calibrator.build_calibrated_pose(device_motion)
+    if self.sm.updated["liveLocationKalman"] and self.calibrated_pose is not None:
+      self.pitch_offset.learn(float(self.calibrated_pose.orientation.xyz[1]), self.sm['liveLocationKalman'], time.monotonic())
 
   def state_control(self):
     CS = self.sm['carState']
@@ -144,7 +152,8 @@ class Controls:
     # all_checks (alive + freq + valid), not just valid: a dead radard would otherwise
     # leave the last lead frozen-but-"valid" forever
     has_lead = bool(radar_lead.present) and self.sm.all_checks(['radarState'])
-    pitch = float(self.calibrated_pose.orientation.xyz[1]) if self.calibrated_pose is not None else 0.0
+    # TOP: Smooth Stops' downhill thresholds read the pitch without upstream locationd's offset
+    pitch = self.pitch_offset.corrected(float(self.calibrated_pose.orientation.xyz[1])) if self.calibrated_pose is not None else 0.0
     actuators.accel = float(self.LoC.update(CC.longActive, CS, long_plan.aTarget, long_plan.shouldStop, pid_accel_limits,
                                             radar_lead.dRel, has_lead, max(float(radar_lead.vLeadK), 0.0), pitch))
 
@@ -253,6 +262,9 @@ class Controls:
     ncs.laneCenteringHeld = self.lane_centering.held
     ncs.laneCenteringRecovery = float(self.lane_centering.recovery)
     ncs.laneCenteringEdge = float(self.lane_centering.edge)
+    if self.calibrated_pose is not None:
+      ncs.pitch = float(self.pitch_offset.corrected(float(self.calibrated_pose.orientation.xyz[1])))
+    ncs.pitchOffset = float(self.pitch_offset.offset)
     self.pm.send('topControlsState', dat)
 
     # controlsState

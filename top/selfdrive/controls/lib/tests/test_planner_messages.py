@@ -42,6 +42,7 @@ def messages(car_limit: float = 0., fix: bool = False, map_limit: float = 0., en
     'selfdriveState': log.SelfdriveState(),
     'vehicleParameters': log.VehicleParameters(),
     'carControl': car.CarControl(enabled=enabled, orientationNED=[0., 0., 0.]),
+    'topControlsState': custom.TopControlsState(pitch=0.),
     'carStateTOP': custom.CarStateTOP(speedLimit=car_limit),
     'liveMapDataTOP': custom.LiveMapDataTOP(speedLimit=map_limit, speedLimitValid=map_limit > 0.),
     'gpsLocation': gps,

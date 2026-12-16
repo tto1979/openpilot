@@ -111,6 +111,7 @@ class Maneuver:
       'vehicleParameters': log.VehicleParameters(),
       # TOP: the planner also reads the car's pitch, and SCC/SLA read these
       'carControl': car.CarControl(orientationNED=[0., float(self.pitch[i]), 0.]),
+      'topControlsState': custom.TopControlsState(pitch=float(self.pitch[i])),  # TOP: the pitch the MPC's downhill adds read
       'carStateTOP': custom.CarStateTOP(),
       'liveMapDataTOP': custom.LiveMapDataTOP(),
       'gpsLocation': log.GpsLocationData(),
