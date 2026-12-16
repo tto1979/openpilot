@@ -109,9 +109,12 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
     self.dynamic_follow = self.params.get_bool("Dynamic_Follow")
 
     # StandstillMode
-    # TOP: sng_e2e turns ExperimentalMode on at a standstill and off at the green light (or the lead driving off), as in
-    # TOP01130: it shows, everything that goes by experimental mode takes it, and the drive after the light is in ACC
-    # whoever had turned it on. 12/12 kept it in the planner and never touched the param: one left on stayed on, and
+    # TOP: sng_e2e turns ExperimentalMode on at a standstill (behind a lead, or at a red light) and off once the car has
+    # driven off (0.5 s out of standstill): the model decides when to go, the drive after it is in ACC whoever had
+    # turned it on. It shows, everything that goes by experimental mode takes it. Until 12/17 a lead driving off (over
+    # 5 m and 3 km/h) or a green light (the model's path) turned it off at the standstill: a scooter riding up to the
+    # waiting box ahead was a lead driving off (or put the red light out), and ACC drove up behind it at the red light.
+    # 12/12 kept it in the planner and never touched the param: one left on stayed on, and
     # the whole drive was in experimental mode (00000019--86382eabe2, the param on from the start). SngExperimental
     # marks it as sng's: one left on (plannerd restarted, or the power went with it on) goes back off here.
     # sng_experimental plans with experimental mode while it's on, also for the frames before selfdrived reads the param
@@ -127,8 +130,6 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
       self.STANDSTILL_TRANSIT_FRAMES = 10
       self.experimental_mode_active_by_standstill = False
       self.experimental_mode_active_by_traffic_light = False
-      self.LEAD_DISTANCE_THRESHOLD = 5.0
-      self.LEAD_SPEED_THRESHOLD = 3.0 * CV.KPH_TO_MS
 
       # Red light detection
       self.red_light_filter = FirstOrderFilter(0, FILTER_TIME_CONSTANT, self.dt)
@@ -247,23 +248,8 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
     if self.sng_e2e:
       self.standstill_current = sm['carState'].standstill
 
-      lead_one = sm['radarState'].leadOne
-      has_lead = lead_one.present
-      lead_dist = lead_one.dRel if has_lead else float('inf')
-      lead_speed = lead_one.vRel + sm['carState'].vEgo if has_lead else 0.0
-      lead_moving_away = has_lead and lead_dist > self.LEAD_DISTANCE_THRESHOLD and lead_speed > self.LEAD_SPEED_THRESHOLD
-
-      # Enhanced exit conditions
-      if lead_moving_away and self.experimental_mode_active_by_standstill:
-        self._set_sng_experimental(False)
-        self.experimental_mode_active_by_standstill = False
-        print(f"Lead vehicle moving away: dist={lead_dist:.1f}m, speed={lead_speed*3.6:.1f}km/h, leaving sng experimental mode")
-
-      # Use green light detection for more reliable exit
-      elif (self.green_light_detected or not red_light_detected) and self.experimental_mode_active_by_traffic_light:
-        self._set_sng_experimental(False)
-        self.experimental_mode_active_by_traffic_light = False
-        print("Traffic light turned green or red light no longer detected: leaving sng experimental mode")
+      has_lead = sm['radarState'].leadOne.present
+      # TOP: no way out at the standstill (see __init__): the model drives off, and it's off once the car has moved
 
       if self.standstill_current != self.standstill_prev:
         self.standstill_transit_counter = self.STANDSTILL_TRANSIT_FRAMES
