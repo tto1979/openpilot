@@ -447,10 +447,19 @@ class TestOpviewAPI(OpenpilotTestCase):
         turn.release()
     resp, body = self.request("GET", f"/download/{ROUTE}--2/fcamera.hevc")
     assert resp.status == 200 and len(body) == 1000
-    taken = [turns.take() for _ in range(server.FILE_JOBS)]
-    assert all(t is not None for t in taken)  # given back
+    # given back: the server thread releases its turn after the last chunk, which the client may have read first
+    # (CI run 49936640341 took the turns before it did), so give it a moment
+    taken = []
+    deadline = time.monotonic() + 2.
+    while len(taken) < server.FILE_JOBS and time.monotonic() < deadline:
+      turn = turns.take()
+      if turn is None:
+        time.sleep(0.01)
+      else:
+        taken.append(turn)
     for turn in taken:
       turn.release()
+    assert len(taken) == server.FILE_JOBS
 
   def test_unknown_paths(self):
     assert self.request("GET", "/api/nope")[0].status == 404
