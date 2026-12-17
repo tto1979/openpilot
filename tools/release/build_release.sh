@@ -39,14 +39,15 @@ fi
 # TOP: one prebuilt for comma 3 / 3X / four (a build from any of them runs on all three, like upstream
 # pushing its tizi build to release-mici), named after openpilot/common/version.h:
 #   "0.11.0.0 DEV. - 2026.11.26 (CH Model)" -> branch TOP01100, commit "Update to T.O.P v0.11.0.0 DEV. - 2026.11.26" / "CH Model"
-#   / "Install URL:" and https://bit.ly/top01100 (the branch in lower case; INSTALL_URL=... for another link)
+#   / "Install URL:" and https://bit.ly/ct921_top01100 (ct921_ and the branch in lower case, bit.ly/top1000 being
+#   taken; INSTALL_URL=... for another link)
 #   a suffix in the version's second word names the branch too: "DEV._C3" -> TOP01100-C3
 VERSION=$(cat "$SOURCE_DIR/openpilot/common/version.h" | awk -F'"' '{print $2}' | awk -F'(' '{print $1}' | sed 's/ *$//')
 MODEL=$(cat "$SOURCE_DIR/openpilot/common/version.h" | awk -F'"' '{print $2}' | awk -F'[()]' '{print $2}')
 BRANCH=$(awk -F'"' '/COMMA_VERSION/{split($2,a," "); v=a[1]; gsub(/[^0-9]/,"",v); s=""; if (index(a[2],"_")) {s=a[2]; sub(/.*_/,"",s); s="-"s}; print v s}' "$SOURCE_DIR/openpilot/common/version.h")
 RELEASE_BRANCH="${RELEASE_BRANCH:-TOP$BRANCH}"
 COMMIT_TITLE="Update to T.O.P v$VERSION"
-INSTALL_URL="${INSTALL_URL:-https://bit.ly/${RELEASE_BRANCH,,}}"
+INSTALL_URL="${INSTALL_URL:-https://bit.ly/ct921_${RELEASE_BRANCH,,}}"
 COMMIT_MESSAGE=(-m "$COMMIT_TITLE" -m "$MODEL" -m "Install URL:"$'\n'"$INSTALL_URL")
 echo "[-] $RELEASE_BRANCH: \"$COMMIT_TITLE\" / \"$MODEL\" / $INSTALL_URL"
 # TOP (B-90): a name a prebuilt can be force-pushed to (not gh-pages, models, main-..., comma's migrated names)

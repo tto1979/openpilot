@@ -7,7 +7,7 @@
 #     restarts openpilot so you can test the exact build before publishing.
 #     The prebuilt runs on comma 3 / 3X / four whichever of them builds it. Its branch is named
 #     after openpilot/common/version.h: TOP01100 for "0.11.0.0 DEV. - ..." (set RELEASE_BRANCH to override).
-#     Its commit message ends with "Install URL:" and https://bit.ly/top01100 (set INSTALL_URL for another link).
+#     Its commit message ends with "Install URL:" and https://bit.ly/ct921_top01100 (set INSTALL_URL for another link).
 #     SRC_BRANCH defaults to this checkout's branch if SRC_REPO has it (main-0.11.3-dev), else the one named
 #     after openpilot/common/version.h (main-0.11.0 for "0.11.0.0 DEV. - ...").
 #     The device has to be on the AGNOS the branch runs on: install the branch on it first.

@@ -131,6 +131,26 @@ class TestBuildRelease(unittest.TestCase):
     self.assertNotIn("after", proc.stdout)
 
 
+  def test_install_url(self):
+    # bit.ly/top1000 was taken: a release's link is bit.ly/ct921_ and its branch in lower case. The naming step as it
+    # is in the script, on a version.h of each kind
+    script = read(os.path.join(RELEASE, "build_release.sh"))
+    step = re.search(r"\n(VERSION=\$\(cat .*?)\necho \"\[-\] \$RELEASE_BRANCH", script, re.S)
+    assert step is not None
+    version_h = os.path.join(self.tmp, "openpilot", "common", "version.h")
+    os.makedirs(os.path.dirname(version_h))
+    env = {k: v for k, v in os.environ.items() if k not in ("RELEASE_BRANCH", "INSTALL_URL")}
+    for version, extra, branch, url in (
+        ("1.0.0.0 DEV. - 2026.12.17 (Scarab Model)", {}, "TOP1000", "https://bit.ly/ct921_top1000"),
+        ("0.11.0.0 DEV._C3 - 2026.11.26 (CH Model)", {}, "TOP01100-C3", "https://bit.ly/ct921_top01100-c3"),
+        ("1.0.0.0 DEV. - 2026.12.17 (Scarab Model)", {"INSTALL_URL": "https://example.com/top"}, "TOP1000", "https://example.com/top"),
+    ):
+      with open(version_h, "w") as f:
+        f.write(f'#define COMMA_VERSION "{version}"\n')
+      proc = subprocess.run(["bash", "-c", step.group(1) + '\necho "$RELEASE_BRANCH $INSTALL_URL"'], capture_output=True,
+                            text=True, env={**env, "SOURCE_DIR": self.tmp, **extra})
+      self.assertEqual(proc.stdout.split(), [branch, url], proc.stderr)
+
   def test_release_branch_name_checked_before_anything(self):
     # TOP (B-90): a prebuilt force-pushed to gh-pages, models or main-... had nothing in the way
     script = read(os.path.join(RELEASE, "build_release.sh"))
