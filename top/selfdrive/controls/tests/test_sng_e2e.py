@@ -102,19 +102,52 @@ class TestSngE2E(OpenpilotTestCase):
 
   def test_scooter_ahead_of_the_lead_keeps_it(self):
     # standing behind a lead, a scooter rides past up to the waiting box (8-12 m, 15 km/h): until 12/17 a lead
-    # driving off, back to ACC, which drove up behind it at the red light. The model decides when to go now
+    # driving off, back to ACC, which drove up behind it at the red light. It jumped from the lead (3 m): not the lead
     planner = self._planner(False)
     self.stand(planner)
     assert planner.sng_experimental
     for d in (8., 10., 12.):
       self.stand(planner, lead_d=d, lead_v=15. / 3.6)
       assert planner.sng_experimental and Params().get_bool("ExperimentalMode"), d
-    # the lead itself driving off doesn't end it at the standstill either: driving off does
+    # nor anything after it this standstill (another jump, to 6 m driving off): the model decides; driving off ends it
     self.stand(planner, lead_d=6., lead_v=10. / 3.6)
     assert planner.sng_experimental
     for _ in range(2 * planner.STANDSTILL_TRANSIT_FRAMES):
       planner.update(make_sm(2.0, False, True, lead_d=8., lead_v=3.))
     assert not planner.sng_experimental and not Params().get_bool("ExperimentalMode")
+
+  def test_lead_crawling_off_goes_back_to_acc(self):
+    # 00000023--26/--27/--30: the lead we stopped behind (3 m) crawling off at 4 km/h; the model held the car until the
+    # driver pressed the gas with the lead 9-10 m ahead. Followed without a jump, it's the lead: ACC from 5 m
+    planner = self._planner(False)
+    self.stand(planner)
+    assert planner.sng_experimental
+    v = 4. / 3.6
+    d = 3.
+    off_at = None
+    for _ in range(80):
+      d += v * 0.05
+      planner.update(make_sm(0.0, True, True, lead_d=d, lead_v=v))
+      if not planner.sng_experimental:
+        off_at = d
+        break
+    assert off_at is not None and 5. < off_at < 5.5, off_at
+    assert not Params().get_bool("ExperimentalMode") and not planner.experimental_mode_active_by_standstill
+    # stays off at the rest of the standstill, and the next standstill starts over
+    for _ in range(2 * planner.STANDSTILL_TRANSIT_FRAMES):
+      planner.update(make_sm(0.0, True, False, lead_d=6., lead_v=v))
+    assert not planner.sng_experimental
+
+  def test_lead_lost_then_driving_off_keeps_it(self):
+    # the lead lost (a frame without one) and one driving off after: not followed since the standstill, the model decides
+    planner = self._planner(False)
+    self.stand(planner)
+    planner.update(make_sm(0.0, True, True, lead=False))
+    d = 3.
+    for _ in range(80):
+      d += 0.1
+      planner.update(make_sm(0.0, True, True, lead_d=d, lead_v=2.))
+    assert planner.sng_experimental
 
   def test_red_light_kept_until_driving_off(self):
     # first at a red light (no lead, the model's path 1 m): a scooter riding into the path (until 12/17 the red light

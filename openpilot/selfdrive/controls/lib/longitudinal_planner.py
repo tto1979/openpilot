@@ -19,6 +19,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.common.params import Params
 from openpilot.top.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerTOP, set_speed_kph
 from openpilot.top.selfdrive.controls.lib.pitch_offset import top_pitch
+from openpilot.top.selfdrive.controls.lib.sng_lead import SngLead
 
 A_CRUISE_MAX_VALS = [1.6, 1.2, 0.8, 0.6]
 A_CRUISE_MAX_BP = [0., 10.0, 25., 40.]
@@ -110,10 +111,12 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
 
     # StandstillMode
     # TOP: sng_e2e turns ExperimentalMode on at a standstill (behind a lead, or at a red light) and off once the car has
-    # driven off (0.5 s out of standstill): the model decides when to go, the drive after it is in ACC whoever had
-    # turned it on. It shows, everything that goes by experimental mode takes it. Until 12/17 a lead driving off (over
-    # 5 m and 3 km/h) or a green light (the model's path) turned it off at the standstill: a scooter riding up to the
-    # waiting box ahead was a lead driving off (or put the red light out), and ACC drove up behind it at the red light.
+    # driven off (0.5 s out of standstill), or, at the standstill, once the lead it stopped behind has driven off
+    # (sng_lead.py: radar-followed since, a scooter riding in isn't it): the model decides when to go otherwise, the
+    # drive after it is in ACC whoever had turned it on. It shows, everything that goes by experimental mode takes it.
+    # Until 12/17 any lead over 5 m and 3 km/h, or a green light (the model's path), turned it off at the standstill:
+    # a scooter riding up to the waiting box ahead was a lead driving off (or put the red light out), and ACC drove up
+    # behind it at the red light. d983eb69 then left it to the model, which held behind leads crawling off in jams.
     # 12/12 kept it in the planner and never touched the param: one left on stayed on, and
     # the whole drive was in experimental mode (00000019--86382eabe2, the param on from the start). SngExperimental
     # marks it as sng's: one left on (plannerd restarted, or the power went with it on) goes back off here.
@@ -130,6 +133,7 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
       self.STANDSTILL_TRANSIT_FRAMES = 10
       self.experimental_mode_active_by_standstill = False
       self.experimental_mode_active_by_traffic_light = False
+      self.sng_lead = SngLead()
 
       # Red light detection
       self.red_light_filter = FirstOrderFilter(0, FILTER_TIME_CONSTANT, self.dt)
@@ -248,8 +252,8 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
     if self.sng_e2e:
       self.standstill_current = sm['carState'].standstill
 
-      has_lead = sm['radarState'].leadOne.present
-      # TOP: no way out at the standstill (see __init__): the model drives off, and it's off once the car has moved
+      lead_one = sm['radarState'].leadOne
+      has_lead = lead_one.present
 
       if self.standstill_current != self.standstill_prev:
         self.standstill_transit_counter = self.STANDSTILL_TRANSIT_FRAMES
@@ -266,6 +270,7 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
               should_enable_experimental = True
               self.experimental_mode_active_by_standstill = True
               self.experimental_mode_active_by_traffic_light = False
+              self.sng_lead.start(lead_one.dRel)
               print("Entering standstill with lead vehicle: sng experimental mode")
             elif red_light_detected:
               should_enable_experimental = True
@@ -281,6 +286,15 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
               self.experimental_mode_active_by_standstill = False
               self.experimental_mode_active_by_traffic_light = False
               print("Leaving standstill: leaving sng experimental mode")
+            self.sng_lead.stop()
+
+      # TOP: at the standstill, the lead it stopped behind driving off (sng_lead.py): ACC follows it
+      if self.sng_experimental and self.experimental_mode_active_by_standstill and self.standstill_current and \
+         self.sng_lead.driving_off(has_lead, lead_one.dRel, lead_one.vLead):
+        self._set_sng_experimental(False)
+        self.experimental_mode_active_by_standstill = False
+        self.sng_lead.stop()
+        print(f"Lead driving off: {lead_one.dRel:.1f}m, {lead_one.vLead * 3.6:.1f}km/h, leaving sng experimental mode")
 
       self.standstill_prev = self.standstill_current
 
