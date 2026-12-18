@@ -128,6 +128,7 @@ class TestBuildRecovery(OpenpilotTestCase):
 
 
 POINTER = "version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize 2048\n".format("0" * 64)
+GETENT = "getent hosts huggingface.co"
 
 
 class TestFetchLfs(OpenpilotTestCase):
@@ -153,18 +154,26 @@ class TestFetchLfs(OpenpilotTestCase):
   def teardown_method(self):
     self.tmp.cleanup()
 
-  def _fetch(self, fails: int = 0) -> list[str]:
-    """fetch_lfs with tools/lfs.sh failing the first `fails` pulls, then filling in model.onnx"""
+  def _fetch(self, fails: int = 0, offline: int = 0) -> list[str]:
+    """fetch_lfs with the bucket's host not resolving the first `offline` times and tools/lfs.sh failing the first
+    `fails` pulls (a traceback on stderr), then filling in model.onnx. Its output in self.out"""
     lfs_sh = self.dir / "tools/lfs.sh"
     lfs_sh.write_text(f"""#!/bin/bash
 echo "lfs.sh $*" >> {self.log}
-[ "$(grep -c '^lfs.sh' {self.log})" -gt {fails} ] || exit 1
+echo "fetching model.onnx"
+[ "$(grep -c '^lfs.sh' {self.log})" -gt {fails} ] || {{ printf 'Traceback (most recent call last):\\n  File "lfs.py"\\nURLError: no network\\n' >&2; exit 1; }}
 head -c 2048 /dev/urandom > {self.model}
 """)
     lfs_sh.chmod(0o755)
-    script = launch_function("lfs_pointers_left") + launch_function("fetch_lfs") + "fetch_lfs\n"
-    subprocess.run(["bash", "-c", script], check=True, capture_output=True,
-                   env={**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "DIR": str(self.dir)})
+    getent = self.bin / "getent"
+    getent.write_text(f'#!/bin/bash\necho "getent $*" >> {self.log}\n[ "$(grep -c \'^getent\' {self.log})" -gt {offline} ]\n')
+    getent.chmod(0o755)
+    lfs_host = re.search(r"^LFS_HOST=.*\n", LAUNCH.read_text(), re.M)
+    assert lfs_host
+    script = lfs_host.group(0) + launch_function("lfs_pointers_left") + launch_function("fetch_lfs") + "fetch_lfs\n"
+    proc = subprocess.run(["bash", "-c", script], check=True, capture_output=True, text=True,
+                          env={**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "DIR": str(self.dir)})
+    self.out = proc.stdout + proc.stderr
     return self.log.read_text().splitlines() if self.log.exists() else []
 
   def test_nothing_left(self):
@@ -173,18 +182,48 @@ head -c 2048 /dev/urandom > {self.model}
 
   def test_pointer_fetched(self):
     self.model.write_text(POINTER)
-    assert self._fetch() == ["lfs.sh pull"]
+    assert self._fetch() == [GETENT, "lfs.sh pull"]
+    assert "waiting for the network" not in self.out
     assert self.model.stat().st_size == 2048
 
   def test_retries(self):
     self.model.write_text(POINTER)
-    assert self._fetch(fails=2) == ["lfs.sh pull", "sleep 10", "lfs.sh pull", "sleep 10", "lfs.sh pull"]
+    assert self._fetch(fails=2) == [GETENT, "lfs.sh pull", "sleep 10", "lfs.sh pull", "sleep 10", "lfs.sh pull"]
     assert self.model.stat().st_size == 2048
 
   def test_gives_up(self):
     # no network: three tries, then on to the build
     self.model.write_text(POINTER)
-    assert self._fetch(fails=9) == ["lfs.sh pull", "sleep 10"] * 3
+    assert self._fetch(fails=9) == [GETENT] + ["lfs.sh pull", "sleep 10"] * 3
+
+  def test_waits_for_the_network(self):
+    # the first boot after an install: Wi-Fi comes up a few seconds after the launch
+    self.model.write_text(POINTER)
+    assert self._fetch(offline=5) == [GETENT, "sleep 1"] * 5 + [GETENT, "lfs.sh pull"]
+    assert self.out.count("waiting for the network") == 1
+    assert self.model.stat().st_size == 2048
+
+  def test_no_network_a_minute_then_tries(self):
+    self.model.write_text(POINTER)
+    assert self._fetch(fails=9, offline=99) == [GETENT, "sleep 1"] * 60 + ["lfs.sh pull", "sleep 10"] * 3
+
+  def test_shows_the_errors_last_line(self):
+    # lfs.py's traceback on a failed pull: its last line only; what it prints on stdout as it is
+    self.model.write_text(POINTER)
+    self._fetch(fails=1)
+    assert self.out.count("URLError: no network") == 1
+    assert "Traceback" not in self.out and "lfs.py" not in self.out
+    assert self.out.count("fetching model.onnx") == 2
+
+  def test_many_pointers_no_sigpipe(self):
+    # grep -q stops at the first pointer: the grep -l still writing gets SIGPIPE, and xargs said so on the screen
+    for i in range(3000):
+      (self.dir / f"m{i}.onnx").write_text(POINTER)
+    subprocess.run(["git", "-C", str(self.dir), "-c", "filter.lfs.process=", "-c", "filter.lfs.clean=", "-c", "filter.lfs.required=false",
+                    "add", "-A"], check=True)
+    proc = subprocess.run(["bash", "-c", launch_function("lfs_pointers_left") + "lfs_pointers_left\n"], capture_output=True, text=True,
+                          env={**os.environ, "DIR": str(self.dir)})
+    assert proc.returncode == 0 and proc.stderr == ""
 
   def test_deleted_lfs_file(self):
     self.model.unlink()

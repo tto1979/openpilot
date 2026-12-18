@@ -355,21 +355,32 @@ SCONS_CACHE=/data/scons_cache
 # TOP: .lfsconfig's fetchexclude = * (as upstream's) has stock git-lfs leave every LFS file as a pointer, so a switch
 # to this branch by an updater that checks out with it (TOP01120's and older) comes up without the models, fonts and
 # sounds, and the build fails. Before building, whatever is still a pointer is fetched from comma's bucket with this
-# branch's own client, as updated.py does after its own checkouts.
+# branch's own client, as updated.py does after its own checkouts. On the first boot after an install this runs before
+# the Wi-Fi is up: it waits up to a minute for the bucket's host to resolve, and a failed pull shows its last line,
+# not lfs.py's whole traceback.
+LFS_HOST=huggingface.co
 function lfs_pointers_left {
-  # LFS files under 1 KiB whose first line is a pointer's (only small files are read: a model is hundreds of MB)
+  # LFS files under 1 KiB whose first line is a pointer's (only small files are read: a model is hundreds of MB).
+  # grep -q stops at the first: grep -l is then cut off (SIGPIPE), which xargs reports, hence its 2>/dev/null
   # shellcheck disable=SC2016
   (cd "$DIR" && git ls-files -z ':(attr:filter=lfs)' |
     xargs -0 -r sh -c 'find "$@" -maxdepth 0 -type f -size -1024c -print0 2>/dev/null' sh |
-    xargs -0 -r grep -l -m1 -x 'version https://git-lfs.github.com/spec/v1' | grep -q .)
+    xargs -0 -r grep -l -m1 -x 'version https://git-lfs.github.com/spec/v1' 2>/dev/null | grep -q .)
 }
 
 function fetch_lfs {
   lfs_pointers_left || return 0
-  local i
+  local i rc
+  for i in $(seq 60); do
+    getent hosts "$LFS_HOST" > /dev/null && break
+    [ "$i" -eq 1 ] && echo "LFS files left as pointers, waiting for the network to fetch them"
+    sleep 1
+  done
   for i in 1 2 3; do
     echo "LFS files left as pointers, fetching them ($i/3)"
-    "$DIR/tools/lfs.sh" pull && return 0
+    # its stdout as it comes, its stderr's last line
+    { "$DIR/tools/lfs.sh" pull 2>&1 1>&3 3>&- | tail -n 1 >&2; rc=${PIPESTATUS[0]}; } 3>&1
+    [ "$rc" -eq 0 ] && return 0
     sleep 10
   done
   echo "couldn't fetch the LFS files, the build will fail without them"
