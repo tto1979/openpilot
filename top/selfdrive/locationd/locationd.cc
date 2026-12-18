@@ -738,8 +738,8 @@ bool Localizer::moving_forward(double current_time) {
   return current_time - this->camodo_time < CAM_ODO_MAX_AGE && this->camodo_forward_speed > GPS_BEARING_MIN_SPEED / 2.0;
 }
 
-bool Localizer::inputs_below_limit(const std::vector<std::string> &services) {
-  for (const std::string &service : services) {
+bool Localizer::inputs_below_limit(const std::vector<std::string> &service_names) {
+  for (const std::string &service : service_names) {
     if (this->observation_values_invalid[service] >= this->input_invalid_threshold.at(service)) {
       return false;
     }

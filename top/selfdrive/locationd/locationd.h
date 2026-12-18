@@ -39,7 +39,7 @@ public:
   void update_reset_tracker(double current_time);
   bool is_gps_ok(double current_time);
   bool moving_forward(double current_time);
-  bool inputs_below_limit(const std::vector<std::string> &services);
+  bool inputs_below_limit(const std::vector<std::string> &service_names);
   bool is_timestamp_valid(double current_time);
   void determine_gps_mode(double current_time);
   bool are_inputs_ok();
