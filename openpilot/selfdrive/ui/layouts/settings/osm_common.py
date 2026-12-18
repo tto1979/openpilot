@@ -102,7 +102,9 @@ class OsmState:
   def status_text(self) -> str:
     total, done = self.progress()
     downloading = self.downloading()
-    if self.params.get_bool("OsmDbUpdatesCheck") and not downloading and not total:
+    # TOP (B-29): and while mapd has it but hasn't got a file yet (mapd_manager removes the last download's progress
+    # when it sends one): that showed the last download's date, or nothing
+    if (self.params.get_bool("OsmDbUpdatesCheck") or downloading) and not total:
       return tr("Download starting...")
     if downloading and total > done:
       return f"{done}/{total} ({int(100 * done / total)}%)"
@@ -169,6 +171,8 @@ class OsmState:
     """Blocking, run it in a thread."""
     shutil.rmtree(MAP_PATH, ignore_errors=True)
     self.maps_size = None
+    # TOP (B-29): no maps, no date of them: it stayed, as if downloaded (mapd_manager's alert asks for them again)
+    self.params.remove("OsmDownloadedDate")
 
   def set_country(self, title: str, code: str):
     self.params.put_bool("OsmLocal", True)

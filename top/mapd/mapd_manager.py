@@ -10,6 +10,7 @@ import platform
 import os
 import glob
 import shutil
+import time
 from datetime import datetime
 
 from openpilot.common.params import Params
@@ -33,11 +34,36 @@ def old_osm_data() -> list[str]:
   return sorted(glob.glob(f"{Paths.mapd_root()}/db") + glob.glob(f"{Paths.mapd_root()}/v*"))
 
 
+# TOP (B-29): the last download asked of mapd hasn't finished whole (persistent: also cut short by a restart)
+DOWNLOAD_INCOMPLETE = "OsmDownloadIncomplete"
+# s mapd runs (the same pid) before a download goes to it: it empties OSMDownloadLocations when it starts (ResetParams)
+MAPD_SETTLE_S = 5.
+
+
+def offline_maps() -> bool:
+  """TOP (B-29): mapd has maps (<root>/offline has something in it)"""
+  try:
+    with os.scandir(os.path.join(Paths.mapd_root(), "offline")) as entries:
+      return any(True for _ in entries)
+  except OSError:
+    return False
+
+
+def maps_needed() -> bool:
+  """TOP (B-29): a country is picked, and its maps were deleted, never downloaded, or the last download didn't finish,
+  and none is asked for or going. The alert had none of these: a download lost on the way said nothing"""
+  if not (params.get_bool("OsmLocal") and params.get("OsmLocationName")):
+    return False
+  if params.get_bool("OsmDbUpdatesCheck") or mem_params.get("OSMDownloadLocations"):
+    return False
+  return params.get_bool(DOWNLOAD_INCOMPLETE) or not offline_maps()
+
+
 def osm_update_required() -> bool:
   """For the offroad alert, every second: only the top level, not every file in it. TOP (B-32): and the binary as
   mapd_ok() takes it: there, runnable and the one TOP ships. One that wasn't passed isfile, with no alert, and the
-  settings page waited for its version forever"""
-  return bool(old_osm_data()) or not mapd_ok(MAPD_PATH)
+  settings page waited for its version forever. TOP (B-29): and maps_needed()"""
+  return bool(old_osm_data()) or not mapd_ok(MAPD_PATH) or maps_needed()
 
 
 def get_files_for_cleanup() -> list[str]:
@@ -65,22 +91,79 @@ def cleanup_old_osm_data(files_to_remove: list[str]) -> None:
       cloudlog.exception(f"mapd: couldn't remove {file}")
 
 
+def download_progress() -> tuple[int, int]:
+  """(total files, downloaded files) of mapd's download: it writes them after each file it got, none for one it didn't"""
+  progress = params.get("OSMDownloadProgress")
+  if isinstance(progress, (str, bytes)):
+    try:
+      progress = json.loads(progress)
+    except ValueError:
+      progress = None
+  if not isinstance(progress, dict):
+    return 0, 0
+  try:
+    return int(progress.get("total_files", 0) or 0), int(progress.get("downloaded_files", 0) or 0)
+  except (TypeError, ValueError, OverflowError):
+    return 0, 0
+
+
+class MapDownload:
+  """TOP (B-29): a download goes to mapd once it has run MAPD_SETTLE_S (mapd empties the request when it starts), and
+  is done when mapd finished it whole. The date was written when it was asked for, and the request put where mapd's
+  start, or a reboot, emptied it: a download lost on the way showed as done, with no alert.
+
+  mapd (v1.12.0) downloads every file of the request again, then empties OSMDownloadLocations, whatever failed. One that
+  doesn't finish whole isn't asked again on its own (GBs, maybe on cellular by then): DOWNLOAD_INCOMPLETE keeps the
+  alert on until it's downloaded again. OsmDbUpdatesCheck stays on until the request went to mapd: the settings say
+  "Download starting..." meanwhile"""
+
+  def __init__(self):
+    self.request: dict | None = None  # asked for (OsmDbUpdatesCheck), not with mapd yet
+    self.sent_pid: int | None = None  # the mapd it went to, while it's going
+    self.mapd_pid: int | None = None
+    self.mapd_since = 0.
+
+  def ask(self, nations: list[str], states: list[str]) -> None:
+    self.request = {"nations": nations, "states": states}
+
+  def _mapd_settled(self, pid: int | None, now: float) -> bool:
+    if pid != self.mapd_pid:
+      self.mapd_pid, self.mapd_since = pid, now
+    return pid is not None and now - self.mapd_since >= MAPD_SETTLE_S
+
+  def update(self, pid: int | None, now: float) -> None:
+    """pid: mapd's, None while it isn't running"""
+    going = bool(mem_params.get("OSMDownloadLocations"))
+    settled = self._mapd_settled(pid, now)
+    if self.sent_pid is None and going and pid is not None and params.get_bool(DOWNLOAD_INCOMPLETE):
+      self.sent_pid = pid  # going when mapd_manager (re)started
+    if self.sent_pid is not None:
+      if pid == self.sent_pid and going:
+        return
+      total, done = download_progress()
+      if pid == self.sent_pid and total > 0 and done >= total:
+        params.put("OsmDownloadedDate", str(datetime.now().timestamp()))
+        params.put_bool(DOWNLOAD_INCOMPLETE, False)
+        cloudlog.warning(f"mapd: maps downloaded, {done} files")
+      else:  # files that failed, or mapd stopped (its start empties the request)
+        cloudlog.warning(f"mapd: map download not finished ({done}/{total} files, mapd {self.sent_pid} -> {pid})")
+      self.sent_pid = None
+      return
+    if self.request is not None and settled and not going:
+      params.remove("OSMDownloadProgress")  # mapd writes it after a file it got: an earlier download's isn't this one's
+      params.put_bool(DOWNLOAD_INCOMPLETE, True)
+      mem_params.put("OSMDownloadLocations", self.request)
+      params.put_bool("OsmDbUpdatesCheck", False)
+      print(f"Downloading maps for {json.dumps(self.request)}")
+      self.request, self.sent_pid = None, pid
+
+
+download = MapDownload()
+
+
 def request_refresh_osm_location_data(nations: list[str], states: list[str] | None = None) -> None:
-  params.put("OsmDownloadedDate", str(datetime.now().timestamp()))
-  params.put_bool("OsmDbUpdatesCheck", False)
-
-  osm_download_locations = {
-    "nations": nations,
-    "states": states or []
-  }
-
-  osm_download_locations_dump = json.dumps({
-    "nations": nations,
-    "states": states or []
-  })
-
-  print(f"Downloading maps for {osm_download_locations_dump}")
-  mem_params.put("OSMDownloadLocations", osm_download_locations)
+  """TOP (B-29): asked of mapd by download, once mapd runs"""
+  download.ask(nations, states or [])
 
 
 def filter_nations_and_states(nations: list[str], states: list[str] | None = None) -> tuple[list[str], list[str]]:
@@ -117,7 +200,8 @@ def update_osm_db() -> None:
   # last_downloaded_date = params.get("OsmDownloadedDate", return_default=True)
   # if params.get_bool("OsmDbUpdatesCheck") or time.monotonic() - last_downloaded_date >= 604800:  # 7 days * 24 hours/day * 60
   if params.get_bool("OsmDbUpdatesCheck"):
-    cleanup_old_osm_data(get_files_for_cleanup())
+    if download.request is None:  # TOP (B-29): once an ask: it's asked again each loop until it went to mapd
+      cleanup_old_osm_data(get_files_for_cleanup())
     country = params.get("OsmLocationName", return_default=True)
     # TOP (B-35): a state is the US's: one left from before a switch to another country (the settings clear it only on
     # their next refresh) was downloaded with it, GBs
@@ -125,6 +209,7 @@ def update_osm_db() -> None:
     if not country:
       # nothing picked (set to None after the download was asked): no request for [None], no date of one
       params.put_bool("OsmDbUpdatesCheck", False)
+      download.request = None
     else:
       filtered_nations, filtered_states = filter_nations_and_states([country], [state] if state else [])
       request_refresh_osm_location_data(filtered_nations, filtered_states)
@@ -157,6 +242,7 @@ def main_thread():
 
     update_osm_db()
     live_map_top.tick()
+    download.update(live_map_top.mapd_pid(), time.monotonic())  # TOP (B-29)
     rk.keep_time()
 
 

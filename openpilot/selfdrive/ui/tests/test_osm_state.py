@@ -1,7 +1,9 @@
 """TOP: map download state as mapd writes it: anything malformed shows as nothing, it doesn't crash the panel or opview"""
 import json
+from unittest import mock
 
 from openpilot.common.test import OpenpilotTestCase
+from openpilot.selfdrive.ui.layouts.settings import osm_common
 from openpilot.selfdrive.ui.layouts.settings.osm_common import OsmState
 
 
@@ -55,3 +57,26 @@ class TestOsmState(OpenpilotTestCase):
     for bad in ("inf", "nan", "1e20", "-5", "0", "x", None):
       assert osm(OsmDownloadedDate=bad).last_downloaded() is None, bad
       assert osm(OsmDownloadedDate=bad).status_text() == "", bad
+
+  def test_delete_maps_forgets_the_date(self):
+    # TOP (B-29): the date of the maps stayed after they were deleted, shown as downloaded
+    state = osm(OsmDownloadedDate="1700000000.0", OsmLocationName="TW")
+    with mock.patch.object(osm_common.shutil, "rmtree") as rmtree:
+      state.delete_maps()
+    rmtree.assert_called_once_with(osm_common.MAP_PATH, ignore_errors=True)
+    values = vars(state)["params"].values
+    assert "OsmDownloadedDate" not in values and values["OsmLocationName"] == "TW"
+
+  def test_status_until_the_first_file(self):
+    # TOP (B-29): asked, then with mapd before its first file: starting, not the last download's date
+    state = osm(OsmDbUpdatesCheck=True, OsmDownloadedDate="1700000000.0")
+    assert state.status_text() == "Download starting..."
+    state.params.put_bool("OsmDbUpdatesCheck", False)
+    state.mem_params.put("OSMDownloadLocations", {"nations": ["TW"], "states": []})
+    assert state.status_text() == "Download starting..."
+    state.params.put("OSMDownloadProgress", {"total_files": 4, "downloaded_files": 1})
+    assert state.status_text() == "1/4 (25%)"
+    state.params.put("OSMDownloadProgress", {"total_files": 4, "downloaded_files": 4})
+    assert state.status_text() == "Download complete!"
+    state.mem_params.remove("OSMDownloadLocations")
+    assert state.status_text().startswith("2023-")
