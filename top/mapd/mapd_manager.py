@@ -19,7 +19,7 @@ from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
 from openpilot.top.mapd.live_map_data.osm_map_data import OsmMapData
 from openpilot.common.hardware.hw import Paths
 from openpilot.top.mapd import MAPD_PATH
-from openpilot.top.mapd.mapd_installer import VERSION, update_installed_version
+from openpilot.top.mapd.mapd_installer import VERSION, mapd_ok, update_installed_version
 
 # PFEIFER - MAPD {{
 params = Params()
@@ -34,18 +34,18 @@ def old_osm_data() -> list[str]:
 
 
 def osm_update_required() -> bool:
-  """For the offroad alert, every second: only the top level, not every file in it."""
-  return bool(old_osm_data()) or not os.path.isfile(MAPD_PATH)
+  """For the offroad alert, every second: only the top level, not every file in it. TOP (B-32): and the binary as
+  mapd_ok() takes it: there, runnable and the one TOP ships. One that wasn't passed isfile, with no alert, and the
+  settings page waited for its version forever"""
+  return bool(old_osm_data()) or not mapd_ok(MAPD_PATH)
 
 
 def get_files_for_cleanup() -> list[str]:
   """TOP (F-74): only what older mapd versions left in the OSM folder. Not the mapd binary (MAPD_PATH): it comes with
-  this branch (third_party), and a directory at its path was removed with everything in it"""
-  files_to_remove = []
-  for path in old_osm_data():
-    files_to_remove.append(path)
-    files_to_remove.extend(glob.glob(path + '/**', recursive=True))
-  return files_to_remove
+  this branch (third_party), and a directory at its path was removed with everything in it. TOP (B-36): their top
+  level, which cleanup_old_osm_data removes with all in it: every file under them was listed first (minutes for an
+  old db's tiles, mapd_manager stuck meanwhile), then stat'ed after its folder was gone"""
+  return old_osm_data()
 
 
 def cleanup_old_osm_data(files_to_remove: list[str]) -> None:
@@ -108,7 +108,8 @@ def filter_nations_and_states(nations: list[str], states: list[str] | None = Non
     # If 'All' is provided as a state (case invariant), remove those instances from states
     states = [x for x in states if x.lower() != "all"]
   elif "US" not in nations and states and any(x.lower() == "all" for x in states):
-    states.remove("All")
+    # TOP (B-33): as the checks, any case: remove("All") raised on "all"
+    states = [x for x in states if x.lower() != "all"]
   return nations, states or []
 
 
@@ -118,9 +119,15 @@ def update_osm_db() -> None:
   if params.get_bool("OsmDbUpdatesCheck"):
     cleanup_old_osm_data(get_files_for_cleanup())
     country = params.get("OsmLocationName", return_default=True)
-    state = params.get("OsmStateName", return_default=True)
-    filtered_nations, filtered_states = filter_nations_and_states([country], [state])
-    request_refresh_osm_location_data(filtered_nations, filtered_states)
+    # TOP (B-35): a state is the US's: one left from before a switch to another country (the settings clear it only on
+    # their next refresh) was downloaded with it, GBs
+    state = params.get("OsmStateName", return_default=True) if country == "US" else None
+    if not country:
+      # nothing picked (set to None after the download was asked): no request for [None], no date of one
+      params.put_bool("OsmDbUpdatesCheck", False)
+    else:
+      filtered_nations, filtered_states = filter_nations_and_states([country], [state] if state else [])
+      request_refresh_osm_location_data(filtered_nations, filtered_states)
 
   if not mem_params.get("OSMDownloadBounds"):
     mem_params.put("OSMDownloadBounds", "")

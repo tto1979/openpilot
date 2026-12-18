@@ -32,9 +32,24 @@ def mapd_sha256(path: str = MAPD_PATH) -> str | None:
     return None
 
 
+_hash_cache: dict[str, tuple[tuple[int, int, int, int], str | None]] = {}
+
+
 def mapd_ok(path: str = MAPD_PATH) -> bool:
-  """the bundled mapd is there, runs, and is the one TOP ships"""
-  return os.access(path, os.X_OK) and mapd_sha256(path) == MAPD_SHA256
+  """the bundled mapd is there, runs, and is the one TOP ships. TOP (B-32): read for the offroad alert every second,
+  the hash is taken again only when the file changed (inode, size, mtime, ctime)"""
+  if not os.access(path, os.X_OK):
+    return False
+  try:
+    st = os.stat(path)
+  except OSError:
+    return False
+  key = (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+  cached = _hash_cache.get(path)
+  if cached is None or cached[0] != key:
+    cached = (key, mapd_sha256(path))
+    _hash_cache[path] = cached
+  return cached[1] == MAPD_SHA256
 
 
 def update_installed_version(version: str, params: Params | None = None, path: str = MAPD_PATH) -> bool:

@@ -7,6 +7,7 @@ See the LICENSE.md file in the root directory for more details.
 import json
 import math
 import platform
+import random
 import time
 from types import SimpleNamespace
 from unittest import mock
@@ -16,7 +17,8 @@ from openpilot.cereal import custom
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET
-from openpilot.top.selfdrive.controls.lib.smart_cruise_control.map_controller import R, SmartCruiseControlMap
+from openpilot.top.selfdrive.controls.lib.smart_cruise_control.map_controller import MAX_TARGET_VELOCITIES, R, SmartCruiseControlMap, \
+  distance_to_point, parse_velocities
 from openpilot.common.test import OpenpilotTestCase
 
 MapState = VisionState = custom.LongitudinalPlanTOP.SmartCruiseControl.MapState
@@ -68,6 +70,26 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
     self.mem_params.put("MapTargetVelocities", json.dumps(good), block=True)
     self.scc_m.update(self.sm, True, False, 20., 0., 30.)
     assert self.scc_m.target_velocities == good
+
+  def test_points_that_arent_places(self):
+    # TOP (B-33, B-34): an integer too big for a float raised OverflowError in isfinite (plannerd died); a point out of
+    # range was wrapped by the trigonometry to another place; a list of any length was a distance per point each frame
+    big = "1" + "0" * 400
+    for raw in ('[{"latitude": ' + big + ', "longitude": 2, "velocity": 10}]',
+                '[{"latitude": 1, "longitude": 2, "velocity": ' + big + '}]',
+                '[{"latitude": 91, "longitude": 2, "velocity": 10}]', '[{"latitude": 1, "longitude": -181, "velocity": 10}]',
+                json.dumps([{"latitude": 1.0, "longitude": 2.0, "velocity": 10.0}] * (MAX_TARGET_VELOCITIES + 1))):
+      assert parse_velocities(raw) == [], raw[:60]
+    edge = [{"latitude": 90.0, "longitude": -180.0, "velocity": 10.0}] * MAX_TARGET_VELOCITIES
+    assert parse_velocities(json.dumps(edge)) == edge
+
+  def test_distance_at_the_antipode(self):
+    # TOP (B-34): rounding put a a hair over 1 for ~4% of antipodal pairs, and sqrt(1 - a) raised
+    rnd = random.Random(0)
+    for _ in range(2000):
+      lat, lon = rnd.uniform(-90, 90), rnd.uniform(-180, 180)
+      ax, ay, bx, by = (math.radians(x) for x in (lat, lon, -lat, lon - 180 if lon > 0 else lon + 180))
+      assert abs(distance_to_point(ax, ay, bx, by) - math.pi * R) < 1.
 
   def test_off_reads_nothing(self):
     # TOP (M10): turned off, no param read or JSON parse every frame

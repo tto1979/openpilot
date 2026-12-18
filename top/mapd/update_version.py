@@ -18,91 +18,76 @@ MAPD_HASH_PATH = os.path.join(BASEDIR, "top", "mapd", "tests", "mapd_hash")
 MAPD_VERSION_PATH = os.path.join(BASEDIR, "top", "mapd", "mapd_installer.py")
 
 
-def update_mapd_hash():
-  mapd_hash = get_file_hash(MAPD_PATH)
+class UpdateError(Exception):
+  pass
 
-  with open(MAPD_HASH_PATH, "w") as f:
-    f.write(mapd_hash)
 
-  # TOP: and the copy mapd_installer.py checks the binary against at runtime (tests aren't in a release)
-  with open(MAPD_VERSION_PATH) as f:
-    src = f.read()
-  new_src = re.sub(r'^MAPD_SHA256 = "[0-9a-f]*"$', f'MAPD_SHA256 = "{mapd_hash}"', src, count=1, flags=re.MULTILINE)
-  if new_src == src and f'MAPD_SHA256 = "{mapd_hash}"' not in src:
-    raise RuntimeError(f"MAPD_SHA256 not found in {MAPD_VERSION_PATH}")
-  with open(MAPD_VERSION_PATH, "w") as f:
-    f.write(new_src)
-
-  print(f"Generated and updated new mapd hash to {MAPD_HASH_PATH}")
+def new_installer_source(src: str, mapd_hash: str, ver: str) -> str:
+  """mapd_installer.py with the new hash and version. TOP (B-37): both found before anything is written (UpdateError
+  if not): the hash file was written first, then a missing line left the two disagreeing, and still exit 0"""
+  src, n_hash = re.subn(r'^MAPD_SHA256 = "[0-9a-f]*"$', f'MAPD_SHA256 = "{mapd_hash}"', src, count=1, flags=re.MULTILINE)
+  if n_hash != 1:
+    raise UpdateError(f"MAPD_SHA256 = \"...\" not found in {MAPD_VERSION_PATH}")
+  src, n_ver = re.subn(r'^VERSION = "[^"\n]*"$', f'VERSION = "{ver}"', src, count=1, flags=re.MULTILINE)
+  if n_ver != 1:
+    raise UpdateError(f"VERSION = \"...\" not found in {MAPD_VERSION_PATH}")
+  return src
 
 
 def get_current_mapd_version(path: str) -> str:
-  print("[GET CURRENT MAPD VERSION]")
   with open(path) as f:
-    for line in f:
-      if line.strip().startswith("VERSION"):
-        # Match VERSION = 'v1.11.0' or VERSION="v1.11.0" (with optional spaces)
-        match = re.search(r'VERSION\s*=\s*[\'"]([^\'"]+)[\'"]', line)
-        if match:
-          ver = match.group(1)
-          print(f'Current mapd version: "{ver}"')
-          return ver
-        else:
-          print("[ERROR] VERSION line found but no quoted value detected.")
-          return ""
-  print("[ERROR] VERSION not found in file!")
-  return ""
+    match = re.search(r'^VERSION\s*=\s*[\'"]([^\'"]+)[\'"]', f.read(), flags=re.MULTILINE)
+  if match is None:
+    raise UpdateError(f"VERSION not found in {path}")
+  return match.group(1)
 
 
-def update_mapd_version(ver: str, path: str):
-  print("[CHANGE CURRENT MAPD VERSION]")
-
-  with open(path) as f:
-    lines = f.readlines()
-
-  found = False
-  new_lines = []
-  for line in lines:
-    if not found and line.startswith("VERSION ="):
-      new_lines.append(f'VERSION = "{ver}"\n')
-      found = True
-      new_lines.extend(lines[lines.index(line) + 1:])
-      break
-    else:
-      new_lines.append(line)
-
-  if not found:
-    print("[ERROR] VERSION line not found! Aborting without writing.")
-    return
-
-  with open(path, "w") as f:
-    f.writelines(new_lines)
-
-  print(f'New mapd version: "{ver}"')
-  print("[DONE]")
+def _write(path: str, content: str) -> None:
+  tmp = path + ".tmp"
+  with open(tmp, "w") as f:
+    f.write(content)
+  os.replace(tmp, path)
 
 
-if __name__ == "__main__":
+def update(new_ver: str, installer_path: str = MAPD_VERSION_PATH, hash_path: str = MAPD_HASH_PATH,
+           mapd_path: str = MAPD_PATH) -> None:
+  """the binary's hash and the new version into mapd_installer.py, and the hash into tests/mapd_hash: all read and
+  checked first, then each file replaced whole"""
+  mapd_hash = get_file_hash(mapd_path)
+  with open(installer_path) as f:
+    new_src = new_installer_source(f.read(), mapd_hash, new_ver)
+  _write(installer_path, new_src)
+  _write(hash_path, mapd_hash)
+  print(f'mapd {new_ver}, sha256 {mapd_hash}: {installer_path}, {hash_path}')
+
+
+def main(argv: list[str] | None = None) -> int:
   parser = argparse.ArgumentParser(description="Update mapd version and hash")
   parser.add_argument("--new_ver", type=str, help="New mapd version")
-  args = parser.parse_args()
+  args = parser.parse_args(argv)
 
   if not args.new_ver:
     print("Warning: No new mapd version provided. Use --new_ver to specify")
     print("Example:")
     print("  python top/mapd/update_version.py --new_ver \"v1.12.0\"")
     print("Current mapd version and hash will not be updated! (aborted)")
-    sys.exit(0)
+    return 0
 
-  current_ver = get_current_mapd_version(MAPD_VERSION_PATH)
-  new_ver = f"{args.new_ver}"
-  if current_ver == new_ver:
-    print(f'Proposed mapd version: "{new_ver}"')
-    confirm = input("Proposed mapd version is the same as the current mapd version. Confirm? (y/n): ").upper().strip()
-    if confirm != "Y":
-      print("Current mapd version and hash will not be updated! (aborted)")
-      sys.exit(0)
+  try:
+    current_ver = get_current_mapd_version(MAPD_VERSION_PATH)
+    print(f'Current mapd version: "{current_ver}"')
+    if current_ver == args.new_ver:
+      print(f'Proposed mapd version: "{args.new_ver}"')
+      confirm = input("Proposed mapd version is the same as the current mapd version. Confirm? (y/n): ").upper().strip()
+      if confirm != "Y":
+        print("Current mapd version and hash will not be updated! (aborted)")
+        return 0
+    update(args.new_ver)
+  except (OSError, UpdateError) as e:
+    print(f"[ERROR] {e}: nothing updated", file=sys.stderr)
+    return 1
+  return 0
 
-  # TOP: the binary's hash first: if it can't be read, the version isn't changed without it
-  update_mapd_hash()
-  update_mapd_version(new_ver, MAPD_VERSION_PATH)
+
+if __name__ == "__main__":
+  sys.exit(main())

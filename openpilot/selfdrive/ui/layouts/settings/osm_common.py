@@ -174,6 +174,10 @@ class OsmState:
     self.params.put_bool("OsmLocal", True)
     self.params.put("OsmLocationTitle", title)
     self.params.put("OsmLocationName", code)
+    # TOP (B-35): a state is the US's, cleared now, not at the next refresh (seconds, a download in between)
+    if code != "US":
+      self.params.remove("OsmStateName")
+      self.params.remove("OsmStateTitle")
 
   def set_state(self, title: str, code: str):
     self.params.put("OsmStateTitle", title)

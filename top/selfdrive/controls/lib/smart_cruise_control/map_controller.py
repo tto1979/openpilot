@@ -24,6 +24,9 @@ TO_RADIANS = math.pi / 180
 TO_DEGREES = 180 / math.pi
 TARGET_JERK = -0.6  # m/s^3 There's some jounce limits that are not consistent so we're fudging this some
 TARGET_ACCEL = -1.2  # m/s^2 should match up with the long planner limit
+# TOP (B-34): more points than this isn't a list mapd writes (a road's curve speeds ahead, a few hundred at most), and
+# every one is a distance on every frame of the 20 Hz planner
+MAX_TARGET_VELOCITIES = 1000
 TARGET_OFFSET = 1.0  # seconds - This controls how soon before the curve you reach the target velocity. It also helps
                      # reach the target velocity when inaccuracies in the distance modeling logic would cause overshoot.
                      # The value is multiplied against the target velocity to determine the additional distance. This is
@@ -42,18 +45,32 @@ def parse_velocities(raw) -> list[dict]:
   reach was the target, and a v_target of 0 is none (_update_state_machine): it hid the curves after it and never
   turned. Its own point is skipped, not the list: straight points are in most lists, and dropping those would have
   turned the map's curve speeds off on most roads. (At 0, 0 they're out of reach on a road, but not at any position a
-  mapd puts them)"""
+  mapd puts them)
+
+  TOP (B-33, B-34): nor for a number too big for a float (OverflowError in isfinite: plannerd died), a point that isn't
+  a place (out of range, the trigonometry wrapped it around to another), or too long a list (MAX_TARGET_VELOCITIES)"""
   try:
     velocities = json.loads(raw) if isinstance(raw, (str, bytes)) else raw
   except ValueError:
     return []
-  if not isinstance(velocities, list):
+  if not isinstance(velocities, list) or len(velocities) > MAX_TARGET_VELOCITIES:
     return []
+  points = []
   for v in velocities:
-    if not isinstance(v, dict) or not all(isinstance(v.get(k), (int, float)) and not isinstance(v.get(k), bool) and
-                                          math.isfinite(v[k]) for k in ("latitude", "longitude", "velocity")) or v["velocity"] < 0:
+    if not isinstance(v, dict):
       return []
-  return [v for v in velocities if v["velocity"] > 0]
+    values = [v.get(k) for k in ("latitude", "longitude", "velocity")]
+    if any(isinstance(x, bool) or not isinstance(x, (int, float)) for x in values):
+      return []
+    try:
+      lat, lon, vel = (float(x) for x in values)
+    except OverflowError:
+      return []
+    if not all(math.isfinite(x) for x in (lat, lon, vel)) or abs(lat) > 90. or abs(lon) > 180. or vel < 0:
+      return []
+    if vel > 0:
+      points.append({"latitude": lat, "longitude": lon, "velocity": vel})
+  return points
 
 
 def velocities_from_param(param: str, params: Params):
@@ -83,6 +100,7 @@ def calculate_distance(t, target_jerk, a_ego, v_ego):
 # output is meters
 def distance_to_point(ax, ay, bx, by):
   a = math.sin((bx-ax)/2)*math.sin((bx-ax)/2) + math.cos(ax) * math.cos(bx)*math.sin((by-ay)/2)*math.sin((by-ay)/2)
+  a = min(1.0, max(0.0, a))  # TOP (B-34): a hair over 1 near the antipode, and sqrt(1 - a) raised
   c = 2 * math.atan2(math.sqrt(a), math.sqrt(1-a))
 
   return R * c  # in meters

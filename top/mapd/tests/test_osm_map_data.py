@@ -132,6 +132,38 @@ class TestOsmMapData(OpenpilotTestCase):
       msg = self._tick(data, t, True, alive=False)
       assert len(self.mem.puts) == 3 and not msg.valid and not msg.liveMapDataTOP.speedLimitValid, t
 
+  def test_manager_not_sending(self):
+    # TOP (B-30): SubMaster keeps the last managerState: a hung manager's mapd looked running forever
+    data = self._data()
+    self._ready(data, 100.)
+    vars(data).update(sm=FakeSM(location(True)))
+    data.sm.alive['managerState'] = False
+    data.publish()
+    msg = self.pm.send.call_args[0][1]
+    assert not msg.valid and not msg.liveMapDataTOP.speedLimitValid
+
+  def test_road_name_only_while_current(self):
+    # TOP (B-31): as the limits: with the GPS lost, mapd went on writing the last road's name (no new position to look
+    # up), and it stayed on the HUD
+    data = self._data()
+    self.mem.mapd["RoadName"] = "Zhongshan Rd"
+    msg = self._ready(data, 100.)
+    assert msg.liveMapDataTOP.roadName == "Zhongshan Rd"
+    for t in (101., 103., 100. + POSITION_STALE_S - 0.1):
+      assert self._tick(data, t, False).liveMapDataTOP.roadName == "Zhongshan Rd", t
+    for t in (100. + POSITION_STALE_S + 0.1, 120.):
+      msg = self._tick(data, t, False)
+      assert self.mem.values["RoadName"] == "Zhongshan Rd" and msg.liveMapDataTOP.roadName == "", t
+
+  def test_speed_limit_not_a_float(self):
+    # TOP (B-33): an integer too big for a float (400 digits) raised OverflowError: publish died
+    data = self._data()
+    self.mem.mapd["MapSpeedLimit"] = 10 ** 400
+    for t in range(100, 100 + LOOPS_AFTER_RESET + 2):
+      msg = self._tick(data, float(t), True)
+      assert msg.liveMapDataTOP.speedLimit == 0. and not msg.liveMapDataTOP.speedLimitValid
+    assert osm_map_data.finite_number(10 ** 400) is None and osm_map_data.finite_number(25) == 25.
+
   def test_needs_gps(self):
     # TOP (B-38): a position locationd calls valid but has no recent fix for (dead reckoning) isn't sent to mapd
     data = self._data()

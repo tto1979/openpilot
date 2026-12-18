@@ -35,10 +35,15 @@ def valid_position(lat: float, lon: float) -> bool:
 
 
 def finite_number(value) -> float | None:
-  """a JSON number that's finite, else None (true/false aren't numbers here)"""
+  """a JSON number that's finite, else None (true/false aren't numbers here). TOP (B-33): an integer too big for a
+  float (400 digits) raised OverflowError in isfinite"""
   if isinstance(value, bool) or not isinstance(value, (int, float)):
     return None
-  return float(value) if math.isfinite(value) else None
+  try:
+    number = float(value)
+  except OverflowError:
+    return None
+  return number if math.isfinite(number) else None
 
 
 class OsmMapData(BaseMapData):
@@ -119,7 +124,7 @@ class OsmMapData(BaseMapData):
     self.mem_params.put("LastGPSPosition", json.dumps(params).encode(), block=True)
 
   def get_current_speed_limit(self) -> float:
-    return float(self.mem_params.get("MapSpeedLimit") or 0.0)
+    return finite_number(self.mem_params.get("MapSpeedLimit")) or 0.0  # TOP (B-33): what isn't a finite number is none
 
   def get_current_road_name(self) -> str:
     return str(self.mem_params.get("RoadName") or "")

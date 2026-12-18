@@ -15,6 +15,15 @@ class FakeParams:
   def get_bool(self, key, block=False):
     return bool(self.values.get(key))
 
+  def put(self, key, value, block=False):
+    self.values[key] = value
+
+  def put_bool(self, key, value, block=False):
+    self.values[key] = value
+
+  def remove(self, key):
+    self.values.pop(key, None)
+
 
 def osm(**values) -> OsmState:
   state = object.__new__(OsmState)  # no Params, no threads
@@ -28,6 +37,18 @@ class TestOsmState(OpenpilotTestCase):
     assert osm(OSMDownloadProgress=json.dumps({"total_files": 4, "downloaded_files": 4})).progress() == (4, 4)
     for bad in ("[1, 2]", "7", "null", "{", [1], {"total_files": "x"}, {"total_files": float("inf")}, {"total_files": [1]}):
       assert osm(OSMDownloadProgress=bad).progress() == (0, 0), bad
+
+  def test_state_cleared_with_another_country(self):
+    # TOP (B-35): left until the panel's next refresh, a US state was downloaded with the new country if the download
+    # was asked for first
+    params = FakeParams(OsmLocationName="US", OsmStateName="CA", OsmStateTitle="California")
+    state = osm()
+    vars(state).update(params=params)
+    state.set_country("United States", "US")
+    assert params.values["OsmStateName"] == "CA"
+    state.set_country("Taiwan", "TW")
+    values = params.values
+    assert values["OsmLocationName"] == "TW" and "OsmStateName" not in values and "OsmStateTitle" not in values
 
   def test_last_downloaded(self):
     assert osm(OsmDownloadedDate="1765500000.5").last_downloaded() == 1765500000.5

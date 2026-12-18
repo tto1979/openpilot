@@ -43,8 +43,10 @@ class BaseMapData(ABC):
 
   def mapd_running(self) -> bool:
     """TOP (F-06, F-08): mapd still running. Its outputs (the speed limits here, the curve speeds SCC reads) are params
-    it leaves as they were when it stops or crashes: an old road's, read as current"""
-    return any(p.name == "mapd" and p.running for p in self.sm['managerState'].processes)
+    it leaves as they were when it stops or crashes: an old road's, read as current. TOP (B-30): by a manager that's
+    still sending (2 Hz, alive within 5 s): SubMaster keeps the last managerState, whose mapd ran forever once the
+    manager hung, nobody restarting a mapd that crashed"""
+    return self.sm.alive['managerState'] and any(p.name == "mapd" and p.running for p in self.sm['managerState'].processes)
 
   def mapd_pid(self) -> int | None:
     """TOP (B-08): the running mapd's pid, None if it isn't running: another pid is another mapd"""
@@ -66,7 +68,8 @@ class BaseMapData(ABC):
     live_map_data.speedLimitAheadValid = bool(MAX_SPEED_LIMIT > next_speed_limit > 0) and current
     live_map_data.speedLimitAhead = next_speed_limit
     live_map_data.speedLimitAheadDistance = next_speed_limit_distance
-    live_map_data.roadName = self.get_current_road_name()
+    # TOP (B-31): as the limits: mapd's last road name stayed on the HUD after mapd or the GPS stopped
+    live_map_data.roadName = self.get_current_road_name() if current else ""
 
     self.pm.send('liveMapDataTOP', mapd_top_send)
 

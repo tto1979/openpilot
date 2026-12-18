@@ -68,7 +68,7 @@ def coordinate_from_param(param: str, params: Params | None = None) -> Coordinat
   try:
     pos = json.loads(value) if isinstance(value, (str, bytes)) else value
     lat, lon = float(pos["latitude"]), float(pos["longitude"])
-  except (TypeError, ValueError, KeyError):
+  except (TypeError, ValueError, KeyError, OverflowError):  # TOP (B-33): a JSON integer too big for a float
     return None
   if not (math.isfinite(lat) and math.isfinite(lon) and -90. <= lat <= 90. and -180. <= lon <= 180.):
     return None
