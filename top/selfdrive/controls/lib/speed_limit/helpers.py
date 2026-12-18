@@ -11,15 +11,26 @@ GPS_SERVICES = ("gpsLocationExternal", "gpsLocation")
 
 
 def gps_service(sm, preferred: str) -> str:
-  """TOP (B-27): the GPS service to read from sm: preferred (get_gps_location_service, UbloxAvailable as read at start),
-  or the other one when sm is a SubMaster without it. plannerd and its controllers each read UbloxAvailable: one
-  flipped in between (manager writes it) had them read a service plannerd didn't subscribe, a KeyError every frame"""
+  """TOP (B-27): the GPS service to read from sm, the one coming: plannerd subscribes both (GPS_SERVICES), as only one runs
+  (manager: ubloxd or qcomgpsd, by UbloxAvailable). preferred (get_gps_location_service, UbloxAvailable as read at start)
+  when both or neither are coming: neither, the one that came last. plannerd and its controllers each read
+  UbloxAvailable once: one flipped in between, or after (manager writes it), had them read a service plannerd didn't
+  subscribe (a KeyError every frame), or one that no longer came (the map's speed limit and SCC-M off for the drive).
+  As asked when sm isn't a SubMaster (the maneuver tests' dict, a test's stand-in), or has neither"""
   services = getattr(sm, "services", None)
-  if isinstance(services, list) and preferred not in services:
-    other = next((s for s in GPS_SERVICES if s != preferred and s in services), None)
-    if other is not None:
-      return other
-  return preferred
+  if not isinstance(services, list):
+    return preferred
+  subscribed = [s for s in dict.fromkeys((preferred, *GPS_SERVICES)) if s in services]
+  if not subscribed:
+    return preferred
+  alive = getattr(sm, "alive", None)
+  coming = [s for s in subscribed if isinstance(alive, dict) and alive.get(s)]
+  if coming:
+    return coming[0]
+  recv_time = getattr(sm, "recv_time", None)
+  if isinstance(recv_time, dict):
+    return max(subscribed, key=lambda s: recv_time.get(s) or 0.)  # the first (preferred) when none came
+  return subscribed[0]
 
 
 def message_age(sm, service: str, now_service: str = "modelV2") -> float:

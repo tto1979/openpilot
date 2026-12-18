@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 from opendbc.car.structs import car
-from openpilot.common.gps import get_gps_location_service
 from openpilot.common.params import Params
 from openpilot.common.realtime import Priority, config_realtime_process
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.controls.lib.ldw import LaneDepartureWarning
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
+from openpilot.top.selfdrive.controls.lib.speed_limit.helpers import GPS_SERVICES
 import openpilot.cereal.messaging as messaging
 
 
@@ -17,14 +17,14 @@ def main():
   CP = messaging.log_from_bytes(params.get("CarParams", block=True), car.CarParams)
   cloudlog.info("plannerd got CarParams: %s", CP.brand)
 
-  gps_location_service = get_gps_location_service(params)
-
   ldw = LaneDepartureWarning()
   longitudinal_planner = LongitudinalPlanner(CP)
   pm = messaging.PubMaster(['longitudinalPlan', 'driverAssistance', 'longitudinalPlanTOP'])
   # TOP: map data, carStateTOP and GPS are optional inputs, keep them out of the validity checks
   # as sunnypilot: run on modelV2, cruise button releases come from selfdriveStateTOP as a bitmask
-  top_services = ['liveMapDataTOP', 'carStateTOP', 'selfdriveStateTOP', gps_location_service, 'topControlsState']
+  # TOP (B-27): both GPS services, the controllers read the one coming (helpers.gps_service): UbloxAvailable read here at
+  # start could differ from the controllers' reads, or flip after (manager writes it)
+  top_services = ['liveMapDataTOP', 'carStateTOP', 'selfdriveStateTOP', *GPS_SERVICES, 'topControlsState']
   sm = messaging.SubMaster(['carControl', 'carState', 'controlsState', 'vehicleParameters', 'radarState', 'modelV2', 'selfdriveState'] +
                            top_services, ignore_alive=top_services, ignore_avg_freq=top_services, ignore_valid=top_services,
                            poll='modelV2')
