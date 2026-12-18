@@ -19,9 +19,10 @@ struct NED {
   }
 };
 
+// lat and lon in degrees, always: TOP took out the radians flag, which nothing read, so one set to true was converted
+// twice (B-48)
 struct Geodetic {
   double lat, lon, alt;
-  bool radians=false;
 };
 
 ECEF geodetic2ecef(const Geodetic &g);

@@ -83,13 +83,17 @@ class OsmMapData(BaseMapData):
     position = list(location.positionGeodetic.value)
     # TOP (F-39): from a localizer that's still sending: SubMaster keeps its last message, whose position kept looking
     # current after it stopped. And one that's a place: NaN went out to mapd as JSON it can't read
+    # (B-38) and from GPS: dead reckoning without it (a tunnel, the GPS lost) passed for tens of seconds before
     self.localizer_valid = bool(self.sm.alive['liveLocationKalman'] and location.status == log.LiveLocationKalman.Status.valid
-                                and location.positionGeodetic.valid and len(position) >= 2 and valid_position(*position[:2]))
+                                and location.gpsOK and location.positionGeodetic.valid and len(position) >= 2
+                                and valid_position(*position[:2]))
 
     now = time.monotonic()
     if self.localizer_valid:
       orientation = list(location.calibratedOrientationNED.value)
-      yaw = orientation[2] if len(orientation) >= 3 else math.nan
+      # (B-43) a heading locationd knows: parked since the start it's any (the GPS bearing then), and mapd took the
+      # road going the other way
+      yaw = orientation[2] if location.calibratedOrientationNED.valid and len(orientation) >= 3 else math.nan
       # in degrees, and a number there too: a huge yaw is inf after the conversion (JSON "Infinity")
       bearing = math.degrees(yaw) if math.isfinite(yaw) else math.nan
       self.last_bearing = bearing if math.isfinite(bearing) else None

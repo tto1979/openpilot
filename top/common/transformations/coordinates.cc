@@ -6,10 +6,12 @@
 #include <cmath>
 #include <eigen3/Eigen/Dense>
 
-double a = 6378137; // lgtm [cpp/short-global-name]
-double b = 6356752.3142; // lgtm [cpp/short-global-name]
-double esq = 6.69437999014 * 0.001; // lgtm [cpp/short-global-name]
-double e1sq = 6.73949674228 * 0.001;
+// TOP: the WGS84 ellipsoid, constant and local to this file (as plain globals, their short names were shared with,
+// and writable by, anything linked with it) (B-48)
+static constexpr double a = 6378137;
+static constexpr double b = 6356752.3142;
+static constexpr double esq = 6.69437999014 * 0.001;
+static constexpr double e1sq = 6.73949674228 * 0.001;
 
 
 static Geodetic to_degrees(Geodetic geodetic){

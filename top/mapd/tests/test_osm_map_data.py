@@ -50,11 +50,12 @@ class FakeMemParams:
     os.replace(path + ".tmp", path)
 
 
-def location(valid: bool, lat: float = 25.03, lon: float = 121.56, yaw: float = 0.5):
+def location(valid: bool, lat: float = 25.03, lon: float = 121.56, yaw: float = 0.5, gps_ok: bool | None = None,
+             heading_known: bool = True):
   status = log.LiveLocationKalman.Status.valid if valid else log.LiveLocationKalman.Status.uninitialized
-  return SimpleNamespace(status=status, gpsOK=valid,
+  return SimpleNamespace(status=status, gpsOK=valid if gps_ok is None else gps_ok,
                          positionGeodetic=SimpleNamespace(valid=valid, value=[lat, lon, 0.]),
-                         calibratedOrientationNED=SimpleNamespace(value=[0., 0., yaw]))
+                         calibratedOrientationNED=SimpleNamespace(valid=valid and heading_known, value=[0., 0., yaw]))
 
 
 class FakeSM(dict):
@@ -130,6 +131,21 @@ class TestOsmMapData(OpenpilotTestCase):
     for t in (100. + POSITION_STALE_S + 0.1, 200.):
       msg = self._tick(data, t, True, alive=False)
       assert len(self.mem.puts) == 3 and not msg.valid and not msg.liveMapDataTOP.speedLimitValid, t
+
+  def test_needs_gps(self):
+    # TOP (B-38): a position locationd calls valid but has no recent fix for (dead reckoning) isn't sent to mapd
+    data = self._data()
+    for t in (100., 100. + POSITION_STALE_S + 0.1):
+      msg = self._tick(data, t, True, gps_ok=False)
+      assert self.mem.puts == [] and not msg.liveMapDataTOP.speedLimitValid, t
+
+  def test_bearing_only_when_known(self):
+    # TOP (B-43): parked since the start, locationd's heading is any: the position goes without it
+    data = self._data()
+    self._tick(data, 100., True, heading_known=False)
+    assert json.loads(self.mem.puts[-1]) == {"latitude": 25.03, "longitude": 121.56}
+    self._tick(data, 101., True)
+    assert abs(json.loads(self.mem.puts[-1])["bearing"] - math.degrees(0.5)) < 1e-9
 
   def test_old_outputs_removed(self):
     # TOP (B-08): mapd's outputs are in /dev/shm/params, never cleared by manager: when mapd stops, starts again, or the

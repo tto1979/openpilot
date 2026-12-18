@@ -51,7 +51,9 @@ class LiveKalman:
                         0, 0, 0])
 
   # state covariance
-  initial_P_diag = np.array([10**2, 10**2, 10**2,
+  # TOP (B-39): the initial position is a place in the Atlantic: as known as 10 m (17 m in all), the filter was valid
+  # there 1 s after a reset. 10 km, not known
+  initial_P_diag = np.array([10000**2, 10000**2, 10000**2,
                              0.01**2, 0.01**2, 0.01**2,
                              10**2, 10**2, 10**2,
                              1**2, 1**2, 1**2,

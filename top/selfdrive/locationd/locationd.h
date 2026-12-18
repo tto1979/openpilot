@@ -38,11 +38,13 @@ public:
   void time_check(double current_time = NAN);
   void update_reset_tracker();
   bool is_gps_ok();
-  bool critical_services_valid(const std::map<std::string, double> &critical_services);
+  bool inputs_below_limit(const std::vector<std::string> &services);
   bool is_timestamp_valid(double current_time);
   void determine_gps_mode(double current_time);
   bool are_inputs_ok();
-  void observation_timings_invalid_reset();
+  bool are_sensors_ok();
+  void input_invalid(const std::string &service);
+  void input_valid(const std::string &service);
 
   kj::ArrayPtr<capnp::byte> get_message_bytes(MessageBuilder& msg_builder,
     bool inputsOK, bool sensorsOK, bool gpsOK, bool msgValid);
@@ -56,7 +58,6 @@ public:
   void handle_msg(const cereal::Event::Reader& log);
   void handle_sensor(double current_time, const cereal::SensorEventData::Reader& log);
   void handle_gps(double current_time, const cereal::GpsLocationData::Reader& log, const double sensor_time_offset);
-  void handle_gnss(double current_time, const cereal::GnssMeasurements::Reader& log);
   void handle_car_state(double current_time, const cereal::CarState::Reader& log);
   void handle_cam_odo(double current_time, const cereal::CameraOdometry::Reader& log);
   void handle_live_calib(double current_time, const cereal::ExtrinsicsCalibration::Reader& log);
@@ -85,14 +86,16 @@ private:
   double ttff = NAN;
   double last_gps_msg = 0;
   LocalizerGnssSource gnss_source;
-  bool observation_timings_invalid = false;
   std::map<std::string, double> observation_values_invalid;
+  std::map<std::string, double> input_invalid_threshold;
+  std::map<std::string, double> input_invalid_decay;
   bool standstill = true;
-  int32_t orientation_reset_count = 0;
+  bool reversing = false;
+  int gps_far_count = 0;
+  int gps_orientation_off_count = 0;
   float gps_std_factor;
   float gps_variance_factor;
   float gps_vertical_variance_factor;
-  double gps_time_offset;
   Eigen::VectorXd camodo_yawrate_distribution = Eigen::Vector2d(0.0, 10.0); // mean, std
 
   void configure_gnss_source(const LocalizerGnssSource &source);
