@@ -171,6 +171,12 @@ class VCruiseHelper:
                                                            self.speed_limit_final_last, is_metric)
 
   @property
+  def speed_limit_final_last_valid(self) -> bool:
+    """TOP (B-19): a limit to set the speed to. SLA becoming active with none (0) set it to v_cruise_min: the planner
+    braked toward it"""
+    return self.has_speed_limit and self.speed_limit_final_last_kph > 0.
+
+  @property
   def update_speed_limit_final_last_changed(self) -> bool:
     return self.has_speed_limit and bool(self.speed_limit_final_last_kph != self.prev_speed_limit_final_last_kph)
 
@@ -184,16 +190,16 @@ class VCruiseHelper:
     return False
 
   def update_speed_limit_assist_v_cruise_non_pcm(self) -> None:
-    if self.sla_state in SLA_ACTIVE_STATES and (self.prev_sla_state not in SLA_ACTIVE_STATES or
-                                                self.update_speed_limit_final_last_changed):
+    if self.speed_limit_final_last_valid and self.sla_state in SLA_ACTIVE_STATES and \
+       (self.prev_sla_state not in SLA_ACTIVE_STATES or self.update_speed_limit_final_last_changed):
       self.v_cruise_kph = np.clip(round(self.speed_limit_final_last_kph, 1), self.v_cruise_min, V_CRUISE_MAX)
 
     self.prev_sla_state = self.sla_state
     self.prev_speed_limit_final_last_kph = self.speed_limit_final_last_kph
 
   def update_speed_limit_assist_v_cruise_pcm(self) -> None:
-    if self.sla_state in SLA_ACTIVE_STATES and (self.prev_sla_state not in SLA_ACTIVE_STATES or
-                                                self.update_speed_limit_final_last_changed):
+    if self.speed_limit_final_last_valid and self.sla_state in SLA_ACTIVE_STATES and \
+       (self.prev_sla_state not in SLA_ACTIVE_STATES or self.update_speed_limit_final_last_changed):
       self.v_cruise_kph = np.clip(round(self.speed_limit_final_last_kph, 1), self.v_cruise_min, V_CRUISE_MAX)
 
     self.prev_sla_state = self.sla_state

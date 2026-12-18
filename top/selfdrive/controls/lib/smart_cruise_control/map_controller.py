@@ -12,6 +12,7 @@ from openpilot.top import PARAMS_UPDATE_PERIOD
 from openpilot.top.navd.helpers import Coordinate
 from openpilot.top.selfdrive.controls.lib.smart_cruise_control import MIN_V
 from openpilot.top.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE
+from openpilot.top.selfdrive.controls.lib.speed_limit.helpers import gps_service
 from openpilot.top.selfdrive.controls.lib.speed_limit.speed_limit_resolver import current, gps_fix_age
 
 MapState = VisionState = custom.LongitudinalPlanTOP.SmartCruiseControl.MapState
@@ -162,7 +163,7 @@ class SmartCruiseControlMap:
     """TOP (F-08): where the car is, while the GPS says so, as for the speed limits (speed_limit_resolver): without a
     fix, or with one older than LIMIT_MAX_MAP_DATA_AGE (GPS stopped sending, its last message stays), the position is
     an old one, maybe at a curve mapd gave a speed for, and the car slowed down for that curve wherever it was"""
-    gps = sm[self.gps_location_service]
+    gps = sm[gps_service(sm, self.gps_location_service)]  # TOP (B-27): the one plannerd subscribed
     if not gps.hasFix or abs(gps_fix_age(gps)) > LIMIT_MAX_MAP_DATA_AGE:
       return None
     return Coordinate(gps.latitude, gps.longitude)

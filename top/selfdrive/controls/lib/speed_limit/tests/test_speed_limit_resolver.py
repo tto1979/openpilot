@@ -17,7 +17,7 @@ from openpilot.top.selfdrive.controls.lib.speed_limit import LIMIT_LAST_MAX_DIST
 from unittest import mock
 
 from openpilot.common.params import Params
-from openpilot.top.selfdrive.controls.lib.speed_limit import speed_limit_resolver
+from openpilot.top.selfdrive.controls.lib.speed_limit import helpers, speed_limit_resolver
 from openpilot.top.selfdrive.controls.lib.speed_limit.speed_limit_resolver import OFFSET_RANGE, SpeedLimitResolver, ALL_SOURCES
 from openpilot.top.selfdrive.controls.lib.speed_limit.common import OffsetType, Policy
 from openpilot.common.test import OpenpilotTestCase
@@ -186,10 +186,13 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
       assert abs(resolver.speed_limit_final - final) < 1e-6, (limit * 3.6, offset * 3.6, resolver.speed_limit_final * 3.6)
 
   def test_limit_ahead_from_a_fresh_fix(self, resolver_class, mocker):
-    # 25 m/s, 15 m/s 100 m ahead of a fix 1 s old: 75 m left, within the 200 m it takes at LIMIT_ADAPT_ACC
+    # 25 m/s, 15 m/s 100 m ahead in map data 1 s old: 75 m left, within the 200 m it takes at LIMIT_ADAPT_ACC. TOP (B-25):
+    # counted down by the map data's age, not the GPS fix's
     resolver = resolver_class()
     resolver.v_ego = 25.
-    resolver._get_from_map_data(self._map_sm(mocker, gps_now() - 1., ahead_distance=100.))
+    sm_mock = self._map_sm(mocker, gps_now(), ahead_distance=100.)
+    sm_mock.logMonoTime = {'modelV2': 10 * 10**9, 'liveMapDataTOP': 9 * 10**9}
+    resolver._get_from_map_data(sm_mock)
     assert resolver.limit_solutions[SpeedLimitSource.map] == 15.
     assert 74. < resolver.distance_solutions[SpeedLimitSource.map] <= 75.
 
@@ -380,3 +383,88 @@ class TestSpeedLimitResolverNotLimits(OpenpilotTestCase):
       resolver._get_from_car_state(sm_mock)
       assert resolver.limit_solutions[SpeedLimitSource.car] == used, (valid, limit)
 
+
+
+class FakeSM(dict):
+  """messages by name, with a SubMaster's message times and services"""
+  def __init__(self, messages, logMonoTime=None, services=None):
+    super().__init__(messages)
+    self.logMonoTime = logMonoTime or {}
+    self.services = services if services is not None else list(messages)
+
+
+class TestSpeedLimitResolverReview(OpenpilotTestCase):
+  """TOP (B-18, B-25, B-26, B-27)"""
+
+  @staticmethod
+  def _sm(limit: float, ahead: float, distance: float, map_age: float = 0., gps: str = 'gpsLocation', t: float = 100.):
+    map_data = SimpleNamespace(speedLimit=limit, speedLimitValid=limit > 0., speedLimitAhead=ahead, speedLimitAheadValid=ahead > 0.,
+                               speedLimitAheadDistance=distance)
+    fix = SimpleNamespace(unixTimestampMillis=gps_now() * 1e3, hasFix=True)
+    return FakeSM({'liveMapDataTOP': map_data, gps: fix, 'carStateTOP': SimpleNamespace(speedLimit=0.)},
+                  logMonoTime={'modelV2': int(t * 1e9), 'liveMapDataTOP': int((t - map_age) * 1e9)})
+
+  def _map_limit(self, v_ego: float, limit: float, ahead: float, distance: float, **kw) -> tuple[float, float]:
+    resolver = SpeedLimitResolver()
+    resolver.v_ego = v_ego
+    resolver._get_from_map_data(self._sm(limit, ahead, distance, **kw))
+    return resolver.limit_solutions[SpeedLimitSource.map], resolver.distance_solutions[SpeedLimitSource.map]
+
+  def test_higher_limit_ahead_not_taken(self):
+    # B-18: at 80 km/h in a 50 zone, a 70 10 m ahead was taken (it's under the speed): the target went up in the 50
+    assert self._map_limit(80 / 3.6, 50 / 3.6, 70 / 3.6, 10.) == (50 / 3.6, 0.)
+
+  def test_lower_limit_ahead_from_the_limit_here(self):
+    # B-18: at 45 km/h in a 90 zone a 50 ahead wasn't taken until the car (heading for 90) was over 50. From 90 it takes
+    # ~216 m at LIMIT_ADAPT_ACC
+    limit, ahead = 90 / 3.6, 50 / 3.6
+    assert self._map_limit(45 / 3.6, limit, ahead, 150.) == (ahead, 150.)
+    assert self._map_limit(45 / 3.6, limit, ahead, 300.) == (limit, 0.)
+    # faster than the limit here: from its own speed, as before
+    assert self._map_limit(100 / 3.6, limit, ahead, 260.)[0] == ahead
+
+  def test_limit_ahead_without_one_here(self):
+    # none here: by the speed, as before (the higher one not under it, the lower one from it)
+    assert self._map_limit(25., 0., 15., 100.) == (15., 100.)
+    assert self._map_limit(10., 0., 15., 10.) == (0., 0.)
+
+  def test_map_data_age(self):
+    # B-25: the distance ahead counted down by the map data's age; data older than MAP_DATA_MAX_MSG_AGE isn't used (SubMaster
+    # took it for 10 s: ~300 m at 30 m/s)
+    assert self._map_limit(25., 25., 15., 100., map_age=1.) == (15., 75.)
+    assert self._map_limit(25., 25., 15., 100., map_age=speed_limit_resolver.MAP_DATA_MAX_MSG_AGE + 0.5) == (0., 0.)
+    assert self._map_limit(25., 25., 15., 100., map_age=-0.05) == (15., 100.)  # sent after this frame's modelV2: not further
+
+  def test_last_limit_by_the_time_that_passed(self):
+    # B-26: modelV2 at 10 Hz: the last limit went after 1000 m, two frames for one of DT_MDL
+    v_ego, t = 25., 100.
+    resolver = SpeedLimitResolver()
+    resolver.policy = Policy.map_data_only
+    resolver.update(v_ego, self._sm(50 / 3.6, 0., 0., t=t))
+    assert resolver.speed_limit_last == 50 / 3.6
+    steps = 0
+    while resolver.speed_limit_last_valid and steps < 1000:
+      t += 0.1
+      resolver.update(v_ego, self._sm(0., 0., 0., t=t))
+      steps += 1
+    assert abs(steps * 0.1 * v_ego - LIMIT_LAST_MAX_DISTANCE) <= 2 * v_ego * 0.1, steps
+
+  def test_frame_dt(self):
+    resolver = SpeedLimitResolver()
+    assert resolver._frame_dt(FakeSM({}, {'modelV2': 10**9})) == DT_MDL  # the first: nothing to go by
+    assert abs(resolver._frame_dt(FakeSM({}, {'modelV2': 10**9 + 10**8})) - 0.1) < 1e-9
+    assert resolver._frame_dt(FakeSM({}, {'modelV2': 10**9})) == DT_MDL  # backwards
+    assert resolver._frame_dt(FakeSM({}, {'modelV2': 100 * 10**9})) == speed_limit_resolver.MAX_FRAME_DT
+    assert resolver._frame_dt({}) == DT_MDL  # the maneuvers' dict
+
+  def test_gps_service_plannerd_subscribed(self):
+    # B-27: plannerd and the resolver read UbloxAvailable apart: the resolver read a service plannerd hadn't subscribed,
+    # a KeyError every frame
+    for preferred, subscribed in (('gpsLocationExternal', 'gpsLocation'), ('gpsLocation', 'gpsLocationExternal')):
+      resolver = SpeedLimitResolver()
+      resolver._gps_location_service = preferred
+      resolver.v_ego = 20.
+      resolver._get_from_map_data(self._sm(25., 0., 0., gps=subscribed))
+      assert resolver.limit_solutions[SpeedLimitSource.map] == 25., (preferred, subscribed)
+    assert helpers.gps_service(FakeSM({}, services=['gpsLocation', 'gpsLocationExternal']), 'gpsLocationExternal') == 'gpsLocationExternal'
+    assert helpers.gps_service({}, 'gpsLocation') == 'gpsLocation'  # not a SubMaster: as asked

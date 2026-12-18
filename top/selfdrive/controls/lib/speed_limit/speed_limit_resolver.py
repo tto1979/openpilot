@@ -18,6 +18,7 @@ from openpilot.top import PARAMS_UPDATE_PERIOD
 from openpilot.top.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE, LIMIT_ADAPT_ACC, LIMIT_MIN_SPEED, \
                                                              LIMIT_LAST_MAX_DISTANCE, MAX_SPEED_LIMIT
 from openpilot.top.selfdrive.controls.lib.speed_limit.common import Policy, OffsetType
+from openpilot.top.selfdrive.controls.lib.speed_limit.helpers import gps_service, message_age
 
 SpeedLimitSource = custom.LongitudinalPlanTOP.SpeedLimit.Source
 
@@ -26,6 +27,11 @@ ALL_SOURCES = tuple(SpeedLimitSource.schema.enumerants.values())
 
 # TOP (F-15): the offset range the settings offer (km/h or mph, or %)
 OFFSET_RANGE = (-30, 30)
+# TOP (B-25): s a liveMapDataTOP message (1 Hz) is used for. SubMaster's alive took it for 10 s: once mapd_manager stopped,
+# its last limit and the distance to the one ahead (not counted down meanwhile, ~300 m at 30 m/s) were used that long
+MAP_DATA_MAX_MSG_AGE = 3.
+# TOP (B-26): the longest time between two updates counted as driven (the planner runs on modelV2, 20 Hz)
+MAX_FRAME_DT = 1.
 
 
 def _enum(cls, value, default):
@@ -74,6 +80,8 @@ class SpeedLimitResolver:
   def __init__(self):
     self.params = Params()
     self.frame = -1
+    self.dt = DT_MDL  # TOP (B-26): s since the last update
+    self._frame_time: int | None = None
 
     self._gps_location_service = get_gps_location_service(self.params)
     self.limit_solutions = {}  # Store for speed limit solutions from different sources
@@ -113,8 +121,9 @@ class SpeedLimitResolver:
       self.distance_without_limit = 0.
     elif self.speed_limit_last > 0.:
       # TOP (F-06): the last limit used to stay for the rest of the drive, on any road after it. Distance, not time:
-      # it stays while stopped (a red light) and goes sooner the faster the car goes
-      self.distance_without_limit += max(self.v_ego, 0.) * DT_MDL
+      # it stays while stopped (a red light) and goes sooner the faster the car goes. TOP (B-26): over the time that
+      # passed, not a frame's: with modelV2 at 10 Hz it was kept for 1000 m
+      self.distance_without_limit += max(self.v_ego, 0.) * self.dt
       if self.distance_without_limit > LIMIT_LAST_MAX_DISTANCE:
         self.speed_limit_last = 0.
         self.speed_limit_final_last = 0.
@@ -194,14 +203,15 @@ class SpeedLimitResolver:
     self._process_map_data(sm)
 
   def _process_map_data(self, sm: messaging.SubMaster) -> None:
-    gps_data = sm[self._gps_location_service]
+    gps_data = sm[gps_service(sm, self._gps_location_service)]  # TOP (B-27): the one plannerd subscribed
     map_data = sm['liveMapDataTOP']
 
     # TOP: without a fix, mapd's position is old; a clock off from GPS time can't tell the fix's age
     if not gps_data.hasFix or abs(gps_fix_age(gps_data)) > LIMIT_MAX_MAP_DATA_AGE:
       return
-    # TOP: nor from map data that stopped coming, or that mapd_manager marked invalid (an old position)
-    if not current(sm, 'liveMapDataTOP', valid=True):
+    # TOP: nor from map data that stopped coming, or that mapd_manager marked invalid (an old position). TOP (B-25): nor
+    # from a message older than MAP_DATA_MAX_MSG_AGE
+    if not current(sm, 'liveMapDataTOP', valid=True) or message_age(sm, 'liveMapDataTOP') > MAP_DATA_MAX_MSG_AGE:
       return
 
     # TOP (B-24): the Valid flags said only that mapd has one, not that it's a number: one usable_limit takes
@@ -211,24 +221,30 @@ class SpeedLimitResolver:
     self._calculate_map_data_limits(sm, speed_limit, next_speed_limit)
 
   def _calculate_map_data_limits(self, sm: messaging.SubMaster, speed_limit: float, next_speed_limit: float) -> None:
-    gps_data = sm[self._gps_location_service]
     map_data = sm['liveMapDataTOP']
 
-    distance_since_fix = self.v_ego * max(0., gps_fix_age(gps_data))
+    # TOP (B-25): the distance ahead is the map data's, counted down by the message's age, the time driven since. It was
+    # by the GPS fix's age (the planner's latest fix, ~0.1 s old), whatever the age of the map data it went with
+    distance_since_map_data = self.v_ego * message_age(sm, 'liveMapDataTOP')
     # TOP (B-24): a limit ahead at a distance that isn't one (NaN, inf, negative) isn't one: max(0., NaN) is 0, and a
     # negative one went to 0 too, the limit ahead taken as here
     ahead_distance = map_data.speedLimitAheadDistance
     if not (math.isfinite(ahead_distance) and ahead_distance >= 0.):
       next_speed_limit = 0.
       ahead_distance = 0.
-    distance_to_speed_limit_ahead = max(0., ahead_distance - distance_since_fix)
+    distance_to_speed_limit_ahead = max(0., ahead_distance - distance_since_map_data)
 
     self.limit_solutions[SpeedLimitSource.map] = speed_limit
     self.distance_solutions[SpeedLimitSource.map] = 0.
 
-    if 0. < next_speed_limit < self.v_ego:
-      adapt_time = (next_speed_limit - self.v_ego) / LIMIT_ADAPT_ACC
-      adapt_distance = self.v_ego * adapt_time + 0.5 * LIMIT_ADAPT_ACC * adapt_time ** 2
+    # TOP (B-18): only a limit ahead lower than this one is adapted to (lower than the speed, without one here), from the
+    # speed the car is heading for: this limit, or its own if it's faster. It went by the speed alone: at 80 km/h in a 50
+    # zone a 70 ahead was taken 58 m before it, the target raised while still in the 50; and at 45 km/h in a 90 zone a
+    # 50 ahead wasn't until the car, heading for 90, was over 50, with little room left to slow down
+    v_ref = max(self.v_ego, speed_limit)
+    if 0. < next_speed_limit < (speed_limit if speed_limit > 0. else self.v_ego):
+      adapt_time = (next_speed_limit - v_ref) / LIMIT_ADAPT_ACC
+      adapt_distance = v_ref * adapt_time + 0.5 * LIMIT_ADAPT_ACC * adapt_time ** 2
 
       if distance_to_speed_limit_ahead <= adapt_distance:
         self.limit_solutions[SpeedLimitSource.map] = next_speed_limit
@@ -261,8 +277,19 @@ class SpeedLimitResolver:
 
     return speed_limit, distance, source
 
+  def _frame_dt(self, sm) -> float:
+    """TOP (B-26): s since the last update, from modelV2's times (the planner runs on it); DT_MDL when they aren't there
+    (a test's stand-in, the maneuvers' dict) or go backwards"""
+    times = getattr(sm, "logMonoTime", None)
+    t = times.get("modelV2") if isinstance(times, dict) else None
+    prev, self._frame_time = self._frame_time, t
+    if not t or not prev or t <= prev:
+      return DT_MDL
+    return min((t - prev) * 1e-9, MAX_FRAME_DT)
+
   def update(self, v_ego: float, sm: messaging.SubMaster) -> None:
     self.v_ego = v_ego
+    self.dt = self._frame_dt(sm)
     self.update_params()
 
     self.speed_limit, self.distance, self.source = self._resolve_limit_sources(sm)

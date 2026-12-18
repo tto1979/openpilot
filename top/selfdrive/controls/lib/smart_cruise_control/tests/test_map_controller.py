@@ -191,3 +191,18 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
     assert self.scc_m.target_velocities == [] and not self.scc_m.is_active
 
   # TODO-TOP: mock data from modelV2 to test other states
+
+  def test_gps_service_plannerd_subscribed(self):
+    # TOP (B-27): UbloxAvailable read apart from plannerd's: the GPS read from a service plannerd hadn't subscribed, a
+    # KeyError every frame
+    waypoint_lon_deg = (40.0 / R) * (180.0 / math.pi)
+    self.mem_params.put("MapTargetVelocities",
+                        json.dumps([{"latitude": 0.0, "longitude": waypoint_lon_deg, "velocity": 15.0}]), block=True)
+    for preferred, subscribed in (('gpsLocationExternal', 'gpsLocation'), ('gpsLocation', 'gpsLocationExternal')):
+      self.scc_m = SmartCruiseControlMap()
+      self.scc_m.gps_location_service = preferred
+      self.sm.services = ['modelV2', 'liveMapDataTOP', subscribed]
+      self.sm.__getitem__.side_effect = lambda s, subscribed=subscribed: self.gps if s == subscribed else (_ for _ in ()).throw(KeyError(s))
+      for _ in range(3):
+        self.scc_m.update(self.sm, True, False, 25.0, 0.0, 30.0)
+      assert self.scc_m.state == MapState.turning, (preferred, self.scc_m.state)
