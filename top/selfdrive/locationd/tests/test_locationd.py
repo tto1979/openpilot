@@ -27,6 +27,7 @@ class TestLocationdProc(OpenpilotTestCase):
   def setup_method(self):
     self.pm = messaging.PubMaster(self.LLD_MSGS)
     self.llk = messaging.sub_sock('liveLocationKalman', conflate=True, timeout=1000)
+    self.llk_msg = None
 
     self.params = Params()
     self.ublox_available = self.params.get_bool("UbloxAvailable")
@@ -85,7 +86,9 @@ class TestLocationdProc(OpenpilotTestCase):
     return [float(-d[2]), float(-d[1]), float(-d[0])]  # locationd takes the sensor's (-v2, -v1, -v0) as the device's (x, y, z)
 
   def send(self, start, end, names):
-    """fake messages of the services named from second `start` to `end`, at their frequencies in services.py"""
+    """fake messages of the services named from second `start` to `end`, at their frequencies in services.py; what
+    locationd answers to them in self.llk_msg"""
+    self.llk_msg = None
     msgs = []
     for sec in range(start, end):
       for name in names:
@@ -96,12 +99,20 @@ class TestLocationdProc(OpenpilotTestCase):
       self.pm.send(msg.which(), msg)
       if msg.which() == "cameraOdometry":
         self.pm.wait_for_readers_to_update(msg.which(), 0.1, dt=0.005)
+        # read as it goes: locationd's publisher, starting, unregisters the readers there are (msgq), and one
+        # registers again only when it reads, from the messages after. Read once at the end it had none
+        self.recv_llk()
+
+  def recv_llk(self):
+    msg = messaging.recv_one_or_none(self.llk)
+    if msg is not None:
+      self.llk_msg = msg
 
   def last_llk(self):
     time.sleep(0.5)  # locationd's answer to the last cameraOdometry
-    msg = messaging.recv_one(self.llk)
-    assert msg is not None
-    llk = msg.liveLocationKalman
+    self.recv_llk()
+    assert self.llk_msg is not None
+    llk = self.llk_msg.liveLocationKalman
     for m in (llk.positionECEF, llk.positionGeodetic, llk.velocityECEF, llk.orientationNED, llk.calibratedOrientationNED):
       assert len(m.value) == 3 and all(math.isfinite(v) for v in m.value), m
     return llk
