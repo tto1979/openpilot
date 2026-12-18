@@ -36,8 +36,9 @@ public:
   void reset_kalman(double current_time, const Eigen::VectorXd &init_x, const MatrixXdr &init_P);
   void finite_check(double current_time = NAN);
   void time_check(double current_time = NAN);
-  void update_reset_tracker();
-  bool is_gps_ok();
+  void update_reset_tracker(double current_time);
+  bool is_gps_ok(double current_time);
+  bool moving_forward(double current_time);
   bool inputs_below_limit(const std::vector<std::string> &services);
   bool is_timestamp_valid(double current_time);
   void determine_gps_mode(double current_time);
@@ -48,7 +49,7 @@ public:
 
   kj::ArrayPtr<capnp::byte> get_message_bytes(MessageBuilder& msg_builder,
     bool inputsOK, bool sensorsOK, bool gpsOK, bool msgValid);
-  void build_live_location(cereal::LiveLocationKalman::Builder& fix);
+  void build_live_location(cereal::LiveLocationKalman::Builder& fix, bool gps_ok);
 
   Eigen::VectorXd get_position_geodetic();
   Eigen::VectorXd get_state();
@@ -85,14 +86,22 @@ private:
   double first_valid_log_time = NAN;
   double ttff = NAN;
   double last_gps_msg = 0;
+  double last_gps_log_time = 0;  // the last good fix's message
   LocalizerGnssSource gnss_source;
   std::map<std::string, double> observation_values_invalid;
   std::map<std::string, double> input_invalid_threshold;
   std::map<std::string, double> input_invalid_decay;
   bool standstill = true;
-  bool reversing = false;
+  int gear_direction = 0;  // 1 forward, -1 reverse, 0 not known (carState's gear)
+  double car_state_time = -1e9;
+  double camodo_forward_speed = 0.0;
+  double camodo_time = -1e9;
   int gps_far_count = 0;
+  Eigen::Vector3d gps_far_offset = Eigen::Vector3d::Zero();
+  double gps_far_time = 0.0;
   int gps_orientation_off_count = 0;
+  double gps_orientation_error = 0.0;
+  double gps_orientation_time = 0.0;
   float gps_std_factor;
   float gps_variance_factor;
   float gps_vertical_variance_factor;

@@ -43,16 +43,30 @@ const double GPS_UBLOX_SENSOR_TIME_OFFSET = 0.095; // s
 // vel std 5); and how the filter's resets follow GPS: a fix far from it (a jump) has to be one of
 // GPS_CONSISTENT_CNT in a row, with this accuracy to reset the position; the GPS bearing sets the heading only at
 // speed, accurate, going forward, also GPS_CONSISTENT_CNT fixes in a row
-const double GPS_OK_TIME = 2.0; // s since the last good fix
+// gpsOK: a good fix arrived (its message, not the fix's time, B-41 residual 3) this recently; qcom's come at 1 Hz, and
+// one missed (~2.1 s apart) doesn't make it false
+const double GPS_OK_TIME = 2.0; // s
+const double GPS_OK_TIME_QCOM = 2.5; // s
 const float  GPS_POS_STD_THRESHOLD = 50.0; // m, horizontalAccuracy
+// (B-41 residual 4) qcomgpsd doesn't fill horizontalAccuracy (0: every fix passed) and puts the VDOP in
+// verticalAccuracy: its fixes go by the VDOP, this one for the 50 m (a position is off ~the DOP times ~5 m of range
+// error). The usual is ~1.6-1.9 (C3X logs), a cold start's first fixes 66
+const float  GPS_QCOM_VDOP_THRESHOLD = 10.0;
 const float  GPS_VEL_STD_THRESHOLD = 5.0; // m/s, speedAccuracy
 const float  GPS_POS_STD_RESET_THRESHOLD = 10.0; // m
 const double GPS_POS_ERROR_RESET_THRESHOLD = 100.0; // m
 const double GPS_POS_GATE_SIGMAS = 4.0; // a fix further than this from the filter, in their combined std, is a jump
 const int    GPS_CONSISTENT_CNT = 3;
+// (B-41 residual 1) in a row means agreeing with the one before: within this of its offset from the filter (heading
+// error), and this soon after it. A fix dropped in between doesn't count
+const double GPS_CONSISTENT_DIST = 20.0; // m
+const double GPS_ORIENTATION_CONSISTENT = 0.35; // rad, 20 deg: twice the bearing accuracy needed
+const double GPS_CONSISTENT_MAX_GAP = 2.5; // s, a missed qcom fix
 const double GPS_BEARING_MIN_SPEED = 5.0; // m/s
 const float  GPS_BEARING_STD_THRESHOLD = 10.0; // deg, bearingAccuracyDeg
 const double GPS_ORIENTATION_ERROR_RESET_THRESHOLD = 1.0; // rad
+// (B-41) going forward, for the bearing: by the gear while carState comes this recently, else the camera odometry
+const double CAR_STATE_MAX_AGE = 1.0; // s
 // TOP (B-43): an orientation (and its calibrated one, mapd's bearing) is valid with GPS and this certain (roll, pitch,
 // yaw): a reset puts 1 rad on it, and the yaw stays that unknown until the car moves
 const double ORIENTATION_VALID_STD = 0.1; // rad
@@ -118,7 +132,7 @@ Localizer::Localizer(LocalizerGnssSource gnss_source) {
   }
 }
 
-void Localizer::build_live_location(cereal::LiveLocationKalman::Builder& fix) {
+void Localizer::build_live_location(cereal::LiveLocationKalman::Builder& fix, bool gps_ok) {
   VectorXd predicted_state = this->kf->get_x();
   MatrixXdr predicted_cov = this->kf->get_P();
   VectorXd predicted_std = predicted_cov.diagonal().array().sqrt();
@@ -181,7 +195,6 @@ void Localizer::build_live_location(cereal::LiveLocationKalman::Builder& fix) {
   // dead-reckoned position valid) for as long as its std took to pass 50 m without GPS, through a reset too.
   // (B-43) The orientation also needs to be known: the calibrated frame is the device's turned by the extrinsics, so
   // the device's stds stand for it
-  bool gps_ok = this->is_gps_ok();
   bool orientation_ok = gps_ok && orientation_ned_std.allFinite() && orientation_ned_std.maxCoeff() < ORIENTATION_VALID_STD;
   // write measurements to msg
   init_measurement(fix.initPositionGeodetic(), fix_pos_geo_vec, nans, gps_ok);
@@ -379,8 +392,10 @@ void Localizer::handle_gps(double current_time, const cereal::GpsLocationData::R
   bool gps_accuracy_insane = ((log.getVerticalAccuracy() <= 0) || (log.getSpeedAccuracy() <= 0) || (log.getBearingAccuracyDeg() <= 0));
   bool gps_lat_lng_alt_insane = ((std::abs(log.getLatitude()) > 90) || (std::abs(log.getLongitude()) > 180) || (std::abs(log.getAltitude()) > ALTITUDE_SANITY_CHECK));
   bool gps_vel_insane = !gps_finite || (floatlist2vector(vned).norm() > TRANS_SANITY_CHECK);
-  // TOP (B-41): a fix sane but this vague (1000 m) made gps mode and gpsOK
-  bool gps_inaccurate = (log.getHorizontalAccuracy() > GPS_POS_STD_THRESHOLD) || (log.getSpeedAccuracy() > GPS_VEL_STD_THRESHOLD);
+  // TOP (B-41): a fix sane but this vague (1000 m) made gps mode and gpsOK. qcom's by the VDOP (residual 4)
+  bool gps_inaccurate = (this->gnss_source == LocalizerGnssSource::QCOM ? log.getVerticalAccuracy() > GPS_QCOM_VDOP_THRESHOLD
+                                                                      : log.getHorizontalAccuracy() > GPS_POS_STD_THRESHOLD) ||
+                        (log.getSpeedAccuracy() > GPS_VEL_STD_THRESHOLD);
 
   if (!log.getHasFix() || !gps_finite || gps_unreasonable || gps_accuracy_insane || gps_lat_lng_alt_insane || gps_vel_insane || gps_inaccurate) {
     //this->gps_valid = false;
@@ -406,7 +421,8 @@ void Localizer::handle_gps(double current_time, const cereal::GpsLocationData::R
   MatrixXdr ecef_vel_R = Vector3d::Constant(std::pow(this->gps_std_factor * log.getSpeedAccuracy(), 2)).asDiagonal();
 
   VectorXd current_x = this->kf->get_x();
-  double gps_est_error = (current_x.segment<STATE_ECEF_POS_LEN>(STATE_ECEF_POS_START) - ecef_pos).norm();
+  Vector3d gps_est_offset = ecef_pos - current_x.segment<STATE_ECEF_POS_LEN>(STATE_ECEF_POS_START);
+  double gps_est_error = gps_est_offset.norm();
 
   VectorXd orientation_ecef = quat2euler(vector2quat(current_x.segment<STATE_ECEF_ORIENTATION_LEN>(STATE_ECEF_ORIENTATION_START)));
   VectorXd orientation_ned = ned_euler_from_ecef({ ecef_pos(0), ecef_pos(1), ecef_pos(2) }, orientation_ecef);
@@ -423,22 +439,48 @@ void Localizer::handle_gps(double current_time, const cereal::GpsLocationData::R
   // forward, at speed, with an accurate bearing. Parked, it's any (u-blox keeps the last one), and reversing it's
   // the opposite: a reset then keeps the filter's heading, level, and its 1 rad of uncertainty says it's unknown
   double gps_speed = Vector2d(vned[0], vned[1]).norm();
-  bool bearing_usable = gps_speed > GPS_BEARING_MIN_SPEED && log.getBearingAccuracyDeg() < GPS_BEARING_STD_THRESHOLD && !this->reversing;
+  bool bearing_usable = gps_speed > GPS_BEARING_MIN_SPEED && log.getBearingAccuracyDeg() < GPS_BEARING_STD_THRESHOLD &&
+                        this->moving_forward(current_time);
   VectorXd orientation_ned_reset = bearing_usable ? orientation_ned_gps : VectorXd(Vector3d(0.0, 0.0, orientation_ned(2)));
   VectorXd reset_pose_ecef_quat = quat2vector(euler2quat(ecef_euler_from_ned({ ecef_pos(0), ecef_pos(1), ecef_pos(2) }, orientation_ned_reset)));
 
-  // TOP (B-41): a fix far from the filter for both their stds (a jump: multipath, a parallel road) is left out, unless
-  // GPS_CONSISTENT_CNT come in a row, when it's the filter that's off. It used to reset at 100 m on any one fix
+  // TOP (B-41): a fix far from the filter (a jump: multipath, a parallel road) is left out, unless GPS_CONSISTENT_CNT
+  // agreeing ones come in a row, when it's the filter that's off. It used to reset at 100 m on any one fix. Far is
+  // beyond 4 sigmas of the filter's and the fix's std (R, 10x the accuracy for u-blox: ~100 m at hAcc/vAcc 1 m, ~310 m
+  // at the usual 2.2/3.9 m), or (residual 2) beyond 100 m with an accurate fix: within the gate but not the 100 m,
+  // a 150 m jump was taken in, and a filter 100-310 m off was never reset, the R taking minutes to bring it back
   MatrixXdr pos_P = this->kf->get_P().block<STATE_ECEF_POS_ERR_LEN, STATE_ECEF_POS_ERR_LEN>(STATE_ECEF_POS_ERR_START, STATE_ECEF_POS_ERR_START);
   double pos_sigma = std::sqrt(pos_P.trace() + ecef_pos_R.trace());
-  bool far = gps_est_error > GPS_POS_GATE_SIGMAS * pos_sigma;
-  this->gps_far_count = far ? this->gps_far_count + 1 : 0;
+  bool off = gps_est_error > GPS_POS_ERROR_RESET_THRESHOLD && log.getHorizontalAccuracy() < GPS_POS_STD_RESET_THRESHOLD;
+  bool far = off || gps_est_error > GPS_POS_GATE_SIGMAS * pos_sigma;
+  if (this->gps_mode && far) {
+    bool agrees = this->gps_far_count > 0 && sensor_time - this->gps_far_time < GPS_CONSISTENT_MAX_GAP &&
+                  (gps_est_offset - this->gps_far_offset).norm() < GPS_CONSISTENT_DIST;
+    this->gps_far_count = agrees ? this->gps_far_count + 1 : 1;
+    this->gps_far_offset = gps_est_offset;
+    this->gps_far_time = sensor_time;
+    if (this->gps_far_count < GPS_CONSISTENT_CNT) {
+      return;  // a lone jump: not taken, its bearing not counted either (residual 1)
+    }
+  } else {
+    this->gps_far_count = 0;
+  }
+
   // and (B-43) a heading still unknown (since a reset while parked) is taken from the GPS once it can be: kept until
   // it's 1 rad off, it took the filter tens of seconds to turn the rest of the way, sure of itself all the same
   MatrixXdr orientation_P = this->kf->get_P().block<STATE_ECEF_ORIENTATION_ERR_LEN, STATE_ECEF_ORIENTATION_ERR_LEN>(STATE_ECEF_ORIENTATION_ERR_START, STATE_ECEF_ORIENTATION_ERR_START);
   double yaw_std = std::sqrt(rotate_cov(gps_coord.ecef2ned_matrix, orientation_P)(2, 2));
   bool orientation_off = bearing_usable && (orientation_error.norm() > GPS_ORIENTATION_ERROR_RESET_THRESHOLD || !(yaw_std < HEADING_UNKNOWN_STD));
-  this->gps_orientation_off_count = orientation_off ? this->gps_orientation_off_count + 1 : 0;
+  if (this->gps_mode && orientation_off) {
+    double yaw_change = std::remainder(orientation_error(2) - this->gps_orientation_error, 2.0 * M_PI);
+    bool agrees = this->gps_orientation_off_count > 0 && sensor_time - this->gps_orientation_time < GPS_CONSISTENT_MAX_GAP &&
+                  std::abs(yaw_change) < GPS_ORIENTATION_CONSISTENT;
+    this->gps_orientation_off_count = agrees ? this->gps_orientation_off_count + 1 : 1;
+    this->gps_orientation_error = orientation_error(2);
+    this->gps_orientation_time = sensor_time;
+  } else {
+    this->gps_orientation_off_count = 0;
+  }
 
   if (!this->gps_mode) {
     // TOP (B-39): the first fix (after the start, losing GPS or a reset) puts the filter where it is
@@ -450,9 +492,7 @@ void Localizer::handle_gps(double current_time, const cereal::GpsLocationData::R
     this->reset_kalman(NAN, reset_pose_ecef_quat, ecef_pos, ecef_vel, ecef_pos_R, ecef_vel_R);
     this->kf->predict_and_observe(sensor_time, OBSERVATION_ECEF_ORIENTATION_FROM_GPS, { reset_pose_ecef_quat });
     this->gps_far_count = this->gps_orientation_off_count = 0;
-  } else if (far && this->gps_far_count < GPS_CONSISTENT_CNT) {
-    return;  // a lone jump
-  } else if (far && gps_est_error > GPS_POS_ERROR_RESET_THRESHOLD && log.getHorizontalAccuracy() < GPS_POS_STD_RESET_THRESHOLD) {
+  } else if (off) {
     LOGE("Locationd vs ubloxLocation position difference too large, kalman reset");
     this->reset_kalman(NAN, reset_pose_ecef_quat, ecef_pos, ecef_vel, ecef_pos_R, ecef_vel_R);
     this->gps_far_count = 0;
@@ -462,6 +502,7 @@ void Localizer::handle_gps(double current_time, const cereal::GpsLocationData::R
   this->converter = std::make_unique<LocalCoord>(geodetic);
   this->unix_timestamp_millis = log.getUnixTimestampMillis();
   this->last_gps_msg = sensor_time;
+  this->last_gps_log_time = current_time;
   this->kf->predict_and_observe(sensor_time, OBSERVATION_ECEF_POS, { ecef_pos }, { ecef_pos_R });
   this->kf->predict_and_observe(sensor_time, OBSERVATION_ECEF_VEL, { ecef_vel }, { ecef_vel_R });
 }
@@ -472,7 +513,11 @@ void Localizer::handle_car_state(double current_time, const cereal::CarState::Re
     return;
   }
   this->car_speed = std::abs(log.getVEgo());
-  this->reversing = log.getGearShifter() == cereal::CarState::GearShifter::REVERSE;
+  auto gear = log.getGearShifter();
+  this->gear_direction = gear == cereal::CarState::GearShifter::REVERSE ? -1 :
+                         (gear == cereal::CarState::GearShifter::UNKNOWN || gear == cereal::CarState::GearShifter::PARK ||
+                          gear == cereal::CarState::GearShifter::NEUTRAL) ? 0 : 1;
+  this->car_state_time = current_time;
   this->standstill = log.getStandstill();
   if (this->standstill) {
     this->kf->predict_and_observe(current_time, OBSERVATION_NO_ROT, { Vector3d(0.0, 0.0, 0.0) });
@@ -518,6 +563,8 @@ void Localizer::handle_cam_odo(double current_time, const cereal::CameraOdometry
 
   this->posenet_stds.pop_front();
   this->posenet_stds.push_back(trans_calib_std[0]);
+  this->camodo_forward_speed = trans_device(0);
+  this->camodo_time = current_time;
 
   // Multiply by 10 to avoid to high certainty in kalman filter because of temporally correlated noise
   trans_calib_std *= 10.0;
@@ -566,6 +613,7 @@ void Localizer::reset_kalman(double current_time) {
   // and 1 s later the position was valid there
   this->gps_mode = false;
   this->last_gps_msg = 0;
+  this->last_gps_log_time = 0;
 }
 
 void Localizer::finite_check(double current_time) {
@@ -593,9 +641,9 @@ void Localizer::time_check(double current_time) {
   }
 }
 
-void Localizer::update_reset_tracker() {
+void Localizer::update_reset_tracker(double current_time) {
   // reset tracker is tuned to trigger when over 1reset/10s over 2min period
-  if (this->is_gps_ok()) {
+  if (this->is_gps_ok(current_time)) {
     this->reset_tracker *= RESET_TRACKER_DECAY;
   } else {
     this->reset_tracker = 0.0;
@@ -657,7 +705,7 @@ void Localizer::handle_msg(const cereal::Event::Reader& log) {
     this->handle_live_calib(t, log.getExtrinsicsCalibration());
   }
   this->finite_check(t);  // TOP (B-39): with the time, not NaN for the reset's
-  this->update_reset_tracker();
+  this->update_reset_tracker(t);
 }
 
 kj::ArrayPtr<capnp::byte> Localizer::get_message_bytes(MessageBuilder& msg_builder, bool inputsOK,
@@ -665,17 +713,29 @@ kj::ArrayPtr<capnp::byte> Localizer::get_message_bytes(MessageBuilder& msg_build
   cereal::Event::Builder evt = msg_builder.initEvent();
   evt.setValid(msgValid);
   cereal::LiveLocationKalman::Builder liveLoc = evt.initLiveLocationKalman();
-  this->build_live_location(liveLoc);
+  this->build_live_location(liveLoc, gpsOK);
   liveLoc.setSensorsOK(sensorsOK);
   liveLoc.setGpsOK(gpsOK);
   liveLoc.setInputsOK(inputsOK);
   return msg_builder.toBytes();
 }
 
-bool Localizer::is_gps_ok() {
-  // TOP (B-38): with a good fix, that recent. Without one yet (last 0), the first 2 s after boot passed
-  double age = this->kf->get_filter_time() - this->last_gps_msg;
-  return this->gps_mode && this->last_gps_msg > 0 && age >= 0 && age < GPS_OK_TIME;
+bool Localizer::is_gps_ok(double current_time) {
+  // TOP (B-38): with a good fix, that recent. Without one yet (last 0), the first 2 s after boot passed. (B-41
+  // residual 3) By the messages' time (the cameraOdometry it's sent on): the filter's stops with its inputs (no IMU, no
+  // odometry it takes), and gpsOK stayed with it, the GPS gone, until a 10 s gap reset it, forever with no input taken
+  double limit = this->gnss_source == LocalizerGnssSource::QCOM ? GPS_OK_TIME_QCOM : GPS_OK_TIME;
+  return this->gps_mode && this->last_gps_log_time > 0 && current_time - this->last_gps_log_time < limit;
+}
+
+bool Localizer::moving_forward(double current_time) {
+  // TOP (B-41): the gear says, while carState comes; one that doesn't report it (UNKNOWN), PARK/NEUTRAL or no
+  // carState: the camera odometry, recent and forward at speed. Reversing over 5 m/s used to take the GPS bearing,
+  // 180 deg off, for the heading
+  if (current_time - this->car_state_time < CAR_STATE_MAX_AGE && this->gear_direction != 0) {
+    return this->gear_direction > 0;
+  }
+  return current_time - this->camodo_time < CAM_ODO_MAX_AGE && this->camodo_forward_speed > GPS_BEARING_MIN_SPEED / 2.0;
 }
 
 bool Localizer::inputs_below_limit(const std::vector<std::string> &services) {
@@ -763,7 +823,7 @@ int Localizer::locationd_thread() {
     if (sm.updated(trigger_msg)) {
       // TOP (B-45): alive too (the GPS isn't checked for it), and the sensors' readings used
       bool inputsOK = sm.allAliveAndValid() && this->are_inputs_ok();
-      bool gpsOK = this->is_gps_ok();
+      bool gpsOK = this->is_gps_ok(sm[trigger_msg].getLogMonoTime() * 1e-9);
       bool sensorsOK = sm.allAliveAndValid({"accelerometer", "gyroscope"}) && this->are_sensors_ok();
 
       // Log time to first fix
