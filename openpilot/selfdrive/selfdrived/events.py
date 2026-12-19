@@ -1137,6 +1137,16 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.LOWEST, VisualAlert.none, AudibleAlert.engageBrakehold, .1,),
   },
 
+  # TOP: in the hold's place, stopped on a downhill of 3 deg or more (opendbc carstate BRAKEHOLD_MAX_DOWNHILL), where it
+  # doesn't hold: the driver keeps the brakes on. Shown only, no sound (CT921)
+  EventName.automaticBrakeholdSlope: {
+    ET.PERMANENT: Alert(
+      "下坡未啟動自動煞車",
+      "坡度 3° 以上不會自動煞車，請踩住煞車",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.LOWEST, VisualAlert.none, AudibleAlert.none, .1),
+  },
+
   EventName.experimentalModeSwitched: {
     ET.WARNING: NormalPermanentAlert("切換實驗模式", duration=1.5)
   },

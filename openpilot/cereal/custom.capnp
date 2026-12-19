@@ -148,6 +148,7 @@ struct CarStateTOP @0x80ae746ee2596b11 {
   brakeholdGovernor @1 :Bool;
   accelProfile @2 :UInt8;
   steeringWheelCar @3 :Bool;  # Toyota: UI moves the experimental mode / personality buttons to the steering wheel
+  brakeholdSlopeBlocked @4 :Bool;  # Toyota: stopped as the automatic brakehold needs, on a downhill too steep for it: not held
 }
 
 struct CarParamsTOP @0xa5cd762cd951a455 {

@@ -154,6 +154,7 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     speedLimitChanged @114;
     speedLimitPending @115;
     alkaUnavailable @116;
+    automaticBrakeholdSlope @117;  # AleSato's automatic brakehold not holding on a downhill too steep for it
   }
 }
 
