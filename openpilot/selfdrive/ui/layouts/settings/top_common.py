@@ -130,14 +130,28 @@ DISENGAGED_ONLY = {"NNFF", "dp_atl", "LaneCentering", "DisableLateralLagLearning
                    "ReverseAccChange"}
 
 
+def _write_all_cars() -> None:
+  """TOP (B-75): as launch_chffrplus.sh's update_car_list, written next to AllCars and moved in only with a list. Written in
+  place, a run that failed left an empty AllCars, which was never written again here (it was there), and no cars"""
+  tmp = ALL_CARS_FILE + ".tmp"
+  try:
+    with open(tmp, "w") as f:
+      subprocess.run(["python3", "opendbc_repo/opendbc/car/fingerprints.py"], cwd=BASEDIR, stdout=f, timeout=30, check=True)
+    if os.path.getsize(tmp) == 0:
+      raise RuntimeError("fingerprints.py listed no cars")
+    os.replace(tmp, ALL_CARS_FILE)
+  finally:
+    if os.path.exists(tmp):
+      os.remove(tmp)
+
+
 def load_car_list() -> list[str]:
   """Same files the Qt panel used: launch_chffrplus.sh writes AllCars, force_car_recognition.py turns it into Cars."""
   if not os.path.isfile(CARS_FILE):
     try:
       os.makedirs(CARS_DIR, exist_ok=True)
-      if not os.path.isfile(ALL_CARS_FILE):
-        with open(ALL_CARS_FILE, "w") as f:
-          subprocess.run(["python3", "opendbc_repo/opendbc/car/fingerprints.py"], cwd=BASEDIR, stdout=f, timeout=30, check=True)
+      if not os.path.isfile(ALL_CARS_FILE) or os.path.getsize(ALL_CARS_FILE) == 0:
+        _write_all_cars()
       subprocess.run(["python3", "force_car_recognition.py"], cwd=BASEDIR, timeout=30, check=True)
     except Exception:
       cloudlog.exception("top: failed to generate the car list")

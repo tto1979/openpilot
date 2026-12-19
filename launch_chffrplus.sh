@@ -20,6 +20,22 @@ source "$DIR/launch_env.sh"
 # 10 s apart (agnos.py's flash_agnos_update, as upstream). So at worst, behind the boot logo: with no network, about 60
 # download tries and 6 x 100 + 10+20+40+80+160 = 910 s of waits (each try's own connection timeouts on top); with
 # downloads that work but don't verify, 6 downloads of the partitions (~1 GB each time for a whole AGNOS).
+# Reboot into the AGNOS just flashed, or verified: its slot is the boot slot now. TOP (B-74): a reboot that fails is
+# tried twice more; still failing, openpilot starts on the AGNOS this boot has, and the next boot is on the new one. It
+# used to wait for good behind the boot logo (after a flash), or flash the whole AGNOS again (after --verify)
+function agnos_reboot {
+  local i
+  for i in 1 2 3; do
+    if sudo reboot; then
+      while true; do sleep 60; done  # going down
+    fi
+    echo "reboot into AGNOS $AGNOS_VERSION failed (try $i/3)"
+    sleep 5
+  done
+  echo "couldn't reboot into AGNOS $AGNOS_VERSION: starting openpilot on AGNOS $(< /VERSION)"
+  return 1
+}
+
 function agnos_flash {
   local delay=10 tries=0 max_tries="${AGNOS_FLASH_TRIES:-6}"
   # 1 to 999: not a number would never end the loop below (the comparison fails), nor would one past bash's integers
@@ -35,18 +51,20 @@ function agnos_flash {
     sleep "$delay"
     delay=$((delay * 2 > 600 ? 600 : delay * 2))
   done
-  sudo reboot
-  while true; do sleep 60; done
+  agnos_reboot
 }
 
 # Stop the updater (pid $1, if any) and every agnos.py --swap, and wait until they're gone: a flash left running would
 # write the same slot as the next one. SIGTERM, then SIGKILL after AGNOS_STOP_WAIT seconds (30)
 function stop_agnos_flash {
   local pid="${1:-}" waited=0 wait_s="${AGNOS_STOP_WAIT:-30}"
+  # TOP (B-73): 1 to 9999, as the other limits: not a number, or one below 1, never matched the count below, and a flash
+  # that ignores SIGTERM was waited for for good behind the boot logo
+  [[ "$wait_s" =~ ^[1-9][0-9]{0,3}$ ]] || wait_s=30
   [ -n "$pid" ] && kill "$pid" 2>/dev/null
   pkill -f -- "$AGNOS_PY --swap"
   while { [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; } || pgrep -f -- "$AGNOS_PY --swap" > /dev/null; do
-    if [ "$waited" -eq "$wait_s" ]; then
+    if [ "$waited" -ge "$wait_s" ]; then
       echo "AGNOS updater or flash still running after ${wait_s}s, killing it"
       [ -n "$pid" ] && kill -KILL "$pid" 2>/dev/null
       pkill -KILL -f -- "$AGNOS_PY --swap"
@@ -168,7 +186,8 @@ function agnos_init {
     AGNOS_PY="$DIR/openpilot/common/hardware/comma/agnos.py"
     MANIFEST="$DIR/openpilot/system/hardware/comma/agnos.json"
     if "$AGNOS_PY" --verify "$MANIFEST"; then
-      sudo reboot
+      agnos_reboot
+      return
     fi
     # TOP: with the updater this AGNOS can show, or without a screen (agnos_update)
     agnos_update
@@ -404,6 +423,21 @@ function build_openpilot {
   fi
 }
 
+# TOP: the car list for the car model selector (openpilot/selfdrive/ui/layouts/settings/top_common.py): AllCars, which
+# force_car_recognition.py turns into Cars. (B-75) Written next to it and moved in only when fingerprints.py succeeded
+# with a list: written in place, it was emptied first, and a run that failed (or a power cut) left the selector empty
+function update_car_list {
+  local dir="$DIR/openpilot/selfdrive/car/top_tmp"
+  mkdir -p "$dir"
+  if python ./opendbc_repo/opendbc/car/fingerprints.py > "$dir/AllCars.tmp" && [ -s "$dir/AllCars.tmp" ]; then
+    mv -f "$dir/AllCars.tmp" "$dir/AllCars"
+  else
+    rm -f "$dir/AllCars.tmp"
+    echo "car list: fingerprints.py failed or listed nothing, keeping the last one"
+  fi
+  python ./force_car_recognition.py
+}
+
 function launch {
   # Remove orphaned git lock if it exists on boot
   [ -f "$DIR/.git/index.lock" ] && rm -f "$DIR/.git/index.lock"
@@ -470,11 +504,7 @@ function launch {
   # write tmux scrollback to a file
   tmux capture-pane -pq -S-1000 > /tmp/launch_log
 
-  # TOP: car list for the car model selector (openpilot/selfdrive/ui/layouts/settings/top_common.py)
-  mkdir -p "$DIR/openpilot/selfdrive/car/top_tmp"
-  python ./opendbc_repo/opendbc/car/fingerprints.py > "$DIR/openpilot/selfdrive/car/top_tmp/AllCars"
-
-  python ./force_car_recognition.py
+  update_car_list
 
 
   # start manager

@@ -47,7 +47,8 @@
   - 重開機、關機、強制離線、移除 openpilot 只看 engaged：這些是確認後要整個停掉 openpilot，結果是預期的；設定開關則是改設定時順便重啟，使用者不一定預期。tici 的移除 openpilot 官方沒鎖，TOP 補成跟 mici 一樣（`openpilot/selfdrive/ui/layouts/settings/software.py`，按鈕和確認都檢查）。刷寫 Panda 本來就要熄火（上一條）。
   - 測試逐頁數這些檔案（加上 software.py、TOP 的 top.py）裡的鎖（只看 engaged 的、轉向鎖、即時判斷的），合併拿掉或改回只看 engaged 會失敗。它只看這幾頁的文字：設定從需要重啟的清單拿掉、或在其他頁新增設定，抓不到，要靠各自的行為測試；數字對不上時先看是不是官方新增了要重啟的設定。
 - `openpilot/selfdrive/test/longitudinal_maneuvers/maneuver.py`：`_make_messages()` 多送 carControl、carStateTOP、liveMapDataTOP、gpsLocation、gpsLocationExternal（TOP 的 planner 讀這些）。這些測試給 planner 的是 dict 不是 SubMaster，所以 TOP planner 路徑上的程式不能只靠 `sm.alive`／`sm.valid`（speed_limit_resolver 的 `current()` 把 dict 當成訊息都是新的）。這組測試要 acados、本機跑不了；`top/selfdrive/controls/lib/tests/test_planner_messages.py` 用同一組服務在本機跑 TOP planner，官方改了訊息清單它會失敗（F-15 後的 CI 失敗）。
-- `launch_chffrplus.sh`：`lite_env`（`LITE` 是空的或 0 就不算 lite，F-71）、`agnos_update` 的等待上限、`agnos_flash` 的次數上限（見上面 comma three 一節；`test_launch_recovery.py`、`test_launch_updater.py`）。
+- `launch_chffrplus.sh`：`lite_env`（`LITE` 是空的或 0 就不算 lite，F-71）、`agnos_update` 的等待上限、`agnos_flash` 的次數上限（見上面 comma three 一節；`test_launch_recovery.py`、`test_launch_updater.py`）。刷完或驗證過 AGNOS 後的重開機改走 `agnos_reboot`：`sudo reboot` 失敗再試兩次，還是失敗就用現有的 AGNOS 啟動 openpilot（下次開機就是新的 slot）；以前刷完會停在開機 logo 等下去，驗證過的那條路則會往下再整個重刷一次（B-74）。`stop_agnos_flash` 的 `AGNOS_STOP_WAIT` 只接受 1 到 9999，否則用 30 秒，以前不是數字就永遠等不到 SIGKILL（B-73）。車型清單改由 `update_car_list` 產生：`fingerprints.py` 先寫到 `AllCars.tmp`，成功而且不是空的才換上去，`force_car_recognition.py` 也不會把空的 AllCars 寫成 Cars；以前先截斷再寫，失敗或斷電會讓車型選擇器變空白（B-75；`test_car_list.py`）。
+- `openpilot/system/manager/helpers.py` 的 `ensure_route_count_ahead()`（`manager.py` 的 `manager_init` 呼叫）：開機時把 `RouteCount` 調到 log 目錄裡最大的路線編號之上，`LastUpdateRouteCount` 跟著平移；params 被清掉後新路線的名字排在舊的前面，儲存空間到門檻時刪除程式會把這趟剛錄的段落立刻刪掉。params 讀寫失敗（/data 滿了或唯讀）只記 log，不讓 manager 起不來（B-78；`openpilot/system/manager/test/test_route_count.py`）。官方改了 `manager_init` 時，保留這個呼叫。
 - `openpilot/cereal/messaging/__init__.py`：`wait_for_readers_to_update` 的 `timeout` 型別改成 `float`（呼叫端傳小數，ty 會報錯）。
 - `scripts/lint/lint.sh`：ruff、ty 和其他檢查也掃 `top/`，大檔上限 2500 KB（F-12）。
 
@@ -103,7 +104,7 @@ AGNOS 20 的 `boot.sh` 只替 3X/four 設定 GPIO：C3 的內建 panda 和數據
 
 - 時間下限（`clock_floor`）：斷電後裝置可能從很舊的時間開機（C3 從 AGNOS 映像的時間），在 NTP 連上前 HTTPS（AGNOS 下載、git）會把憑證當成「尚未生效」，SCons 也會看到「未來的檔案」。開機時如果時間比目前程式碼最後一個 commit 還早，就調到那個 commit 的時間，只會往前，不會往回；之後交給 NTP。
 - 編譯中斷復原（`build_openpilot`）：安裝後第一次在車機上編譯要好幾分鐘，途中熄火斷電，SCons 放進快取（`/data/scons_cache`）的檔案可能只寫了一部分，之後每次都會拿來用。編譯期間 `/data/top_build.interrupted` 存在；下次開機若還在，就刪掉它之後寫進快取的檔案和 `.sconsign.dblite`，用其餘的快取重新編譯（時間被往回撥過就整個快取重來）。
-- 認不出機型就不刷 AGNOS（參考 StarPilot testing 的 `AGNOS_UPDATE_POLICY=retain`）：裝置型號（`/sys/firmware/devicetree/base/model`）不是 `comma tici`、`comma tizi`、`comma mici` 時，`launch_chffrplus.sh` 保留現有的 AGNOS 照常啟動；`agnos.py` 的 `load_manifest` 也會在讀寫任何分區之前拒絕（`check_hardware`），所以 updater、`updated` 的背景下載、切換分支都不會刷。沒有 `/AGNOS` 的 PC 不受影響。
+- 認不出機型就不刷 AGNOS（參考 StarPilot testing 的 `AGNOS_UPDATE_POLICY=retain`）：裝置型號（`/sys/firmware/devicetree/base/model`）不是 `comma tici`、`comma tizi`、`comma mici` 時，`launch_chffrplus.sh` 保留現有的 AGNOS 照常啟動；`agnos.py` 的 `load_manifest` 也會在讀寫任何分區之前拒絕（`check_hardware`），所以 updater、`updated` 的背景下載、切換分支都不會刷。`openpilot/system/updated/updated.py` 的 `handle_agnos_update()` 在這種裝置上先跳過 AGNOS（`agnos.known_hardware()`），openpilot 的更新照樣完成；以前 `check_hardware` 的例外一路丟出 `fetch_update`，`finalize_update` 永遠不會執行，更新永遠不會就緒（B-72；`openpilot/system/updated/tests/test_updated_agnos.py`）。沒有 `/AGNOS` 的 PC 不受影響。
 - 沒有照搬的：port 6999 的復原網頁終端機（沒有認證、對所有網路開放）、強制開 SSH 並放入公開的 setup 金鑰、開機時從網路 pip 安裝套件、不詢問就刷 AGNOS。C3 的效能調整（鏡頭前處理移到內建 GPU、UI 核心）在我們這裡不適用：沒有外接 eGPU 時前處理本來就在內建 GPU，UI 也已由官方固定在自己的核心，C3 多出的是 `tici_rotator.c` 的 CPU 旋轉，量過之後改成預設交給旋轉器（見上）。
 
 ## 駕駛模型清單

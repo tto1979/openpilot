@@ -8,13 +8,14 @@ cellular, on any AGNOS, as the modem keeps the setting across reboots.
 
 This runs AGNOS's service as it is (PPP, APN, roaming, polling, /dev/shm/modem), except:
 - the modem settings in SETTINGS are never sent: _configure_modem goes through, without those commands
-- before the identity read, which never finishes while the SIM looks removed, it undoes what AGNOS 20.7's service
-  left: ECM ("usbnet" 1, whose USB Ethernet takes the default route from Wi-Fi on an older AGNOS) and SIM detection,
-  in one modem reset, once
+- before the identity read, which never finishes while the SIM looks removed, it undoes what AGNOS's services left:
+  ECM ("usbnet" 1, whose USB Ethernet takes the default route from Wi-Fi on an older AGNOS) with its auto-connect, SIM
+  detection and its reports (20.7, 20.8), in one modem reset, read back and tried again a few times
 If AGNOS's service ever sets those anywhere but _configure_modem (20.7 set ECM in its own data setup), this doesn't run
 it, and the modem is left alone: no cellular, never ECM.
 """
 import ast
+import glob
 import importlib.machinery
 import importlib.util
 import logging
@@ -29,9 +30,27 @@ AGNOS_MODEM = "/usr/comma/modem.py"
 SETTINGS = ("usbnet", "qcautoconnect", "QSIMDET", "QSIMSTAT")
 FILTERED = "_configure_modem"
 # what this builds on
-MODEM_METHODS = ("__init__", "_initialize", "_read_identity", FILTERED, "_at", "_atv", "run", "stop")
+MODEM_METHODS = ("__init__", "_do_initializing", "_initialize", "_read_identity", FILTERED, "_at", "_atv", "run", "stop")
 # undoing what an older AGNOS left: a few modem resets at most, then go on as AGNOS (no cellular)
 RESTORE_TRIES = 3
+# TOP (B-84): passes with a setting that didn't answer (read again), before going on with what did
+UNKNOWN_TRIES = 3
+
+
+def _field(answer: str, i: int) -> str:
+  fields = answer.split(",")
+  return fields[i].strip() if -len(fields) <= i < len(fields) else ""
+
+
+# what's undone: (name, query, answer prefix, field that's on or off, the command that turns it off, takes a reset).
+# TOP (B-84): auto-connect and the SIM reports each on their own (they were left whenever usbnet / SIM detect was off),
+# without a reset: auto-connect does nothing without ECM, the reports go off at once
+RESTORE = (
+  ("usbnet", 'AT+QCFG="usbnet"', "+QCFG:", -1, lambda a: 'AT+QCFG="usbnet",0', True),  # "usbnet",<0|1|...>
+  ("auto-connect", 'AT+QCFG="qcautoconnect"', "+QCFG:", -1, lambda a: 'AT+QCFG="qcautoconnect",0', False),
+  ("SIM detect", "AT+QSIMDET?", "+QSIMDET:", 0, lambda a: f"AT+QSIMDET=0,{_field(a, 1) or '0'}", True),  # <on>,<level>
+  ("SIM reports", "AT+QSIMSTAT?", "+QSIMSTAT:", 0, lambda a: "AT+QSIMSTAT=0", False),  # <on>,<inserted>
+)
 GLOBALS = ("AT_PORT",)
 log = logging.getLogger("tici_modem")  # to the root logger, which main and AGNOS set up
 NO_IDENTITY = {"imei": "", "iccid": "", "mcc_mnc": "", "modem_version": ""}
@@ -129,7 +148,28 @@ def make_modem(agnos):
   class TiciModem(agnos.Modem):
     def __init__(self):
       super().__init__()
-      self._restore_tries = 0
+      self._restore_tries = 0  # resets for what's left, since it was last clean (or the modem came back on its own)
+      self._unknown_reads = 0  # passes with a setting that didn't answer, as long
+      self._gave_up = False
+      self._reset_pending = False  # settings written that take a reset, and the reset wasn't seen
+      self._modem_gone = False  # its USB ports went away (our reset, or anything else)
+      self._own_reset = False  # we reset it: its coming back isn't a new start
+
+    def _do_initializing(self):
+      """AGNOS's. TOP (B-84): the modem off USB and back by itself (it reset, the USB went down) is a new start for
+      undoing what's left, with all its tries: a bad stretch that used them up used to leave it for good"""
+      if not glob.glob("/dev/ttyUSB*"):
+        self._modem_gone = True
+      elif self._modem_gone:
+        self._modem_gone = False
+        self._reset_pending = False  # it went through a reset either way
+        if self._own_reset:
+          self._own_reset = False
+        else:
+          log.info("modem enumerated again, by itself: undoing what's left from the start")
+          self._restore_tries = self._unknown_reads = 0
+          self._gave_up = False
+      return super()._do_initializing()
 
     def _at(self, cmd):
       """AGNOS's, but never turning one of SETTINGS on, from anywhere, however it's written. check_agnos_modem looks
@@ -141,38 +181,65 @@ def make_modem(agnos):
 
     def _reset_modem(self) -> bool:
       """True once the modem is gone for the reset, else init would talk to the old one"""
+      self._own_reset = True  # however late it goes away
       self._at("AT+CFUN=1,1")
       for _ in range(100):
         if not os.path.exists(agnos.AT_PORT):
+          self._modem_gone = True
           return True
         time.sleep(0.1)
       return False
 
+    def _give_up(self, what: str) -> bool:
+      if not self._gave_up:
+        log.error(f"modem still has {what} after {RESTORE_TRIES} tries, leaving it")
+        self._gave_up = True
+      return True
+
     def _restore_tici_modem(self) -> bool:
-      """Undo what AGNOS 20.7's service left: ECM and SIM detection, in one reset. Read back on the next pass, tried
+      """Undo what AGNOS's services left (RESTORE), in one reset for what takes one. Read back on the next pass, tried
       again if it didn't take, RESTORE_TRIES times at most. True when there's nothing (more) to undo, or it can't be told."""
-      found, cmds = [], []
-      v = self._atv('AT+QCFG="usbnet"', "+QCFG:")
-      if v is not None and v.split(",")[-1].strip() != "0":
-        found.append(f"usbnet {v}")
-        cmds += ['AT+QCFG="usbnet",0', 'AT+QCFG="qcautoconnect",0']
-      d = self._atv("AT+QSIMDET?", "+QSIMDET:")
-      if d is not None and d.split(",")[0].strip() != "0":
-        found.append(f"SIM detect {d}")
-        cmds.append(f"AT+QSIMDET=0,{d.split(',')[1].strip() if ',' in d else '0'}")
+      if self._reset_pending:
+        # TOP (B-82): what was written reads back as written (0), but takes effect with the reset, which wasn't seen
+        # (AT+CFUN refused, or no answer): it read as clean, and the modem ran on with ECM or SIM detection, for good
+        if self._restore_tries >= RESTORE_TRIES:
+          self._reset_pending = False
+          return self._give_up("a reset to go")
+        self._restore_tries += 1
+        log.warning("the modem reset for what was undone wasn't seen, resetting it again")
+        self._reset_pending = not self._reset_modem()
+        return False
+
+      found, unknown, cmds, reset = [], [], [], False
+      for name, query, prefix, field, off, takes_reset in RESTORE:
+        v = self._atv(query, prefix)
+        if v is None or not _field(v, field):
+          unknown.append(name)  # TOP (B-84): no answer isn't "off": ECM left took the default route from Wi-Fi
+        elif _field(v, field) != "0":
+          found.append(f"{name} {v}")
+          cmds.append(off(v))
+          reset |= takes_reset
+
       if not cmds:
-        return True
+        if not unknown:
+          self._restore_tries = self._unknown_reads = 0  # TOP (B-84): all off, the next time is a new start
+          self._gave_up = False
+          return True
+        if self._unknown_reads < UNKNOWN_TRIES:
+          self._unknown_reads += 1
+          log.warning(f"modem didn't answer for {', '.join(unknown)}, reading it again")
+          return False
+        return True  # can't be told: on as AGNOS
+
       if self._restore_tries >= RESTORE_TRIES:
-        if self._restore_tries == RESTORE_TRIES:
-          log.error(f"modem still has {', '.join(found)} after {RESTORE_TRIES} resets, leaving it")
-          self._restore_tries += 1
-        return True
+        return self._give_up(", ".join(found))
       self._restore_tries += 1
-      log.warning(f"modem left with {', '.join(found)}, undoing that and resetting the modem")
+      log.warning(f"modem left with {', '.join(found)}, undoing that" + (" and resetting the modem" if reset else ""))
       for c in cmds:
         self._at(c)
-      self._reset_modem()
-      return False
+      if reset and not self._reset_modem():
+        self._reset_pending = True
+      return False  # read back on the next pass
 
     def _read_identity(self):
       if not self._restore_tici_modem():
@@ -214,7 +281,13 @@ def main(path: str = AGNOS_MODEM):
   except OSError as e:
     _idle(path, [str(e)])
 
-  m = make_modem(load_agnos_modem(path))()
+  # TOP (B-85): the check above only looks at its source. One that doesn't load, start or run idles as well: it exited, was
+  # started again by systemd, and so on, and a run that failed left pppd and its routes (no stop)
+  try:
+    m = make_modem(load_agnos_modem(path))()
+  except Exception as e:
+    log.exception(f"{path} didn't start")
+    _idle(path, [f"it didn't start: {e!r}"])
 
   def _sig(*_):
     m.running = False
@@ -222,8 +295,18 @@ def main(path: str = AGNOS_MODEM):
   signal.signal(signal.SIGINT, _sig)
   signal.signal(signal.SIGTERM, _sig)
   log.info(f"comma three: {path} without SIM detection")
-  m.run()
-  m.stop()
+  failed = None
+  try:
+    m.run()
+  except Exception as e:
+    log.exception(f"{path} failed")
+    failed = e
+  finally:
+    m.stop()
+  if failed is not None:
+    signal.signal(signal.SIGINT, signal.SIG_DFL)  # idle as a service that can be stopped
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    _idle(path, [f"it failed: {failed!r}"])
 
 
 if __name__ == "__main__":

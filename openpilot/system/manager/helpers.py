@@ -12,6 +12,7 @@ import threading
 
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.params import Params
+from openpilot.common.swaglog import cloudlog
 
 ROUTE_DIR_RE = re.compile(r"^([0-9a-f]{8})--[0-9a-f]{10}--\d+$")
 
@@ -26,14 +27,20 @@ def ensure_route_count_ahead(params: Params, log_root: str) -> int | None:
   except OSError:
     return None
   highest = max((int(m.group(1), 16) for m in map(ROUTE_DIR_RE.match, names) if m), default=-1)
-  count = params.get("RouteCount", return_default=True)
-  if highest < count:
+  try:
+    count = params.get("RouteCount", return_default=True)
+    if highest < count:
+      return None
+    new_count = highest + 1
+    params.put("RouteCount", new_count, block=True)
+    # updated compares RouteCount with LastUpdateRouteCount for the no-connectivity alert: keep the difference
+    last_update = params.get("LastUpdateRouteCount", return_default=True)
+    params.put("LastUpdateRouteCount", last_update + new_count - count, block=True)
+  except Exception:
+    # TOP (B-78): params that can't be read or written (a full or read-only /data) are no reason for the manager not to
+    # start: this went out of manager_init, before any process had started. The order is put right on a start that can
+    cloudlog.exception("RouteCount: couldn't check it against the routes on disk")
     return None
-  new_count = highest + 1
-  params.put("RouteCount", new_count, block=True)
-  # updated compares RouteCount with LastUpdateRouteCount for the no-connectivity alert: keep the difference
-  last_update = params.get("LastUpdateRouteCount", return_default=True)
-  params.put("LastUpdateRouteCount", last_update + new_count - count, block=True)
   return new_count
 
 def unblock_stdout() -> None:

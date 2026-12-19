@@ -73,13 +73,16 @@ def is_tici() -> bool:
   return device_model().split("comma ")[-1] == "tici"
 
 
+def known_hardware() -> bool:
+  """TOP (as StarPilot): a device this branch's AGNOS may go on: a comma three, 3X or four. On any other AGNOS device
+  (no model, a comma device after the four) the boot chain could be anything, so no AGNOS from here: launch_chffrplus.sh
+  keeps the AGNOS it has, and so does updated (B-72). A PC (no /AGNOS) goes on: tests, tools"""
+  return not os.path.isfile(AGNOS_MARKER) or device_model() in KNOWN_MODELS
+
+
 def check_hardware() -> None:
-  # TOP (as StarPilot): on any other AGNOS device (no model, a comma device after the four) the boot chain could be
-  # anything, so no AGNOS from here. launch_chffrplus.sh keeps the AGNOS it has. A PC (no /AGNOS) goes on: tests, tools
-  if not os.path.isfile(AGNOS_MARKER):
-    return
-  model = device_model()
-  if model not in KNOWN_MODELS:
+  if not known_hardware():
+    model = device_model()
     raise Exception(f"unknown hardware ({model or 'no model'}), not a comma three, 3X or four: refusing to flash AGNOS")
 
 

@@ -255,17 +255,27 @@ class TestKnownHardware(OpenpilotTestCase):
   def teardown_method(self):
     self.tmp.cleanup()
 
-  def _boot(self, model: str | None, installed: str = "20.6", wanted: str = "20.8") -> tuple[str, str]:
+  def _boot(self, model: str | None, installed: str = "20.6", wanted: str = "20.8", verified: bool = False,
+            reboot_ok: bool = True) -> tuple[str, str]:
     t = Path(self.tmp.name)
     (t / "VERSION").write_text(installed)
     if model is not None:
       (t / "model").write_bytes(model.encode() + b"\0")
-    script = "".join(launch_function(f) for f in ("device_model", "known_hardware", "agnos_init"))
+    agnos_py = self.dir / "openpilot/common/hardware/comma/agnos.py"
+    agnos_py.write_text(f'#!/bin/bash\necho "agnos.py $*" >> {self.log}\nexit {0 if verified else 1}\n')
+    fail = '[ "$1" = reboot ] && exit 1\n' if not reboot_ok else ""
+    (self.bin / "sudo").write_text(f'#!/bin/bash\necho "sudo $*" >> {self.log}\n{fail}')
+    (self.bin / "sleep").write_text(f'#!/bin/bash\necho "sleep $*" >> {self.log}\n')
+    (self.bin / "sleep").chmod(0o755)
+    script = "".join(launch_function(f) for f in ("device_model", "known_hardware", "agnos_reboot", "agnos_init"))
+    script = script.replace("while true; do sleep 60; done", "return 0")
     script = script.replace("/sys/firmware/devicetree/base/model", str(t / "model")).replace("/VERSION", str(t / "VERSION"))
     script = script.replace("/data/", f"{t}/data/")
     script += f'function agnos_update {{ echo "agnos_update" >> {self.log}; }}\nagnos_init\n'
     env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "DIR": str(self.dir), "AGNOS_VERSION": wanted}
-    out = subprocess.run(["bash", "-c", script], check=True, env=env, capture_output=True, text=True).stdout
+    # what launch does next: openpilot starts (no set -e there, agnos_init's status is unused)
+    out = subprocess.run(["bash", "-c", script + "echo starting openpilot\n"], env=env, capture_output=True, text=True).stdout
+    assert out.endswith("starting openpilot\n"), out
     return out, self.log.read_text() if self.log.exists() else ""
 
   def test_known(self):
@@ -287,6 +297,20 @@ class TestKnownHardware(OpenpilotTestCase):
     out, log = self._boot("comma five", installed="20.8")
     assert "keeping AGNOS" not in out and "agnos.py" not in log
 
+  def test_flashed_already(self):
+    # the other slot has this AGNOS (verified): reboot into it, no flash
+    _, log = self._boot("comma tici", verified=True)
+    manifest = self.dir / "openpilot/system/hardware/comma/agnos.json"
+    assert log.splitlines()[-2:] == [f"agnos.py --verify {manifest}", "sudo reboot"]
+    assert "agnos_update" not in log
+
+  def test_flashed_already_reboot_fails(self):
+    # TOP (B-74): a reboot that failed went on to agnos_update, which flashed the whole AGNOS again
+    out, log = self._boot("comma tici", verified=True, reboot_ok=False)
+    assert "agnos_update" not in log
+    assert log.splitlines()[-6:] == ["sudo reboot", "sleep 5"] * 3, log
+    assert "couldn't reboot into AGNOS 20.8: starting openpilot on AGNOS 20.6" in out
+
 
 class TestAgnosFlash(OpenpilotTestCase):
   """TOP: AGNOS flashed without a screen: retries wait longer and longer, a few times a boot, and never two flashes at once"""
@@ -306,7 +330,7 @@ class TestAgnosFlash(OpenpilotTestCase):
       p.wait()
     self.tmp.cleanup()
 
-  def _flash(self, failures: int, tries: int | str | None = None) -> list[str]:
+  def _flash(self, failures: int, tries: int | str | None = None, reboot_ok: bool = True) -> list[str]:
     count = Path(self.tmp.name) / "count"
     count.unlink(missing_ok=True)
     self.log.unlink(missing_ok=True)
@@ -320,14 +344,17 @@ n=$(( $(cat {count} 2>/dev/null || echo 0) + 1 )); echo $n > {count}
     self.agnos_py.chmod(0o755)
     (self.bin / "sleep").write_text(f'#!/bin/bash\necho "sleep $*" >> {self.log}\n')
     (self.bin / "sleep").chmod(0o755)
+    fail = '[ "$1" = reboot ] && exit 1\n' if not reboot_ok else ""
+    (self.bin / "sudo").write_text(f'#!/bin/bash\necho "sudo $*" >> {self.log}\n{fail}')
     (self.bin / "sudo").chmod(0o755)
-    script = launch_function("agnos_flash").replace("while true; do sleep 60; done", ":")
+    script = (launch_function("agnos_reboot") + launch_function("agnos_flash")).replace("while true; do sleep 60; done", "return 0")
     script = script.replace("/VERSION", str(Path(self.tmp.name) / "VERSION")) + "agnos_flash\n"
     env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "AGNOS_PY": str(self.agnos_py), "MANIFEST": "m.json"}
     env.pop("AGNOS_FLASH_TRIES", None)
     if tries is not None:
       env["AGNOS_FLASH_TRIES"] = str(tries)
-    self.code = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, timeout=30).returncode
+    r = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, timeout=30)
+    self.code, self.out = r.returncode, r.stdout
     self.tries = int(count.read_text())
     return self.log.read_text().splitlines() if self.log.exists() else []
 
@@ -364,6 +391,28 @@ n=$(( $(cat {count} 2>/dev/null || echo 0) + 1 )); echo $n > {count}
     assert self.code == 1 and self.tries == 6
     assert log == [f"sleep {s}" for s in (10, 20, 40, 80, 160)], log  # no wait after the last try, no reboot
 
+  def test_reboot_fails(self):
+    # TOP (B-74): it waited for good behind the boot logo. Tried twice more, then openpilot on the AGNOS this boot has;
+    # the flashed slot is the boot slot, so the next boot is on the new AGNOS
+    log = self._flash(0, reboot_ok=False)
+    assert log == ["sudo reboot", "sleep 5"] * 3, log
+    assert self.code == 1 and "couldn't reboot into AGNOS" in self.out and "AGNOS 20.6" in self.out
+
+  def test_reboot_fails_once(self):
+    count = Path(self.tmp.name) / "reboots"
+    (self.bin / "sudo").write_text(f"""#!/bin/bash
+echo "sudo $*" >> {self.log}
+n=$(( $(cat {count} 2>/dev/null || echo 0) + 1 )); echo $n > {count}
+[ $n -gt 1 ]
+""")
+    script = (launch_function("agnos_reboot") + "agnos_reboot\n").replace("while true; do sleep 60; done", "return 0")
+    env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}"}
+    (self.bin / "sleep").write_text(f'#!/bin/bash\necho "sleep $*" >> {self.log}\n')
+    for f in ("sudo", "sleep"):
+      (self.bin / f).chmod(0o755)
+    assert subprocess.run(["bash", "-c", script], env=env, capture_output=True, timeout=30).returncode == 0
+    assert self.log.read_text().splitlines() == ["sudo reboot", "sleep 5", "sudo reboot"]
+
   def _flasher(self, ignore_term: bool) -> subprocess.Popen:
     self.agnos_py.write_text("#!/bin/bash\n" + ("trap '' TERM\n" if ignore_term else "") + "while true; do sleep 0.1; done\n")
     self.agnos_py.chmod(0o755)
@@ -372,8 +421,14 @@ n=$(( $(cat {count} 2>/dev/null || echo 0) + 1 )); echo $n > {count}
     time.sleep(0.3)
     return p
 
-  def _stop(self, script: str = "stop_agnos_flash\n", wait_s: int = 5) -> tuple[str, float]:
+  def _stop(self, script: str = "stop_agnos_flash\n", wait_s: int | str = 5, fast_sleep: bool = False) -> tuple[str, float]:
     env = {**os.environ, "AGNOS_PY": str(self.agnos_py), "AGNOS_STOP_WAIT": str(wait_s)}
+    if fast_sleep:  # its waits 1/50 as long: 30 s in 0.6 s
+      fast = Path(self.tmp.name) / "fast"
+      fast.mkdir(exist_ok=True)
+      (fast / "sleep").write_text("#!/bin/bash\nexec /bin/sleep \"$(awk -v s=\"$1\" 'BEGIN { print s / 50 }')\"\n")
+      (fast / "sleep").chmod(0o755)
+      env["PATH"] = f"{fast}:{env['PATH']}"
     t0 = time.monotonic()
     out = subprocess.run(["bash", "-c", launch_function("stop_agnos_flash") + script], check=True, env=env,
                          capture_output=True, text=True, timeout=30).stdout
@@ -389,6 +444,14 @@ n=$(( $(cat {count} 2>/dev/null || echo 0) + 1 )); echo $n > {count}
     p = self._flasher(ignore_term=True)
     out, took = self._stop(wait_s=1)
     assert p.poll() is not None and "killing" in out and took < 5
+
+  def test_stop_wait_not_a_number(self):
+    # TOP (B-73): it never matched the count, so a flash that ignores SIGTERM was waited for for good: 30 s instead
+    for wait_s in ("abc", "0", "-1", "", "1.5", "10000"):
+      p = self._flasher(ignore_term=True)
+      out, took = self._stop(wait_s=wait_s, fast_sleep=True)
+      assert p.poll() is not None and "killing it" in out and "after 30s" in out, (wait_s, out)
+      assert took < 10, (wait_s, took)
 
   def test_stops_the_updater_too(self):
     out, took = self._stop('sleep 100 & pid=$!\nstop_agnos_flash "$pid"\nkill -0 "$pid" 2> /dev/null && echo alive\necho done\n')

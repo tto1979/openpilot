@@ -204,7 +204,7 @@ def finalize_update() -> None:
 
 
 def handle_agnos_update() -> None:
-  from openpilot.common.hardware.comma.agnos import flash_agnos_update, get_target_slot_number
+  from openpilot.common.hardware.comma.agnos import device_model, flash_agnos_update, get_target_slot_number, known_hardware
 
   cur_version = HARDWARE.get_os_version()
   updated_version = run(["bash", "-c", r"unset AGNOS_VERSION && source launch_env.sh && \
@@ -212,6 +212,13 @@ def handle_agnos_update() -> None:
 
   cloudlog.info(f"AGNOS version check: {cur_version} vs {updated_version}")
   if cur_version == updated_version:
+    return
+
+  # TOP (B-72): on another device no AGNOS from here, as launch_chffrplus.sh keeps the one it has, and the openpilot
+  # update is still finalized. agnos.py refused it with an exception, out of fetch_update on every try: finalize_update
+  # never ran, so no openpilot update was ever ready
+  if not known_hardware():
+    cloudlog.warning(f"AGNOS {updated_version} is for a comma three, 3X or four, this is '{device_model()}': keeping AGNOS {cur_version}")
     return
 
   # prevent an openpilot getting swapped in with a mismatched or partially downloaded agnos

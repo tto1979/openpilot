@@ -18,14 +18,43 @@ def valid_imei(s: str) -> bool:
   return s.isdigit() and 14 <= len(s) <= 17  # 3GPP TS 23.003
 
 
+def at_query(port: str, cmd: str, timeout: float) -> list[str]:
+  """cmd's answer, the lines before OK, within timeout however much else the port sends. TOP (B-83): AtClient waits up to
+  its timeout for each line, so a port that keeps sending (unsolicited reports) never timed it out, with the AT lock held
+  (the modem service waited too) and registration stuck at boot. RuntimeError for an error answer, TimeoutError"""
+  from openpilot.common.serial import Serial
+
+  deadline = time.monotonic() + timeout
+  with Serial(port, baudrate=9600, timeout=0.1) as s:
+    s.reset_input_buffer()
+    s.write((cmd + "\r").encode("ascii"))
+    s.flush()
+    lines: list[str] = []
+    buf = b""
+    while time.monotonic() < deadline:
+      buf += s.read(256)  # what came in 0.1 s: lines are split here, a read that ends mid line doesn't cut one in two
+      *done, buf = buf.split(b"\n")
+      for raw in done:
+        line = raw.decode(errors="ignore").strip()
+        if not line or line == cmd:  # blank, or the echo
+          continue
+        if line == "OK":
+          return lines
+        if line == "ERROR" or line.startswith("+CME ERROR"):
+          raise RuntimeError(f"{cmd}: {line}")
+        lines.append(line)
+  raise TimeoutError(f"{cmd}: no answer in {timeout} s")
+
+
 def imei_from_modem(timeout: float = 5.0) -> str:
-  """AT+CGSN on the modem's AT port, holding its lock. "" if there's no modem or it didn't answer."""
+  """AT+CGSN on the modem's AT port, holding its lock: at most timeout for the lock, as long for the answer. "" if
+  there's no modem or it didn't answer."""
   if not os.path.exists(AT_PORT):
     return ""
-  from openpilot.common.esim.lpa import AtClient
-
-  fd = os.open(AT_LOCK, os.O_CREAT | os.O_RDWR, 0o666)
+  fd = None
   try:
+    # TOP (B-83): in here, so a lock that can't be opened is "" as well (it raised, out of registration)
+    fd = os.open(AT_LOCK, os.O_CREAT | os.O_RDWR, 0o666)
     deadline = time.monotonic() + timeout
     while True:
       try:
@@ -35,28 +64,34 @@ def imei_from_modem(timeout: float = 5.0) -> str:
         if time.monotonic() > deadline:
           return ""
         time.sleep(0.1)
-    client = AtClient(AT_PORT, 9600, timeout)
-    try:
-      lines = client.query("AT+CGSN")
-    finally:
-      client.close()
+    lines = at_query(AT_PORT, "AT+CGSN", timeout)
   except (OSError, RuntimeError, TimeoutError):
     return ""
   finally:
-    os.close(fd)
+    if fd is not None:
+      os.close(fd)
   return next((line for line in lines if valid_imei(line)), "")
+
+
+def _imei_or_nothing(get: Callable[[], str]) -> str:
+  # TOP (B-83): a read that fails (/dev/shm/modem half written, the modem gone) is no IMEI yet: it went out of registration
+  try:
+    return get() or ""
+  except Exception:
+    return ""
 
 
 def wait_for_imei(published: Callable[[], str], timeout: float, ask: Callable[[], str] = imei_from_modem,
                   sleep: Callable[[float], None] = time.sleep) -> str:
-  """The IMEI the modem service published, else the modem's own answer, within timeout. "" if neither came."""
+  """The IMEI the modem service published, else the modem's own answer, within timeout (an ask still going then takes
+  at most 2 x imei_from_modem's). "" if neither came."""
   start = time.monotonic()
   next_ask = start
   while True:
-    if valid_imei(imei := published() or ""):
+    if valid_imei(imei := _imei_or_nothing(published)):
       return imei
     if time.monotonic() >= next_ask:
-      if valid_imei(imei := ask()):
+      if valid_imei(imei := _imei_or_nothing(ask)):
         return imei
       next_ask = time.monotonic() + ASK_INTERVAL
     if time.monotonic() - start >= timeout:
