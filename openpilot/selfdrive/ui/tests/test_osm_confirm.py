@@ -75,3 +75,16 @@ class TestOsmConfirm(OpenpilotTestCase):
       assert len(prompts) == 2 and prompts[-1][2] is True and "metered" in prompts[-1][0]
       prompts[-1][1]()
     start.assert_called_once()
+
+  def test_no_delete_button_with_the_car_on(self):
+    # TOP: maps not deleted while driving (OsmState.delete_maps refuses it too): the button off on both pages
+    for mod, cls in ((tici_osm, tici_osm.OsmLayout), (mici_osm, mici_osm.OsmLayoutMici)):
+      page = object.__new__(cls)
+      osm = SimpleNamespace(downloading=lambda: False)
+      vars(page).update(_busy="", _osm=osm, _downloading=osm.downloading)
+      for started in (False, True):
+        with mock.patch.object(mod, "ui_state", SimpleNamespace(is_offroad=lambda s=started: not s)):
+          assert page._delete_enabled() is not started, (cls, started)
+      vars(page).update(_busy="Deleting...")
+      with mock.patch.object(mod, "ui_state", SimpleNamespace(is_offroad=lambda: True)):
+        assert not page._delete_enabled()

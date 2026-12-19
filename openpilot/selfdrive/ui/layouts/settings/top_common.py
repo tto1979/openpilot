@@ -264,6 +264,7 @@ def driving_model_texts(params: Params) -> tuple[str, str, str]:
     "paused": tr("Paused While Engaged"),
     "failed": tr("Failed"),
     "given_up": tr("Failed"),
+    "compile_failed": tr("Failed"),
   }.get(state, name)
 
   lines = [tr(DRIVING_MODEL_DESC)]
@@ -275,6 +276,8 @@ def driving_model_texts(params: Params) -> tuple[str, str, str]:
     lines.append(tr("Failed, trying again later: {}").format(status.get("error", "")))
   elif state == "given_up":  # TOP: modeld gave up on it, not tried again until it's picked again (retry_given_up)
     lines.append(tr("It failed in openpilot twice and isn't loaded again. Pick it again to retry."))
+  elif state == "compile_failed":  # TOP: its compile failed twice, not compiled again until it's picked again
+    lines.append(tr("It failed to compile twice and isn't compiled again. Pick it again to retry."))
   if picked is not None and picked.description:
     lines.append(picked.description)
   return picked_id, short, "\n\n".join(lines)

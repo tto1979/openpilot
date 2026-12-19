@@ -8,6 +8,13 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null && pwd)"
 
 cd "$DIR"
 
+# TOP: no big model in TOP's releases, and none of what it takes here (upstream's setup_lfs): release_files.py would
+# keep .lfsconfig and the big_ model's LFS pointer, not the model. Refused before anything, not a release without it
+if [ -n "$INCLUDE_BIG_MODEL" ]; then
+  echo "INCLUDE_BIG_MODEL: TOP's build_release.sh makes no release with the big model, unset it"
+  exit 1
+fi
+
 BUILD_DIR="${BUILD_DIR:-/data/openpilot}"
 SOURCE_DIR="$(git rev-parse --show-toplevel)"
 

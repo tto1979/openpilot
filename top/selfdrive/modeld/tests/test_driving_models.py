@@ -178,7 +178,8 @@ class TestDrivingModels(OpenpilotTestCase):
     names = [c.func.id if isinstance(c.func, ast.Name) else c.func.attr for c in calls if isinstance(c.func, (ast.Name, ast.Attribute))]
     assert "retry_given_up" in names and names.index("retry_given_up") < names.index("put"), names
     texts = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "driving_model_texts")
-    assert "given_up" in {n.value for n in ast.walk(texts) if isinstance(n, ast.Constant)}
+    states = {n.value for n in ast.walk(texts) if isinstance(n, ast.Constant)}
+    assert "given_up" in states and "compile_failed" in states  # TOP: model_manager's state once its compile gave up
 
   def test_failed_compile_that_cant_be_removed(self, models_dir, mocker):
     # the marker came first: a file that couldn't be removed then was never compiled again

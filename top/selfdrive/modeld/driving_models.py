@@ -196,13 +196,44 @@ def gave_up(model: DrivingModel) -> bool:
     return False
 
 
+COMPILE_TRIES = 2  # TOP: compiles that failed (the compiler's error, or too long) before it's left until picked again
+
+
+def compile_failed_marker(model: DrivingModel) -> Path:
+  """TOP: how many compiles of it failed with this tinygrad (another tinygrad, another marker: compiled again)"""
+  pkl = pkl_path(model)
+  return pkl.with_name(pkl.name + ".compile_failed")
+
+
+def compile_failures(model: DrivingModel) -> int:
+  try:
+    return max(0, int(compile_failed_marker(model).read_text().strip() or 0))
+  except (OSError, ValueError):
+    return 0
+
+
+def note_compile_failure(model: DrivingModel) -> None:
+  """TOP: kept across restarts, so one that doesn't compile isn't compiled again at every boot. Never raises"""
+  try:
+    compile_failed_marker(model).write_text(str(compile_failures(model) + 1))
+  except OSError:
+    pass
+
+
+def compile_given_up(model: DrivingModel) -> bool:
+  """TOP: its compile failed COMPILE_TRIES times: not compiled again until it's picked again (retry_given_up)"""
+  return compile_failures(model) >= COMPILE_TRIES
+
+
 def retry_given_up(model: DrivingModel) -> None:
   """TOP: picked again in settings after modeld gave up on it: loaded once more, with the compiled file it has (it was
   compiled again already, the same tinygrad makes the same one). Its marker goes back to failed once: failing again
-  gives it up again, without another compile. Never raises: the pick is written anyway"""
+  gives it up again, without another compile. A compile that failed: tried COMPILE_TRIES times again. Never raises:
+  the pick is written anyway"""
   try:
     if gave_up(model):
       failed_marker(model).write_text("")
+    compile_failed_marker(model).unlink(missing_ok=True)
   except OSError:
     pass
 

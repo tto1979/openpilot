@@ -1397,6 +1397,10 @@ msgstr "失败，稍后重试：{}"
 msgid "It failed in openpilot twice and isn't loaded again. Pick it again to retry."
 msgstr "在 openpilot 中失败两次，不再加载。重新选择它即可再试一次。"
 
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "It failed to compile twice and isn't compiled again. Pick it again to retry."
+msgstr "编译失败两次，不再编译。重新选择它即可再试一次。"
+
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
 msgid "Percent"

@@ -23,6 +23,7 @@ STATE = "OsmStateTitle"
 KEYS = {MAPD_VERSION, MAPS, DB_UPDATE, COUNTRY, STATE}
 
 FETCH_FAILED = tr_noop("Unable to fetch the list. Check the internet connection.")
+ONROAD_REASON = tr_noop("Not available while driving.")  # server.py's ONROAD_TEXT, translated
 
 
 class LocationList:
@@ -135,6 +136,8 @@ class OsmSettings:
       return None  # text, nothing to change
     if self._deleting or self.osm.downloading():
       return ""
+    if key == MAPS and self.osm.onroad():
+      return ONROAD_REASON  # TOP: as the device's, not with the car on (OsmState.delete_maps)
     if key == DB_UPDATE and self.params.get_bool("OsmDbUpdatesCheck"):
       return ""
     if key in (COUNTRY, STATE) and self._list(key).get() is None:

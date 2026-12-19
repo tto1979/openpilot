@@ -42,7 +42,7 @@ class OsmLayout(Widget):
 
     self._version = text_item(lambda: tr("Mapd Version"), lambda: self._params.get("MapdVersion") or tr("Loading..."))
     self._delete_btn = button_item(lambda: tr("Downloaded Maps"), lambda: tr("DELETE"), callback=self._delete_maps_prompt,
-                                   enabled=lambda: not self._busy and not self._downloading())
+                                   enabled=self._delete_enabled)
     self._delete_btn.action_item.set_value(lambda: self._busy if self._busy == tr("Deleting...") else format_size(self._osm.maps_size))
     self._eta = text_item(lambda: tr("Offline Maps ETA"), lambda: self._osm.eta_text)
     self._eta.set_visible(lambda: self._downloading() and self._osm.download_start is not None)
@@ -119,6 +119,10 @@ class OsmLayout(Widget):
       self._last_refresh = 0.0
       return
     self._confirm_download(on_confirm=self._start_download)
+
+  def _delete_enabled(self) -> bool:
+    # TOP: not with the car on either, as OsmState.delete_maps
+    return not self._busy and not self._downloading() and ui_state.is_offroad()
 
   def _delete_maps_prompt(self):
     def delete():

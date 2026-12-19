@@ -16,7 +16,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +27,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.top.selfdrive.modeld.driving_models import ACTIVE_PARAM, ACTIVE_STOCK, COMPILE_ENV, COMPILE_SCRIPT, LIST_PARAM, \
   MAX_MANIFEST_BYTES, STATUS_PARAM, TINYGRAD_DIR, DrivingModel, is_compiled, load_manifest, manifest_url, models_root, onnx_path, parse_manifest, \
-  failed_marker, gave_up, pkl_path, selected_model
+  compile_failed_marker, compile_given_up, failed_marker, gave_up, note_compile_failure, pkl_path, selected_model
 
 MANIFEST_DELAY = 10            # first fetch after start
 MANIFEST_INTERVAL = 60 * 60
@@ -39,12 +39,19 @@ STATUS_REFRESH_S = 30.         # TOP (B-76): the status written again while busy
 BUSY_STATES = ("downloading", "compiling", "paused")
 ONROAD_CORES = {1, 2, 3}       # the realtime processes run on 0 (ui) and 4-7
 CHUNK = 1 << 20
+SLOW_WINDOW = 5 * 60           # TOP: a download (or the list) that gets under SLOW_BYTES in this long is given up, tried
+SLOW_BYTES = 1 << 20           # again later (RETRY_AFTER_FAILURE): ~3.5 KB/s, ~100 MB in eight hours
 COMPILE_LOG = "compile.log"
 WORK_DIR = "work"              # compile_onnx.py's cwd: it puts its temp file there
 
 
 class Cancelled(Exception):
   pass
+
+
+class CompileFailed(RuntimeError):
+  """TOP: the compiler's own error (it exited with one) or too long: counted, and kept (note_compile_failure). Not one
+  killed by a signal (out of memory, the device shutting down): only tried again later"""
 
 
 def file_sha256(path: Path, cancelled: threading.Event) -> str:
@@ -69,6 +76,25 @@ def durable_replace(tmp: Path, dest: Path) -> None:
     os.close(fd)
 
 
+def chunks(r, size: int, clock: Callable[[], float] | None = None, window: float = SLOW_WINDOW,
+           min_bytes: int = SLOW_BYTES) -> Iterator[bytes]:
+  """TOP: the body as it comes (each read returns what came, up to size, after one read of the socket), given up with
+  TimeoutError when under min_bytes came in window seconds. iter_content waited for size bytes: data dripping in (a
+  byte a minute, under the read timeout) never made a chunk, so no cancel, no metered check and no end"""
+  read1 = getattr(getattr(r, "raw", None), "read1", None)  # urllib3's
+  source = r.iter_content(size) if read1 is None else iter(lambda: read1(size, decode_content=True) or b"", b"")
+  clock = clock or time.monotonic
+  start, got = clock(), 0
+  for chunk in source:
+    yield chunk
+    got += len(chunk)
+    now = clock()
+    if now - start >= window:
+      if got < min_bytes:
+        raise TimeoutError(f"under {min_bytes} bytes in {window:.0f} s")
+      start, got = now, 0
+
+
 class Metered(Exception):
   """TOP: the network turned metered (cellular) during a download: wait for Wi-Fi and start over"""
 
@@ -85,7 +111,7 @@ def download(model: DrivingModel, dest: Path, progress: Callable[[int], None], c
       with get(url, stream=True, timeout=(15, 60)) as r:
         r.raise_for_status()
         with open(tmp, "wb") as f:
-          for chunk in r.iter_content(CHUNK):
+          for chunk in chunks(r, CHUNK):
             if cancelled.is_set():
               raise Cancelled
             if metered is not None and metered.is_set():
@@ -213,6 +239,10 @@ class Preparer(threading.Thread):
           except Metered:
             cloudlog.warning(f"driving model {self.model.id}: on cellular now, waiting for Wi-Fi")
       self._compile(onnx)
+      try:
+        compile_failed_marker(self.model).unlink(missing_ok=True)  # TOP: compiled now: its failures before don't count
+      except OSError:
+        pass
       self.ok = True
       self._set("ready", 100)
       cloudlog.warning(f"driving model {self.model.id} ready")
@@ -220,6 +250,8 @@ class Preparer(threading.Thread):
       self._set("cancelled")
     except Exception as e:
       cloudlog.exception(f"driving model {self.model.id} failed")
+      if isinstance(e, CompileFailed):
+        note_compile_failure(self.model)
       self._set("failed", error=str(e)[:300])
 
   def _cores(self) -> set[int]:
@@ -267,7 +299,7 @@ class Preparer(threading.Thread):
             compile_time += now - last
           last = now
           if compile_time > COMPILE_TIMEOUT:
-            raise RuntimeError("compile timed out")
+            raise CompileFailed("compile timed out")
           time.sleep(0.5)
       finally:
         if proc.poll() is None:
@@ -278,7 +310,8 @@ class Preparer(threading.Thread):
 
     if proc.returncode != 0:
       tmp.unlink(missing_ok=True)
-      raise RuntimeError(f"compile exited with {proc.returncode}: {last_line(log_path)}")
+      error = CompileFailed if proc.returncode > 0 else RuntimeError
+      raise error(f"compile exited with {proc.returncode}: {last_line(log_path)}")
     if self._cancel.is_set():  # as in download: nothing put back once cancelled
       tmp.unlink(missing_ok=True)
       raise Cancelled
@@ -299,6 +332,7 @@ class ModelManager:
     self.loaded_with: tuple[str | None, bool] | None = None  # (pick, ready) when modeld loaded its model this drive
     self.picked_while_loading = False  # TOP (B-65): the pick changed while modeld loaded (no active model yet)
     self.given_up_pick: str | None = None  # the pick modeld had given up on at the last update
+    self.compile_stopped_pick: str | None = None  # TOP: the pick whose compile was given up at the last update
     self.manifest_at = time.monotonic() + MANIFEST_DELAY
     self.manifest_thread: threading.Thread | None = None
     self.fetched: Any = None
@@ -314,7 +348,7 @@ class ModelManager:
     # TOP (B-68): read up to MAX_MANIFEST_BYTES: the whole of it was read, and stored in params
     body = b""
     with requests.get(url, timeout=15, stream=True) as r:
-      for chunk in r.iter_content(chunk_size=1 << 16):
+      for chunk in chunks(r, 1 << 16):
         body += chunk
         if len(body) > MAX_MANIFEST_BYTES:
           raise ValueError(f"model list over {MAX_MANIFEST_BYTES} bytes")
@@ -360,7 +394,7 @@ class ModelManager:
       models.append(picked)
     # TOP (F-09): with a model's failed marker, else a model that doesn't load is compiled again and again
     keep = {COMPILE_LOG, WORK_DIR} | {onnx_path(m).name for m in models} | {pkl_path(m).name for m in models} | \
-           {failed_marker(m).name for m in models}
+           {failed_marker(m).name for m in models} | {compile_failed_marker(m).name for m in models}
     for f in root.iterdir():
       if f.name not in keep and f.is_file():
         f.unlink(missing_ok=True)
@@ -403,11 +437,17 @@ class ModelManager:
       if self.loaded_with is not None:
         self.loaded_with = (None, self.loaded_with[1])
     self.given_up_pick = picked if given_up else None
+    # TOP: one whose compile failed COMPILE_TRIES times (kept across restarts) isn't compiled again at every boot, until
+    # it's picked again (retry_given_up clears it): then now, not after RETRY_AFTER_FAILURE
+    compile_stopped = model is not None and not is_compiled(model) and compile_given_up(model)
+    if self.compile_stopped_pick == picked and not compile_stopped and model is not None:
+      self.retry_at.pop(model.id, None)
+    self.compile_stopped_pick = picked if compile_stopped else None
     ready = model is None or (is_compiled(model) and not given_up)
     # TOP (F-75): not while a cancelled one is still stopping (its join timed out): both ran at once, two downloads or
     # compiles, and the model picked back while its old preparer still went wrote the same files as that one
-    if (model is not None and not ready and not given_up and self.preparer is None and not self.stopping and
-        now >= self.retry_at.get(model.id, 0)):
+    if (model is not None and not ready and not given_up and not compile_stopped and self.preparer is None and
+        not self.stopping and now >= self.retry_at.get(model.id, 0)):
       cloudlog.warning(f"driving model {model.id}: preparing")
       self.preparer = Preparer(model)
       self.preparer.set_state(onroad, engaged, metered)
@@ -425,6 +465,8 @@ class ModelManager:
         ready = model is None or (is_compiled(model) and not given_up)
     elif given_up:
       status = {"id": picked, "state": "given_up", "progress": 0}  # settings: pick it again to retry
+    elif compile_stopped:
+      status = {"id": picked, "state": "compile_failed", "progress": 0}  # TOP: settings, pick it again to retry
     elif not ready and self.stopping:
       status = {"id": picked, "state": "waiting", "progress": 0}  # for the cancelled one to stop (shown as the model's name)
     elif not ready:

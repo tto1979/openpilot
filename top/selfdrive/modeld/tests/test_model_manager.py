@@ -243,6 +243,87 @@ class TestModelManager(OpenpilotTestCase):
     assert FakePreparer.started == ["m1"]
     assert dm.pkl_path(make()).read_bytes() == b"pkl"
 
+  def test_chunks_too_slow(self):
+    # TOP: under min_bytes in a window: given up (TimeoutError), checked as each chunk comes
+    t = [0.]
+
+    def clock():
+      return t[0]
+
+    class Drip:
+      def iter_content(self, size):
+        for _ in range(20):
+          t[0] += 59.  # a byte a minute, under the read timeout
+          yield b"x"
+    got = []
+    try:
+      for chunk in mm.chunks(Drip(), mm.CHUNK, clock=clock):
+        got.append(chunk)
+      raise AssertionError("not given up")
+    except TimeoutError:
+      pass
+    assert len(got) == 6  # 6 x 59 s > 5 min
+    t[0] = 0.
+
+    class Steady:  # enough in every window: not given up
+      def iter_content(self, size):
+        for _ in range(30):
+          t[0] += 59.
+          yield b"x" * (mm.SLOW_BYTES // 4)
+    assert sum(len(c) for c in mm.chunks(Steady(), mm.CHUNK, clock=clock)) == 30 * (mm.SLOW_BYTES // 4)
+
+  def test_download_too_slow(self, models_dir):
+    model = make()
+    dest = models_dir / "x.onnx"
+    t = [0.]
+
+    class Drip(FakeResponse):
+      def iter_content(self, size):
+        for i in range(len(self.data)):
+          t[0] += 59.
+          yield self.data[i:i + 1]
+    with mock.patch.object(mm.time, "monotonic", lambda: t[0]):
+      try:
+        mm.download(model, dest, lambda p: None, threading.Event(), get=lambda url, **kw: Drip(DATA))
+        raise AssertionError("not given up")
+      except RuntimeError as e:
+        assert "under" in str(e)
+    assert list(models_dir.iterdir()) == []  # the part file removed too
+
+  def test_chunks_as_they_come(self):
+    # TOP: from a real connection (urllib3's read1), each chunk as it comes: iter_content(1 MB) waited for all of it
+    import requests
+    import socket
+    body = b"y" * 5000
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    go_on = threading.Event()
+
+    def serve():
+      conn, _ = srv.accept()
+      with conn:
+        conn.recv(65536)
+        conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(body) + body[:10])
+        go_on.wait(10)
+        conn.sendall(body[10:])
+    th = threading.Thread(target=serve, daemon=True)
+    th.start()
+    try:
+      session = requests.Session()
+      self.addCleanup(session.close)
+      session.trust_env = False  # no proxy for 127.0.0.1
+      with session.get(f"http://127.0.0.1:{srv.getsockname()[1]}/x", stream=True, timeout=(5, 5)) as r:
+        it = mm.chunks(r, mm.CHUNK)
+        first = next(it)  # before the rest is sent: it would time out waiting for 1 MB
+        assert first == body[:10]
+        go_on.set()
+        assert first + b"".join(it) == body
+    finally:
+      go_on.set()
+      srv.close()
+      th.join(5)
+
   def test_download_written_durably(self, models_dir):
     synced: list[str] = []
     real_fsync = os.fsync
@@ -454,8 +535,10 @@ class TestModelManager(OpenpilotTestCase):
     picked = make()
     listed = make_model(id="m2", name="Model 2", sha256="cd" * 32)
     # F-09: the picked model's failed marker stays, else a model that doesn't load is compiled again and again
-    keep = [dm.onnx_path(picked), dm.pkl_path(picked), dm.failed_marker(picked), dm.onnx_path(listed), models_dir / mm.COMPILE_LOG]
-    drop = [models_dir / f"{'ef' * 32}.onnx", models_dir / f"{SHA}_oldtinygrad.pkl", models_dir / "x.onnx.1.part"]
+    keep = [dm.onnx_path(picked), dm.pkl_path(picked), dm.failed_marker(picked), dm.onnx_path(listed), models_dir / mm.COMPILE_LOG,
+            dm.compile_failed_marker(picked)]  # TOP: and its compile failures, else compiled again at every boot
+    drop = [models_dir / f"{'ef' * 32}.onnx", models_dir / f"{SHA}_oldtinygrad.pkl", models_dir / "x.onnx.1.part",
+            models_dir / f"{SHA}_oldtinygrad.pkl.compile_failed"]
     for f in keep + drop:
       f.write_bytes(b"x")
     self._manager(monkeypatch, models_dir, DrivingModel=picked.to_dict(), DrivingModelList={"models": [listed.to_dict()]})
@@ -535,6 +618,56 @@ class TestModelManager(OpenpilotTestCase):
     assert "exited with 3: bad op Foo" in preparer.status["error"]
     assert not dm.pkl_path(preparer.model).exists()
     assert [f.name for f in models_dir.glob("*.tmp")] == []
+
+  def test_compile_failure_kept(self, monkeypatch, models_dir):
+    # TOP: the compiler's error counted in a marker (across restarts), not one killed by a signal (out of memory, shutdown)
+    preparer = self._compile(monkeypatch, models_dir, "import sys; sys.exit(3)\n")
+    assert not preparer.ok and dm.compile_failures(preparer.model) == 1
+    preparer = self._compile(monkeypatch, models_dir, "import os, signal; os.kill(os.getpid(), signal.SIGKILL)\n")
+    assert not preparer.ok and "exited with -9" in preparer.status["error"]
+    assert dm.compile_failures(preparer.model) == 1  # not counted
+    preparer = self._compile(monkeypatch, models_dir, "import sys; sys.exit(1)\n")
+    assert dm.compile_failures(preparer.model) == 2 and dm.compile_given_up(preparer.model)
+    # compiled: the failures before don't count (compiled again later, one more failure isn't the second)
+    preparer = self._compile(monkeypatch, models_dir, "import sys; open(sys.argv[2], 'wb').write(b'pkl')\n")
+    assert preparer.ok and not dm.compile_failed_marker(preparer.model).exists()
+
+  def test_compile_timeout_kept(self, monkeypatch, models_dir):
+    monkeypatch.setattr(mm, "COMPILE_TIMEOUT", 0.3)
+    preparer = self._compile(monkeypatch, models_dir, "import time; time.sleep(30)\n")
+    assert "timed out" in preparer.status["error"] and dm.compile_failures(preparer.model) == 1
+
+  def test_compile_given_up(self, monkeypatch, models_dir):
+    # TOP: its compile failed COMPILE_TRIES times (before a restart): not compiled again at boot, until picked again,
+    # then right away (not after RETRY_AFTER_FAILURE)
+    use_models_dir(self, models_dir)
+    dm.compile_failed_marker(make()).write_text(str(dm.COMPILE_TRIES))
+    manager = self._manager(monkeypatch, models_dir, DrivingModel=model_entry(), DrivingModelActive="stock")
+    self._update(manager, times=3)
+    assert FakePreparer.started == [] and status(self.params)["state"] == "compile_failed"
+    manager.retry_at[make().id] = time.monotonic() + 1000  # from the failure before
+    dm.retry_given_up(make())  # picked again (the same one)
+    assert not dm.compile_failed_marker(make()).exists()
+    self._update(manager, times=1)
+    assert FakePreparer.started == [make().id]
+    # one failure: tried again (once more)
+    FakePreparer.started.clear()
+    dm.pkl_path(make()).unlink(missing_ok=True)  # the fake compiled it
+    dm.compile_failed_marker(make()).write_text("1")
+    manager = self._manager(monkeypatch, models_dir, DrivingModel=model_entry(), DrivingModelActive="stock")
+    self._update(manager, times=1)
+    assert FakePreparer.started == [make().id]
+
+  def test_compile_failures_read(self, models_dir):
+    use_models_dir(self, models_dir)
+    model = make()
+    assert dm.compile_failures(model) == 0 and not dm.compile_given_up(model)
+    for text, n in (("", 0), ("x", 0), ("-3", 0), ("1", 1), ("7", 7)):
+      dm.compile_failed_marker(model).write_text(text)
+      assert dm.compile_failures(model) == n, text
+    dm.compile_failed_marker(model).write_text("1")
+    dm.note_compile_failure(model)
+    assert dm.compile_given_up(model)
 
   def test_compile_uses_this_python(self, monkeypatch, models_dir):
     script = f"import sys; assert sys.executable == {sys.executable!r}; open(sys.argv[2], 'wb').write(b'pkl')\n"

@@ -167,10 +167,15 @@ class OsmState:
   def start_download(self):
     self.params.put_bool("OsmDbUpdatesCheck", True)
 
+  def onroad(self) -> bool:
+    """The car on: manager's IsOffroad, written False then. Unset (no manager, a PC) isn't"""
+    return self.params.get("IsOffroad") is False
+
   def delete_maps(self) -> bool:
     """Blocking, run it in a thread. False, nothing removed, while a download runs. TOP (B-70): asked for before it
-    started (the confirmation open meanwhile), it removed the folder mapd was writing to"""
-    if self.downloading():
+    started (the confirmation open meanwhile), it removed the folder mapd was writing to. TOP: nor with the car on:
+    the speed limits and curves from the maps gone for the rest of the drive (asked for before it started, too)"""
+    if self.downloading() or self.onroad():
       return False
     shutil.rmtree(MAP_PATH, ignore_errors=True)
     self.maps_size = None

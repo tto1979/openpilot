@@ -347,6 +347,18 @@ class TestOpviewAPI(OpenpilotTestCase):
     assert not s["OsmMaps"]["enabled"] and not s["OsmLocationTitle"]["enabled"]
     assert self.put("OsmLocationTitle", "United States")[0] == 409
 
+  def test_osm_no_delete_with_the_car_on(self):
+    # TOP: as on the device, maps not deleted while driving
+    self.params.put_bool("IsOffroad", False, block=True)
+    s = self.settings()
+    assert not s["OsmMaps"]["enabled"] and s["OsmMaps"]["disabled_reason"] == osm.ONROAD_REASON
+    with mock.patch.object(osm.OsmState, "delete_maps") as delete_maps:
+      assert self.put("OsmMaps", True)[0] == 409
+    delete_maps.assert_not_called()
+    assert s["OsmLocationTitle"]["enabled"]  # the rest as before
+    self.params.put_bool("IsOffroad", True, block=True)
+    assert self.settings()["OsmMaps"]["enabled"]
+
   def test_osm_list_unavailable(self):
     with mock.patch.object(osm, "fetch_locations", side_effect=OSError("no internet")):
       s = self.settings()

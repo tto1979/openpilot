@@ -80,6 +80,19 @@ class TestOsmState(OpenpilotTestCase):
       assert state.delete_maps() is True
     rmtree.assert_called_once()
 
+  def test_no_delete_with_the_car_on(self):
+    # TOP: maps deleted while driving took the speed limits and curves from them for the rest of the drive
+    state = osm(OsmDownloadedDate="1700000000.0", IsOffroad=False)
+    with mock.patch.object(osm_common.shutil, "rmtree") as rmtree:
+      assert state.delete_maps() is False
+    rmtree.assert_not_called()
+    assert vars(state)["params"].values["OsmDownloadedDate"] == "1700000000.0"
+    for offroad in (True, None):  # off, or no manager (a PC)
+      state = osm(IsOffroad=offroad)
+      with mock.patch.object(osm_common.shutil, "rmtree") as rmtree:
+        assert state.delete_maps() is True, offroad
+      rmtree.assert_called_once()
+
   def test_status_until_the_first_file(self):
     # TOP (B-29): asked, then with mapd before its first file: starting, not the last download's date
     state = osm(OsmDbUpdatesCheck=True, OsmDownloadedDate="1700000000.0")

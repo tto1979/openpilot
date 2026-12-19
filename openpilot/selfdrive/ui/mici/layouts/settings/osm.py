@@ -55,7 +55,7 @@ class OsmLayoutMici(NavScroller):
     self._state_btn.set_visible(lambda: self._params.get("OsmLocationName") == "US")
     self._delete_btn = BigButton("downloaded maps", "-", self._delete_icon)
     self._delete_btn.set_click_callback(self._delete_prompt)
-    self._delete_btn.set_enabled(lambda: not self._busy and not self._osm.downloading())
+    self._delete_btn.set_enabled(self._delete_enabled)
 
     self._mode_toggle = DefaultParamToggle("speed limit mode", "SpeedLimitMode", ["off", "info", "warning", "assist"])
     self._source_btn = BigButton("speed limit source", "-")
@@ -138,6 +138,10 @@ class OsmLayoutMici(NavScroller):
       gui_app.push_widget(BigDialog("select a map country first", ""))
       return
     self._download_prompt()
+
+  def _delete_enabled(self) -> bool:
+    # TOP: not with the car on either, as OsmState.delete_maps
+    return not self._busy and not self._osm.downloading() and ui_state.is_offroad()
 
   def _delete_prompt(self):
     def delete():

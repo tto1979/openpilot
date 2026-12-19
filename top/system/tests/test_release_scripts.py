@@ -106,6 +106,19 @@ class TestBuildRelease(unittest.TestCase):
       self.assertNotIn("holds the source", proc.stdout)
       self.assertIn("must run on a comma device", proc.stdout)
 
+  def test_no_big_model(self):
+    # TOP: refused before anything (BUILD_DIR untouched): the big model's LFS file isn't in a TOP release
+    outside = os.path.join(self.tmp, "build")
+    proc = subprocess.run(["bash", os.path.join(self.source, "tools", "release", "build_release.sh")],
+                          env={**self.env, "BUILD_DIR": outside, "INCLUDE_BIG_MODEL": "1"}, capture_output=True, text=True)
+    self.assertEqual(proc.returncode, 1)
+    self.assertIn("INCLUDE_BIG_MODEL", proc.stdout)
+    self.assertFalse(os.path.exists(outside))
+    if not os.path.exists("/AGNOS"):  # set but empty is unset, as release_files.py reads it
+      proc = subprocess.run(["bash", os.path.join(self.source, "tools", "release", "build_release.sh")],
+                            env={**self.env, "BUILD_DIR": outside, "INCLUDE_BIG_MODEL": ""}, capture_output=True, text=True)
+      self.assertIn("must run on a comma device", proc.stdout)
+
   def test_a_link_to_the_source(self):
     link = os.path.join(self.tmp, "link")
     os.symlink(self.source, link)
