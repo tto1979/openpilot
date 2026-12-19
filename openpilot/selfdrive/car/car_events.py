@@ -5,7 +5,7 @@ from opendbc.car import DT_CTRL, structs
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.interfaces import MAX_CTRL_SPEED
 from opendbc.car.toyota.values import ToyotaFlags
-from opendbc.safety import ALTERNATIVE_EXPERIENCE
+from openpilot.top.selfdrive.controls.lib.alka import alka_enabled
 
 from openpilot.selfdrive.selfdrived.events import Events
 
@@ -23,8 +23,8 @@ class CarEvents:
     self.low_speed_alert = False
     self.no_steer_warning = False
     self.silent_steer_warning = True
-    self.prev_atl = False
-    self.dp_atl = bool(CP.alternativeExperience & ALTERNATIVE_EXPERIENCE.ALKA)  # TOP: dp_atl where the car gets ALKA
+    self.prev_atl: bool | None = None  # None: not seen yet
+    self.dp_atl = alka_enabled(CP)  # TOP: dp_atl where the car gets ALKA, not passive (B-11)
     self.toyota_stock_long = Params().get_bool("toyota_stock_long")
 
   def update(self, CS: car.CarState, CS_prev: car.CarState, CC: car.CarControl, CS_TOP: 'custom.CarStateTOP | None' = None):
@@ -76,14 +76,18 @@ class CarEvents:
             # while in standstill, send a user alert
             events.add(EventName.manualRestart)
 
+      # TOP (B-55): ATL on with ACC available on openpilot longitudinal, its sounds as it comes on and goes off. The engage
+      # side took ACC available alone, the disengage side with openpilot longitudinal: on stock ACC, available, it went the
+      # disengage way every frame, at 100 Hz, writing LateralAllowed each time. The first frame only sets it, no sound
       if self.dp_atl and not self.toyota_stock_long and (bool(self.CP.flags & ToyotaFlags.TSS2) or (self.CP.flags & ToyotaFlags.SMART_DSU)):
-        if not self.prev_atl and CS_prev.cruiseState.available:
+        atl_on = bool(CS_prev.cruiseState.available and self.CP.openpilotLongitudinalControl)
+        if self.prev_atl is not None and atl_on and not self.prev_atl:
           events.add(EventName.atlEngageSound)
-          Params().put_bool("LateralAllowed", True)
-        elif self.prev_atl and not (CS_prev.cruiseState.available and self.CP.openpilotLongitudinalControl):
+        elif self.prev_atl is not None and self.prev_atl and not atl_on:
           events.add(EventName.atlDisengageSound)
-          Params().put_bool("LateralAllowed", False)
-        self.prev_atl = CS_prev.cruiseState.available
+        if atl_on != self.prev_atl:
+          Params().put_bool("LateralAllowed", atl_on)
+        self.prev_atl = atl_on
 
       if CS_TOP is not None and CS_TOP.brakeholdGovernor:
         events.add(EventName.automaticBrakehold)

@@ -429,11 +429,17 @@ class TestModelManager(OpenpilotTestCase):
     self._manager(monkeypatch, models_dir)
     fetched: list[str] = []
 
-    class Response:
-      def json(self):
-        return {"models": []}
+    class Response:  # read as a stream, up to MAX_MANIFEST_BYTES (B-68)
+      def __enter__(self):
+        return self
 
-    monkeypatch.setattr(mm.requests, "get", lambda url, timeout: fetched.append(url) or Response())
+      def __exit__(self, *a):
+        pass
+
+      def iter_content(self, chunk_size=1):
+        yield b'{"models": []}'
+
+    monkeypatch.setattr(mm.requests, "get", lambda url, timeout, stream: fetched.append(url) or Response())
     for remote, owner in (("https://github.com/public-owner/openpilot.git", "public-owner"), ("git@github.com:test-owner/openpilot.git", "test-owner")):
       manager = mm.ModelManager(FakeParams(GitRemote=remote))
       assert manager._fetch() == {"models": []}

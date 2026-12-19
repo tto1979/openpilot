@@ -25,10 +25,9 @@ from openpilot.selfdrive.controls.lib.longcontrol import LongControl
 from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.top.selfdrive.car.car_params_top import get_car_params_top
-from openpilot.top.selfdrive.controls.lib.alka import alka_can_steer
+from openpilot.top.selfdrive.controls.lib.alka import alka_enabled, alka_steers
 from openpilot.top.selfdrive.controls.lib.not_finite_log import NotFiniteLog
 from openpilot.top.selfdrive.controls.lib.pitch_offset import PitchOffset, learn_now
-from opendbc.safety import ALTERNATIVE_EXPERIENCE
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
@@ -79,8 +78,8 @@ class Controls:
     elif self.CP.lateralTuning.which() == 'torque':
       self.LaC = LatControlTorque(self.CP, self.CI, DT_CTRL)
 
-    # TOP: ALKA, as card set it from dp_atl on the cars alka.py offers it on
-    self.alka = bool(self.CP.alternativeExperience & ALTERNATIVE_EXPERIENCE.ALKA)
+    # TOP: ALKA, as card set it from dp_atl on the cars alka.py offers it on, and not on a passive car (B-11)
+    self.alka = alka_enabled(self.CP)
     self.alka_active = False
 
     # TOP: steer the model's plan part of the way back to the lane centre (read once per drive)
@@ -127,7 +126,7 @@ class Controls:
 
     # Check which actuators can be enabled
     standstill = abs(CS.vEgo) <= max(self.CP.minSteerSpeed, 0.3) or CS.standstill
-    self.alka_active = self.alka and not standstill and alka_can_steer(CS, self.sm)
+    self.alka_active = alka_steers(self.alka, CS, self.sm, standstill)
     lat_active = self.sm['selfdriveState'].active or self.alka_active
     CC.latActive = lat_active and not CS.steerFaultTemporary and not CS.steerFaultPermanent and \
                    (not standstill or self.CP.steerAtStandstill)

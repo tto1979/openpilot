@@ -115,8 +115,16 @@ class OsmLayoutMici(NavScroller):
 
   def _download_prompt(self):
     metered = ui_state.sm["deviceState"].networkMetered
+
+    def confirmed():
+      # TOP (B-70): metered now, without the warning shown (the network changed while it was open): asked again with it
+      if not metered and ui_state.sm["deviceState"].networkMetered:
+        self._download_prompt()
+        return
+      self._start_download()
+
     self._confirm("slide to download\non metered network" if metered else "slide to download",
-                  self._update_icon, self._start_download, red=metered)
+                  self._update_icon, confirmed, red=metered)
 
   def _start_download(self):
     self._osm.start_download()

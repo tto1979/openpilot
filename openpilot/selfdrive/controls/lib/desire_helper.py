@@ -4,6 +4,7 @@ from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
+from openpilot.top.selfdrive.controls.lib.alka import alka_enabled
 
 LaneChangeState = log.LaneChangeState
 LaneChangeDirection = log.LaneChangeDirection
@@ -11,11 +12,11 @@ LaneChangeDirection = log.LaneChangeDirection
 LANE_CHANGE_SPEED_MIN = 20 * CV.MPH_TO_MS
 LANE_CHANGE_TIME_MAX = 10.
 LANE_CHANGE_START_TIME = 0.5
-# TOP: with ALKA (dp_atl) on, lane changes only above this speed
+# TOP: with ALKA (dp_atl) on the car, lane changes only above this speed
 LANE_CHANGE_ATL_SPEED_MIN = 40 * CV.MPH_TO_MS
 
 class DesireHelper:
-  def __init__(self):
+  def __init__(self, CP=None):
     self.lane_change_state = LaneChangeState.off
     self.lane_change_direction = LaneChangeDirection.none
     self.lane_change_timer = 0.0
@@ -31,7 +32,10 @@ class DesireHelper:
     self.nudgeless = self.params.get_bool("NudgelessLaneChange")
     self.one_lane_change = self.nudgeless
     self.lane_change_completed = False
-    self.atl_enabled = self.params.get_bool("dp_atl")
+    # TOP (B-12): ALKA's speed where the car has it (alka_enabled, as controlsd): the dp_atl param was it on every car, those
+    # without ALKA too, engaged
+    self.atl_enabled = CP is not None and alka_enabled(CP)
+    self.blinker_below_speed = False  # this blinker has been on below the lane change speed
 
   @staticmethod
   def get_lane_change_direction(CS):
@@ -44,6 +48,10 @@ class DesireHelper:
 
     if not one_blinker:
       self.lane_change_completed = False
+    # TOP (B-12): a blinker held from below the lane change speed past it starts a lane change too, for a nudge only. It
+    # took the blinker coming on above it: one put on before, held, never did (the speed checked at the blinker's start)
+    from_below = one_blinker and self.blinker_below_speed
+    self.blinker_below_speed = one_blinker and (self.blinker_below_speed or below_lane_change_speed)
 
     # only count steering presses that start after engaging
     self.steering_pressed = lateral_active and carstate.steeringPressed and (self.steering_pressed or not self.prev_steering_pressed)
@@ -54,13 +62,18 @@ class DesireHelper:
       self.lane_change_direction = LaneChangeDirection.none
       self.lane_change_timer = 0.0
     else:
-      if self.lane_change_state == LaneChangeState.off and one_blinker and not self.prev_one_blinker and not below_lane_change_speed and \
-         not carstate.brakePressed:
+      if self.lane_change_state == LaneChangeState.off and one_blinker and (not self.prev_one_blinker or from_below) and \
+         not below_lane_change_speed and not carstate.brakePressed:
         self.lane_change_state = LaneChangeState.preLaneChange
         self.lane_change_timer = 0.0
         self.lat_lca_auto_sec_start = time.monotonic()
         # Initialize lane change direction to prevent UI alert flicker
         self.lane_change_direction = self.get_lane_change_direction(carstate)
+        # TOP (B-12): one from a blinker held from below the speed waits for the nudge: nudgeless doesn't go on its own 0.5 s
+        # after the speed is reached (merging, turning off, then speeding up with the blinker still on)
+        if from_below:
+          self.lane_change_completed = True
+          self.blinker_below_speed = False
 
       elif self.lane_change_state == LaneChangeState.preLaneChange:
         # Update lane change direction

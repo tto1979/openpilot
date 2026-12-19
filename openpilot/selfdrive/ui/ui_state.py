@@ -213,9 +213,13 @@ class UIState:
       for callback in self._on_body_changed_callbacks:
         callback()
 
-    # TOP
-    if self.sm.updated["carStateTOP"]:
-      self.steering_wheel_car = self.sm["carStateTOP"].steeringWheelCar
+    self._update_top()
+
+  def _update_top(self) -> None:
+    """TOP: this drive's, from a daemon still sending"""
+    # TOP (B-71): as alka_active: a stopped card's, or the last car's after the next started, stayed, and the tap for
+    # personality and experimental mode went by it
+    self.steering_wheel_car = self.started and self.sm.alive["carStateTOP"] and self.sm["carStateTOP"].steeringWheelCar
     self.alka_active = self.started and self.sm.alive["topControlsState"] and self.sm["topControlsState"].alkaActive
 
   def _update_status(self) -> None:
@@ -270,6 +274,10 @@ class UIState:
     else:
       self.chestnut_state = ChestnutState.ACTIVE
 
+  def experimental_mode_available(self) -> bool:
+    """TOP (B-53): experimental mode on this car: openpilot longitudinal, or no car yet"""
+    return self.CP is None or self.has_longitudinal_control
+
   def update_params(self) -> None:
     # For slower operations
     # Update longitudinal control state
@@ -286,7 +294,8 @@ class UIState:
     self.initial_cruise_speed = self.params.get("InitialCruiseSpeedKph", return_default=True)
     self.always_on_dm = self.params.get_bool("AlwaysOnDM")
     self.personality_param = self.params.get("LongitudinalPersonality", return_default=True)
-    self.experimental_mode = self.params.get_bool("ExperimentalMode")
+    # TOP (B-53): the param stays on a car without openpilot longitudinal (it was removed): shown off there, as it is
+    self.experimental_mode = self.params.get_bool("ExperimentalMode") and self.experimental_mode_available()
     self.navigation_enabled = self.params.get_bool("NavigationEnabled")
     self.nav_destination_set = self.params.get("NavDestination") is not None
     self.chestnut_active = self.params.get("ChestnutActive")

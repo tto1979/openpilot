@@ -1051,8 +1051,8 @@ msgid "Dynamic Distance Adjustment"
 msgstr "动态距离调整"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "Eases off the brake in the final moments of a stop for a gentle landing. Planned braking is never softened. Requires openpilot longitudinal control."
-msgstr "停车前最后一刻放松刹车，让车辆平顺停下。计划中的刹车不会被减弱。需使用 openpilot 纵向控制。"
+msgid "Eases off the brake in the final moments of a stop for a gentle landing. Planned braking is never softened. Requires openpilot longitudinal control. Below about 14 km/h (9 mph), a car seen by the radar alone, not yet by the camera, is braked for once the radar has tracked it for 1 second."
+msgstr "停车前最后一刻放松刹车，让车辆平顺停下。计划中的刹车不会被减弱。需使用 openpilot 纵向控制。时速约 14 公里以下，只有雷达看到、摄像头还没确认的前车，要雷达追踪满 1 秒后才会为它刹车。"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 #: top/system/opview_api/settings.py

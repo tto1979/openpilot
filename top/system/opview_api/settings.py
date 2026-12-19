@@ -198,6 +198,8 @@ class SettingsAPI:
     if s.key in osm.KEYS:
       return self.osm.value(s.key)
     if s.type == "toggle_item":
+      if s.key == "ExperimentalMode":  # TOP (B-53): kept on a car without openpilot longitudinal, off there as it is
+        return p.get_bool(s.key) and _long_available(p) is not False
       return p.get_bool(s.key)
     if s.type == "select_item":
       return p.get(s.key, return_default=True) or s.default

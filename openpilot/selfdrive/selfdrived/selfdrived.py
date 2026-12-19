@@ -11,6 +11,7 @@ from openpilot.cereal.visionipc import VisionStreamType
 from msgq.visionipc import VisionIpcClient
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 from openpilot.top.selfdrive.car.cruise_helpers import CruiseHelper
+from openpilot.top.selfdrive.controls.lib.alka import ALKAWarnings, alka_enabled
 from openpilot.top.selfdrive.selfdrived.button_state_tracker import ButtonStateTracker
 from openpilot.top.selfdrive.car.car_params_top import get_car_params_top
 
@@ -52,6 +53,15 @@ MonitoringPolicy = log.DriverMonitoringState.MonitoringPolicy
 IGNORED_SAFETY_MODES = (SafetyModel.silent, SafetyModel.noOutput)
 
 
+def ignored_processes(device_type: str) -> set[str]:
+  """loggerd on a comma three that has an NVMe or should: its NVMe drops out mid-drive and loggerd crashes on write (a
+  dropout takes /dev/nvme0n1 away too, so not that alone). TOP (B-54): a lite unit has none and isn't one: lite by
+  comma's marker, or TOP's LITE (set_lite_hw: an O3 Lite, without the marker), whose loggerd crashing went unseen"""
+  lite = os.path.isfile("/persist/comma/living-in-the-moment") or bool(os.getenv("LITE"))
+  nvme_expected = os.path.exists('/dev/nvme0n1') or not lite
+  return {'loggerd', } if device_type == 'tici' and nvme_expected else set()
+
+
 class SelfdriveD(CruiseHelper):
   def __init__(self, CP=None, CP_TOP=None):
     self.params = Params()
@@ -80,6 +90,8 @@ class SelfdriveD(CruiseHelper):
     self.big_model_ready_t = 0.
 
     self.alka = (self.CP.alternativeExperience & ALTERNATIVE_EXPERIENCE.ALKA)
+    # TOP (B-52): ALKA's warnings while it steers (controlsd's alkaActive), not because the car has it
+    self.alka_warnings = ALKAWarnings(alka_enabled(self.CP))
     # TOP: dp_atl is on, but card didn't give this car ALKA (alka.py alka_supported): say so once
     self.alka_unavailable = self.params.get_bool("dp_atl") and not self.alka
     self.alka_alert_shown = False
@@ -95,7 +107,8 @@ class SelfdriveD(CruiseHelper):
     # TODO: de-couple selfdrived with card/conflate on carState without introducing controls mismatches
     self.car_state_sock = messaging.sub_sock('carState', timeout=20)
 
-    ignore = self.sensor_packets + self.gps_packets + ['alertDebug', 'lateralManeuverPlan'] + ['modelExt', 'carStateTOP']
+    # TOP: topControlsState only for ALKA's warnings, read when alive (B-52): never a comm issue
+    ignore = self.sensor_packets + self.gps_packets + ['alertDebug', 'lateralManeuverPlan'] + ['modelExt', 'carStateTOP', 'topControlsState']
     if SIMULATION:
       ignore += ['cabinCameraState', 'managerState']
     if REPLAY:
@@ -107,7 +120,7 @@ class SelfdriveD(CruiseHelper):
                                    'carOutput', 'driverMonitoringState', 'longitudinalPlan', 'deviceMotion', 'lateralDelay',
                                    'managerState', 'vehicleParameters', 'radarState', 'lateralTorqueParameters',
                                    'controlsState', 'carControl', 'driverAssistance', 'alertDebug', 'userBookmark',
-                                   'lateralManeuverPlan', 'modelExt', 'longitudinalPlanTOP', 'carStateTOP'] + \
+                                   'lateralManeuverPlan', 'modelExt', 'longitudinalPlanTOP', 'carStateTOP', 'topControlsState'] + \
                                    self.camera_packets + self.sensor_packets + self.gps_packets,
                                   ignore_alive=ignore, ignore_avg_freq=ignore,
                                   ignore_valid=ignore, frequency=int(1/DT_CTRL))
@@ -125,8 +138,8 @@ class SelfdriveD(CruiseHelper):
     # cleanup old params
     if not self.CP.alphaLongitudinalAvailable:
       self.params.remove("AlphaLongitudinalEnabled")
-    if not self.CP.openpilotLongitudinalControl:
-      self.params.remove("ExperimentalMode")
+    # TOP (B-53): ExperimentalMode kept on a car without openpilot longitudinal: off there as it's read (experimental_mode
+    # below, the UI), and on again on one with it. Removed, a drive on stock ACC cleared it for every car after
 
     self.CS_prev = car.CarState.new_message()
     self.AM = AlertManager()
@@ -149,15 +162,12 @@ class SelfdriveD(CruiseHelper):
     self.startup_cruise_checked = False
     self.dm_lockout_set = False
     self.dm_uncertain_alerted = False
-    self.state_machine = StateMachine(self.alka)
+    self.state_machine = StateMachine()
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
     # some comma three with NVMe experience NVMe dropouts mid-drive that
     # cause loggerd to crash on write, so ignore it only on that platform
-    self.ignored_processes = set()
-    nvme_expected = os.path.exists('/dev/nvme0n1') or (not os.path.isfile("/persist/comma/living-in-the-moment"))
-    if HARDWARE.get_device_type() == 'tici' and nvme_expected:
-      self.ignored_processes = {'loggerd', }
+    self.ignored_processes = ignored_processes(HARDWARE.get_device_type())
     self.nn_alert_shown = False
 
     # Determine startup event
@@ -649,7 +659,9 @@ class SelfdriveD(CruiseHelper):
     CS = self.data_sample()
     self.update_events(CS)
     if not self.CP.passive and self.initialized:
-      self.enabled, self.active = self.state_machine.update(self.events)
+      tcs = self.sm['topControlsState'].alkaActive if self.sm.alive['topControlsState'] else None
+      alka_active = self.alka_warnings.update(self.sm.frame * DT_CTRL, tcs, CS.steerFaultTemporary or CS.steerFaultPermanent)
+      self.enabled, self.active = self.state_machine.update(self.events, alka_active)
     self.update_alerts(CS)
 
     self.button_state_tracker.update(CS)

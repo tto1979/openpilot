@@ -1,4 +1,5 @@
-"""TOP (F-26): the HUD's speed limit, SCC and assist come from a plannerd that is still sending"""
+"""TOP (F-26): the HUD's speed limit, SCC and assist come from a plannerd that is still sending. (B-71) the car's lights,
+blinkers, blind spots, the override and the driver monitoring side from daemons still sending too"""
 from types import SimpleNamespace
 from unittest import mock
 
@@ -17,16 +18,17 @@ def plan():
 
 
 class FakeSM(dict):
-  def __init__(self, plan_alive=True, map_alive=True):
+  def __init__(self, plan_alive=True, map_alive=True, car_on=False, car_alive=True):
     super().__init__(
       selfdriveState=SimpleNamespace(alertSize=0, personality=SimpleNamespace(raw=1)),
       liveMapDataTOP=SimpleNamespace(roadName="Road", speedLimitAheadValid=True, speedLimitAhead=15., speedLimitAheadDistance=300.),
-      carState=SimpleNamespace(brakeLights=False, leftBlinker=False, rightBlinker=False, leftBlindspot=False, rightBlindspot=False),
-      carControl=SimpleNamespace(cruiseControl=SimpleNamespace(override=False)),
-      driverMonitoringState=SimpleNamespace(isRHD=False),
+      carState=SimpleNamespace(brakeLights=car_on, leftBlinker=car_on, rightBlinker=car_on, leftBlindspot=car_on, rightBlindspot=car_on),
+      carControl=SimpleNamespace(cruiseControl=SimpleNamespace(override=car_on)),
+      driverMonitoringState=SimpleNamespace(isRHD=car_on),
       longitudinalPlanTOP=plan(),
     )
-    self.alive = {"longitudinalPlanTOP": plan_alive, "liveMapDataTOP": map_alive}
+    self.alive = {"longitudinalPlanTOP": plan_alive, "liveMapDataTOP": map_alive, "carState": car_alive, "carControl": car_alive,
+                  "driverMonitoringState": car_alive}
     self.recv_frame = {"longitudinalPlanTOP": 10, "liveMapDataTOP": 10}
     self.updated = {"liveMapDataTOP": True}
 
@@ -68,3 +70,23 @@ class TestTopState(OpenpilotTestCase):
     # back
     self._update(hud, FakeSM())
     assert hud.speed_limit_valid and hud.scc_map_active and hud.speed_limit_ahead_valid
+
+  def _car(self, hud):
+    return (hud.brake_lights, hud.turn_signal_left, hud.turn_signal_right, hud.blind_spot_left, hud.blind_spot_right,
+            hud.long_override, hud.right_hand_dm)
+
+  def test_car_shown_while_its_daemons_send(self):
+    hud = HUD()
+    self._update(hud, FakeSM(car_on=True))
+    assert all(self._car(hud))
+
+  def test_car_daemons_stopped(self):
+    # B-71: card, controlsd and dmonitoringd stopped: their last brake lights, blinkers, blind spots, override and side
+    # stayed on the screen
+    hud = HUD()
+    self._update(hud, FakeSM(car_on=True))
+    self._update(hud, FakeSM(car_on=True, car_alive=False))
+    assert not any(self._car(hud))
+    self._update(hud, FakeSM(car_on=True))
+    assert all(self._car(hud))
+

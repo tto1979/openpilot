@@ -5,6 +5,7 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 import time
+from types import SimpleNamespace
 from unittest import mock
 
 from openpilot.cereal import custom
@@ -494,7 +495,7 @@ class TestSpeedLimitAssistReview(OpenpilotTestCase):
 
   def test_cruise_helper_not_set_to_no_limit(self):
     # B-19: SLA active with no limit set the speed to v_cruise_min (0): the planner braked toward it
-    for set_speed in (VCruiseHelper.update_speed_limit_assist_v_cruise_non_pcm, VCruiseHelper.update_speed_limit_assist_v_cruise_pcm):
+    for set_speed in (VCruiseHelper.update_speed_limit_assist_v_cruise_non_pcm,):
       helper = VCruiseHelper(car.CarParams())
       helper.v_cruise_kph = 100.
       helper.sla_state, helper.prev_sla_state = SpeedLimitAssistState.active, SpeedLimitAssistState.preActive
@@ -504,6 +505,20 @@ class TestSpeedLimitAssistReview(OpenpilotTestCase):
       helper.prev_sla_state, helper.speed_limit_final_last_kph = SpeedLimitAssistState.preActive, 50.
       set_speed(helper)
       assert helper.v_cruise_kph == 50.
+
+  def test_pcm_set_speed_is_the_cars(self):
+    # B-50: on a PCM car SLA wrote the limit to v_cruise, and update_v_cruise put the car's set speed back the same frame:
+    # it stays the car's (SLA reaches the planner as its own target), steady, frame after frame
+    helper = VCruiseHelper(car.CarParams(pcmCruise=True))
+    assert not hasattr(helper, "update_speed_limit_assist_v_cruise_pcm")
+    CS = SimpleNamespace(cruiseState=SimpleNamespace(available=True, speed=100 * CV.KPH_TO_MS, speedCluster=100 * CV.KPH_TO_MS))
+    helper.sla_state, helper.has_speed_limit, helper.speed_limit_final_last_kph = SpeedLimitAssistState.active, True, 50.
+    for _ in range(10):
+      helper.update_v_cruise(CS, True, True, False)
+      assert abs(helper.v_cruise_kph - 100.) < 1e-3 and abs(helper.v_cruise_cluster_kph - 100.) < 1e-3, \
+        (helper.v_cruise_kph, helper.v_cruise_cluster_kph)
+    helper.update_v_cruise(SimpleNamespace(cruiseState=SimpleNamespace(available=False)), True, True, False)  # cruise unavailable
+    assert helper.v_cruise_kph == V_CRUISE_UNSET
 
   def test_gap_isnt_a_change(self):
     # B-20: the limit gone for a while (the resolver's last one bridging it) was a change, and its return another: active

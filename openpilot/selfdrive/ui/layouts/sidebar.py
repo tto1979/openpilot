@@ -111,6 +111,8 @@ class Sidebar(Widget):
     sm = ui_state.sm
     if sm.updated['deviceStateTOP']:
       self._wifi_ip = sm['deviceStateTOP'].wifiIpAddress
+    elif not sm.alive['deviceStateTOP']:
+      self._wifi_ip = ""  # TOP (B-71): no address from a stopped publisher: its last one (and the hotspot) stayed
     if not sm.updated['deviceState']:
       return
 

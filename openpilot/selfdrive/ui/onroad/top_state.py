@@ -97,14 +97,17 @@ class TopOnroadState:
       self.speed_limit_ahead_valid = False
       return
 
+    # TOP (B-71): from a daemon still sending, as the plan below (F-26) and alka_active: a stopped card's last brake lights,
+    # blinkers and blind spots, controlsd's override and dmonitoringd's side stayed on the screen
     car_state = sm['carState']
-    self.brake_lights = car_state.brakeLights
-    self.turn_signal_left = car_state.leftBlinker
-    self.turn_signal_right = car_state.rightBlinker
-    self.blind_spot_left = car_state.leftBlindspot
-    self.blind_spot_right = car_state.rightBlindspot
-    self.long_override = sm['carControl'].cruiseControl.override
-    self.right_hand_dm = sm['driverMonitoringState'].isRHD
+    car_alive = bool(sm.alive['carState'])
+    self.brake_lights = car_alive and car_state.brakeLights
+    self.turn_signal_left = car_alive and car_state.leftBlinker
+    self.turn_signal_right = car_alive and car_state.rightBlinker
+    self.blind_spot_left = car_alive and car_state.leftBlindspot
+    self.blind_spot_right = car_alive and car_state.rightBlindspot
+    self.long_override = bool(sm.alive['carControl']) and sm['carControl'].cruiseControl.override
+    self.right_hand_dm = bool(sm.alive['driverMonitoringState']) and sm['driverMonitoringState'].isRHD
 
     conv = CV.MS_TO_KPH if ui_state.is_metric else CV.MS_TO_MPH
     # TOP (F-26): from a plannerd still sending: its last plan (a limit, SCC or the assist on) stayed on the screen after

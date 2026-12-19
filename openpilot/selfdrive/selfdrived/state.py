@@ -9,13 +9,13 @@ ACTIVE_STATES = (State.enabled, State.softDisabling, State.overriding)
 ENABLED_STATES = (State.preEnabled, *ACTIVE_STATES)
 
 class StateMachine:
-  def __init__(self, alka = False):
+  def __init__(self):
     self.current_alert_types = [ET.PERMANENT]
     self.state = State.disabled
     self.soft_disable_timer = 0
-    self.alka = alka
 
-  def update(self, events: Events):
+  def update(self, events: Events, alka_active: bool = False):
+    """TOP: alka_active, ALKA steering on its own (top alka.ALKAWarnings): its warnings as while engaged"""
     # decrement the soft disable timer at every step, as it's reset on
     # entrance in SOFT_DISABLING state
     self.soft_disable_timer = max(0, self.soft_disable_timer - 1)
@@ -93,7 +93,8 @@ class StateMachine:
     # Check if openpilot is engaged and actuators are enabled
     enabled = self.state in ENABLED_STATES
     active = self.state in ACTIVE_STATES
-    if active or self.alka:
+    # TOP (B-52): while ALKA steers, not because the car has it: take control at every stop, not engaged
+    if active or alka_active:
       self.current_alert_types.append(ET.WARNING)
     return enabled, active
 

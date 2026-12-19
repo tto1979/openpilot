@@ -2,6 +2,7 @@
 TOP settings shared by the comma 3/3X (selfdrive/ui/layouts) and comma four (selfdrive/ui/mici) UIs:
 toggle list, forced car model list and the side effects of some toggles. No UI code here.
 """
+import html
 import os
 from collections.abc import Callable
 import subprocess
@@ -67,7 +68,9 @@ TOP_TOGGLES: list[tuple[str, str, str, str]] = [
    "road.png"),
   ("SmoothStops", tr_noop("Smooth Stops"),
    tr_noop("Eases off the brake in the final moments of a stop for a gentle landing. " +
-           "Planned braking is never softened. Requires openpilot longitudinal control."),
+           "Planned braking is never softened. Requires openpilot longitudinal control. " +
+           "Below about 14 km/h (9 mph), a car seen by the radar alone, not yet by the camera, is braked for once the radar " +
+           "has tracked it for 1 second."),
    "road.png"),
   ("NudgelessLaneChange", tr_noop("Blinker Lane Change"),
    tr_noop("Change lanes without the need to nudge the steering wheel first.\n" +
@@ -217,7 +220,22 @@ def driving_model_options(params: Params) -> list[tuple[str, str, DrivingModel |
   picked = selected_model(params)
   if picked is not None and all(m.id != picked.id for m in models):
     models.append(picked)
-  return [(ACTIVE_STOCK, tr(STOCK_MODEL), None)] + [(m.id, m.name, m) for m in models]
+  # TOP (B-69): one option a name: the tici dialog gives back the name. A pick that left the list, named as one in it (or
+  # as the stock model), was two of the same name, and picking it took the other: its id after its name tells them apart
+  options: list[tuple[str, str, DrivingModel | None]] = []
+  names: set[str] = set()
+  for model_id, name, model in [(ACTIVE_STOCK, tr(STOCK_MODEL), None)] + [(m.id, m.name, m) for m in models]:
+    while name in names:
+      name = f"{name} ({model_id})"
+    names.add(name)
+    options.append((model_id, name, model))
+  return options
+
+
+def driving_model_html(text: str) -> str:
+  """TOP (B-68): driving_model_texts' description for the tici panel, which renders HTML: the list's description and
+  model_manager's error as text, not markup, newlines as <br>"""
+  return html.escape(text).replace("\n", "<br>")
 
 
 def pick_driving_model(params: Params, model: DrivingModel | None) -> None:

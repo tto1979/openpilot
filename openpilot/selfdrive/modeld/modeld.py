@@ -418,7 +418,7 @@ def main(demo=False):
   long_delay = CP.longitudinalActuatorDelay + LONG_SMOOTH_SECONDS
   prev_action = log.ModelDataV2.Action()
 
-  DH = DesireHelper()
+  DH = DesireHelper(CP)
   # TOP: road edges count as a blindspot for lane changes
   RED = RoadEdgeDetector(params.get_bool("road_edge_detection"))
 

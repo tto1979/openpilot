@@ -66,6 +66,17 @@ class TestDrivingModels(OpenpilotTestCase):
            entry(id="stock"), entry(id="a b"), entry(name=" "), entry(generation="1"), "not a dict", {"id": "x"}]
     assert dm.parse_manifest({"models": bad}) == []
 
+  def test_limits(self):
+    # TOP (B-68): what the list puts in params and the settings panel is bounded
+    m = make_model(description="x" * 5000)
+    assert len(m.description) == dm.MAX_DESCRIPTION and m.description.endswith("…")
+    assert dm.parse_model(m.to_dict()) == m  # stored and read back the same
+    assert make_model(description="short").description == "short"
+    urls = [f"https://example.com/{i}.onnx" for i in range(dm.MAX_URLS)]
+    assert make_model(urls=urls).urls == tuple(urls)
+    assert dm.parse_model(entry(urls=urls + ["https://example.com/one-more.onnx"])) is None
+    assert dm.parse_model(entry(urls=["https://example.com/" + "a" * dm.MAX_URL_LENGTH])) is None
+
   def test_generation_and_duplicates(self):
     models = dm.parse_manifest({"models": [entry(), entry(id="m2", generation=dm.GENERATION + 1), entry(name="Other"),
                                            entry(id="m3"), entry(id="m4", name="Model 4")]})
@@ -181,3 +192,42 @@ class TestDrivingModels(OpenpilotTestCase):
   def test_compile_flags_match_sconscript(self):
     sconscript = (Path(BASEDIR) / "openpilot" / "selfdrive" / "modeld" / "SConscript").read_text()
     assert f"'{dm.QCOM_COMPILE_FLAGS}'" in sconscript, "keep QCOM_COMPILE_FLAGS in sync with the modeld SConscript"
+
+
+class FakeResponse:
+  def __init__(self, body: bytes):
+    self.body = body
+
+  def __enter__(self):
+    return self
+
+  def __exit__(self, *a):
+    pass
+
+  def iter_content(self, chunk_size=1):
+    for i in range(0, len(self.body), chunk_size):
+      yield self.body[i:i + chunk_size]
+
+
+class TestFetchManifest(OpenpilotTestCase):
+  """TOP (B-68): the list fetched up to MAX_MANIFEST_BYTES: the whole of it was read, and stored in params"""
+
+  def _fetch(self, body: bytes):
+    from openpilot.top.selfdrive.modeld import model_manager as mm
+    manager = object.__new__(mm.ModelManager)
+    manager.params = FakeParams(GitRemote="https://github.com/someone/openpilot.git")
+    with mock.patch.object(mm.requests, "get", return_value=FakeResponse(body)) as get:
+      try:
+        return manager._fetch_manifest()
+      finally:
+        assert get.call_args.kwargs.get("stream") is True
+
+  def test_list(self):
+    data = {"models": [entry()]}
+    assert self._fetch(json.dumps(data).encode()) == data
+
+  def test_too_big(self):
+    body = json.dumps({"models": [entry(description="x" * dm.MAX_MANIFEST_BYTES)]}).encode()
+    with self.assertRaisesRegex(ValueError, "model list over"):
+      self._fetch(body)
+

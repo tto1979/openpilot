@@ -84,16 +84,22 @@ class OsmLayout(Widget):
 
   # *** actions ***
 
-  def _confirm_download(self, message: str | None = None, confirm_text: str | None = None, on_confirm=None):
-    metered = ui_state.sm["deviceState"].networkMetered
+  def _confirm_download(self, message: str | None = None, confirm_text: str | None = None, on_confirm=None, download: bool = True):
+    metered = download and ui_state.sm["deviceState"].networkMetered
     text = message or tr("This will start the download process and it might take a while to complete.")
     if metered:
       text += "\n\n" + tr("Warning: You are on a metered connection!")
     button = confirm_text or (tr("Continue on Metered") if metered else tr("Start Download"))
 
     def callback(result: int):
-      if result == DialogResult.CONFIRM and on_confirm is not None:
-        on_confirm()
+      if result != DialogResult.CONFIRM or on_confirm is None:
+        return
+      # TOP (B-70): the network read again as it's confirmed: metered now, without the warning shown (the network changed
+      # while it was open), asks again with it. It went by what it was as the dialog opened: gigabytes on mobile data
+      if download and not metered and ui_state.sm["deviceState"].networkMetered:
+        self._confirm_download(message, confirm_text, on_confirm, download)
+        return
+      on_confirm()
 
     self._push(ConfirmDialog(text, button, callback=callback))
 
@@ -121,8 +127,10 @@ class OsmLayout(Widget):
       self._busy = ""
       self._last_refresh = 0.0
 
+    # not a download: no metered warning. OsmState.delete_maps checks for one running as it's confirmed (B-70)
     self._confirm_download(tr("This will delete ALL downloaded maps\n\nAre you sure you want to delete all the maps?"),
-                           tr("Yes, delete all the maps."), lambda: threading.Thread(target=delete, daemon=True).start())
+                           tr("Yes, delete all the maps."), lambda: threading.Thread(target=delete, daemon=True).start(),
+                           download=False)
 
   def _select_location(self, kind: str):
     def fetch():

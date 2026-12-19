@@ -7,6 +7,7 @@ heartbeat blocked ALKA's first torque frames and every one after (route 0000000c
 """
 from openpilot.cereal import log
 from opendbc.car.structs import car
+from opendbc.safety import ALTERNATIVE_EXPERIENCE
 
 SafetyModel = car.CarParams.SafetyModel
 GearShifter = car.CarState.GearShifter
@@ -38,6 +39,21 @@ def alka_supported(CP) -> bool:
          all(m in ALKA_SAFETY_MODELS for m in models)
 
 
+def alka_enabled(CP) -> bool:
+  """TOP (B-11): ALKA on this drive: card gave the car ALKA (dp_atl on a car alka_supported offers it on), and the car isn't
+  passive. card sets passive (openpilot off in the settings, dashcam only, no controller) after the ALKA bit, with panda on
+  noOutput: nothing steers, and ALKA read as steering (alkaActive: the restart lock, the ALKA border, the onroad cycle
+  held off). What controlsd, selfdrived, card's events and the lane change speed all take ALKA from"""
+  return bool(CP.alternativeExperience & ALTERNATIVE_EXPERIENCE.ALKA) and not CP.passive
+
+
+def alka_steers(enabled: bool, CS, sm, standstill: bool) -> bool:
+  """TOP (B-11): ALKA steering this frame (controlsd's alka_active, published as alkaActive): enabled, moving, without a
+  steering fault, and alka_can_steer. The fault was left to latActive, which it kept from steering, but alkaActive stayed
+  on through it: the restart lock and the ALKA border as if it steered"""
+  return enabled and not standstill and not CS.steerFaultTemporary and not CS.steerFaultPermanent and alka_can_steer(CS, sm)
+
+
 def alka_can_steer(CS, sm) -> bool:
   """ALKA steers with the main switch on, in a forward gear, doors closed and seatbelt on, with a live and valid model on
   a calibrated device, and not while driver monitoring locks openpilot out. Standstill and steering faults are left to
@@ -46,10 +62,38 @@ def alka_can_steer(CS, sm) -> bool:
   monitoring still sending: a stopped dmonitoringd's last message never locks out. Alive, not valid: on a comma three
   lite it sends without driver frames, marked invalid. And calibration still sending (F-05): a stopped calibrationd's
   last "calibrated" stayed. TOP (B-09): and with the rest of what the steering reads from as for openpilot engaged
-  (ALKA_CHECKED_SERVICES)."""
+  (ALKA_CHECKED_SERVICES). Steering faults, standstill and passive: alka_steers, alka_enabled."""
   dm = sm['driverMonitoringState']
   return bool(CS.cruiseState.available and CS.gearShifter in ALKA_GEARS and not CS.doorOpen and not CS.seatbeltUnlatched and
               sm.all_checks(list(ALKA_CHECKED_SERVICES)) and sm.alive['driverMonitoringState'] and
               sm.alive['extrinsicsCalibration'] and
               sm['extrinsicsCalibration'].calStatus == log.ExtrinsicsCalibration.Status.calibrated and
               not dm.lockout and not dm.alwaysOnLockout)
+
+
+# TOP (B-52): a steering fault this soon after ALKA last steered came while it steered (alkaActive reaches selfdrived a
+# frame or so late, and goes off with the fault: B-11)
+ALKA_FAULT_WINDOW = 0.5  # s
+
+
+class ALKAWarnings:
+  """TOP (B-52): when selfdrived shows the warnings (ET.WARNING) for ALKA, as it does while engaged: while ALKA steers
+  (controlsd's alkaActive, from a live controlsd: a stopped one's last True kept them on), and through a steering fault
+  that came while it steered, as long as the fault lasts (steerTempUnavailableSilent is one of them). They went on ALKA
+  being on the car: take control (manualRestart) at every stop and the like, not engaged, the main switch off too"""
+
+  def __init__(self, enabled: bool):
+    self.enabled = enabled
+    self.fault = False
+    self.last_steered = float("-inf")
+
+  def update(self, t: float, alka_active: bool | None, steer_fault: bool) -> bool:
+    """t: seconds; alka_active: controlsd's alkaActive, None while controlsd isn't alive"""
+    if not self.enabled:
+      return False
+    steering = bool(alka_active)
+    if steering:
+      self.last_steered = t
+    self.fault = steer_fault and (self.fault or t - self.last_steered <= ALKA_FAULT_WINDOW)
+    return steering or self.fault
+

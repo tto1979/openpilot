@@ -205,7 +205,7 @@ class TogglesLayout(Widget):
         self._toggles["ExperimentalMode"].action_item.set_enabled(False)
         self._toggles["ExperimentalMode"].action_item.set_state(False)
         self._long_personality_setting.action_item.set_enabled(False)
-        self._params.remove("ExperimentalMode")
+        # TOP (B-53): kept, off here (below): it was removed, for every car after this one
 
         unavailable = tr("Experimental mode is currently unavailable on this car since the car's stock ACC is used for longitudinal control.")
 
@@ -226,7 +226,8 @@ class TogglesLayout(Widget):
     # TODO: make a param control list item so we don't need to manage internal state as much here
     # refresh toggles from params to mirror external changes
     for param in self._toggle_defs:
-      self._toggles[param].action_item.set_state(self._params.get_bool(param))
+      self._toggles[param].action_item.set_state(self._params.get_bool(param) and
+                                                 (param != "ExperimentalMode" or ui_state.experimental_mode_available()))
 
     # these toggles need restart, block while engaged
     # TOP: and while ALKA alone steers (not engaged). Checked live: this runs on engaged changes, not ALKA's

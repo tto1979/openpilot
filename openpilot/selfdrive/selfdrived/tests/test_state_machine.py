@@ -91,3 +91,15 @@ class TestStateMachine(OpenpilotTestCase):
         self.state_machine.update(self.events)
         assert self.state_machine.state == state
         self.events.clear()
+
+  def test_alka_warnings(self):
+    # TOP (B-52): ALKA's warnings while it steers on its own, not because the car has it: take control at every stop
+    for alka_active in (False, True):
+      self.state_machine.state = State.disabled
+      self.state_machine.update(self.events, alka_active)
+      assert (ET.WARNING in self.state_machine.current_alert_types) is alka_active, alka_active
+    for state in (State.enabled, State.softDisabling, State.overriding):  # engaged: as always
+      self.state_machine.state = state
+      self.state_machine.update(self.events, False)
+      assert ET.WARNING in self.state_machine.current_alert_types, state
+

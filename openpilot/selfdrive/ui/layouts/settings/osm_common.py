@@ -167,12 +167,16 @@ class OsmState:
   def start_download(self):
     self.params.put_bool("OsmDbUpdatesCheck", True)
 
-  def delete_maps(self):
-    """Blocking, run it in a thread."""
+  def delete_maps(self) -> bool:
+    """Blocking, run it in a thread. False, nothing removed, while a download runs. TOP (B-70): asked for before it
+    started (the confirmation open meanwhile), it removed the folder mapd was writing to"""
+    if self.downloading():
+      return False
     shutil.rmtree(MAP_PATH, ignore_errors=True)
     self.maps_size = None
     # TOP (B-29): no maps, no date of them: it stayed, as if downloaded (mapd_manager's alert asks for them again)
     self.params.remove("OsmDownloadedDate")
+    return True
 
   def set_country(self, title: str, code: str):
     self.params.put_bool("OsmLocal", True)

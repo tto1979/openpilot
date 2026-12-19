@@ -54,6 +54,12 @@ COMPILE_ENV = {key: value for key, _, value in (flag.partition("=") for flag in 
 
 ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+# TOP (B-68): limits on what the list can put in params and the settings panel (it comes from the repo, a mistake there
+# included): a longer description is cut, more or longer URLs make the entry malformed, a bigger list isn't read
+MAX_DESCRIPTION = 500
+MAX_URLS = 8
+MAX_URL_LENGTH = 2048
+MAX_MANIFEST_BYTES = 1 << 20
 
 
 @dataclass(frozen=True)
@@ -82,8 +88,11 @@ def parse_model(entry: Any) -> DrivingModel | None:
     return None
   try:
     urls = entry["urls"]
+    description = entry.get("description", "")
+    if isinstance(description, str) and len(description) > MAX_DESCRIPTION:
+      description = description[:MAX_DESCRIPTION - 1].rstrip() + "…"
     model = DrivingModel(id=entry["id"], name=entry["name"], generation=entry["generation"], sha256=entry["sha256"],
-                         size=entry["size"], urls=tuple(urls) if isinstance(urls, list) else (), description=entry.get("description", ""))
+                         size=entry["size"], urls=tuple(urls) if isinstance(urls, list) else (), description=description)
   except (KeyError, TypeError):
     return None
   ok = (isinstance(model.id, str) and ID_RE.match(model.id) is not None and model.id != ACTIVE_STOCK and
@@ -91,7 +100,8 @@ def parse_model(entry: Any) -> DrivingModel | None:
         isinstance(model.generation, int) and not isinstance(model.generation, bool) and
         isinstance(model.sha256, str) and SHA256_RE.match(model.sha256) is not None and
         isinstance(model.size, int) and not isinstance(model.size, bool) and 0 < model.size <= 1 << 30 and
-        len(model.urls) > 0 and all(isinstance(u, str) and u.startswith("https://") for u in model.urls) and
+        0 < len(model.urls) <= MAX_URLS and
+        all(isinstance(u, str) and u.startswith("https://") and len(u) <= MAX_URL_LENGTH for u in model.urls) and
         isinstance(model.description, str))
   return model if ok else None
 

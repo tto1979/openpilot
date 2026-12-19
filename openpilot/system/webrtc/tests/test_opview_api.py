@@ -295,6 +295,8 @@ class TestOpviewAPI(OpenpilotTestCase):
     self.params.put("CarParamsPersistent", CP.to_bytes(), block=True)
     assert not self.settings()["ExperimentalMode"]["enabled"]
     assert self.put("ExperimentalMode", False)[0] == 409
+    # TOP (B-53): kept on stock ACC (it was removed, for every car after), shown off there as it is
+    assert self.params.get_bool("ExperimentalMode") and self.settings()["ExperimentalMode"]["current_value"] is False
 
   # *** OSM ***
 

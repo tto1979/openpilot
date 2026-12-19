@@ -7,7 +7,7 @@ import time
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, NOT_SELECTED, CAR_MODEL_DESC, load_car_list, \
   restart_locked, \
-  apply_toggle, lag_learning_locked, opview_description, driving_model_options, driving_model_texts, pick_driving_model
+  apply_toggle, lag_learning_locked, opview_description, driving_model_html, driving_model_options, driving_model_texts, pick_driving_model
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr
@@ -41,7 +41,7 @@ class TopLayout(Widget):
     self._model_texts = ("", "", "")
     self._model_texts_t = 0.
     self._model_btn = button_item(lambda: tr("Driving Model"), lambda: self._model_texts[1],
-                                  lambda: self._model_texts[2].replace("\n", "<br>"),
+                                  lambda: driving_model_html(self._model_texts[2]),
                                   callback=self._open_model_dialog, enabled=lambda: not steering())
 
     self._toggles = {}

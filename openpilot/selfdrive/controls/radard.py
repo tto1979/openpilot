@@ -22,10 +22,12 @@ SPEED, ACCEL = 0, 1     # Kalman filter states enum
 
 # stationary qualification parameters
 V_EGO_STATIONARY = 4.   # no stationary object flag below this speed
-LOW_SPEED_LEAD_MIN_CNT = 20  # ~1s at 20Hz, Smooth Stops only: the unconfirmed low-speed override only trusts
-                             # tracks that were tracked in from a distance. Clutter / crossing traffic popping
-                             # up at close range would otherwise drive the settle lead floor to max braking.
-                             # Toggle off = 0 = stock.
+LOW_SPEED_LEAD_MIN_AGE = 1.0  # s, Smooth Stops only: the unconfirmed low-speed override only trusts tracks the radar
+                              # has had this long. Clutter / crossing traffic popping up at close range would
+                              # otherwise drive the settle lead floor to max braking. Toggle off = 0 = stock.
+                              # TOP (B-15): radar time (radarTracks' own), not frames: cnt counted radard's 20 Hz
+                              # loop, the last radarTracks again when it had stopped coming (a stale track confirmed),
+                              # and would have been 2 s on a 10 Hz radar
 
 RADAR_TO_CAMERA = 1.52  # RADAR is ~ 1.5m ahead from center of mesh frame
 
@@ -56,6 +58,9 @@ class Track:
   def __init__(self, identifier: int, v_lead: float, kalman_params: KalmanParams):
     self.identifier = identifier
     self.cnt = 0
+    # TOP (B-15): radar time it was first and last in a radarTracks message (s), for low_speed's age; None until then
+    self.radar_t0: float | None = None
+    self.radar_t: float | None = None
     self.aLeadTau = FirstOrderFilter(_LEAD_ACCEL_TAU, 0.45, DT_MDL)
     self.K_A = kalman_params.A
     self.K_C = kalman_params.C
@@ -99,10 +104,21 @@ class Track:
       "radarTrackId": self.identifier,
     }
 
-  def potential_low_speed_lead(self, v_ego: float, min_cnt: int = 0):
+  def seen_by_radar(self, t: float) -> None:
+    """in a new radarTracks message, from radar time t (s)"""
+    if self.radar_t0 is None:
+      self.radar_t0 = t
+    self.radar_t = t
+
+  @property
+  def radar_age(self) -> float:
+    """how long the radar has had it (s): from its first radarTracks message to its last"""
+    return 0. if self.radar_t0 is None or self.radar_t is None else self.radar_t - self.radar_t0
+
+  def potential_low_speed_lead(self, v_ego: float, min_age: float = 0.):
     # stop for stuff in front of you and low speed, even without model confirmation
     # Radar points closer than 0.75, are almost always glitches on toyota radars
-    return abs(self.yRel) < 1.0 and (v_ego < V_EGO_STATIONARY) and (0.75 < self.dRel < 25) and (self.cnt >= min_cnt)
+    return abs(self.yRel) < 1.0 and (v_ego < V_EGO_STATIONARY) and (0.75 < self.dRel < 25) and (self.radar_age >= min_age)
 
   def __str__(self):
     ret = f"x: {self.dRel:4.1f}  y: {self.yRel:4.1f}  v: {self.vRel:4.1f}  a: {self.aLeadK:4.1f}"
@@ -155,7 +171,7 @@ def get_RadarState_from_vision(lead_msg: capnp._DynamicStructReader, v_ego: floa
 
 
 def get_lead(v_ego: float, ready: bool, tracks: dict[int, Track], lead_msg: capnp._DynamicStructReader,
-             model_v_ego: float, lead_prob: float, low_speed_override: bool = True, low_speed_min_cnt: int = 0) -> dict[str, Any]:
+             model_v_ego: float, lead_prob: float, low_speed_override: bool = True, low_speed_min_age: float = 0.) -> dict[str, Any]:
   # Determine leads, this is where the essential logic happens
   if len(tracks) > 0 and ready and lead_prob > .5:
     track = match_vision_to_track(v_ego, lead_msg, tracks)
@@ -169,7 +185,7 @@ def get_lead(v_ego: float, ready: bool, tracks: dict[int, Track], lead_msg: capn
     lead_dict = get_RadarState_from_vision(lead_msg, v_ego, model_v_ego, lead_prob)
 
   if low_speed_override:
-    low_speed_tracks = [c for c in tracks.values() if c.potential_low_speed_lead(v_ego, low_speed_min_cnt)]
+    low_speed_tracks = [c for c in tracks.values() if c.potential_low_speed_lead(v_ego, low_speed_min_age)]
     if len(low_speed_tracks) > 0:
       closest_track = min(low_speed_tracks, key=lambda c: c.dRel)
 
@@ -197,11 +213,11 @@ class RadarD:
 
     self.params = Params()
     self.frame = 0
-    self.low_speed_min_cnt = 0
+    self.low_speed_min_age = 0.
 
   def update(self, sm: messaging.SubMaster, rr: car.RadarData):
     if self.frame % int(1. / DT_MDL) == 0:
-      self.low_speed_min_cnt = LOW_SPEED_LEAD_MIN_CNT if self.params.get_bool("SmoothStops") else 0
+      self.low_speed_min_age = LOW_SPEED_LEAD_MIN_AGE if self.params.get_bool("SmoothStops") else 0.
     self.frame += 1
 
     self.ready = sm.seen['modelV2']
@@ -218,6 +234,9 @@ class RadarD:
       if ids not in ar_pts:
         self.tracks.pop(ids, None)
 
+    # TOP (B-15): radar time, in a new radarTracks message only (this loop runs on modelV2, the last one again in between)
+    radar_t = sm.logMonoTime['radarTracks'] * 1e-9 if sm.updated['radarTracks'] else None
+
     # *** compute the tracks ***
     for ids in ar_pts:
       rpt = ar_pts[ids]
@@ -229,6 +248,8 @@ class RadarD:
       if ids not in self.tracks:
         self.tracks[ids] = Track(ids, v_lead, self.kalman_params)
       self.tracks[ids].update(rpt[0], rpt[1], rpt[2], v_lead)
+      if radar_t is not None:
+        self.tracks[ids].seen_by_radar(radar_t)
 
     # *** publish radarState ***
     self.radar_state_valid = sm.all_checks()
@@ -251,7 +272,7 @@ class RadarD:
           self.lead_prob_filters[i].update(lead_prob)
 
       self.radar_state.leadOne = get_lead(self.v_ego, self.ready, self.tracks, leads_v3[0], model_v_ego, self.lead_prob_filters[0].x,
-                                          low_speed_override=True, low_speed_min_cnt=self.low_speed_min_cnt)
+                                          low_speed_override=True, low_speed_min_age=self.low_speed_min_age)
       self.radar_state.leadTwo = get_lead(self.v_ego, self.ready, self.tracks, leads_v3[1], model_v_ego, self.lead_prob_filters[1].x,
                                           low_speed_override=False)
 

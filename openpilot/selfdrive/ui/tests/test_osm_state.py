@@ -67,6 +67,19 @@ class TestOsmState(OpenpilotTestCase):
     values = vars(state)["params"].values
     assert "OsmDownloadedDate" not in values and values["OsmLocationName"] == "TW"
 
+  def test_no_delete_while_downloading(self):
+    # TOP (B-70): asked for before a download started (the confirmation open meanwhile), it removed what mapd was writing
+    state = osm(OsmDownloadedDate="1700000000.0")
+    vars(state)["mem_params"].values["OSMDownloadLocations"] = "TW"
+    with mock.patch.object(osm_common.shutil, "rmtree") as rmtree:
+      assert state.delete_maps() is False
+    rmtree.assert_not_called()
+    assert vars(state)["params"].values["OsmDownloadedDate"] == "1700000000.0"
+    vars(state)["mem_params"].values.clear()
+    with mock.patch.object(osm_common.shutil, "rmtree") as rmtree:
+      assert state.delete_maps() is True
+    rmtree.assert_called_once()
+
   def test_status_until_the_first_file(self):
     # TOP (B-29): asked, then with mapd before its first file: starting, not the last download's date
     state = osm(OsmDbUpdatesCheck=True, OsmDownloadedDate="1700000000.0")

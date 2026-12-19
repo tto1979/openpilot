@@ -9,6 +9,7 @@ The compile only starts while openpilot isn't engaged and is paused (SIGSTOP) wh
 priority, onroad only on the little cores, and is the first thing the OOM killer takes.
 """
 import hashlib
+import json
 import os
 import signal
 import subprocess
@@ -25,7 +26,7 @@ from openpilot.common.basedir import BASEDIR
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.top.selfdrive.modeld.driving_models import ACTIVE_PARAM, ACTIVE_STOCK, COMPILE_ENV, COMPILE_SCRIPT, LIST_PARAM, \
-  STATUS_PARAM, TINYGRAD_DIR, DrivingModel, is_compiled, load_manifest, manifest_url, models_root, onnx_path, parse_manifest, \
+  MAX_MANIFEST_BYTES, STATUS_PARAM, TINYGRAD_DIR, DrivingModel, is_compiled, load_manifest, manifest_url, models_root, onnx_path, parse_manifest, \
   failed_marker, gave_up, pkl_path, selected_model
 
 MANIFEST_DELAY = 10            # first fetch after start
@@ -310,7 +311,14 @@ class ModelManager:
     url = manifest_url(self.params.get("GitRemote"))
     if url is None:
       raise ValueError("not installed from a GitHub repo, no model list to fetch")
-    return requests.get(url, timeout=15).json()
+    # TOP (B-68): read up to MAX_MANIFEST_BYTES: the whole of it was read, and stored in params
+    body = b""
+    with requests.get(url, timeout=15, stream=True) as r:
+      for chunk in r.iter_content(chunk_size=1 << 16):
+        body += chunk
+        if len(body) > MAX_MANIFEST_BYTES:
+          raise ValueError(f"model list over {MAX_MANIFEST_BYTES} bytes")
+    return json.loads(body)
 
   def _refresh_manifest(self, now: float) -> None:
     # the fetch runs in a thread, params are written here

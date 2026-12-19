@@ -4,7 +4,9 @@ from types import SimpleNamespace
 from openpilot.cereal import log
 from openpilot.common.test import OpenpilotTestCase
 from opendbc.car.structs import car
-from openpilot.top.selfdrive.controls.lib.alka import ALKA_CHECKED_SERVICES, ALKA_GEARS, alka_can_steer, alka_supported
+from opendbc.safety import ALTERNATIVE_EXPERIENCE
+from openpilot.top.selfdrive.controls.lib.alka import ALKA_CHECKED_SERVICES, ALKA_FAULT_WINDOW, ALKA_GEARS, ALKAWarnings, \
+  alka_can_steer, alka_enabled, alka_steers, alka_supported
 
 SafetyModel = car.CarParams.SafetyModel
 GearShifter = car.CarState.GearShifter
@@ -44,7 +46,7 @@ class FakeSM:
 
 def CS(**kw):
   values = {"cruiseState": SimpleNamespace(available=True), "gearShifter": GearShifter.drive, "doorOpen": False,
-            "seatbeltUnlatched": False}
+            "seatbeltUnlatched": False, "steerFaultTemporary": False, "steerFaultPermanent": False}
   return SimpleNamespace(**(values | kw))
 
 
@@ -111,4 +113,64 @@ class TestALKACanSteer(OpenpilotTestCase):
     # either (alive and calibrated are)
     assert alka_can_steer(CS(), FakeSM(invalid=('driverMonitoringState', 'extrinsicsCalibration'),
                                        not_freq_ok=('driverMonitoringState', 'extrinsicsCalibration')))
+
+
+class TestALKAEnabledAndSteers(OpenpilotTestCase):
+  """TOP (B-11): alkaActive as ALKA steering: not on a passive car, not through a steering fault"""
+
+  def test_enabled(self):
+    for bits, passive, enabled in ((ALTERNATIVE_EXPERIENCE.ALKA, False, True), (ALTERNATIVE_EXPERIENCE.ALKA, True, False),
+                                   (0, False, False), (ALTERNATIVE_EXPERIENCE.ALLOW_AEB, False, False),
+                                   (ALTERNATIVE_EXPERIENCE.ALKA | ALTERNATIVE_EXPERIENCE.ALLOW_AEB, False, True)):
+      # passive: openpilot off in the settings, dashcam only, no controller (card, after the ALKA bit, panda on noOutput)
+      assert alka_enabled(SimpleNamespace(alternativeExperience=int(bits), passive=passive)) is enabled, (bits, passive)
+
+  def test_steers(self):
+    assert alka_steers(True, CS(), FakeSM(), standstill=False)
+
+  def test_not_through_a_steering_fault(self):
+    # the same frame: latActive was kept off, alkaActive stayed on (restart lock, the ALKA border)
+    for fault in ("steerFaultTemporary", "steerFaultPermanent"):
+      assert not alka_steers(True, CS(**{fault: True}), FakeSM(), standstill=False), fault
+    assert alka_steers(True, CS(), FakeSM(), standstill=False)  # and back once it's gone
+
+  def test_not_otherwise(self):
+    assert not alka_steers(False, CS(), FakeSM(), standstill=False)  # not enabled (passive, no ALKA)
+    assert not alka_steers(True, CS(), FakeSM(), standstill=True)
+    assert not alka_steers(True, CS(doorOpen=True), FakeSM(), standstill=False)
+
+
+class TestALKAWarnings(OpenpilotTestCase):
+  """TOP (B-52): selfdrived's warnings for ALKA while it steers, and through a steering fault that came while it steered"""
+
+  def _run(self, w: ALKAWarnings, frames):
+    """frames: (alkaActive or None for a controlsd not alive, steering fault) at 100 Hz: the warnings each frame"""
+    return [w.update(i * 0.01, a, f) for i, (a, f) in enumerate(frames)]
+
+  def test_while_it_steers(self):
+    assert self._run(ALKAWarnings(True), [(False, False), (True, False), (True, False), (False, False)]) == [False, True, True, False]
+
+  def test_not_enabled(self):
+    # no ALKA on the car, or passive: none of them, whatever came
+    assert self._run(ALKAWarnings(False), [(True, False), (True, True)]) == [False, False]
+
+  def test_controlsd_not_alive(self):
+    # a stopped controlsd's last alkaActive kept them on for good
+    assert self._run(ALKAWarnings(True), [(True, False), (None, False), (None, False)]) == [True, False, False]
+
+  def test_fault_while_it_steered(self):
+    # alkaActive goes off with the fault (B-11), a frame or so later here: the fault's warning (steerTempUnavailableSilent)
+    # stays as long as the fault does
+    frames = [(True, False)] * 5 + [(True, True)] + [(False, True)] * 300 + [(False, False)] * 3
+    out = self._run(ALKAWarnings(True), frames)
+    assert all(out[:306]) and not any(out[306:]), out.index(False)
+
+  def test_fault_not_while_it_steered(self):
+    # a fault long after ALKA last steered (stopped, the main switch off): not ALKA's
+    frames = [(True, False)] + [(False, False)] * int(ALKA_FAULT_WINDOW / 0.01 + 5) + [(False, True)] * 10
+    assert not any(self._run(ALKAWarnings(True), frames)[1:])
+
+  def test_stop_not_engaged(self):
+    # stopped at a light, not engaged, ALKA on the car: alkaActive is off at a standstill, so no take control
+    assert not any(self._run(ALKAWarnings(True), [(False, False)] * 500))
 

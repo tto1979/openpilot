@@ -106,11 +106,11 @@ class DrivingLayoutMici(NavScroller):
         self._experimental_btn.set_checked(False)
         self._personality_toggle.set_visible(False)
         self._accel_personality_toggle.set_visible(False)
-        ui_state.params.remove("ExperimentalMode")
+        # TOP (B-53): kept, shown off here (below): it was removed, for every car after this one
 
     # the car's drive mode button can change it (ToyotaDriveMode)
     self._accel_personality_toggle._load_value()
 
     # Refresh toggles from params to mirror external changes
     for key, item in self._refresh_toggles:
-      item.set_checked(ui_state.params.get_bool(key))
+      item.set_checked(ui_state.params.get_bool(key) and (key != "ExperimentalMode" or ui_state.experimental_mode_available()))
