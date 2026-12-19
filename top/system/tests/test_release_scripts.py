@@ -513,6 +513,44 @@ class TestRemoteBuild(unittest.TestCase):
     self.assertEqual(self.git("-C", source, "config", "--get", "remote.origin.url"), "https://github.com/test-owner/source-b.git")
 
 
+  def test_bad_submodule_pin_in_history(self):
+    # TOP: a commit in the branch's history with a submodule pin to no commit (4cf97dddc's opendbc, a mistyped hash) failed
+    # the next build: fetch also got each new commit's submodule commit ("not our ref"). The built commit's own pins do
+    with open(self.env["GIT_CONFIG_GLOBAL"], "a") as f:
+      f.write('[protocol "file"]\n\tallow = always\n')
+    sub_work, sub = os.path.join(self.tmp, "sub-work"), os.path.join(self.tmp, "sub.git")
+    self.git("init", "-q", sub_work)
+    pins = []
+    for i in range(2):
+      self.git("-C", sub_work, "commit", "-q", "--allow-empty", "-m", f"sub {i}")
+      pins.append(self.git("-C", sub_work, "rev-parse", "HEAD"))
+    self.git("clone", "-q", "--bare", sub_work, sub)
+    work = os.path.join(self.tmp, "work-a")
+    self.git("-C", work, "submodule", "add", "-q", sub, "sub")
+    self.git("-C", work, "update-index", "--cacheinfo", f"160000,{pins[0]},sub")
+    self.git("-C", work, "commit", "-q", "-m", "sub at its first commit")
+    self.git("-C", work, "push", "-q", self.sources["a"], f"HEAD:refs/heads/{self.SRC_BRANCH}")
+    self.assertEqual(self.build().returncode, 0)
+
+    # a submodule commit the device hasn't got (made after its first build): the submodule update fetches it, as the
+    # recursing fetch did
+    self.git("-C", sub_work, "commit", "-q", "--allow-empty", "-m", "sub 2")
+    pins.append(self.git("-C", sub_work, "rev-parse", "HEAD"))
+    self.git("-C", sub_work, "push", "-q", sub, "HEAD:refs/heads/" + self.git("-C", sub_work, "branch", "--show-current"))
+    source = os.path.join(self.device, "data", "openpilot_source")
+    with self.assertRaises(subprocess.CalledProcessError):
+      self.git("-C", os.path.join(source, "sub"), "cat-file", "-e", pins[2] + "^{commit}")
+    bad = pins[2][:6] + ("0" if pins[2][6] != "0" else "1") + pins[2][7:]  # one character off
+    for pin, message in ((bad, "a pin to no commit"), (pins[2], "the pin fixed")):
+      self.git("-C", work, "update-index", "--cacheinfo", f"160000,{pin},sub")
+      self.git("-C", work, "commit", "-q", "-m", message)
+    self.git("-C", work, "push", "-q", self.sources["a"], f"HEAD:refs/heads/{self.SRC_BRANCH}")
+    proc = self.build()
+    self.assertEqual(proc.returncode, 0, proc.stderr)
+    self.assertEqual(self.git("-C", os.path.join(source, "sub"), "rev-parse", "HEAD"), pins[2])
+    self.assertEqual(self.git("-C", source, "log", "-1", "--format=%s"), "the pin fixed")
+
+
 @unittest.skipUnless(RELEASE_TOOLS, NO_RELEASE_TOOLS)
 class TestCheckRelease(unittest.TestCase):
   def test_big_file(self):
