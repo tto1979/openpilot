@@ -349,6 +349,13 @@ class TestFleetHelpers(unittest.TestCase):
     fm.fleet._active_route_times.clear()
     self.addCleanup(fm.fleet._active_route_times.clear)
 
+  def test_segments_other_digits(self):
+    # TOP: a folder ending in a digit int() can't read ("²", isdigit() takes it) gave a 500 for the route
+    route = "00000001--0123456789"
+    for n in ("1", "0", "²", "١", "10"):
+      os.makedirs(os.path.join(self.root, f"{route}--{n}"), exist_ok=True)
+    assert fm.fleet.segments_in_route(route) == [f"{route}--0", f"{route}--1", f"{route}--10"]
+
   def _segment(self, route, n, recording=False):
     d = os.path.join(self.root, f"{route}--{n}")
     os.makedirs(d, exist_ok=True)

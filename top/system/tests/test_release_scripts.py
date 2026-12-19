@@ -494,6 +494,29 @@ class TestRemoteBuild(unittest.TestCase):
     log = read(os.path.join(self.device, "ssh.log")).splitlines()
     self.assertEqual(log[0], "bash -s")  # nothing of theirs in the command line
 
+  def test_prebuilt_isnt_a_source(self):
+    # TOP: run from a checkout of a release branch, SRC_BRANCH is that prebuilt: refused before openpilot is stopped
+    with open(os.path.join(self.tmp, "bin", "systemctl"), "w") as f:
+      f.write(f'#!/bin/sh\necho "$@" >> {self.tmp}/systemctl.log\n')
+    work = os.path.join(self.tmp, "work-a")
+    self.git("-C", work, "checkout", "-q", "-b", "release")
+    with open(os.path.join(work, "prebuilt"), "w"):
+      pass
+    self.git("-C", work, "add", "prebuilt")
+    self.git("-C", work, "commit", "-q", "-m", "Update to T.O.P v test")
+    self.git("-C", work, "push", "-q", self.sources["a"], "HEAD:refs/heads/TOP01130")
+    proc = self.build(SRC_BRANCH="TOP01130")
+    self.assertEqual(proc.returncode, 1)
+    self.assertIn("prebuilt release, not a source branch", proc.stderr)
+    self.assertIn("wasn't stopped", proc.stderr)
+    self.assertFalse(os.path.exists(os.path.join(self.tmp, "systemctl.log")))
+    self.assertFalse(os.path.exists(os.path.join(self.device, "data", "build_args")))
+    # the source branch still builds, and stops openpilot for it
+    self.git("-C", work, "checkout", "-q", "-")
+    proc = self.build()
+    self.assertEqual(proc.returncode, 0, proc.stderr)
+    self.assertIn("stop comma", read(os.path.join(self.tmp, "systemctl.log")))
+
   def test_names_checked_here(self):
     for env in ({"RELEASE_BRANCH": "gh-pages"}, {"SRC_BRANCH": "a..b"}):
       with self.subTest(**env):

@@ -89,6 +89,15 @@ def wireless_signal_level(iface: str = "wlan0") -> int | None:
     pass
   return None
 
+def signal_dbm(value) -> int | None:
+  """TOP: a signal level in dBm that's a reading (-100 < dBm <= 0), else None: wpa_supplicant's RSSI is text, and one
+  that wasn't a number raised in int(), out of the range gave no strength, both without trying /proc/net/wireless"""
+  try:
+    dbm = int(value)
+  except (TypeError, ValueError):
+    return None
+  return dbm if -100 < dbm <= 0 else None
+
 def get_default_route_iface():
   with open("/proc/net/route") as f:
     routes = [(int(route[6]), route[0]) for line in f.readlines()[1:] if (route := line.split())[1] == "00000000" and int(route[3], 16) & 0x1]
@@ -232,15 +241,14 @@ class HardwareComma(HardwareBase):
       elif network_type == NetworkType.wifi:
         rssi = None
         try:
-          rssi = wpa_supplicant_cmd("SIGNAL_POLL").get("RSSI")
+          rssi = signal_dbm(wpa_supplicant_cmd("SIGNAL_POLL").get("RSSI"))
         except OSError:
           pass
         if rssi is None:
-          rssi = wireless_signal_level()  # TOP: the driver's own reading, when wpa_supplicant's socket can't be reached
+          # TOP: the driver's own reading, when wpa_supplicant's socket can't be reached or its RSSI isn't a reading
+          rssi = signal_dbm(wireless_signal_level())
         if rssi is not None:
-          dbm = int(rssi)
-          if -100 < dbm <= 0:
-            network_strength = self.parse_strength(120 + max(-100, min(-20, dbm)))
+          network_strength = self.parse_strength(120 + max(-100, min(-20, rssi)))
       else:  # Cellular
         network_strength = self.parse_strength(self.get_modem_state().get('signal_quality', 0))
     except Exception:

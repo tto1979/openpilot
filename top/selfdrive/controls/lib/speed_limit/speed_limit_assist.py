@@ -28,6 +28,7 @@ ENABLED_STATES = (SpeedLimitAssistState.preActive, SpeedLimitAssistState.pending
 
 DISABLED_GUARD_PERIOD = 0.5  # secs.
 PRE_ACTIVE_GUARD_PERIOD = 15  # secs. Time to wait after activation before considering temp deactivation signal.
+RELEASE_TOGGLE_GAP = 1.  # s without selfdriveStateTOP (100 Hz): selfdrived started again, its release bits from 0
 SPEED_LIMIT_CHANGED_HOLD_PERIOD = 1  # secs. Time to wait after speed limit change before switching to preActive.
 
 LIMIT_MIN_ACC = -1.5  # m/s^2 Maximum deceleration allowed for limit controllers to provide.
@@ -85,6 +86,7 @@ class SpeedLimitAssist:
     self._plus_hold = 0.
     self._minus_hold = 0.
     self._release_toggle_prev: int | None = None  # None until the first message
+    self._release_toggle_t: float | None = None
 
     # TOP (B-02): the braking SLA asks for while adapting or active (output_a_request), from these
     self.output_a_request: float | None = None
@@ -147,12 +149,16 @@ class SpeedLimitAssist:
     max set speed the target needs, 120 to 130 km/h: setting it ended SLA for the rest of the engagement)"""
     return self.v_cruise_cluster_changed and not self.target_set_speed_confirmed
 
-  def update_buttons(self, release_toggle: int) -> None:
+  def update_buttons(self, release_toggle: int, t: float | None = None) -> None:
     """release_toggle: selfdriveStateTOP.buttonsReleaseToggle, a bit per ButtonEvent.Type that flips on each release.
     TOP (F-07): only a release while preActive (waiting for the driver to confirm) confirms. One before it (setting the
     speed by hand just before a limit came) did within 0.5 s of preActive starting, and the first message only gives
     the bits to compare with: what's already flipped there (plannerd started mid-drive) are releases from before"""
-    prev = self._release_toggle_prev
+    # TOP: t, the message's time (s). After a gap in them selfdrived started again, its bits from 0: the ones set before
+    # read as releases, and could confirm preActive. Taken as a first message
+    gap = t is not None and self._release_toggle_t is not None and t - self._release_toggle_t > RELEASE_TOGGLE_GAP
+    self._release_toggle_t = t
+    prev = None if gap else self._release_toggle_prev
     self._release_toggle_prev = release_toggle
     if prev is None or self.state != SpeedLimitAssistState.preActive:
       return

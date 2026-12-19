@@ -316,6 +316,23 @@ class TestButtonStateTrackerSLAIntegration(OpenpilotTestCase):
     assert self.sla._get_button_release(req_plus=True, req_minus=False)
     assert self.sla._get_button_release(req_plus=False, req_minus=True)
 
+  def test_selfdrived_restart_is_not_a_release(self) -> None:
+    # TOP: selfdrived started again, its release bits from 0 after a gap in its messages: the bits set before aren't releases
+    self._run_ctrl_frames([
+      self._make_cs([ButtonEvent(type=ButtonType.accelCruise, pressed=True)]),
+      self._make_cs([ButtonEvent(type=ButtonType.accelCruise, pressed=False)]),
+    ])
+    self.sla._release_toggle_prev = None
+    self.sla.update_buttons(self.tracker.release_toggle, 100.)
+    assert self.tracker.release_toggle != 0
+    self.sla.update_buttons(0, 103.)  # the new selfdrived's first message
+    assert not self.sla._get_button_release(req_plus=True, req_minus=False)
+    # no gap: the same bits going back to 0 are a release
+    self.sla._release_toggle_prev = None
+    self.sla.update_buttons(self.tracker.release_toggle, 200.)
+    self.sla.update_buttons(0, 200.01)
+    assert self.sla._get_button_release(req_plus=True, req_minus=False)
+
   def test_no_false_positive_same_toggle(self) -> None:
     self.sla.update_buttons(self.tracker.release_toggle)
     self.sla.update_buttons(self.tracker.release_toggle)

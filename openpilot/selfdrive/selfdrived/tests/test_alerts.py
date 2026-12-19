@@ -54,6 +54,10 @@ class TestAlerts(OpenpilotTestCase):
         fail_msg = f"{name} @{e} not in EVENTS"
         assert e in EVENTS.keys(), fail_msg
 
+  def test_top_no_gps_alert(self):
+    # TOP: its noGps entry replaces upstream's empty one in the same dict (the later key wins): kept at a merge
+    assert ET.PERMANENT in EVENTS[log.OnroadEvent.EventName.noGps]
+
   def test_alert_sanity_check(self):
     for event_types in EVENTS.values():
       for event_type, a in event_types.items():

@@ -221,6 +221,16 @@ def update_osm_db() -> None:
     mem_params.put("LastGPSPosition", b"{}", block=True)
 
 
+def make_mapd_root() -> None:
+  """the folder mapd keeps the maps in. TOP: with its parents (a PC's ~/.comma/media/0 isn't there), and logged, not
+  raised, when it can't be made: only FileExists and Permission were caught, anything else (no parent) crashed
+  mapd_manager, started again to crash the same way"""
+  try:
+    os.makedirs(Paths.mapd_root(), exist_ok=True)
+  except OSError:
+    cloudlog.exception(f"mapd: failed to make {Paths.mapd_root()}")
+
+
 def main_thread():
   update_installed_version(VERSION, params)
   config_realtime_process([0, 1, 2, 3], 5)
@@ -228,13 +238,7 @@ def main_thread():
   rk = Ratekeeper(1, print_delay_threshold=None)
   live_map_top = OsmMapData()
 
-  # Create folder needed for OSM
-  try:
-    os.mkdir(Paths.mapd_root())
-  except FileExistsError:
-    pass
-  except PermissionError:
-    cloudlog.exception(f"mapd: failed to make {Paths.mapd_root()}")
+  make_mapd_root()
 
   while True:
     show_alert = osm_update_required() and params.get_bool("OsmLocal")

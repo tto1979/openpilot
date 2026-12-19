@@ -19,6 +19,8 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER I
 ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 """
 
+import math
+
 import numpy as np
 
 NEARSIDE_PROB = 0.2
@@ -32,6 +34,12 @@ class RoadEdgeDetector:
 
   def update(self, road_edge_stds, lane_line_probs):
     if not self._is_enabled:
+      return
+
+    # TOP: a model output that isn't a number says nothing about the edges: both taken as there (no lane change on its
+    # own), not as none (every comparison with NaN is False, so nudgeless went with the blind spots alone)
+    if not all(math.isfinite(float(v)) for v in (road_edge_stds[0], road_edge_stds[1], lane_line_probs[0], lane_line_probs[3])):
+      self.left_edge_detected = self.right_edge_detected = True
       return
 
     left_road_edge_prob = np.clip(1.0 - road_edge_stds[0], 0.0, 1.0)

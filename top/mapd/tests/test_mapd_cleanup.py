@@ -53,6 +53,19 @@ class TestMapdCleanup(OpenpilotTestCase):
       p.stop()
     self.tmp.cleanup()
 
+  def test_mapd_root_with_its_parents(self):
+    # TOP: a PC's ~/.comma/media/0 isn't there: mkdir raised FileNotFoundError, uncaught, mapd_manager crashed over and over
+    root = self.root / "home" / ".comma" / "media" / "0" / "osm"
+    with mock.patch.object(mapd_manager.Paths, "mapd_root", return_value=str(root)):
+      mapd_manager.make_mapd_root()
+      assert root.is_dir()
+      mapd_manager.make_mapd_root()  # there already
+    blocked = self.root / "offline" / "12" / "tile" / "osm"  # a file where a parent has to be
+    with mock.patch.object(mapd_manager.Paths, "mapd_root", return_value=str(blocked)), \
+         mock.patch.object(mapd_manager.cloudlog, "exception") as log:
+      mapd_manager.make_mapd_root()
+    log.assert_called_once()
+
   def test_nothing_old(self):
     assert mapd_manager.get_files_for_cleanup() == [] and not mapd_manager.osm_update_required()
 

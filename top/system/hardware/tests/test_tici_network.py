@@ -41,3 +41,19 @@ class TestTiciNetwork(OpenpilotTestCase):
     mocker.patch.object(hardware, "wireless_signal_level", return_value=-52)
     strength = HardwareComma().get_network_strength(hardware.NetworkType.wifi)
     assert strength == hardware.NetworkStrength.good
+
+  def test_wpa_rssi_that_isnt_a_reading(self, mocker):
+    # TOP: an RSSI that isn't a number raised in int() (unknown), one out of range gave none: the driver's reading then
+    mocker.patch.object(hardware, "wireless_signal_level", return_value=-52)
+    for rssi in ("unknown", "", "-9999", "5", None):
+      mocker.patch.object(hardware, "wpa_supplicant_cmd", return_value={} if rssi is None else {"RSSI": rssi})
+      assert HardwareComma().get_network_strength(hardware.NetworkType.wifi) == hardware.NetworkStrength.good, rssi
+    mocker.patch.object(hardware, "wpa_supplicant_cmd", return_value={"RSSI": "-52"})
+    mocker.patch.object(hardware, "wireless_signal_level", return_value=None)
+    assert HardwareComma().get_network_strength(hardware.NetworkType.wifi) == hardware.NetworkStrength.good
+
+  def test_signal_dbm(self):
+    assert hardware.signal_dbm("-52") == -52
+    assert hardware.signal_dbm(-99) == -99
+    for value in ("-100", "1", "x", None, ""):
+      assert hardware.signal_dbm(value) is None, value

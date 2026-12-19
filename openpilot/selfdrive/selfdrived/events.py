@@ -875,6 +875,7 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
     ET.SOFT_DISABLE: soft_disable_alert("傳感器數據無效"),
   },
 
+  # TOP: replaces upstream's `EventName.noGps: {}` above (the later key wins): keep this one at a merge
   EventName.noGps: {
     ET.PERMANENT: Alert(
       "GPS 訊號不良",

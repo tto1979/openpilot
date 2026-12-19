@@ -113,7 +113,8 @@ def segments_in_route(route):
     names = os.listdir(Paths.log_root())
   except OSError:
     return []
-  nums = sorted(int(n[len(prefix):]) for n in names if n.startswith(prefix) and n[len(prefix):].isdigit())
+  # TOP: ASCII digits: isdigit() takes "²" too, which int() doesn't (a 500 for the route)
+  nums = sorted(int(n[len(prefix):]) for n in names if n.startswith(prefix) and n[len(prefix):].isascii() and n[len(prefix):].isdigit())
   return [f"{prefix}{n}" for n in nums]
 
 

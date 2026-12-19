@@ -172,8 +172,11 @@ def make_modem(agnos):
       return super()._do_initializing()
 
     def _at(self, cmd):
-      """AGNOS's, but never turning one of SETTINGS on, from anywhere, however it's written. check_agnos_modem looks
-      at the source, this at what's actually sent."""
+      """AGNOS's, but never turning one of SETTINGS on, however the command is written: what's sent through _at, from
+      anywhere in the service. check_agnos_modem looks at the source (string constants, and pieces put together with +
+      or f-strings), this at what's actually sent. Neither sees a command that goes around _at (straight to the port,
+      a subprocess) or is put together some other way: AGNOS's service doesn't, and this is to catch a change in it,
+      not to contain it."""
       if sends_setting(cmd):
         log.warning(f"comma three: not sending {cmd}")
         return []

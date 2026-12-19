@@ -36,6 +36,12 @@ LaneChangeDirection = log.LaneChangeDirection
 ACTUATOR_FIELDS = tuple(car.CarControl.Actuators.schema.fields.keys())
 
 
+
+def maneuver_plan_active(sm) -> bool:
+  """The lateral maneuver tool's plan (openpilot/tools/lateral_maneuvers) steers, from a tool still sending. TOP: valid
+  alone was its last message's, which stays: once it had run, its last curvature steered the car after it stopped"""
+  return bool(sm.valid['lateralManeuverPlan'] and sm.alive['lateralManeuverPlan'])
+
 class Controls:
   def __init__(self) -> None:
     self.params = Params()
@@ -158,7 +164,7 @@ class Controls:
 
     # Steering PID loop and lateral MPC
     # Reset desired curvature to current to avoid violating the limits on engage
-    if self.sm.valid['lateralManeuverPlan']:
+    if maneuver_plan_active(self.sm):
       new_desired_curvature = self.sm['lateralManeuverPlan'].desiredCurvature if CC.latActive else self.curvature
     else:
       new_desired_curvature = model_v2.action.desiredCurvature if CC.latActive else self.curvature

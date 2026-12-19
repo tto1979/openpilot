@@ -87,6 +87,13 @@ git clean -xdff
 git submodule sync --recursive
 git "${NOLFS[@]}" submodule update --init --recursive --force
 git "${NOLFS[@]}" submodule foreach --recursive "git reset --hard && git clean -xdff"
+# TOP: a prebuilt (a release branch, build_release.sh's prebuilt file at its root) isn't a source to build: say so here,
+# before openpilot is stopped. It got as far as the build, after stopping it (run from a checkout of a release branch,
+# SRC_BRANCH is that branch)
+if [ -f prebuilt ]; then
+  echo "$SRC_BRANCH is a prebuilt release, not a source branch: set SRC_BRANCH (main-0.11.3-dev) or run from its checkout" >&2
+  exit 3
+fi
 if [ -f lfs.py ]; then
   ./lfs.py pull
 else
@@ -107,8 +114,12 @@ echo "$BUILT_BRANCH $BUILT_COMMIT" > /data/top_release_build
 sudo systemctl start comma
 EOF
     }
-    if ! build_script | ssh "$DEVICE" "bash -s"
-    then
+    BUILD_STATUS=0
+    build_script | ssh "$DEVICE" "bash -s" || BUILD_STATUS=$?
+    if [ "$BUILD_STATUS" -eq 3 ]; then
+      echo "Not built (see above). openpilot on the device wasn't stopped." >&2
+      exit 1
+    elif [ "$BUILD_STATUS" -ne 0 ]; then
       echo "Build failed. openpilot on the device is stopped; fix and rerun 'build', or 'sudo reboot' the device."
       exit 1
     fi
