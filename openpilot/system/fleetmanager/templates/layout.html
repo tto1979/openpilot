@@ -17,12 +17,10 @@
       height: 80px;
     }
   </style>
-    <!-- UIkit CSS -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/uikit@3.9.2/dist/css/uikit.min.css" />
-
-    <!-- UIkit JS -->
-    <script src="https://cdn.jsdelivr.net/npm/uikit@3.9.2/dist/js/uikit.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/uikit@3.9.2/dist/js/uikit-icons.min.js"></script>
+    <!-- UIkit CSS. TOP (B-63): pinned (integrity: the file in the npm package uikit@3.9.2, whose sha512 the registry
+         lists), as bootstrap above: a CDN or DNS that served something else ran it on this page, which reads every drive.
+         UIkit's JS and icons are left out: no page uses them (the dark mode button is CSS only) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/uikit@3.9.2/dist/css/uikit.min.css" integrity="sha384-XhJn0RzmZneGcCer0NRkXw+NWCuwhDNKpDFO9v291rb8lNO4D+DO4lonMZuSMmHv" crossorigin="anonymous">
 
   <style>
   /* Dark mode styles */

@@ -211,6 +211,61 @@ class TestFleetManager(unittest.TestCase):
       fm.main()
     assert run.call_args.kwargs.get("debug") is False
 
+  def test_no_interactive_debugger(self):
+    # TOP (B-64): left out of third_party/flask (README): a server started with the debugger on fails to start rather
+    # than serve its console, which runs the code it's sent
+    debug = importlib.import_module("werkzeug.debug")
+    assert not hasattr(debug, "DebuggedApplication")
+    for left_out in ("__init__.py", os.path.join("shared", "debugger.js")):
+      assert not os.path.exists(os.path.join(FLASK_DIR, "werkzeug", "debug", left_out)), left_out
+    serving = importlib.import_module("werkzeug.serving")
+    with self.assertRaises(ImportError):
+      serving.run_simple("127.0.0.1", 0, fm.app, use_debugger=True)
+
+  def test_request_error_still_logged(self):
+    # the server logs a request's error with werkzeug.debug.tbtools, kept
+    import http.client
+    serving = importlib.import_module("werkzeug.serving")
+
+    def broken(environ, start_response):
+      raise RuntimeError("broken app")
+
+    server = serving.make_server("127.0.0.1", 0, broken)
+    logged: list[str] = []
+    log = mock.patch.object(server, "log", side_effect=lambda kind, message, *args: logged.append(f"{kind}: {message % args if args else message}"))
+    thread = threading.Thread(target=server.handle_request, daemon=True)
+    try:
+      with log:
+        thread.start()
+        conn = http.client.HTTPConnection("127.0.0.1", server.port, timeout=10)
+        conn.request("GET", "/")
+        assert conn.getresponse().status == 500
+        conn.close()
+        thread.join(10)
+    finally:
+      server.server_close()
+    errors = [m for m in logged if m.startswith("error: Error on request")]
+    assert errors and "RuntimeError: broken app" in errors[0], logged
+
+  def test_external_resources_pinned(self):
+    # TOP (B-63): a script or style sheet from another site only with its integrity: a CDN or DNS that served something
+    # else ran it on these pages, which read every drive. UIkit's JS (no page uses it) is left out
+    templates = os.path.join(os.path.dirname(fm.__file__), "templates")
+    external = 0
+    for name in sorted(os.listdir(templates)):
+      html = open(os.path.join(templates, name)).read()
+      for tag in re.findall(r"<(?:script|link)\b[^>]*>", html, re.IGNORECASE):
+        url = re.search(r'\b(?:src|href)="([^"]*)"', tag)
+        if url is None or not re.match(r"(?:https?:)?//", url.group(1)):
+          continue
+        external += 1
+        assert re.search(r'\bintegrity="sha(?:256|384|512)-[A-Za-z0-9+/=]+"', tag), (name, tag)
+        assert re.search(r'\bcrossorigin="anonymous"', tag), (name, tag)
+      assert "uikit.min.js" not in html and "uikit-icons" not in html, name
+    assert external == 3  # bootstrap's CSS and JS, UIkit's CSS
+    page = self.client.get("/about").data.decode()
+    assert 'uikit.min.css" integrity="sha384-' in page
+
   def test_request_deadline(self):
     # TOP (F-25): a request sent bit by bit, or never, held a server thread for good
     from openpilot.top.system.request_deadline import RequestDeadline
