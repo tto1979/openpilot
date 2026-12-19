@@ -147,6 +147,23 @@ class TestAgnosTici(OpenpilotTestCase):
     with self.assertRaisesRegex(Exception, "would not boot a comma three"):
       agnos.load_manifest(path)
 
+  def test_refuses_unknown_abl(self, mocker):
+    # TOP: agnos_tici.json with any abl but the comma three's (12.8's), not only a known bad one: refused. Its xbl may
+    # be another (a branch moving on, test_takes_the_next_branchs_boot_chain)
+    path = self._manifest(load(MANIFESTS[0]))
+    for abl in ("2" * 64, "", None):
+      pinned = [{**p, "hash_raw": abl} if p["name"] == "abl" else p for p in load(TICI_MANIFEST)]
+      with open(os.path.join(self.tmp, agnos.TICI_MANIFEST_NAME), "w") as f:
+        json.dump(pinned, f)
+      mocker.patch.object(agnos, "is_tici", return_value=True)
+      with self.assertRaisesRegex(Exception, "would not boot a comma three"):
+        agnos.load_manifest(path)
+    pinned = [{**p, "hash_raw": "3" * 64} if p["name"] in ("xbl", "boot") else p for p in load(TICI_MANIFEST)]
+    with open(os.path.join(self.tmp, agnos.TICI_MANIFEST_NAME), "w") as f:
+      json.dump(pinned, f)
+    update = {p["name"]: p["hash_raw"] for p in agnos.load_manifest(path)}
+    assert update["abl"] == agnos.TICI_ABL and update["xbl"] == update["boot"] == "3" * 64
+
   def test_refuses_without_tici_manifest(self, mocker):
     # a branch without agnos_tici.json would put the comma 3X/four bootloader on a comma three
     mocker.patch.object(agnos, "is_tici", return_value=True)

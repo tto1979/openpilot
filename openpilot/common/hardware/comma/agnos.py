@@ -107,16 +107,17 @@ def load_manifest(manifest_path: str) -> list[dict]:
   missing = set(TICI_PARTITIONS) - set(overrides)
   if missing:
     raise Exception(f"{tici_manifest_path} is missing {sorted(missing)}, refusing to flash AGNOS on tici")
-  # the stock abl is built for the comma 3X/four: whichever AGNOS this is, the tici manifest must not carry it
-  stock_abl = {p.get("hash_raw") for p in update if p["name"] == "abl"} - {TICI_ABL}
   update = [overrides.get(p["name"], p) for p in update]
   # every partition agnos_tici.json pins has to be in the manifest: one AGNOS renamed would otherwise keep its own
   not_applied = set(overrides) - {p["name"] for p in update}
   if not_applied:
     raise Exception(f"{sorted(not_applied)} from {TICI_MANIFEST_NAME} aren't in this AGNOS, refusing to flash AGNOS on tici")
-  bad = [p["name"] for p in update if p["name"] == "abl" and p.get("hash_raw") in (INCOMPATIBLE_TICI_ABL | stock_abl)]
-  if bad:
-    raise Exception(f"{bad} would not boot a comma three, refusing to flash AGNOS on tici")
+  # TOP: the abl is the comma three's (TICI_ABL, AGNOS 12.8's: the only one known to boot it), not only none of those
+  # known not to (INCOMPATIBLE_TICI_ABL, this AGNOS's stock one): an agnos_tici.json changed by mistake to another
+  # abl was flashed, the hash checked only against itself. The rest of the boot chain may move on with a branch
+  abl = next(p.get("hash_raw") for p in update if p["name"] == "abl")  # there: missing and not_applied above
+  if abl != TICI_ABL:
+    raise Exception(f"abl {str(abl)[:12]} would not boot a comma three (only AGNOS 12.8's does), refusing to flash AGNOS on tici")
   return update
 
 
