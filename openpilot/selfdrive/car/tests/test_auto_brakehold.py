@@ -45,8 +45,10 @@ class TestAutoBrakehold(unittest.TestCase):
     events = CarEvents(CP)
     CS = car.CarState.new_message(standstill=True)
     CC = car.CarControl.new_message()
+    # (True, True) never comes from opendbc (one or the other, the hold kept through the stop: its tests): if it did, the
+    # brakes are held, and the reminder that they aren't would be wrong
     for governor, slope, expected in ((True, False, {EventName.automaticBrakehold}), (False, True, {EventName.automaticBrakeholdSlope}),
-                                      (False, False, set())):
+                                      (False, False, set()), (True, True, {EventName.automaticBrakehold})):
       CS_TOP = custom.CarStateTOP.new_message(brakeholdGovernor=governor, brakeholdSlopeBlocked=slope)
       names = set(events.update(CS, CS, CC, CS_TOP).names) & {EventName.automaticBrakehold, EventName.automaticBrakeholdSlope}
       self.assertEqual(expected, names, f"{governor=} {slope=}")

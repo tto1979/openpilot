@@ -88,8 +88,9 @@ class CarEvents:
       if CS_TOP is not None and CS_TOP.brakeholdGovernor:
         events.add(EventName.automaticBrakehold)
       # TOP: stopped where it would have held, but on a downhill too steep for it (opendbc carstate, 3 deg or more): the
-      # driver is told the brakes aren't held, in the hold's alert's place
-      if CS_TOP is not None and CS_TOP.brakeholdSlopeBlocked:
+      # driver is told the brakes aren't held, in the hold's alert's place. Never while it holds: opendbc sets one or the
+      # other (and, once held, keeps the hold through that stop), and if both ever came, the brakes are held
+      elif CS_TOP is not None and CS_TOP.brakeholdSlopeBlocked:
         events.add(EventName.automaticBrakeholdSlope)
 
     elif self.CP.brand == 'gm':
