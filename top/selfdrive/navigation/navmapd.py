@@ -189,6 +189,7 @@ class NavMapD:
     self.loader = loader or TileLoader()
     self.map = dm.DisplayMap()
     self.route = np.empty((0, 2))
+    self.route_time = None  # logMonoTime of the navRoute read last
     self.distance = np.zeros(0)
     self.tracker: RouteTracker | None = None
     self.prefetched_to = -math.inf
@@ -206,7 +207,12 @@ class NavMapD:
 
   def update(self, sm) -> tuple[dm.Frame, int] | None:
     """a frame and the GPS time it shows, or None without a map to show"""
-    if sm.updated['navRoute']:
+    # a new route by the time of the latest navRoute, not sm.updated: that's only for the last sm.update, and frames come
+    # a few times a second while sm.update runs 20: a route arriving between frames was missed, and the map kept the old
+    # one until navd's resend (every 10 s) happened to land on a frame, often a minute or two later
+    route_time = sm.logMonoTime['navRoute']
+    if route_time != self.route_time:
+      self.route_time = route_time
       route = np.array([(c.longitude, c.latitude) for c in sm['navRoute'].coordinates], dtype=np.float64).reshape((-1, 2))
       if not np.array_equal(route, self.route):
         self._new_route(route)

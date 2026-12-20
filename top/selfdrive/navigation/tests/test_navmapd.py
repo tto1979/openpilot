@@ -68,7 +68,7 @@ def loader(archive) -> navmapd.TileLoader:
 
 
 class FakeSM(dict):
-  def __init__(self, route, longitude, latitude, speed=10.0, bearing=0.0):
+  def __init__(self, route, longitude, latitude, speed=10.0, bearing=0.0, route_time=1000):
     super().__init__()
     self['navRoute'] = SimpleNamespace(coordinates=[SimpleNamespace(longitude=lon, latitude=lat) for lon, lat in route])
     self['gpsLocation'] = SimpleNamespace(hasFix=True, longitude=longitude, latitude=latitude, speed=speed, bearingDeg=bearing)
@@ -76,7 +76,7 @@ class FakeSM(dict):
     self.updated = {'navRoute': True}
     self.valid = {'gpsLocation': True, 'gpsLocationExternal': False}
     self.recv_time = {'gpsLocation': time.monotonic(), 'gpsLocationExternal': 0.0}
-    self.logMonoTime = {'gpsLocation': 123456789, 'gpsLocationExternal': 0}
+    self.logMonoTime = {'gpsLocation': 123456789, 'gpsLocationExternal': 0, 'navRoute': route_time}
 
 
 class TestNavMapD(OpenpilotTestCase):
@@ -188,6 +188,34 @@ class TestNavMapD(OpenpilotTestCase):
       lost = FakeSM(route, *here)
       lost.valid['gpsLocation'] = False
       assert nav.update(lost) is None
+    nav.close()
+
+  def test_new_route_between_frames(self):
+    # navd's new route arrives while navmapd isn't drawing: sm.updated is gone by the next frame, the route isn't
+    archive = FakeArchive()
+    tiles = loader(archive)
+    nav = navmapd.NavMapD(tiles)
+    old = lon_lat([(0, -100.0), (0, 1000.0)])  # straight ahead
+    new = lon_lat([(0, -100.0), (0, 50.0), (-600.0, 50.0)])  # rerouted: left 50 m ahead
+    here = lon_lat([(0, 0)])[0]
+    with mock.patch.object(navmapd, 'decoder', fake_decoder):
+      tiles.step()
+      sm = FakeSM(old, *here)
+      nav.update(sm)
+      while tiles.wanted and any(t not in tiles.parts for t in tiles.wanted):
+        assert tiles.step()
+      assert nav.update(sm) is not None and np.array_equal(nav.route, old)
+      with mock.patch.object(nav, '_new_route', side_effect=AssertionError("read again")):
+        assert nav.update(FakeSM(old, *here)) is not None  # the same navRoute: not converted again each frame
+      rerouted = FakeSM(new, *here, route_time=2000)
+      rerouted.updated['navRoute'] = False  # it came between frames
+      result = nav.update(rerouted)
+      assert result is not None and np.array_equal(nav.route, new) and nav.scale is not None
+      frame, _ = result
+      camera = dm.Camera(LON, LAT, 0.0, nav.scale)
+      x, y, _ = camera.project(np.array([-150.0, 0.0]), np.array([50.0, 300.0]))
+      assert tuple(frame.rgba[int(y[0]), int(x[0]), :3]) == tuple(dm.ROUTE)  # the new route's turn
+      assert tuple(frame.rgba[int(y[1]), int(x[1]), :3]) != tuple(dm.ROUTE)  # not the old one ahead
     nav.close()
 
   def test_frame_bytes(self):
