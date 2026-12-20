@@ -1562,8 +1562,8 @@ msgid "Stop And Go"
 msgstr "Stop And Go"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "Stream the road camera and driving display to the opview app (Android, github.com/eFiniLan/opview) on a phone on the same Wi-Fi network as the device, such as the phone's hotspot. Uses extra CPU while driving."
-msgstr "將道路影像與駕駛畫面串流到 opview App（Android，github.com/eFiniLan/opview）。手機需與裝置在同一個 Wi-Fi 網路，例如裝置連著手機熱點。行駛中會多用一些 CPU。"
+msgid "Stream the road camera and driving display to the opview app (Android, github.com/ct921/opview) on a phone on the same Wi-Fi network as the device, such as the phone's hotspot. Uses extra CPU while driving."
+msgstr "將道路影像與駕駛畫面串流到 opview App（Android，github.com/ct921/opview）。手機需與裝置在同一個 Wi-Fi 網路，例如裝置連著手機熱點。行駛中會多用一些 CPU。"
 
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
 msgid "T.O.P"
