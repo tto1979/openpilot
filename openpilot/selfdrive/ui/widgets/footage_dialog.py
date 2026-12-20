@@ -24,14 +24,9 @@ IP_REFRESH_INTERVAL = 3.0
 PAGE_DESCRIPTION = tr_noop("Set the navigation destination, and watch or download the recordings of the device's cameras")
 
 
-def footage_url() -> str:
-  """fleetmanager footage page on the device's current IP, empty when not on a network (the comma four's dialog)"""
-  ip = HARDWARE.get_ip_address() or ""
-  return f"http://{ip}:{FLEETMANAGER_PORT}/footage" if ip and ip != "--" else ""
-
-
 def fleetmanager_url() -> str:
-  """fleetmanager home page on the device's current IP, empty when not on a network: navigation and the recordings"""
+  """fleetmanager home page on the device's current IP, empty when not on a network: navigation and the recordings
+  (Device > Navigation & DashCam, on the comma four too)"""
   ip = HARDWARE.get_ip_address() or ""
   return f"http://{ip}:{FLEETMANAGER_PORT}/" if ip and ip != "--" else ""
 

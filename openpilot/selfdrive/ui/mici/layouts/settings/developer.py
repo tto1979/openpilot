@@ -5,7 +5,7 @@ from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigToggle, Big
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigInputDialog, BigConfirmationCircleButton
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callback
-from openpilot.selfdrive.ui.layouts.settings.top_common import restart_locked
+from openpilot.selfdrive.ui.layouts.settings.top_common import apply_toggle, restart_locked
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.widgets.ssh_key import SshKeyFetcher
 
@@ -84,8 +84,11 @@ class DeveloperLayoutMici(NavScroller):
                                         toggle_callback=self._on_alpha_long_enabled,
                                         description="Use alpha openpilot longitudinal control instead of stock ACC. This may disable Automatic Emergency " +
                                                     "Braking (AEB).")
-    self._navigation_toggle = BigParamControl("navigation (alpha)", "NavigationEnabled",
-                                              description="Turn-by-turn navigation with a route map. Set a destination from comma connect.")
+    # TOP: the same param as navigation on the maps page (osm.py), and the same: it turns opview on (the phone sets the destination)
+    self._navigation_toggle = BigParamControl("navigation (alpha)", "NavigationEnabled", toggle_callback=self._on_navigation,
+                                              description="Turn-by-turn navigation with a route map. Set a destination at " +
+                                                          "http://[device IP]:8082/nav, from the topview app or comma connect. " +
+                                                          "Turns opview on.")
     self._debug_mode_toggle = BigParamControl("ui debug mode", "ShowDebugInfo",
                                               toggle_callback=lambda checked: (gui_app.set_show_touches(checked), gui_app.set_show_fps(checked)),
                                               description="Show touch locations and the UI frame rate.")
@@ -192,6 +195,11 @@ class DeveloperLayoutMici(NavScroller):
     ui_state.params.put_bool("LongitudinalManeuverMode", False, block=True)
     self._long_maneuver_toggle.set_checked(False)
     restart_needed_callback()
+
+  def _on_navigation(self, checked: bool):
+    # TOP: BigParamControl writes the param right after this, apply_toggle writes it too (with opview), as on the maps page
+    apply_toggle(ui_state.params, "NavigationEnabled", checked)
+    ui_state.navigation_enabled = checked  # the TOP page's opview lock, before ui_state reads it back
 
   def _on_alpha_long_enabled(self, state: bool):
     def do_toggle(_state: bool):

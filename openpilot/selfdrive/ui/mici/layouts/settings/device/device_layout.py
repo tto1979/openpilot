@@ -210,7 +210,7 @@ class DeviceLayoutMici(NavScroller):
     cabin_cam_btn.set_enabled(lambda: ui_state.is_offroad())
 
     # TOP
-    footage_btn = BigButton("dashcam footage", "", gui_app.texture("icons_mici/settings/device/cameras.png", 64, 64))
+    footage_btn = BigButton("navigation\n& dashcam", "", gui_app.texture("icons_mici/settings/device/cameras.png", 64, 64))
     footage_btn.set_click_callback(lambda: gui_app.push_widget(FootageDialogMici()))
 
     self._flash_status = ""

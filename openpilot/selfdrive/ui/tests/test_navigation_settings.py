@@ -1,5 +1,5 @@
 """TOP: navigation on the navigation maps panel (OSM), first, with the opview pairing code; it turns opview on and keeps
-it on, so the T.O.P panel's opview toggle is locked on while navigation is on"""
+it on, so the T.O.P panel's opview toggle is locked on while navigation is on. The comma four the same (maps, top)"""
 from types import SimpleNamespace
 from typing import cast
 from unittest import mock
@@ -99,13 +99,90 @@ class TestNavigationSettings(OpenpilotTestCase):
     # Device > Navigation & DashCam: the fleet manager's home page (navigation and the recordings), not the recordings only
     with mock.patch.object(footage_dialog.HARDWARE, "get_ip_address", return_value="192.168.1.5"):
       assert footage_dialog.fleetmanager_url() == "http://192.168.1.5:8082/"
-      assert footage_dialog.footage_url() == "http://192.168.1.5:8082/footage"  # the comma four's dialog, as it was
     for ip in ("", "--", None):
       with mock.patch.object(footage_dialog.HARDWARE, "get_ip_address", return_value=ip):
         assert footage_dialog.fleetmanager_url() == ""
 
-  def test_comma_four_keeps_it(self):
-    # the comma four has no maps panel for it: navigation stays on its TOP page, before opview
-    from openpilot.selfdrive.ui.mici.layouts.settings.top import mici_toggles
-    params = [param for param, *_ in mici_toggles()]
-    assert params.index("NavigationEnabled") == params.index("dp_dev_opview") - 1 and params.count("NavigationEnabled") == 1
+  def test_comma_four_qr_code(self):
+    # the comma four's navigation & dashcam dialog: the home page too
+    from openpilot.selfdrive.ui.mici.widgets import top_dialogs
+    page = object.__new__(top_dialogs.FootageDialogMici)
+    hint = SimpleNamespace(text="")
+    hint.set_text = lambda t: setattr(hint, "text", t)
+    vars(page).update(_url="", _hint=hint, _regenerate=True, _qr_texture=None)
+    with mock.patch.object(footage_dialog.HARDWARE, "get_ip_address", return_value="192.168.1.5"), \
+         mock.patch.object(top_dialogs, "make_qr_texture", return_value=None) as qr:
+      page._refresh()
+    qr.assert_called_once_with("http://192.168.1.5:8082/", inverted=True)
+    assert hint.text.startswith("192.168.1.5:8082/\n")
+
+  def test_comma_four_maps_page(self):
+    # navigation first on the comma four's maps page too (it was on its TOP page), turning opview on
+    from openpilot.selfdrive.ui.mici.layouts.settings import osm as mici_osm
+    params = FakeParams(OsmLocationName="TW")
+    cards = []
+
+    def control(title, param, toggle_callback=None, **kw):
+      card = mock.MagicMock(title=title, param=param, callback=toggle_callback)
+      card.refresh.side_effect = lambda: setattr(card, "checked", params.get_bool(param))
+      cards.append(card)
+      return card
+
+    added = []
+    state = SimpleNamespace(navigation_enabled=False, is_metric=True)
+    with mock.patch.object(mici_osm, "OsmState", lambda: mock.MagicMock(params=params)), \
+         mock.patch.object(mici_osm, "BigParamControl", control), mock.patch.object(mici_osm, "BigButton", mock.MagicMock()), \
+         mock.patch.object(mici_osm, "DefaultParamToggle", mock.MagicMock()), mock.patch.object(mici_osm, "gui_app", mock.MagicMock()), \
+         mock.patch.object(mici_osm, "ui_state", state), \
+         mock.patch.object(mici_osm.NavScroller, "__init__", lambda self: setattr(self, "_scroller", SimpleNamespace(add_widgets=added.extend))):
+      page = mici_osm.OsmLayoutMici()
+      assert added[0] is page._navigation and cards == [page._navigation]  # first on the page
+      assert page._navigation.title == "navigation" and page._navigation.param == "NavigationEnabled"
+      page._navigation.callback(True)
+      assert params.values["NavigationEnabled"] and params.values["dp_dev_opview"] and state.navigation_enabled
+      params.values["NavigationEnabled"] = False  # turned off from the phone
+      with mock.patch.object(mici_osm.NavScroller, "show_event", lambda self: None):
+        page.show_event()
+      assert page._navigation.checked is False
+
+  def test_comma_four_opview_locked_on(self):
+    from openpilot.selfdrive.ui.mici.layouts.settings import top as mici_top
+    assert "NavigationEnabled" not in [param for param, *_ in mici_top.TOP_TOGGLES]  # not on its TOP page any more
+    params = FakeParams(NavigationEnabled=True, dp_dev_opview=False)
+    toggles = {}
+
+    def control(title, param, toggle_callback=None, **kw):
+      card = mock.MagicMock(title=title, param=param, checked=False, enabled=True)
+      card.set_checked.side_effect = lambda c: setattr(card, "checked", c)
+      card.set_enabled.side_effect = lambda e: setattr(card, "enabled", e)
+      card.refresh.side_effect = lambda: setattr(card, "checked", params.get_bool(param))
+      toggles[param] = card
+      return card
+
+    state = SimpleNamespace(engaged=False, alka_active=False, navigation_enabled=True, is_offroad=lambda: True)
+    with mock.patch.multiple(mici_top, BigParamControl=control, BigButton=mock.MagicMock(), gui_app=mock.MagicMock(), ui_state=state,
+                             Params=lambda: params, pairing_code=lambda p: "123456"), \
+         mock.patch.object(mici_top.NavScroller, "__init__", lambda self: setattr(self, "_scroller", mock.MagicMock())), \
+         mock.patch.object(mici_top.NavScroller, "show_event", lambda self: None):
+      page = mici_top.TopLayoutMici()
+      enabled = toggles["dp_dev_opview"].enabled
+      assert callable(enabled) and not enabled()  # locked while navigation is on
+      page.show_event()
+      assert params.values["dp_dev_opview"] and toggles["dp_dev_opview"].checked  # on again, shown on
+      state.navigation_enabled = False
+      assert enabled()
+      params.values.update(NavigationEnabled=False, dp_dev_opview=False)
+      page.show_event()
+      assert not params.values["dp_dev_opview"] and not toggles["dp_dev_opview"].checked  # free again without navigation
+
+  def test_comma_four_developer_toggle(self):
+    # upstream's navigation toggle on the developer page (not on release builds) turns opview on too
+    import inspect
+    from openpilot.selfdrive.ui.mici.layouts.settings import developer
+    assert "toggle_callback=self._on_navigation" in inspect.getsource(developer.DeveloperLayoutMici.__init__)
+    params = FakeParams()
+    state = SimpleNamespace(params=params, navigation_enabled=False)
+    page = object.__new__(developer.DeveloperLayoutMici)
+    with mock.patch.object(developer, "ui_state", state):
+      page._on_navigation(True)
+    assert params.values["NavigationEnabled"] and params.values["dp_dev_opview"] and state.navigation_enabled

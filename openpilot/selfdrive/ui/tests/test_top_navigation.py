@@ -8,7 +8,7 @@ import raylib_nb as rl
 
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.ui.layouts.settings.top_common import DISENGAGED_ONLY, NAVIGATION_TOGGLE, TOP_TOGGLES
-from openpilot.selfdrive.ui.mici.layouts.settings.top import MICI_TITLES, mici_toggles
+from openpilot.selfdrive.ui.mici.layouts.settings.top import MICI_TITLES
 from openpilot.selfdrive.ui.onroad import top_navigation as tn
 from openpilot.selfdrive.ui.onroad.top_navigation import (PANEL_WIDTH, arrow_points, display_target, ellipsize, label_font_key, map_target,
                                                           navigation_shown, split_rect)
@@ -48,13 +48,13 @@ class TestTopNavigation(OpenpilotTestCase):
     assert rect(map_target(rl.Rectangle(0, 0, 572, 300))) == (136, 0, 300, 300)  # short: as high as it fits, centered
 
   def test_toggle(self):
-    # on the comma 3/3X it's on the maps panel (osm.py), not the T.O.P panel; the comma four keeps it on its TOP page
+    # on the maps panels (osm.py, mici osm.py), not the TOP panels
     param, _title, description, _icon = NAVIGATION_TOGGLE
     assert param == "NavigationEnabled" and param not in [p for p, *_ in TOP_TOGGLES]
     assert ":8082/nav" in description
     assert "<" not in description  # rendered as HTML
     assert param not in DISENGAGED_ONLY  # navd and mapsd follow it, no restart
-    params = [p for p, *_ in mici_toggles()]
+    params = [p for p, *_ in TOP_TOGGLES]
     assert all(p in MICI_TITLES for p in params), [p for p in params if p not in MICI_TITLES]
 
   def test_ellipsize(self):

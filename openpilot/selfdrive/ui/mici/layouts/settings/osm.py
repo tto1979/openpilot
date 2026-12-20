@@ -1,6 +1,6 @@
 """
-OSM offline maps and speed limit settings for the comma four (mici) UI. Same params and mapd handling as the
-comma 3/3X OSM panel (selfdrive/ui/layouts/settings/osm.py), shared through osm_common.OsmState.
+Navigation, OSM offline maps and speed limit settings for the comma four (mici) UI. Same params and mapd handling as the
+comma 3/3X OSM panel (selfdrive/ui/layouts/settings/osm.py), shared through osm_common.OsmState; navigation first, as there.
 """
 import threading
 import time
@@ -12,7 +12,8 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.layouts.settings.osm_common import NATIONS_URL, US_STATES_URL, NONE_LOCATION, ALL_STATES, OsmState, \
   fetch_locations, format_size
 from openpilot.selfdrive.ui.layouts.settings.speed_limit import SpeedLimitOffsetType
-from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigMultiParamToggle
+from openpilot.selfdrive.ui.layouts.settings.top_common import NAVIGATION_TOGGLE, apply_toggle
+from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigMultiParamToggle, BigParamControl
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigConfirmationDialog
 from openpilot.selfdrive.ui.mici.widgets.top_dialogs import BigMultiOptionDialog, CompactOptionDialog, elide_value
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -41,6 +42,9 @@ class OsmLayoutMici(NavScroller):
     self._busy = ""
     self._pending: tuple[str, list[tuple[str, str]]] | None = None  # (kind, locations) after a background fetch
 
+    # TOP: navigation, first as on the comma 3/3X; it turns opview on (apply_toggle) and the TOP page keeps that on
+    self._navigation = BigParamControl("navigation", NAVIGATION_TOGGLE[0], toggle_callback=self._navigation_callback)
+
     # BigButton sizes the title once in __init__: give every card a value now so titles leave room for it
     self._update_icon = gui_app.texture("icons_mici/settings/device/update.png", 64, 75)
     self._delete_icon = gui_app.texture("icons_mici/settings/device/uninstall.png", 64, 64)
@@ -67,14 +71,20 @@ class OsmLayoutMici(NavScroller):
     self._version_btn = BigButton("mapd version", "-")
     self._version_btn.set_enabled(False)
 
-    self._scroller.add_widgets([self._update_btn, self._country_btn, self._state_btn, self._delete_btn, self._mode_toggle,
+    self._scroller.add_widgets([self._navigation, self._update_btn, self._country_btn, self._state_btn, self._delete_btn, self._mode_toggle,
                                 self._source_btn, self._offset_type_toggle, self._offset_btn, self._version_btn])
 
   def show_event(self):
     super().show_event()
     self._last_refresh = 0.0
+    self._navigation.refresh()  # or turned on/off from the phone
     self._mode_toggle._load_value()
     self._offset_type_toggle._load_value()
+
+  def _navigation_callback(self, checked: bool):
+    # BigParamControl writes the param right after this, apply_toggle writes it too (with opview)
+    apply_toggle(self._params, NAVIGATION_TOGGLE[0], checked)
+    ui_state.navigation_enabled = checked  # the TOP page's opview lock, before ui_state reads it back
 
   # *** values ***
 

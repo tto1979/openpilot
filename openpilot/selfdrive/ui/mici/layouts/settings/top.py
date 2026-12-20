@@ -6,8 +6,8 @@ import threading
 import time
 
 from openpilot.common.params import Params
-from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, NAVIGATION_TOGGLE, DISENGAGED_ONLY, load_car_list, \
-  apply_toggle, lag_learning_locked, driving_model_options, driving_model_texts, pick_driving_model, NOT_SELECTED, restart_locked, CAR_MODEL_DESC
+from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, load_car_list, apply_toggle, \
+  lag_learning_locked, opview_locked, driving_model_options, driving_model_texts, pick_driving_model, NOT_SELECTED, restart_locked, CAR_MODEL_DESC
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigParamControl
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog
 from openpilot.selfdrive.ui.mici.widgets.top_dialogs import CompactOptionDialog, elide_value
@@ -35,7 +35,6 @@ MICI_TITLES = {
   "SmartCruiseControlVision": "vision turn control",
   "SmartCruiseControlMap": "map turn control",
   "fleetmanager": "local file server",
-  "NavigationEnabled": "navigation",
   "dp_dev_opview": "opview phone display",
   "toyota_stock_long": "toyota stock longitudinal",
   "ToyotaDriveMode": "toyota drive mode button",
@@ -47,14 +46,6 @@ MICI_TITLES = {
 }
 AUTO_DETECT = "auto detect"
 HIDDEN_BRANDS = {"MOCK"}
-
-
-def mici_toggles() -> list[tuple[str, str, str, str]]:
-  """TOP_TOGGLES with navigation where it was, before opview: on the comma 3/3X it moved to the maps panel (osm.py), the
-  comma four keeps it here"""
-  toggles = list(TOP_TOGGLES)
-  toggles.insert(next(i for i, (param, *_) in enumerate(toggles) if param == "dp_dev_opview"), NAVIGATION_TOGGLE)
-  return toggles
 
 
 def steering() -> bool:
@@ -96,12 +87,15 @@ class TopLayoutMici(NavScroller):
     self._model_btn.set_enabled(lambda: not steering())
 
     self._toggles: dict[str, BigParamControl] = {}
-    for param, title, _desc, _icon in mici_toggles():
+    for param, title, _desc, _icon in TOP_TOGGLES:
       toggle = BigParamControl(MICI_TITLES.get(param, title.lower()), param,
                                toggle_callback=lambda checked, p=param: self._toggle_callback(p, checked))
       if param in DISENGAGED_ONLY:
         toggle.set_enabled(lambda: not steering())
       self._toggles[param] = toggle
+
+    # TOP: navigation (on the maps page, osm.py) turns opview on and keeps it on, as on the comma 3/3X
+    self._toggles["dp_dev_opview"].set_enabled(lambda: not opview_locked(ui_state.navigation_enabled))
 
     # the opview app asks for this code once (settings and drives), shown while opview is on
     self._opview_code_btn = BigButton("opview pairing code", "", gui_app.texture("icons/road.png", 64, 64))
@@ -121,6 +115,10 @@ class TopLayoutMici(NavScroller):
   def _refresh(self):
     for toggle in self._toggles.values():
       toggle.refresh()
+    if opview_locked(self._params.get_bool("NavigationEnabled")):
+      # navigation turned it on (top_common.apply_toggle): shown on, and on, even if it was turned off since
+      self._params.put_bool("dp_dev_opview", True)
+      self._toggles["dp_dev_opview"].set_checked(True)
     self._car_btn.set_value(self._car_value())
     self._opview_code_btn.set_value(pairing_code(self._params))
     self._lock_lag_toggle()

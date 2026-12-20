@@ -1,5 +1,5 @@
 """
-TOP dialogs for the comma four (mici) UI: option wheel picker, dashcam footage QR code and the error log.
+TOP dialogs for the comma four (mici) UI: option wheel picker, navigation & dashcam QR code and the error log.
 """
 import time
 from collections.abc import Callable
@@ -8,7 +8,7 @@ from typing import cast
 import raylib_nb as rl
 
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialogBase
-from openpilot.selfdrive.ui.widgets.footage_dialog import IP_REFRESH_INTERVAL, footage_url, make_qr_texture
+from openpilot.selfdrive.ui.widgets.footage_dialog import IP_REFRESH_INTERVAL, fleetmanager_url, make_qr_texture
 from openpilot.system.ui.lib.application import gui_app, FontWeight, MouseEvent, MousePos, TextAlignmentVertical
 from openpilot.system.ui.lib.scroll_panel2 import ScrollState
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -36,7 +36,7 @@ def elide_value(text: str, width: int = CARD_VALUE_WIDTH) -> str:
 
 
 class FootageDialogMici(NavWidget):
-  """QR code to the fleetmanager footage page, laid out like the mici pairing dialog."""
+  """QR code to the fleetmanager home page (navigation and the recordings), laid out like the mici pairing dialog."""
 
   def __init__(self):
     super().__init__()
@@ -44,7 +44,7 @@ class FootageDialogMici(NavWidget):
     self._url = ""
     self._last_refresh = float("-inf")
     self._regenerate = True
-    self._title = UnifiedLabel("scan to watch dashcam footage", 40, font_weight=FontWeight.BOLD,
+    self._title = UnifiedLabel("scan for navigation & dashcam", 40, font_weight=FontWeight.BOLD,
                                text_color=rl.Color(255, 255, 255, int(255 * 0.9)), line_height=0.9, wrap_text=True)
     self._hint = UnifiedLabel("", 24, font_weight=FontWeight.ROMAN, text_color=rl.Color(255, 255, 255, int(255 * 0.5)), wrap_text=True)
 
@@ -55,7 +55,7 @@ class FootageDialogMici(NavWidget):
     self._last_refresh = float("-inf")
 
   def _refresh(self):
-    url = footage_url()
+    url = fleetmanager_url()
     if url == self._url and self._hint.text and not self._regenerate:
       return
     self._regenerate = False
