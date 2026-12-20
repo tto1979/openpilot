@@ -191,6 +191,6 @@ class TestNavMapD(OpenpilotTestCase):
     nav.close()
 
   def test_frame_bytes(self):
-    assert navmapd.BUFFER_BYTES == dm.WIDTH * dm.HEIGHT * 4 + dm.LABEL_BYTES
+    assert navmapd.BUFFER_BYTES == dm.FRAME_WIDTH * dm.FRAME_HEIGHT * 4 + dm.LABEL_BYTES
     frame = dm.DisplayMap().render(LON, LAT, 0.0, 0.5)
-    assert len(frame.image.tobytes() + dm.pack_labels(frame.labels)) == navmapd.BUFFER_BYTES
+    assert len(frame.image.tobytes() + dm.pack_labels(frame.labels, frame.haze)) == navmapd.BUFFER_BYTES

@@ -18,6 +18,9 @@ import numpy as np
 from openpilot.top.selfdrive.navigation import raster
 
 WIDTH, HEIGHT = 572, 760  # the panel's map area: (620 - 2 * 24) x (1080 - 230 - 90)
+# frames are drawn smaller and scaled up by the panel: a comma 3 draws a full-size frame in about 0.2 s
+RENDER_SCALE = 0.75
+FRAME_WIDTH, FRAME_HEIGHT = round(WIDTH * RENDER_SCALE), round(HEIGHT * RENDER_SCALE)
 EARTH_CIRCUMFERENCE = 40075016.68557849
 
 # camera: the car this far down the frame, the view tilted this far from looking straight down
@@ -95,34 +98,49 @@ LINE_STYLES = (
 # the order roads are drawn and labeled in: the most important last (on top), labeled first
 DRAW_ORDER = (WATERWAY, RAIL, SERVICE, STREET, LINK, MOTORWAY_LINK, SECONDARY, PRIMARY, MOTORWAY)
 ROUTE_WIDTH, ROUTE_CASING_WIDTH, ROUTE_MIN_PIXELS = 9.0, 1.5, 7.0
+# the styles as arrays, to style all segments at once
+STYLE_WIDTH = np.array([st.width for st in LINE_STYLES])
+STYLE_CASING = np.array([st.casing for st in LINE_STYLES])
+STYLE_MIN_PIXELS = np.array([st.min_pixels for st in LINE_STYLES])
+STYLE_REACH = np.array([st.reach for st in LINE_STYLES])
+STYLE_LABELED = np.array([st.labeled for st in LINE_STYLES])
+STYLE_HAS_EDGE = np.array([st.edge is not None for st in LINE_STYLES])
+STYLE_FILL = np.array([raster.pack(*st.fill) for st in LINE_STYLES], dtype=np.uint32)
+STYLE_EDGE = np.array([raster.pack(*(st.edge or st.fill)) for st in LINE_STYLES], dtype=np.uint32)
+STYLE_RANK = np.argsort(np.array(DRAW_ORDER))  # place in DRAW_ORDER of each style
 LABEL_LIMIT = 7
 LABEL_CHAR = (26, 14)  # pixels per CJK / other character, for spacing labels apart
 LABEL_HEIGHT = 34
 LABEL_SPOTS = (0.5, 0.3, 0.7, 0.15, 0.85)  # where along a road's piece on screen its label may go, in this order
-FRAME_BYTES = WIDTH * HEIGHT * 4  # RGBA
-LABEL_BYTES = 4096  # after the pixels: the labels' length (uint32) and JSON
+FRAME_BYTES = FRAME_WIDTH * FRAME_HEIGHT * 4  # RGBA
+LABEL_BYTES = 4096  # after the pixels: the length (uint32) and JSON of the labels and the haze
 
 
-def pack_labels(labels: list[tuple[float, float, str]]) -> bytes:
-  """the labels block after a frame's pixels: as many labels as fit"""
+def pack_labels(labels: list[tuple[float, float, str]], haze: tuple[float, float] | None = None) -> bytes:
+  """the block after a frame's pixels: as many labels as fit, and the haze's rows"""
   labels = list(labels)
   while True:
-    data = json.dumps([[x, y, text] for x, y, text in labels], ensure_ascii=False).encode('utf-8')
+    content: dict = {'l': [[x, y, text] for x, y, text in labels]}
+    if haze is not None:
+      content['h'] = [round(haze[0], 1), round(haze[1], 1)]
+    data = json.dumps(content, ensure_ascii=False).encode('utf-8')
     if len(data) <= LABEL_BYTES - 4:
       return struct.pack('<I', len(data)) + data + bytes(LABEL_BYTES - 4 - len(data))
     labels.pop()
 
 
-def unpack_labels(block) -> list[tuple[float, float, str]]:
-  """the labels from the block after a frame's pixels; none if it's malformed"""
+def unpack_labels(block) -> tuple[list[tuple[float, float, str]], tuple[float, float] | None]:
+  """the labels and the haze's rows from the block after a frame's pixels; none if it's malformed"""
   try:
     length = struct.unpack_from('<I', block, 0)[0]
     if not 0 < length <= LABEL_BYTES - 4:
-      return []
-    labels = json.loads(bytes(block[4:4 + length]).decode('utf-8'))
-    return [(float(x), float(y), str(text)) for x, y, text in labels][:LABEL_LIMIT]
-  except (ValueError, TypeError, struct.error):
-    return []
+      return [], None
+    content = json.loads(bytes(block[4:4 + length]).decode('utf-8'))
+    labels = [(float(x), float(y), str(text)) for x, y, text in content['l']][:LABEL_LIMIT]
+    haze = content.get('h')
+    return labels, (float(haze[0]), float(haze[1])) if haze is not None else None
+  except (ValueError, TypeError, KeyError, IndexError, AttributeError, struct.error):
+    return [], None
 
 
 @dataclass
@@ -201,32 +219,59 @@ class TilePart:
     self.line_styles, self.line_levels = np.array(styles, dtype=np.int64), np.array(levels, dtype=np.int64)
     self.line_names = np.array(line_names, dtype=np.int64)
 
-    building_points: list[np.ndarray] = []
-    building_starts: list[int] = []
-    building_ring_of: list[int] = []
-    heights: list[float] = []
-    bases: list[float] = []
-    count = 0
-    for rings, height, base in features.buildings:
-      rings = _rings(rings)
-      if not rings:
-        continue
-      # outer rings (the largest, and those wound as it) turned to Mapbox's winding: positive area with y down,
-      # holes the other way, so that the outside of each wall is known (display_map draws the walls facing the camera)
-      areas = [signed_area(r) for r in rings]
-      outer_sign = np.sign(areas[int(np.argmax(np.abs(areas)))])
-      for ring, area in zip(rings, areas, strict=True):
-        if (area > 0) != (np.sign(area) == outer_sign):
-          ring = ring[::-1]
-        building_starts.append(count)
-        building_ring_of.append(len(heights))
-        building_points.append(mercator(ring))
-        count += len(ring)
-      heights.append(min(height if height > 0 else DEFAULT_HEIGHT, MAX_HEIGHT))
-      bases.append(min(max(base, 0.0), MAX_HEIGHT - 1))
-    self.building_points, self.building_starts = _stack(building_points), np.array(building_starts, dtype=np.int64)
-    self.building_ring_of = np.array(building_ring_of, dtype=np.int64)
-    self.building_heights, self.building_bases = np.array(heights, dtype=np.float64), np.array(bases, dtype=np.float64)
+    self._buildings(features.buildings, mercator)
+
+  def _buildings(self, buildings: list[tuple[list[np.ndarray], float, float]], mercator):
+    """All buildings at once (a tile in a city has thousands: a loop over them took seconds on a comma 3): rings without
+    a repeated closing point, at least triangles; outer rings (the largest, and those wound as it) turned to Mapbox's
+    winding, positive area with y down, and holes the other way, so the outside of each wall is known (display_map
+    draws the walls facing the camera)."""
+    rings = [ring for building_rings, _, _ in buildings for ring in building_rings]
+    owner = np.array([b for b, (building_rings, _, _) in enumerate(buildings) for _ in building_rings], dtype=np.int64)
+    lengths = np.array([len(ring) for ring in rings], dtype=np.int64)
+    if not len(rings) or not lengths.sum():
+      self.building_points, self.building_starts = np.empty((0, 2)), np.empty(0, dtype=np.int64)
+      self.building_ring_of = np.empty(0, dtype=np.int64)
+      self.building_heights, self.building_bases = np.empty(0), np.empty(0)
+      return
+    points = np.concatenate([np.asarray(ring, dtype=np.float64).reshape(-1, 2) for ring in rings])
+    starts = np.cumsum(lengths) - lengths
+    # the repeated closing point
+    last = starts + lengths - 1
+    closed = (lengths > 1) & (points[starts] == points[np.maximum(last, 0)]).all(axis=1)
+    keep = np.ones(len(points), dtype=bool)
+    keep[last[closed]] = False
+    lengths = lengths - closed
+    # rings of at least 3 points, buildings with at least one of them
+    ring_kept = lengths >= 3
+    keep &= np.repeat(ring_kept, lengths + closed)
+    points, lengths, owner = points[keep], lengths[ring_kept], owner[ring_kept]
+    if not len(lengths):
+      self._buildings([], mercator)
+      return
+    present, owner = np.unique(owner, return_inverse=True)
+    starts = np.cumsum(lengths) - lengths
+    ring_of_point = np.repeat(np.arange(len(lengths)), lengths)
+    nxt = np.arange(len(points)) + 1
+    nxt[starts + lengths - 1] = starts
+    cross = points[:, 0] * points[nxt, 1] - points[nxt, 0] * points[:, 1]
+    area = np.add.reduceat(cross, starts) / 2
+    # each building's largest ring decides which winding is outer
+    by_size = np.lexsort((np.abs(area), owner))
+    largest = by_size[np.r_[np.flatnonzero(np.diff(owner[by_size])), len(by_size) - 1]]
+    outer_sign = np.empty(len(present))
+    outer_sign[owner[largest]] = np.sign(area[largest])
+    turn = (area > 0) != (np.sign(area) == outer_sign[owner])
+    position = np.arange(len(points)) - starts[ring_of_point]
+    reverse = turn[ring_of_point]
+    order = np.where(reverse, starts[ring_of_point] + lengths[ring_of_point] - 1 - position, np.arange(len(points)))
+    self.building_points = mercator(points[order])
+    self.building_starts = starts
+    self.building_ring_of = owner
+    height = np.array([buildings[b][1] for b in present], dtype=np.float64)
+    base = np.array([buildings[b][2] for b in present], dtype=np.float64)
+    self.building_heights = np.minimum(np.where(height > 0, height, DEFAULT_HEIGHT), MAX_HEIGHT)
+    self.building_bases = np.minimum(np.maximum(base, 0.0), MAX_HEIGHT - 1)
 
 
 class Scene:
@@ -274,9 +319,35 @@ class Scene:
     count = len(self.building_heights)
     self.building_point_of = ring_of[np.repeat(np.arange(len(ring_of)), np.diff(np.r_[ring_starts, len(self.building_points)]))] \
       if len(ring_of) else np.empty(0, dtype=np.int64)
-    points_per = np.maximum(np.bincount(self.building_point_of, minlength=count), 1)
-    self.building_centers = np.column_stack([np.bincount(self.building_point_of, self.building_points[:, i], count) / points_per
-                                             for i in range(2)]) if count else np.empty((0, 2))
+    # per building, once: where its points are (they follow each other), its center, how far its points reach from
+    # it and its footprint (meters), and whether its roof is one convex ring (filled without sorting)
+    point_counts = np.bincount(self.building_point_of, minlength=count)
+    self.building_first = np.cumsum(point_counts) - point_counts
+    self.building_point_count = point_counts
+    self.building_centers = np.column_stack([np.bincount(self.building_point_of, self.building_points[:, i], count) /
+                                             np.maximum(point_counts, 1) for i in range(2)]) if count else np.empty((0, 2))
+    latitude = np.arctan(np.sinh(np.pi * (1 - 2 * self.building_centers[:, 1])))
+    meters = EARTH_CIRCUMFERENCE * np.cos(latitude)  # per mercator unit, at each building
+    self.building_radius = np.zeros(count)
+    starts, ends, _ = self.building_edges
+    if count:
+      offset = self.building_points - self.building_centers[self.building_point_of]
+      np.maximum.at(self.building_radius, self.building_point_of, np.hypot(offset[:, 0], offset[:, 1]))
+      self.building_radius *= meters
+      p, q = self.building_points[starts], self.building_points[ends]
+      cross = p[:, 0] * q[:, 1] - q[:, 0] * p[:, 1]  # shoelace terms: outer rings positive, holes negative (TilePart)
+      self.building_area = np.abs(np.bincount(self.building_point_of, cross, count)) / 2 * meters ** 2
+      previous = np.empty_like(starts)
+      previous[ends] = starts
+      before, after = self.building_points[starts] - self.building_points[previous], self.building_points[ends] - self.building_points[starts]
+      turn = np.sign(before[:, 0] * after[:, 1] - before[:, 1] * after[:, 0])
+      left, right = np.zeros(count), np.zeros(count)
+      np.minimum.at(left, self.building_point_of, turn)
+      np.maximum.at(right, self.building_point_of, turn)
+      self.building_convex = (np.bincount(ring_of, minlength=count) == 1) & ~((left < 0) & (right > 0))
+    else:
+      self.building_area = np.zeros(0)
+      self.building_convex = np.zeros(0, dtype=bool)
 
   @classmethod
   def from_tiles(cls, tiles: dict[tuple[int, int, int], TileFeatures | None]) -> 'Scene':
@@ -297,8 +368,11 @@ class Camera:
   frame, meters_per_pixel there."""
 
   def __init__(self, longitude: float, latitude: float, bearing: float, meters_per_pixel: float,
-               width: int = WIDTH, height: int = HEIGHT):
+               width: int = FRAME_WIDTH, height: int = FRAME_HEIGHT):
+    """meters_per_pixel: of the panel's pixels (the view is the same whatever size the frame is drawn at)"""
     self.width, self.height = width, height
+    self.scale = width / WIDTH  # frame pixels per panel pixel
+    self.focal = FOCAL * self.scale
     self.cx, self.cy = width / 2, height / 2
     self.car_row = CAR_ROW * height
     self.origin = np.array([(longitude + 180.0) / 360.0, (1.0 - math.asinh(math.tan(math.radians(latitude))) / math.pi) / 2.0])
@@ -306,12 +380,12 @@ class Camera:
     b = math.radians(bearing)
     self.sin_b, self.cos_b = math.sin(b), math.cos(b)
     self.sin_t, self.cos_t = math.sin(TILT), math.cos(TILT)
-    beta = math.atan((self.car_row - self.cy) / FOCAL)
+    beta = math.atan((self.car_row - self.cy) / self.focal)
     depression = math.pi / 2 - TILT + beta
     distance = meters_per_pixel * FOCAL / math.cos(beta)
     self.camera_height = distance * math.sin(depression)
     self.behind = distance * math.cos(depression)  # meters on the ground from below the camera to the car
-    self.cut = self.ground_ahead(height + CUT_MARGIN)
+    self.cut = self.ground_ahead(height + CUT_MARGIN * self.scale)
     self.far = min(self.ground_ahead(FAR_ROW * height), FAR)
     self.fog_start = min(self.ground_ahead(FOG_ROW * height), self.far * 0.8)
     self.building_range = min(self.ground_ahead(BUILDING_ROW * height), BUILDING_RANGE)
@@ -329,13 +403,13 @@ class Camera:
     down = np.asarray(up) - self.camera_height
     depth = forward * self.sin_t - down * self.cos_t
     with np.errstate(divide='ignore', invalid='ignore'):
-      x = self.cx + FOCAL * np.asarray(right) / depth
-      y = self.cy - FOCAL * (forward * self.cos_t + down * self.sin_t) / depth
+      x = self.cx + self.focal * np.asarray(right) / depth
+      y = self.cy - self.focal * (forward * self.cos_t + down * self.sin_t) / depth
     return x, y, depth
 
   def ground_ahead(self, row: float) -> float:
     """meters ahead of the car of the ground seen at a pixel row (inf above the horizon)"""
-    k = (self.cy - row) / FOCAL
+    k = (self.cy - row) / self.focal
     below = self.cos_t - k * self.sin_t
     if below <= 0:
       return math.inf
@@ -347,7 +421,7 @@ class Camera:
   def ground_point(self, x: float, ahead: float) -> tuple[float, float]:
     """meters (right, ahead) of the ground seen at a pixel column, that far ahead"""
     depth = (ahead + self.behind) * self.sin_t + self.camera_height * self.cos_t
-    return (x - self.cx) * depth / FOCAL, ahead
+    return (x - self.cx) * depth / self.focal, ahead
 
   def mercator(self, right, ahead) -> np.ndarray:
     """meters (right, ahead) of the car to normalized Web Mercator"""
@@ -387,8 +461,9 @@ def clip_ahead(r0, a0, r1, a1, low: float, high: float):
 
 @dataclass
 class Frame:
-  image: np.ndarray  # (height, width) packed RGBA: raster.pack
-  labels: list[tuple[float, float, str]]  # (x, y, road name): the center of each label, in pixels
+  image: np.ndarray  # (FRAME_HEIGHT, FRAME_WIDTH) packed RGBA: raster.pack
+  labels: list[tuple[float, float, str]]  # (x, y, road name): each label's center, in the panel's pixels
+  haze: tuple[float, float] | None = None  # panel rows: the haze is thick above the first, gone below the second
 
   @property
   def rgba(self) -> np.ndarray:
@@ -409,20 +484,31 @@ def clip_to_box(x0, y0, x1, y1, box: tuple[float, float, float, float]):
   return low, high, visible & (low < high)
 
 
-class DisplayMap:
-  """Renders frames of a scene; the scene is swapped as the car moves on (set_scene)."""
+def ranges(first: np.ndarray, counts: np.ndarray) -> np.ndarray:
+  """the indices first[i] .. first[i] + counts[i] - 1 of each i, one after another"""
+  return np.repeat(first - (np.cumsum(counts) - counts), counts) + np.arange(int(counts.sum()))
 
-  def __init__(self, width: int = WIDTH, height: int = HEIGHT):
+
+class DisplayMap:
+  """Renders frames of a scene; the scene is swapped as the car moves on (set_scene). The haze far ahead is the panel's
+  to draw (a gradient over the frame costs the GPU nothing, blending it here a twentieth of a second on a comma 3)."""
+
+  def __init__(self, width: int = FRAME_WIDTH, height: int = FRAME_HEIGHT):
     self.width, self.height = width, height
     self.scene: Scene | None = None
+    self._car_pixels: tuple[np.ndarray, np.ndarray] | None = None
 
   def set_scene(self, scene: Scene | None):
     self.scene = scene
 
+  def camera(self, longitude: float, latitude: float, bearing: float, meters_per_pixel: float) -> Camera:
+    return Camera(longitude, latitude, bearing, meters_per_pixel, self.width, self.height)
+
   def render(self, longitude: float, latitude: float, bearing: float, meters_per_pixel: float,
              route: np.ndarray | None = None, destination: tuple[float, float] | None = None) -> Frame:
-    """route: the rest of the route from the car, (longitude, latitude) points; destination: (longitude, latitude)"""
-    camera = Camera(longitude, latitude, bearing, meters_per_pixel, self.width, self.height)
+    """meters_per_pixel: of the panel's pixels at the car; route: the rest of the route from the car, (longitude, latitude)
+    points; destination: (longitude, latitude)"""
+    camera = self.camera(longitude, latitude, bearing, meters_per_pixel)
     image = np.full((self.height, self.width), packed(LAND), dtype=np.uint32)
     labels: list[tuple[float, float, str]] = []
     scene = self.scene
@@ -434,13 +520,13 @@ class DisplayMap:
     # the route over the buildings, as Google's: never hidden
     if route is not None and len(route) >= 2:
       self._route(image, camera, route)
-    self._haze(image, camera)
     if destination is not None:
       self._pin(image, camera, destination)
     self._car(image, camera)
     if scene is not None and segments is not None:
       labels = self._labels(camera, scene, *segments)
-    return Frame(image, labels)
+    rows = camera.ground_row(np.array([camera.far, camera.fog_start])) / camera.scale
+    return Frame(image, labels, (float(rows[0]), float(rows[1])))
 
   # ground
   def _areas(self, image: np.ndarray, camera: Camera, scene: Scene):
@@ -458,12 +544,13 @@ class DisplayMap:
       raster.fill(image, x0[chosen], y0[chosen], x1[chosen], y1[chosen], polygon[chosen], packed(AREA_COLORS[kind]))
 
   def _stroke(self, camera: Camera, r0, a0, r1, a1, width_m, min_pixels):
-    """Segments as quads (square ends, so they overlap at the joins): their edges in pixels, 4 per segment"""
+    """Segments as quads (square ends, so they overlap at the joins): their edges in pixels, 4 per segment.
+    min_pixels: the narrowest they're drawn, in the panel's pixels."""
     dr, da = r1 - r0, a1 - a0
     length = np.maximum(np.hypot(dr, da), 1e-6)
     ur, ua = dr / length, da / length
     _, _, depth = camera.project((r0 + r1) / 2, (a0 + a1) / 2)
-    half = np.maximum(width_m, min_pixels * np.maximum(depth, 1.0) / FOCAL) / 2  # never thinner than min_pixels
+    half = np.maximum(width_m, min_pixels * np.maximum(depth, 1.0) / FOCAL) / 2  # a panel pixel is depth / FOCAL meters
     er, ea = ur * half, ua * half
     nr, na = -ua * half, ur * half
     cr = np.stack([r0 - er + nr, r1 + er + nr, r1 + er - nr, r0 - er - nr], axis=1).reshape(-1)
@@ -486,29 +573,30 @@ class DisplayMap:
     s, e = scene.segment_starts, scene.segment_starts + 1
     line = scene.segment_line
     style = scene.line_styles[line]
-    reach = np.array([st.reach for st in LINE_STYLES])[style]
     side = np.maximum(a[s], a[e]) * 0.7 + 300  # meters to the side that can be in view
-    visible = ((np.maximum(a[s], a[e]) >= camera.cut) & (np.minimum(a[s], a[e]) <= np.minimum(reach, camera.far)) &
+    visible = ((np.maximum(a[s], a[e]) >= camera.cut) & (np.minimum(a[s], a[e]) <= np.minimum(STYLE_REACH[style], camera.far)) &
                (np.minimum(np.abs(r[s]), np.abs(r[e])) <= side))
     s, e, line, style = s[visible], e[visible], line[visible], style[visible]
     level = scene.line_levels[line]
-    # tunnels pale and under everything, then the casings and fills from the least important road up, then bridges
+    # tunnels pale and under everything, then the casings, then the fills with the most important road on top, then
+    # bridges the same way (a fill each time for all of them: a comma 3 spends a millisecond or two on each)
     for lvl in (-1, 0, 1):
-      on_level = level == lvl
-      if not on_level.any():
+      on = np.flatnonzero(level == lvl)
+      if not len(on):
         continue
-      present = sorted(set(style[on_level].tolist()), key=DRAW_ORDER.index)
-      for casing in (True, False):
-        for st in present:
-          spec = LINE_STYLES[st]
-          if casing and (spec.edge is None or lvl < 0):
-            continue
-          fill_color = (232, 234, 238) if lvl < 0 else spec.edge if casing else spec.fill
-          chosen = on_level & (style == st)
-          width = spec.width + (2 * spec.casing if casing else 0)
-          pixels = spec.min_pixels + (2.0 if casing else 0.0)
-          raster.fill(image, *self._stroke(camera, r[s[chosen]], a[s[chosen]], r[e[chosen]], a[e[chosen]], width, pixels),
-                      packed(fill_color), convex=True)
+      st = style[on]
+      r0, a0, r1, a1 = r[s[on]], a[s[on]], r[e[on]], a[e[on]]
+      if lvl < 0:
+        raster.fill(image, *self._stroke(camera, r0, a0, r1, a1, STYLE_WIDTH[st], STYLE_MIN_PIXELS[st]), packed((232, 234, 238)),
+                    convex=True)
+        continue
+      cased = STYLE_HAS_EDGE[st]
+      if cased.any():
+        c = cased
+        raster.fill(image, *self._stroke(camera, r0[c], a0[c], r1[c], a1[c], STYLE_WIDTH[st[c]] + 2 * STYLE_CASING[st[c]],
+                                         STYLE_MIN_PIXELS[st[c]] + 2.0), STYLE_EDGE[st[c]], convex=True)
+      x0, y0, x1, y1, polygon = self._stroke(camera, r0, a0, r1, a1, STYLE_WIDTH[st], STYLE_MIN_PIXELS[st])
+      raster.fill_ordered(image, [(x0, y0, x1, y1, polygon, True)], STYLE_FILL[st], STYLE_RANK[st])
     return r, a, s, e, line
 
   def _route(self, image: np.ndarray, camera: Camera, route: np.ndarray):
@@ -535,39 +623,35 @@ class DisplayMap:
 
   # buildings
   def _buildings(self, image: np.ndarray, camera: Camera, scene: Scene):
-    count = len(scene.building_heights)
-    if not count:
+    if not len(scene.building_heights):
       return
+    # in view (from each building's center and reach, made once per scene): all of it past the cut, near enough (small
+    # ones nearer), not far to the side
     cr, ca = camera.local(scene.building_centers.copy())
-    r, a = camera.local(scene.building_points)
-    point_of = scene.building_point_of
-    # in view: all of it past the cut, near enough (small ones nearer), not far to the side
-    low = np.full(count, np.inf)
-    np.minimum.at(low, point_of, a)
-    reach_r, reach_a = np.zeros(count), np.zeros(count)
-    np.maximum.at(reach_r, point_of, np.abs(r - cr[point_of]))
-    np.maximum.at(reach_a, point_of, np.abs(a - ca[point_of]))
-    size = 4 * reach_r * reach_a  # bounding box, m2
-    near = ca <= np.where(size < SMALL_BUILDING, camera.building_range / 2, camera.building_range)
-    shown = (low > camera.cut + 5) & near & (np.abs(cr) <= ca * 0.75 + 250)
-    if not shown.any():
+    radius = scene.building_radius
+    near = ca <= np.where(scene.building_area < SMALL_BUILDING, camera.building_range / 2, camera.building_range)
+    ids = np.flatnonzero((ca - radius > camera.cut + 5) & near & (np.abs(cr) <= ca * 0.75 + 250 + radius))
+    if not len(ids):
       return
-    starts, ends, edge_building = scene.building_edges
-    keep = shown[edge_building]
-    starts, ends, edge_building = starts[keep], ends[keep], edge_building[keep]
-    heights, bases = scene.building_heights, scene.building_bases
+    count = len(ids)
+    first, point_counts = scene.building_first[ids], scene.building_point_count[ids]
+    points = ranges(first, point_counts)  # theirs only: a city of tiles has hundreds of thousands
+    owner = np.repeat(np.arange(count), point_counts)
+    ends = scene.building_edges[1][points] - np.repeat(first - (np.cumsum(point_counts) - point_counts), point_counts)
+    r, a = camera.local(scene.building_points[points])
+    heights, bases = scene.building_heights[ids], scene.building_bases[ids]
     # painter's order: the farthest building first (by the depth of its center at half its height)
-    _, _, center_depth = camera.project(cr, ca, heights / 2)
+    _, _, center_depth = camera.project(cr[ids], ca[ids], heights / 2)
     rank = np.empty(count, dtype=np.int64)
-    rank[np.argsort(-np.where(shown, center_depth, -np.inf), kind='stable')] = np.arange(count)
+    rank[np.argsort(-center_depth, kind='stable')] = np.arange(count)
 
     # walls: a quad per edge facing the camera (its outside toward it)
-    pr, pa, qr, qa = r[starts], a[starts], r[ends], a[ends]
-    # outward normals in meters (right, ahead): outer rings wound as Mapbox's (Scene), seen from above clockwise
+    pr, pa, qr, qa = r, a, r[ends], a[ends]
+    # outward normals in meters (right, ahead): outer rings wound as Mapbox's (TilePart), seen from above clockwise
     nr, na = -(qa - pa), qr - pr
     facing = ((0.0 - pr) * nr + (-camera.behind - pa) * na) > 0
     wall = np.flatnonzero(facing & ((qr != pr) | (qa != pa)))
-    wall_building = edge_building[wall]
+    wall_building = owner[wall]
     top, base = heights[wall_building], bases[wall_building]
     wx, wy, wdepth = camera.project(np.stack([pr[wall], qr[wall], qr[wall], pr[wall]], axis=1),
                                     np.stack([pa[wall], qa[wall], qa[wall], pa[wall]], axis=1),
@@ -579,15 +663,15 @@ class DisplayMap:
     wall_colors = raster.pack_array(WALL_DARK + (WALL_LIT.astype(np.float64) - WALL_DARK) * lit)
     walls = len(wall)
     nxt = [1, 2, 3, 0]
-    wall_edges = (wx.reshape(-1), wy.reshape(-1), wx[:, nxt].reshape(-1), wy[:, nxt].reshape(-1),
-                  np.repeat(np.arange(walls), 4), True)
+    batches = [(wx.reshape(-1), wy.reshape(-1), wx[:, nxt].reshape(-1), wy[:, nxt].reshape(-1), np.repeat(np.arange(walls), 4), True)]
 
-    # roofs: the rings at the building's height
-    roof_x, roof_y, _ = camera.project(r, a, heights[point_of])
-    roofed = np.flatnonzero(shown)
-    roof_of = np.full(count, -1, dtype=np.int64)
-    roof_of[roofed] = walls + np.arange(len(roofed))
-    roof_edges = (roof_x[starts], roof_y[starts], roof_x[ends], roof_y[ends], roof_of[edge_building], False)
+    # roofs: the rings at the building's height; one convex ring needs no sorting
+    roof_x, roof_y, _ = camera.project(r, a, heights[owner])
+    roof_id = walls + owner
+    convex = scene.building_convex[ids][owner]
+    for chosen, is_convex in ((convex, True), (~convex, False)):
+      if chosen.any():
+        batches.append((roof_x[chosen], roof_y[chosen], roof_x[ends[chosen]], roof_y[ends[chosen]], roof_id[chosen], is_convex))
 
     # order: by building, then its walls from far to near, then its roof
     within = np.zeros(walls, dtype=np.int64)
@@ -595,24 +679,9 @@ class DisplayMap:
       by = np.lexsort((-wdepth.mean(axis=1), wall_building))
       firsts = np.r_[0, np.flatnonzero(np.diff(wall_building[by])) + 1]
       within[by] = np.arange(walls) - np.repeat(firsts, np.diff(np.r_[firsts, walls])) + 1
-    order = np.concatenate([rank[wall_building] * 100000 + np.minimum(within, 99998), rank[roofed] * 100000 + 99999])
-    colors = np.concatenate([wall_colors, np.full(len(roofed), packed(ROOF), dtype=np.uint32)])
-    raster.fill_ordered(image, [wall_edges, roof_edges], colors, order)
-
-  def _haze(self, image: np.ndarray, camera: Camera):
-    """far ahead the map fades into a pale haze, as Google's"""
-    rows = np.arange(self.height) + 0.5
-    k = (camera.cy - rows) / FOCAL
-    below = camera.cos_t - k * camera.sin_t
-    with np.errstate(divide='ignore', invalid='ignore'):
-      ahead = np.where(below > 0, camera.camera_height * (camera.sin_t + k * camera.cos_t) / below - camera.behind, np.inf)
-    fade = np.clip((ahead - camera.fog_start) / (camera.far - camera.fog_start), 0, 1) ** 1.5
-    hazy = np.flatnonzero(fade > 0)
-    if len(hazy):
-      band = slice(0, int(hazy[-1]) + 1)
-      pixels = image.view(np.uint8).reshape(self.height, self.width, 4)[band, :, :3]
-      alpha = fade[band][:, None, None]
-      pixels[:] = (pixels * (1 - alpha) + HAZE * alpha).astype(np.uint8)
+    order = np.concatenate([rank[wall_building] * 100000 + np.minimum(within, 99998), rank * 100000 + 99999])
+    colors = np.concatenate([wall_colors, np.full(count, packed(ROOF), dtype=np.uint32)])
+    raster.fill_ordered(image, batches, colors, order)
 
   # markers
   def _shape(self, image: np.ndarray, points: np.ndarray, fill_color) -> None:
@@ -621,13 +690,20 @@ class DisplayMap:
                 packed(fill_color))
 
   def _car(self, image: np.ndarray, camera: Camera):
-    """Google's navigation arrow: a blue chevron with a white rim, lying on the road"""
-    x, y = camera.cx, camera.car_row
-    squash = 0.72
-    arrow = np.array([(0, -26), (19, 20), (0, 9), (-19, 20)], dtype=np.float64)
-    rim = np.array([(0, -33), (25, 26), (0, 15), (-25, 26)], dtype=np.float64)
-    for shape, fill_color in ((rim + (0, 4), (150, 158, 172)), (rim, WHITE), (arrow, CAR)):
-      self._shape(image, np.column_stack([x + shape[:, 0], y + shape[:, 1] * squash]), fill_color)
+    """Google's navigation arrow: a blue chevron with a white rim, lying on the road (always at the same spot: drawn
+    once, then copied)"""
+    if self._car_pixels is None:
+      sprite = np.zeros_like(image)
+      x, y, size = camera.cx, camera.car_row, camera.scale
+      squash = 0.72
+      arrow = np.array([(0, -26), (19, 20), (0, 9), (-19, 20)], dtype=np.float64)
+      rim = np.array([(0, -33), (25, 26), (0, 15), (-25, 26)], dtype=np.float64)
+      for shape, fill_color in ((rim + (0, 4), (150, 158, 172)), (rim, WHITE), (arrow, CAR)):
+        self._shape(sprite, np.column_stack([x + shape[:, 0] * size, y + shape[:, 1] * squash * size]), fill_color)
+      pixels = np.flatnonzero(sprite.reshape(-1))
+      self._car_pixels = (pixels, sprite.reshape(-1)[pixels])
+    pixels, colors = self._car_pixels
+    image.reshape(-1)[pixels] = colors
 
   def _pin(self, image: np.ndarray, camera: Camera, destination: tuple[float, float]):
     lon, lat = destination
@@ -636,21 +712,24 @@ class DisplayMap:
     if not camera.cut < a[0] < camera.far:
       return
     px, py, _ = camera.project(r, a)
+    k = camera.scale
     x, y = float(px[0]), float(py[0])
-    if not (-30 < x < self.width + 30 and -10 < y < self.height + 60):
+    if not (-30 * k < x < self.width + 30 * k and -10 * k < y < self.height + 60 * k):
       return
     angles = np.linspace(0, 2 * np.pi, 20, endpoint=False)
     for radius, fill_color in ((15.0, PIN_DARK), (13.0, PIN)):
-      self._shape(image, np.column_stack([x + radius * np.cos(angles), y - 34 + radius * np.sin(angles)]), fill_color)
-      self._shape(image, np.array([(x - radius * 0.62, y - 26), (x + radius * 0.62, y - 26), (x, y + radius - 13)]), fill_color)
-    self._shape(image, np.column_stack([x + 5 * np.cos(angles), y - 34 + 5 * np.sin(angles)]), WHITE)
+      self._shape(image, np.column_stack([x + radius * k * np.cos(angles), y + (-34 + radius * np.sin(angles)) * k]), fill_color)
+      self._shape(image, np.array([(x - radius * 0.62 * k, y - 26 * k), (x + radius * 0.62 * k, y - 26 * k), (x, y + (radius - 13) * k)]),
+                  fill_color)
+    self._shape(image, np.column_stack([x + 5 * k * np.cos(angles), y + (-34 + 5 * np.sin(angles)) * k]), WHITE)
 
   # labels
   def _labels(self, camera: Camera, scene: Scene, r, a, s, e, line) -> list[tuple[float, float, str]]:
-    """Road names at the middle of the longest piece of each road on screen, the most important roads first, apart"""
+    """Road names at the middle of the longest piece of each road on screen, the most important roads first, apart.
+    Worked out in the frame's pixels, given in the panel's."""
     names = scene.line_names[line]
     style = scene.line_styles[line]
-    labeled = np.array([st.labeled for st in LINE_STYLES])[style] & (names >= 0) & (scene.line_levels[line] >= 0)
+    labeled = STYLE_LABELED[style] & (names >= 0) & (scene.line_levels[line] >= 0)
     if not labeled.any():
       return []
     s, e, names, style = s[labeled], e[labeled], names[labeled], style[labeled]
@@ -659,10 +738,11 @@ class DisplayMap:
     names, style = names[kept], style[kept]
     x0, y0, _ = camera.project(r0, a0)
     x1, y1, _ = camera.project(r1, a1)
-    box = (45.0, self.height * 0.15, self.width - 45.0, self.height - 30.0)
+    k = camera.scale
+    box = (45.0 * k, self.height * 0.15, self.width - 45.0 * k, self.height - 30.0 * k)
     low, high, visible = clip_to_box(x0, y0, x1, y1, box)
     length = (high - low) * np.hypot(x1 - x0, y1 - y0)
-    candidates = np.flatnonzero(visible & (length > 40))
+    candidates = np.flatnonzero(visible & (length > 40 * k))
     if not len(candidates):
       return []
     best: dict[int, int] = {}  # per name its longest piece on screen
@@ -673,17 +753,17 @@ class DisplayMap:
     # the most important roads first, the nearest first among them
     for i in sorted(best.values(), key=lambda i: (-DRAW_ORDER.index(int(style[i])), float(a0[i] + a1[i]))):
       text = scene.names[int(names[i])]
-      half = sum(LABEL_CHAR[0] if ord(c) > 0x2e7f else LABEL_CHAR[1] for c in text) / 2 + 12
+      half = (sum(LABEL_CHAR[0] if ord(c) > 0x2e7f else LABEL_CHAR[1] for c in text) / 2 + 12) * k
       for along in LABEL_SPOTS:  # its middle, else elsewhere along it
         t = low[i] + along * (high[i] - low[i])
         x, y = float(x0[i] + t * (x1[i] - x0[i])), float(y0[i] + t * (y1[i] - y0[i]))
-        rect = (x - half, y - LABEL_HEIGHT / 2, x + half, y + LABEL_HEIGHT / 2)
-        if rect[0] < 0 or rect[2] > self.width or math.hypot(x - camera.cx, (y - camera.car_row) * 1.5) < 80:  # off the car's arrow
+        rect = (x - half, y - LABEL_HEIGHT * k / 2, x + half, y + LABEL_HEIGHT * k / 2)
+        if rect[0] < 0 or rect[2] > self.width or math.hypot(x - camera.cx, (y - camera.car_row) * 1.5) < 80 * k:  # off the arrow
           continue
         if any(rect[0] < p[2] and p[0] < rect[2] and rect[1] < p[3] and p[1] < rect[3] for p in placed):
           continue
         placed.append(rect)
-        labels.append((round(x, 1), round(y, 1), text))
+        labels.append((round(x / k, 1), round(y / k, 1), text))
         break
       if len(labels) >= LABEL_LIMIT:
         break

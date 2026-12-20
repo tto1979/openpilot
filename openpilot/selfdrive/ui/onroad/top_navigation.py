@@ -34,6 +34,8 @@ ROAD_SIZE = 46
 LABEL_SIZE = 30
 LABEL_HALO = 2.5
 LABEL_COLOR = rl.Color(60, 64, 67, 255)
+HAZE = rl.Color(int(display_map.HAZE[0]), int(display_map.HAZE[1]), int(display_map.HAZE[2]), 255)
+HAZE_CLEAR = rl.Color(HAZE.r, HAZE.g, HAZE.b, 0)
 BACKGROUND = rl.Color(7, 13, 18, 255)
 ACCENT = rl.Color(155, 230, 185, 255)
 MUTED = rl.Color(162, 175, 185, 255)
@@ -106,6 +108,7 @@ class TopNavigationPanel(Widget):
     self._display_time = 0.0
     self._display_texture = None
     self._labels: list[tuple[float, float, str]] = []
+    self._haze: tuple[float, float] | None = None
     self._label_font = RuntimeFont("OpFont-SemiBold.otf")
     # Mapbox's road names: Chinese ones aren't in the UI's fonts (made with the translations' characters): a font with
     # the name's characters, as mapd's road name (top_hud.py)
@@ -125,7 +128,7 @@ class TopNavigationPanel(Widget):
       if not self._display_client.connect(False) or not self._display_client.num_buffers:
         return
       self._unload_display_texture()
-      self._display_texture = rl.load_texture_from_image(rl.Image(None, display_map.WIDTH, display_map.HEIGHT, 1,
+      self._display_texture = rl.load_texture_from_image(rl.Image(None, display_map.FRAME_WIDTH, display_map.FRAME_HEIGHT, 1,
                                                                   rl.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8))
       rl.set_texture_filter(self._display_texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
     frame = self._display_client.recv(timeout_ms=0)
@@ -135,7 +138,7 @@ class TopNavigationPanel(Widget):
     if len(data) < display_map.FRAME_BYTES + display_map.LABEL_BYTES:
       return
     rl.update_texture(self._display_texture, data[:display_map.FRAME_BYTES])
-    self._labels = display_map.unpack_labels(data[display_map.FRAME_BYTES:display_map.FRAME_BYTES + display_map.LABEL_BYTES])
+    self._labels, self._haze = display_map.unpack_labels(data[display_map.FRAME_BYTES:display_map.FRAME_BYTES + display_map.LABEL_BYTES])
     self._display_time = rl.get_time()
 
   def _update_model_map(self):
@@ -166,6 +169,17 @@ class TopNavigationPanel(Widget):
   @property
   def display_ready(self) -> bool:
     return self._display_texture is not None and self._display_time > 0 and 0 <= rl.get_time() - self._display_time < STALE_SECONDS
+
+  def _draw_haze(self, target: rl.Rectangle, scale: float):
+    """far ahead the map fades into a pale haze, as Google's (drawn here: free for the GPU, slow for navmapd)"""
+    if self._haze is None:
+      return
+    thick, clear = (min(max(row * scale, 0.0), target.height) for row in self._haze)
+    x, y, width = int(target.x), int(target.y), int(round(target.width))
+    if thick > 0:
+      rl.draw_rectangle(x, y, width, int(round(thick)), HAZE)
+    if clear > thick:
+      rl.draw_rectangle_gradient_v(x, y + int(round(thick)), width, int(round(clear - thick)), HAZE, HAZE_CLEAR)
 
   def _draw_labels(self, target: rl.Rectangle, scale: float):
     """the road names on navmapd's map: dark text with a white halo, as Google's"""
@@ -222,8 +236,9 @@ class TopNavigationPanel(Widget):
     rl.draw_rectangle_rec(area, rl.BLACK)
     if self.display_ready and self._display_texture is not None:
       target, scale = display_target(area)
-      rl.draw_texture_pro(self._display_texture, rl.Rectangle(0, 0, display_map.WIDTH, display_map.HEIGHT), target, rl.Vector2(0, 0), 0,
-                          rl.WHITE)
+      rl.draw_texture_pro(self._display_texture, rl.Rectangle(0, 0, display_map.FRAME_WIDTH, display_map.FRAME_HEIGHT), target,
+                          rl.Vector2(0, 0), 0, rl.WHITE)
+      self._draw_haze(target, scale)
       self._draw_labels(target, scale)
     elif self._texture is not None and self.map_ready:
       rl.draw_texture_pro(self._texture, rl.Rectangle(0, 0, SIZE, SIZE), map_target(area), rl.Vector2(0, 0), 0, rl.WHITE)

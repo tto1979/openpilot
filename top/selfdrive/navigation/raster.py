@@ -76,11 +76,12 @@ def span_pixels(polygon, row, start, stop, width: int):
   lengths = stop - start
   total = int(lengths.sum())
   if total == 0:
-    empty = np.empty(0, dtype=np.int64)
+    empty = np.empty(0, dtype=np.int32)
     return empty, empty
-  # each span's first pixel, less the pixels before it, then counted up
-  base = row * width + start - (np.cumsum(lengths) - lengths)
-  return np.repeat(base, lengths) + np.arange(total), np.repeat(polygon, lengths)
+  # each span's first pixel, less the pixels before it, then counted up; int32 (a frame has fewer than 2**31 pixels):
+  # half the bytes to move per pixel, which is what a comma 3 spends its time on here
+  base = (row * width + start - (np.cumsum(lengths) - lengths)).astype(np.int32)
+  return np.repeat(base, lengths) + np.arange(total, dtype=np.int32), np.repeat(polygon.astype(np.int32), lengths)
 
 
 def fill(image: np.ndarray, x0, y0, x1, y1, polygon, colors, convex: bool = False):

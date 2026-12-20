@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """TOP: the comma 3 / 3X navigation panel's map in the style of Google Maps (display_map.py), with buildings in 3D.
 
-Publishes RGBA frames over VisionIpc (server 'navmapd', VISION_STREAM_MAP) with the road labels after the pixels
-(display_map.pack_labels), as often as it can without taking more than DUTY of a core, at most MAX_RATE a second.
+Publishes RGBA frames over VisionIpc (server 'navmapd', VISION_STREAM_MAP) with the road labels and the haze's rows
+after the pixels (display_map.pack_labels), as often as it can without taking more than DUTY of a core, at most
+MAX_RATE a second.
 Only frames of a map: without one (no tiles yet, no GPS fix, no route) nothing is sent and the panel shows mapsd's.
 
 The map comes from the same sources as mapsd's (sources.MapSources), but Mapbox's comes before mapd's when the user
@@ -227,7 +228,7 @@ class NavMapD:
 
     target = dm.zoom_for_speed(max(gps.speed, 0.0))
     self.scale = target if self.scale is None else self.scale + (target - self.scale) * ZOOM_SMOOTHING
-    camera = dm.Camera(lon, lat, bearing, self.scale)
+    camera = self.map.camera(lon, lat, bearing, self.scale)
     tiles = camera.tiles(zoom)
     self.loader.want(tiles)
     ready = self.loader.ready(tiles)
@@ -262,7 +263,8 @@ class NavMapD:
 def main():
   sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal', 'navRoute'])
   server = VisionIpcServer(SERVER)
-  server.create_buffers_with_sizes(VisionStreamType.VISION_STREAM_MAP, 4, dm.WIDTH, dm.HEIGHT, BUFFER_BYTES, dm.WIDTH * 4, dm.FRAME_BYTES)
+  server.create_buffers_with_sizes(VisionStreamType.VISION_STREAM_MAP, 4, dm.FRAME_WIDTH, dm.FRAME_HEIGHT, BUFFER_BYTES, dm.FRAME_WIDTH * 4,
+                                   dm.FRAME_BYTES)
   server.start_listener()
   navmap = NavMapD()
   rk = Ratekeeper(20.0, print_delay_threshold=None)
@@ -278,8 +280,8 @@ def main():
           if result is not None:
             frame, timestamp = result
             frame_id += 1
-            server.send(VisionStreamType.VISION_STREAM_MAP, frame.image.tobytes() + dm.pack_labels(frame.labels), frame_id, timestamp,
-                        time.monotonic_ns())
+            server.send(VisionStreamType.VISION_STREAM_MAP, frame.image.tobytes() + dm.pack_labels(frame.labels, frame.haze), frame_id,
+                        timestamp, time.monotonic_ns())
         except Exception:
           cloudlog.exception('navmapd: frame failed')
         spent = time.monotonic() - now

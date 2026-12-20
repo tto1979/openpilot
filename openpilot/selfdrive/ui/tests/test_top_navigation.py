@@ -115,7 +115,7 @@ class TestTopNavigation(OpenpilotTestCase):
   def test_display_frames(self):
     labels = [(10.0, 20.0, '中山北路')]
     pixels = np.arange(display_map.FRAME_BYTES, dtype=np.uint32).astype(np.uint8)
-    frame = SimpleNamespace(data=np.concatenate([pixels, np.frombuffer(display_map.pack_labels(labels), dtype=np.uint8)]))
+    frame = SimpleNamespace(data=np.concatenate([pixels, np.frombuffer(display_map.pack_labels(labels, (60.0, 240.0)), dtype=np.uint8)]))
     client = mock.Mock(is_connected=lambda: True)
     client.recv.return_value = frame
     panel = cast(tn.TopNavigationPanel, SimpleNamespace(_display_client=client, _display_texture=object(), _labels=[], _display_time=0.0))
@@ -124,7 +124,7 @@ class TestTopNavigation(OpenpilotTestCase):
       tn.TopNavigationPanel._update_display(panel)
       texture, data = raylib.update_texture.call_args.args
       assert texture is panel._display_texture and len(data) == display_map.FRAME_BYTES and (data == pixels).all()
-      assert panel._labels == labels and panel._display_time == 50.0
+      assert panel._labels == labels and panel._haze == (60.0, 240.0) and panel._display_time == 50.0
       assert tn.TopNavigationPanel.display_ready.fget(panel)
       raylib.get_time.return_value = 50.0 + tn.STALE_SECONDS + 1
       assert not tn.TopNavigationPanel.display_ready.fget(panel)  # navmapd stopped: mapsd's map again
@@ -135,3 +135,19 @@ class TestTopNavigation(OpenpilotTestCase):
       client.recv.return_value = None
       tn.TopNavigationPanel._update_display(panel)
       assert not raylib.update_texture.called
+
+  def test_haze(self):
+    # far ahead the map fades into a haze the panel draws over navmapd's frame (navmapd sends its rows)
+    panel = cast(tn.TopNavigationPanel, SimpleNamespace(_haze=(60.0, 240.0)))
+    target = rl.Rectangle(24, 230, display_map.WIDTH, display_map.HEIGHT)
+    with mock.patch.object(tn, "rl") as raylib:
+      tn.TopNavigationPanel._draw_haze(panel, target, 1.0)
+      raylib.draw_rectangle.assert_called_once_with(24, 230, display_map.WIDTH, 60, tn.HAZE)
+      raylib.draw_rectangle_gradient_v.assert_called_once_with(24, 290, display_map.WIDTH, 180, tn.HAZE, tn.HAZE_CLEAR)
+      raylib.reset_mock()
+      tn.TopNavigationPanel._draw_haze(panel, target, 0.5)  # a smaller panel: rows scaled
+      raylib.draw_rectangle.assert_called_once_with(24, 230, display_map.WIDTH, 30, tn.HAZE)
+      raylib.reset_mock()
+      panel._haze = None
+      tn.TopNavigationPanel._draw_haze(panel, target, 1.0)
+      assert not raylib.draw_rectangle.called and not raylib.draw_rectangle_gradient_v.called
