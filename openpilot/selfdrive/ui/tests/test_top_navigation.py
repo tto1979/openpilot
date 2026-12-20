@@ -3,13 +3,16 @@ from types import SimpleNamespace
 from typing import cast
 from unittest import mock
 
+import numpy as np
 import raylib_nb as rl
 
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.ui.layouts.settings.top_common import DISENGAGED_ONLY, TOP_TOGGLES
 from openpilot.selfdrive.ui.mici.layouts.settings.top import MICI_TITLES
 from openpilot.selfdrive.ui.onroad import top_navigation as tn
-from openpilot.selfdrive.ui.onroad.top_navigation import PANEL_WIDTH, arrow_points, ellipsize, map_target, navigation_shown, split_rect
+from openpilot.selfdrive.ui.onroad.top_navigation import (PANEL_WIDTH, arrow_points, display_target, ellipsize, label_font_key, map_target,
+                                                          navigation_shown, split_rect)
+from openpilot.top.selfdrive.navigation import display_map
 
 
 def rect(r):
@@ -73,3 +76,62 @@ class TestTopNavigation(OpenpilotTestCase):
       assert raylib.draw_text_ex.call_args.args[:2] == (fallback, "Main St") and road_font.get.call_count == 1
       tn.TopNavigationPanel._draw_road(panel, "", area)
       assert raylib.draw_text_ex.call_count == 2
+
+  def test_display_target(self):
+    # navmapd's frame is made the size of the panel's map area on the comma 3 / 3X
+    target, scale = display_target(rl.Rectangle(24, 230, display_map.WIDTH, display_map.HEIGHT))
+    assert rect(target) == (24, 230, display_map.WIDTH, display_map.HEIGHT) and scale == 1.0
+    target, scale = display_target(rl.Rectangle(0, 100, 572, 380))  # shorter: scaled to fit, at the bottom, centered
+    assert scale == 0.5 and rect(target) == ((572 - display_map.WIDTH / 2) / 2, 100, display_map.WIDTH / 2, 380)
+
+  def test_labels(self):
+    labels = [(100.0, 200.0, '中山北路'), (300.0, 400.0, 'Main St')]
+    assert label_font_key(labels) == ''.join(sorted(set('中山北路Main St')))
+    label_font = mock.Mock()
+    panel = cast(tn.TopNavigationPanel, SimpleNamespace(_labels=labels, _label_font=label_font))
+    fallback = object()
+    target = rl.Rectangle(24, 230, display_map.WIDTH, display_map.HEIGHT)
+    with mock.patch.object(tn, "rl") as raylib, mock.patch.object(tn.gui_app, "font", return_value=fallback), \
+         mock.patch.object(tn, "measure_text_cached", side_effect=lambda font, text, size: SimpleNamespace(x=10 * len(text))):
+      raylib.Vector2 = lambda x, y: SimpleNamespace(x=x, y=y)
+      tn.TopNavigationPanel._draw_labels(panel, target, 1.0)
+      # one font with all the labels' characters (the Chinese ones aren't in the UI's fonts)
+      label_font.get.assert_called_once_with(label_font_key(labels), fallback)
+      calls = raylib.draw_text_ex.call_args_list
+      assert len(calls) == 2 * 9  # a halo of 8, then the text
+      text_call = calls[8].args
+      assert text_call[0] is label_font.get.return_value and text_call[1] == '中山北路' and text_call[5] is tn.LABEL_COLOR
+      assert (text_call[2].x, text_call[2].y) == (24 + 100 - 40 / 2, 230 + 200 - tn.LABEL_SIZE / 2)  # centered on the spot
+      assert all(c.args[5] is raylib.WHITE for c in calls[:8])
+      raylib.draw_text_ex.reset_mock()
+      panel._labels = [(1.0, 2.0, 'Main St')]
+      tn.TopNavigationPanel._draw_labels(panel, target, 0.5)
+      assert raylib.draw_text_ex.call_args.args[0] is fallback and raylib.draw_text_ex.call_args.args[3] == tn.LABEL_SIZE * 0.5
+      raylib.draw_text_ex.reset_mock()
+      panel._labels = []
+      tn.TopNavigationPanel._draw_labels(panel, target, 1.0)
+      assert not raylib.draw_text_ex.called
+
+  def test_display_frames(self):
+    labels = [(10.0, 20.0, '中山北路')]
+    pixels = np.arange(display_map.FRAME_BYTES, dtype=np.uint32).astype(np.uint8)
+    frame = SimpleNamespace(data=np.concatenate([pixels, np.frombuffer(display_map.pack_labels(labels), dtype=np.uint8)]))
+    client = mock.Mock(is_connected=lambda: True)
+    client.recv.return_value = frame
+    panel = cast(tn.TopNavigationPanel, SimpleNamespace(_display_client=client, _display_texture=object(), _labels=[], _display_time=0.0))
+    with mock.patch.object(tn, "rl") as raylib:
+      raylib.get_time.return_value = 50.0
+      tn.TopNavigationPanel._update_display(panel)
+      texture, data = raylib.update_texture.call_args.args
+      assert texture is panel._display_texture and len(data) == display_map.FRAME_BYTES and (data == pixels).all()
+      assert panel._labels == labels and panel._display_time == 50.0
+      assert tn.TopNavigationPanel.display_ready.fget(panel)
+      raylib.get_time.return_value = 50.0 + tn.STALE_SECONDS + 1
+      assert not tn.TopNavigationPanel.display_ready.fget(panel)  # navmapd stopped: mapsd's map again
+      raylib.update_texture.reset_mock()
+      client.recv.return_value = SimpleNamespace(data=np.zeros(100, dtype=np.uint8))  # not navmapd's size
+      tn.TopNavigationPanel._update_display(panel)
+      assert not raylib.update_texture.called
+      client.recv.return_value = None
+      tn.TopNavigationPanel._update_display(panel)
+      assert not raylib.update_texture.called

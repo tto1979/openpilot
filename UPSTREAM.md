@@ -66,6 +66,7 @@
   - `openpilot/selfdrive/navigation/navd.py`：路線的 host 和 token 由 `RouteSource` 決定，comma 回 401/402/403 而且有 `NavMapboxToken` 時改問 Mapbox；語言用 `mapbox_language()`（官方傳 `zh-CHT`，Mapbox 不認得，指示變英文）；失敗只記 HTTP 狀態碼或例外的類別，不記 URL（裡面有 token），非 200 直接清掉路線。官方改了 `calculate_route()` 時，保留這三點。
   - `openpilot/selfdrive/navigation/mapsd.py`：地圖來源改成 `MapSources().open()`（離線檔 → comma → mapd 的離線地圖 → Mapbox）。`renderer.py`：圖磚的解碼用來源自己的 `decode_roads`（Mapbox 的向量圖磚欄位跟 Protomaps 不同），沒有就用官方的。
   - `openpilot/selfdrive/ui/onroad/augmented_road_view.py`：導航開著、有目的地時，右邊 620 px 給 `top_navigation.py` 的面板（下一個轉彎、距離、路名、mapsd 的地圖、剩餘時間和距離），鏡頭畫面縮到左邊。
+  - `openpilot/system/manager/process_config.py`：加 `navmapd`（`top/selfdrive/navigation/navmapd.py`，條件 `navigation_panel`：導航開著，而且是 C3/C3X 或 PC）。它畫面板用的 Google 地圖風格地圖（`display_map.py`：建築立體、水域公園、路名；純 numpy，裝置上沒有 OpenCV/Pillow），用 VisionIpc（server `navmapd`）送 RGBA 和路名；面板優先顯示它，沒有它的畫面時才用 mapsd 的。官方的 `renderer.py`／mapsd 的 256×256 圖是導航模型的訓練樣式，不要改。測試：`top/selfdrive/navigation/tests/test_raster.py`、`test_display_map.py`、`test_map_features.py`、`test_navmapd.py`，`openpilot/system/manager/test/test_process_config_top.py`。
   - `openpilot/common/params_keys.h`：`NavMapboxToken`（PERSISTENT、DONT_LOG）、`NavPlaces`。`top_common.py` 的 TOP 開關加 `NavigationEnabled`（官方只在 mici 的開發者設定裡、發布版隱藏），翻譯檔同步。
   - `top/system/opview_api/server.py`：`/nav` 頁面不需要配對碼，`/api/nav*` 要。回覆時 request 的 body 沒讀（未配對、行駛中、404/405）就回 `Connection: close` 並關掉連線，以前 body 會被當成同一條 keep-alive 連線的下一個 request，手機下一個 request 拿到 400。
 

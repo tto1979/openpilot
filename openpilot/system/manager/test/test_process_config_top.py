@@ -39,3 +39,22 @@ class TestProcessConfigTop(OpenpilotTestCase):
         assert managed_processes["mapd"].should_run(True, params, CP) == runs, region
     with mock.patch.object(process_config.os, "access", return_value=False):  # no binary: still not run
       assert not process_config.mapd_ready(False, params, CP)
+
+  def test_navigation_panel_map(self):
+    # navmapd draws the comma 3/3X panel's map with navigation on; not on the comma four (its UI has its own map)
+    params = Params()
+    CP = car.CarParams.new_message()
+    params.put_bool("NavigationEnabled", True, block=True)
+    with mock.patch.object(process_config, "big_ui_device", return_value=True):
+      assert process_config.navigation_panel(True, params, CP) and not process_config.navigation_panel(False, params, CP)
+      assert managed_processes["navmapd"].should_run(True, params, CP)
+      params.put_bool("NavigationEnabled", False, block=True)
+      assert not managed_processes["navmapd"].should_run(True, params, CP)
+      params.put_bool("NavigationEnabled", True, block=True)
+    with mock.patch.object(process_config, "big_ui_device", return_value=False):
+      assert not managed_processes["navmapd"].should_run(True, params, CP)
+    for device, big in (("tici", True), ("tizi", True), ("mici", False)):
+      process_config.big_ui_device.cache_clear()
+      with mock.patch.object(process_config, "PC", False), mock.patch.object(process_config.HARDWARE, "get_device_type", return_value=device):
+        assert process_config.big_ui_device() == big, device
+    process_config.big_ui_device.cache_clear()

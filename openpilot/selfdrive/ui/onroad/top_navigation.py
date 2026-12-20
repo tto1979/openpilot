@@ -1,6 +1,9 @@
 """TOP: navigation on the comma 3 / 3X driving screen, a panel on the right like the comma four's
-(selfdrive/ui/mici/onroad/navigation.py): the next turn, its distance and road, the route map mapsd renders, and the
-time and distance left. Shown with navigation on (NavigationEnabled) and a destination set."""
+(selfdrive/ui/mici/onroad/navigation.py): the next turn, its distance and road, the map, and the time and distance left.
+Shown with navigation on (NavigationEnabled) and a destination set.
+
+The map is navmapd's (Google Maps' style, buildings in 3D, top/selfdrive/navigation/display_map.py) with its road names
+drawn here; without navmapd's frames, the model's map mapsd renders."""
 import itertools
 from collections.abc import Callable
 
@@ -20,6 +23,7 @@ from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.label import UnifiedLabel, gui_label
+from openpilot.top.selfdrive.navigation import display_map
 
 PANEL_WIDTH = 620
 PADDING = 24
@@ -27,6 +31,9 @@ HEADER_HEIGHT = 230
 FOOTER_HEIGHT = 90
 ARROW_SCALE = 3.4
 ROAD_SIZE = 46
+LABEL_SIZE = 30
+LABEL_HALO = 2.5
+LABEL_COLOR = rl.Color(60, 64, 67, 255)
 BACKGROUND = rl.Color(7, 13, 18, 255)
 ACCENT = rl.Color(155, 230, 185, 255)
 MUTED = rl.Color(162, 175, 185, 255)
@@ -75,6 +82,18 @@ def map_target(area: rl.Rectangle) -> rl.Rectangle:
   return rl.Rectangle(area.x + (area.width - side) / 2, area.y + area.height - side, side, side)
 
 
+def display_target(area: rl.Rectangle) -> tuple[rl.Rectangle, float]:
+  """navmapd's frame scaled to fit the area, at its bottom (the car is near the bottom), and the scale"""
+  scale = min(area.width / display_map.WIDTH, area.height / display_map.HEIGHT)
+  width, height = display_map.WIDTH * scale, display_map.HEIGHT * scale
+  return rl.Rectangle(area.x + (area.width - width) / 2, area.y + area.height - height, width, height), scale
+
+
+def label_font_key(labels: list[tuple[float, float, str]]) -> str:
+  """the characters of all labels: one runtime font for them"""
+  return ''.join(sorted({c for _, _, text in labels for c in text}))
+
+
 class TopNavigationPanel(Widget):
   def __init__(self):
     super().__init__()
@@ -82,12 +101,44 @@ class TopNavigationPanel(Widget):
     self._last_connect = 0.0
     self._frame_time = 0.0
     self._texture = None
+    self._display_client = VisionIpcClient('navmapd', VisionStreamType.VISION_STREAM_MAP, True)
+    self._display_last_connect = 0.0
+    self._display_time = 0.0
+    self._display_texture = None
+    self._labels: list[tuple[float, float, str]] = []
+    self._label_font = RuntimeFont("OpFont-SemiBold.otf")
     # Mapbox's road names: Chinese ones aren't in the UI's fonts (made with the translations' characters): a font with
     # the name's characters, as mapd's road name (top_hud.py)
     self._road_font = RuntimeFont("OpFont-SemiBold.otf")
     self._remaining_label = UnifiedLabel('', 44, FontWeight.BOLD, rl.WHITE, scroll=True)
 
   def _update_state(self):
+    self._update_display()
+    self._update_model_map()
+
+  def _update_display(self):
+    """navmapd's frames: RGBA, then the road labels"""
+    if not self._display_client.is_connected():
+      if rl.get_time() - self._display_last_connect < CONNECTION_RETRY_INTERVAL:
+        return
+      self._display_last_connect = rl.get_time()
+      if not self._display_client.connect(False) or not self._display_client.num_buffers:
+        return
+      self._unload_display_texture()
+      self._display_texture = rl.load_texture_from_image(rl.Image(None, display_map.WIDTH, display_map.HEIGHT, 1,
+                                                                  rl.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8))
+      rl.set_texture_filter(self._display_texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
+    frame = self._display_client.recv(timeout_ms=0)
+    if frame is None or self._display_texture is None:
+      return
+    data = np.frombuffer(frame.data, dtype=np.uint8)
+    if len(data) < display_map.FRAME_BYTES + display_map.LABEL_BYTES:
+      return
+    rl.update_texture(self._display_texture, data[:display_map.FRAME_BYTES])
+    self._labels = display_map.unpack_labels(data[display_map.FRAME_BYTES:display_map.FRAME_BYTES + display_map.LABEL_BYTES])
+    self._display_time = rl.get_time()
+
+  def _update_model_map(self):
     if not self._client.is_connected():
       if rl.get_time() - self._last_connect < CONNECTION_RETRY_INTERVAL:
         return
@@ -110,7 +161,27 @@ class TopNavigationPanel(Widget):
 
   @property
   def map_ready(self) -> bool:
-    return self._texture is not None and 0 <= rl.get_time() - self._frame_time < STALE_SECONDS
+    return self.display_ready or (self._texture is not None and 0 <= rl.get_time() - self._frame_time < STALE_SECONDS)
+
+  @property
+  def display_ready(self) -> bool:
+    return self._display_texture is not None and self._display_time > 0 and 0 <= rl.get_time() - self._display_time < STALE_SECONDS
+
+  def _draw_labels(self, target: rl.Rectangle, scale: float):
+    """the road names on navmapd's map: dark text with a white halo, as Google's"""
+    if not self._labels:
+      return
+    fallback = gui_app.font(FontWeight.SEMI_BOLD)
+    key = label_font_key(self._labels)
+    font = fallback if key.isascii() else self._label_font.get(key, fallback)
+    size = LABEL_SIZE * scale
+    halo = LABEL_HALO * scale
+    for x, y, text in self._labels:
+      width = measure_text_cached(font, text, round(size)).x
+      origin = rl.Vector2(target.x + x * scale - width / 2, target.y + y * scale - size / 2)
+      for dx, dy in ((-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)):
+        rl.draw_text_ex(font, text, rl.Vector2(origin.x + dx * halo, origin.y + dy * halo), size, 0, rl.WHITE)
+      rl.draw_text_ex(font, text, origin, size, 0, LABEL_COLOR)
 
   def _draw_arrow(self, x: float, y: float, modifier: str):
     points = [rl.Vector2(x + ARROW_SCALE * px, y + ARROW_SCALE * py) for px, py in arrow_points(modifier)]
@@ -149,7 +220,12 @@ class TopNavigationPanel(Widget):
 
     area = rl.Rectangle(x, rect.y + HEADER_HEIGHT, width, rect.height - HEADER_HEIGHT - FOOTER_HEIGHT)
     rl.draw_rectangle_rec(area, rl.BLACK)
-    if self._texture is not None and self.map_ready:
+    if self.display_ready and self._display_texture is not None:
+      target, scale = display_target(area)
+      rl.draw_texture_pro(self._display_texture, rl.Rectangle(0, 0, display_map.WIDTH, display_map.HEIGHT), target, rl.Vector2(0, 0), 0,
+                          rl.WHITE)
+      self._draw_labels(target, scale)
+    elif self._texture is not None and self.map_ready:
       rl.draw_texture_pro(self._texture, rl.Rectangle(0, 0, SIZE, SIZE), map_target(area), rl.Vector2(0, 0), 0, rl.WHITE)
     else:
       self._draw_status(area)
@@ -164,5 +240,11 @@ class TopNavigationPanel(Widget):
       rl.unload_texture(self._texture)
       self._texture = None
 
+  def _unload_display_texture(self):
+    if self._display_texture:
+      rl.unload_texture(self._display_texture)
+      self._display_texture = None
+
   def close(self):
     self._unload_texture()
+    self._unload_display_texture()

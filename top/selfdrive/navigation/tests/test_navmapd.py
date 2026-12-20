@@ -1,0 +1,196 @@
+"""TOP: navmapd, the comma 3 / 3X navigation panel's map process (navmapd.py)"""
+import time
+from types import SimpleNamespace
+from typing import cast
+from unittest import mock
+
+import numpy as np
+
+from openpilot.common.test import OpenpilotTestCase
+from openpilot.top.selfdrive.navigation import display_map as dm
+from openpilot.top.selfdrive.navigation import navmapd
+from openpilot.top.selfdrive.navigation.mapd_offline import MapdTiles
+from openpilot.top.selfdrive.navigation.map_features import decode_mapbox, decode_protomaps, from_mapd
+from openpilot.top.selfdrive.navigation.sources import MapboxRefused, MapboxTiles, MapSources
+from openpilot.top.selfdrive.navigation.tests.test_display_map import LAT, LON, lon_lat, mercator
+
+ROAD = np.array([(0.0, -500.0), (0.0, 1500.0)])  # meters east / north: a road north through the origin
+
+
+def tile_features(z: int, x: int, y: int) -> dm.TileFeatures:
+  """the road, in the fractions of a tile"""
+  features = dm.TileFeatures()
+  features.lines = [(dm.PRIMARY, mercator(ROAD) * (1 << z) - (x, y), 0, '中山北路')]
+  return features
+
+
+class FakeArchive:
+  min_zoom, max_zoom = 0, 16
+
+  def __init__(self):
+    self.fail: set = set()
+    self.empty: set = set()
+    self.refuse = False
+    self.prefetched: list[set] = []
+    self.closed = False
+
+  def get(self, z, x, y):
+    if self.refuse:
+      raise MapboxRefused("refused (401)")
+    if (z, x, y) in self.fail:
+      raise OSError("timed out")
+    return b'' if (z, x, y) in self.empty else f'{z},{x},{y}'.encode()
+
+  def prefetch(self, tiles):
+    self.prefetched.append(set(tiles))
+
+  def close(self):
+    self.closed = True
+
+
+class FakeSources:
+  def __init__(self, archive):
+    self.archive, self.name, self.opened = archive, 'fake', 0
+
+  def open(self):
+    self.opened += 1
+    if self.archive is None:
+      raise OSError("no map")
+    return self.archive
+
+
+def fake_decoder(archive):
+  return lambda data: tile_features(*(int(v) for v in data.decode().split(',')))
+
+
+def loader(archive) -> navmapd.TileLoader:
+  return navmapd.TileLoader(cast(MapSources, FakeSources(archive)), start=False)  # stepped by hand
+
+
+class FakeSM(dict):
+  def __init__(self, route, longitude, latitude, speed=10.0, bearing=0.0):
+    super().__init__()
+    self['navRoute'] = SimpleNamespace(coordinates=[SimpleNamespace(longitude=lon, latitude=lat) for lon, lat in route])
+    self['gpsLocation'] = SimpleNamespace(hasFix=True, longitude=longitude, latitude=latitude, speed=speed, bearingDeg=bearing)
+    self['gpsLocationExternal'] = SimpleNamespace(hasFix=False)
+    self.updated = {'navRoute': True}
+    self.valid = {'gpsLocation': True, 'gpsLocationExternal': False}
+    self.recv_time = {'gpsLocation': time.monotonic(), 'gpsLocationExternal': 0.0}
+    self.logMonoTime = {'gpsLocation': 123456789, 'gpsLocationExternal': 0}
+
+
+class TestNavMapD(OpenpilotTestCase):
+  def test_decoders(self):
+    with mock.patch.object(MapboxTiles, '__init__', return_value=None):
+      assert navmapd.decoder(MapboxTiles('pk.x')) is decode_mapbox
+    assert navmapd.decoder(MapdTiles()) is from_mapd
+    assert navmapd.decoder(object()) is decode_protomaps
+
+  def test_source_order(self):
+    # navmapd: Mapbox's map (buildings) before mapd's (roads only) with a token; mapsd keeps mapd's first
+    params = SimpleNamespace(get=lambda key: 'pk.' + 'a' * 20 + '.' + 'b' * 20 if key == 'NavMapboxToken' else None)
+    with mock.patch('openpilot.top.selfdrive.navigation.sources.offline_map_path', return_value=mock.Mock(is_file=lambda: False)), \
+         mock.patch('openpilot.top.selfdrive.navigation.sources.mapd_maps_present', return_value=True), \
+         mock.patch('openpilot.top.selfdrive.navigation.sources.RemoteTiles', side_effect=OSError("403")), \
+         mock.patch('openpilot.top.selfdrive.navigation.sources.MapboxTiles') as mapbox, \
+         mock.patch('openpilot.top.selfdrive.navigation.sources.MapdTiles') as mapd:
+      detail = MapSources(params, detail=True)
+      assert detail.open() is mapbox.return_value and detail.name == 'mapbox'
+      plain = MapSources(params)
+      assert plain.open() is mapd.return_value and plain.name == 'mapd'
+      no_token = MapSources(SimpleNamespace(get=lambda key: None), detail=True)
+      assert no_token.open() is mapd.return_value and no_token.name == 'mapd'
+
+  def test_route_tiles(self):
+    route = lon_lat([(0, 0), (0, 3000.0)])
+    distance = np.array([0.0, 3000.0])
+    tiles = navmapd.route_tiles(route, distance, 0.0, 1000.0, 15)
+    start = mercator([(0, 0)])[0] * (1 << 15)
+    end = mercator([(0, 3000.0)])[0] * (1 << 15)
+    assert (15, int(start[0]), int(start[1])) in tiles and (15, int(end[0]), int(end[1])) not in tiles  # only the stretch
+    assert all(z == 15 for z, _, _ in tiles) and 2 <= len(tiles) <= 12
+    assert navmapd.route_tiles(route, distance, 2000.0, 1000.0, 15) == set()
+    assert len(navmapd.route_tiles(route, distance, 0.0, 3000.0, 15)) > len(tiles)
+
+  def test_loader(self):
+    archive = FakeArchive()
+    tiles = loader(archive)
+    with mock.patch.object(navmapd, 'decoder', fake_decoder):
+      assert tiles.zoom is None and tiles.step() and tiles.zoom == 15  # opened
+      a, b, c = (15, 27400, 14000), (15, 27401, 14000), (15, 27402, 14000)
+      archive.empty.add(b)
+      archive.fail.add(c)
+      tiles.want([a, b, c])
+      assert tiles.step() and tiles.step()
+      assert not tiles.step()  # the failing one: later
+      ready = dict(tiles.ready([a, b, c]))
+      assert isinstance(ready[a], dm.TilePart) and ready[b] is None and c not in ready  # b: nothing there
+      assert c in tiles.failed
+      tiles.failed[c] = 0.0  # time to try again
+      archive.fail.clear()
+      assert tiles.step() and dict(tiles.ready([c]))[c] is not None
+      # the route's tiles a few at a time, after the wanted ones
+      tiles.prefetch({(15, 27500 + i, 14000) for i in range(navmapd.PREFETCH_BATCH + 3)})
+      assert tiles.step() and len(archive.prefetched[-1]) == navmapd.PREFETCH_BATCH
+      assert tiles.step() and len(archive.prefetched[-1]) == 3 and not tiles.step()
+      # Mapbox refusing the token: the map is closed, opened again later (another source, or a new token)
+      tiles.want([(15, 1, 1)])
+      archive.refuse = True
+      assert not tiles.step() and archive.closed and tiles.zoom is None and tiles.ready([a]) == []
+      assert not tiles.step()  # not right away
+      tiles.retry_at = 0.0
+      assert tiles.step() and tiles.zoom == 15
+    no_map = loader(None)
+    assert not no_map.step() and no_map.zoom is None and not no_map.step() and no_map.sources.opened == 1
+
+  def test_update(self):
+    archive = FakeArchive()
+    tiles = loader(archive)
+    nav = navmapd.NavMapD(tiles)
+    route = lon_lat([(0, -100.0), (0, 1000.0)])
+    here = lon_lat([(0, 0)])[0]
+    with mock.patch.object(navmapd, 'decoder', fake_decoder):
+      sm = FakeSM(route, *here)
+      assert nav.update(sm) is None  # no map open yet
+      tiles.step()
+      sm.updated['navRoute'] = False
+      assert nav.update(sm) is None  # no tile loaded yet
+      assert tiles.prefetch_tiles  # the route's tiles asked for
+      while tiles.wanted and any(t not in tiles.parts for t in tiles.wanted):
+        assert tiles.step()
+      result = nav.update(sm)
+      assert result is not None
+      frame, timestamp = result
+      assert timestamp == 123456789 and nav.scene_tiles and nav.scale is not None
+      camera = dm.Camera(LON, LAT, 0.0, nav.scale)
+      x, y, _ = camera.project(np.array([0.0]), np.array([30.0]))
+      assert tuple(frame.rgba[int(y[0]), int(x[0]), :3]) == tuple(dm.ROUTE)  # the rest of the route, from the car
+      x, y, _ = camera.project(np.array([0.0]), np.array([-30.0]))
+      assert tuple(frame.rgba[int(y[0]), int(x[0]), :3]) == dm.LINE_STYLES[dm.PRIMARY].fill  # behind the car: the road only
+      assert [text for _, _, text in frame.labels] == ['中山北路']
+      assert abs(nav.scale - dm.zoom_for_speed(10.0)) < 1e-9
+      # standing still: the same frame again, not drawn again
+      with mock.patch.object(nav.map, 'render', side_effect=AssertionError("drawn again")):
+        again = nav.update(sm)
+        assert again is not None and again[0] is frame
+      moved = FakeSM(route, *lon_lat([(0, 5.0)])[0])
+      moved.updated['navRoute'] = False
+      newer = nav.update(moved)
+      assert newer is not None and newer[0] is not frame  # moved on: a new frame
+
+      # off the route: the map follows the car, headed where it goes
+      east = lon_lat([(120.0, 0)])[0]
+      nav.update(FakeSM(route, *east, speed=10.0, bearing=90.0))
+      assert nav.bearing == 90.0
+      nav.update(FakeSM(route, *east, speed=0.5, bearing=180.0))
+      assert nav.bearing == 90.0  # standing: the GPS bearing is noise
+      # no fix: nothing
+      lost = FakeSM(route, *here)
+      lost.valid['gpsLocation'] = False
+      assert nav.update(lost) is None
+    nav.close()
+
+  def test_frame_bytes(self):
+    assert navmapd.BUFFER_BYTES == dm.WIDTH * dm.HEIGHT * 4 + dm.LABEL_BYTES
+    frame = dm.DisplayMap().render(LON, LAT, 0.0, 0.5)
+    assert len(frame.image.tobytes() + dm.pack_labels(frame.labels)) == navmapd.BUFFER_BYTES

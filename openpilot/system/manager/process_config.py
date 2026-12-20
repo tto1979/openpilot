@@ -1,10 +1,11 @@
+import functools
 import os
 import operator
 import platform
 
 from opendbc.car.structs import car
 from openpilot.common.params import Params
-from openpilot.common.hardware import PC, COMMA_HARDWARE
+from openpilot.common.hardware import HARDWARE, PC, COMMA_HARDWARE
 from openpilot.system.manager.process import PythonProcess, NativeProcess, DaemonProcess
 from openpilot.common.hardware.hw import Paths
 from openpilot.top.mapd.mapd_manager import MAPD_PATH
@@ -61,6 +62,14 @@ def only_onroad(started: bool, params: Params, CP: car.CarParams) -> bool:
 def navigation(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and params.get_bool("NavigationEnabled")
 
+@functools.cache
+def big_ui_device() -> bool:
+  return PC or HARDWARE.get_device_type() in ('tici', 'tizi')
+
+def navigation_panel(started: bool, params: Params, CP: car.CarParams) -> bool:
+  # TOP: navmapd draws the map of the comma 3/3X's navigation panel (top_navigation.py); the comma four's UI has its own
+  return navigation(started, params, CP) and big_ui_device()
+
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started
 
@@ -109,6 +118,7 @@ procs = [
   PythonProcess("modeld", "openpilot.selfdrive.modeld.modeld", only_onroad),
   PythonProcess("navd", "openpilot.selfdrive.navigation.navd", navigation),
   PythonProcess("mapsd", "openpilot.selfdrive.navigation.mapsd", navigation),
+  PythonProcess("navmapd", "openpilot.top.selfdrive.navigation.navmapd", navigation_panel),  # TOP
   PythonProcess("dmonitoringmodeld", "openpilot.selfdrive.modeld.dmonitoringmodeld", driverview, enabled=(WEBCAM or not PC)),
 
   PythonProcess("sensord", "openpilot.system.sensord.sensord", only_onroad, enabled=not PC),

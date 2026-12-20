@@ -9,6 +9,8 @@ Map (mapsd), the first one there is:
   2. comma's hosted archive (upstream's RemoteTiles),
   3. mapd's offline maps (the country or state picked under Offline maps, mapd_offline.py: no network or token),
   4. Mapbox's vector tiles with the user's token, read as the Protomaps roads the renderer draws.
+The comma 3 / 3X panel's map (navmapd, MapSources(detail=True)) takes Mapbox's before mapd's: mapd's have roads only,
+no buildings, water or parks.
 """
 import os
 import re
@@ -282,8 +284,9 @@ class MapSources:
   once with one of the last two there, that one for the rest of the drive (comma reports no reason: a refusal and a
   dropped connection look the same)"""
 
-  def __init__(self, params=None):
+  def __init__(self, params=None, detail: bool = False):
     self._params = params
+    self.detail = detail  # Mapbox before mapd (navmapd: buildings, water and parks)
     self.comma_failed = False
     self.name = ''  # the source in use: 'offline', 'comma', 'mapd' or 'mapbox'
 
@@ -314,8 +317,9 @@ class MapSources:
         if not mapd and token is None:
           raise
         self.comma_failed = True
-        cloudlog.warning(f"navigation: no map from comma, using {'mapd' if mapd else 'Mapbox'}'s")
-    if mapd:
+        use_mapd = mapd and not (self.detail and token is not None)
+        cloudlog.warning(f"navigation: no map from comma, using {'mapd' if use_mapd else 'Mapbox'}'s")
+    if mapd and not (self.detail and token is not None):
       self.name = 'mapd'
       return MapdTiles()
     assert token is not None
