@@ -145,7 +145,7 @@ HLS 播放清單，給 `video_player` 之類的播放器：
 手機瀏覽器開 `http://<裝置 IP>:5001/nav`（跟裝置同一個 Wi-Fi 或熱點，「啟用 opview」要打開）。頁面本身不用配對碼，第一次會要配對碼，存在手機瀏覽器裡。頁面上可以：
 
 - 開關導航（`NavigationEnabled`，同 TOP 設定頁的「導航（Alpha）」）
-- 找目的地：貼 Google 地圖／Apple 地圖的分享連結（短網址只跟著轉到 Google、Apple 的網域），或輸入「緯度, 經度」；這兩種不需要 Mapbox token。輸入地名搜尋要 Mapbox token（Search Box API，以目前位置附近優先）。
+- 找目的地：貼 Google 地圖／Apple 地圖的分享連結（整段分享文字也可以，會找出裡面的網址；短網址只跟著轉到 Google、Apple 的網域；連結不限 256 字，地點的座標常在很長的名稱後面），或輸入「緯度, 經度」；這兩種不需要 Mapbox token。輸入地名搜尋要 Mapbox token（Search Box API，以目前位置附近優先）。
 - 設定、清除目的地，最近 10 個、最愛 20 個（`NavPlaces`）
 - 填 Mapbox token（`NavMapboxToken`，只接受 `pk.` 開頭的公開 token；存之前用 Mapbox 的 Tokens API 驗證，連不上就先存著）。頁面和 log 只出現遮住的 `pk.eyJ1…abcd`。
 
@@ -155,7 +155,9 @@ HLS 播放清單，給 `video_player` 之類的播放器：
 - 地圖（mapsd 畫的 256×256 路線圖）：依序用
   1. 離線地圖 `/data/navigation/offline.pmtiles`（有就用，完全不用網路）
   2. comma 的地圖（有 prime）
-  3. Mapbox 向量圖磚（有填 token；快取在 `/data/navigation/mapbox`，最多 64 MB）
+  3. mapd 的離線地圖（TOP 設定「離線地圖」選的國家，`/data/media/0/osm/offline`；不用網路也不用 token。`top/selfdrive/navigation/mapd_offline.py` 直接讀 mapd 每 0.25 度一格的資料，一格約 0.2 秒，車子到了才讀。只有一般道路到巷道，沒有服務道路，也沒有道路等級：依路線編號、車道數、速限分三種粗細）
+  4. Mapbox 向量圖磚（有填 token；快取在 `/data/navigation/mapbox`，最多 64 MB）
+- 有 mapd 地圖時，沒有 prime 也只需要 Mapbox token 來算路線；路線還是要 comma 或 Mapbox，沒有離線路線。
 
 離線地圖的做法（在電腦上，用 [pmtiles](https://github.com/protomaps/go-pmtiles) 從 Protomaps 每日建置的全球檔切出台灣）：
 
@@ -168,7 +170,7 @@ scp taiwan.pmtiles comma@<裝置 IP>:/data/navigation/offline.pmtiles
 
 | 路徑 | 說明 |
 |---|---|
-| `GET /api/nav` | 狀態：`enabled`、`destination`、`token`（遮住的）、`offline_map`、`position`、`recent`、`favorites` |
+| `GET /api/nav` | 狀態：`enabled`、`destination`、`token`（遮住的）、`offline_map`（`present`、`size`：PMTiles 檔；`mapd`：有 mapd 的離線地圖）、`position`、`recent`、`favorites` |
 | `POST /api/nav/search` | `{"query": "...", "language": "zh-Hant"}` → `{"source": "coordinates" \| "link" \| "mapbox", "results": [...]}` |
 | `POST /api/nav/destination` | `{"latitude", "longitude", "name"}`，寫 `NavDestination` |
 | `POST /api/nav/destination/clear` | 清除目的地 |

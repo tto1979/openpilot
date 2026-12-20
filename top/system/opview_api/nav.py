@@ -20,13 +20,16 @@ import requests
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.top.navd.helpers import coordinate_from_param
+from openpilot.top.selfdrive.navigation.mapd_offline import mapd_maps_present
 from openpilot.top.selfdrive.navigation.sources import MAPBOX_HOST, REFUSED, TOKEN_PARAM, mask_token, offline_map_path, user_token, valid_token
 
 PLACES_PARAM = "NavPlaces"
 DESTINATION_PARAM = "NavDestination"
 MAX_RECENT = 10
 MAX_FAVORITES = 20
-MAX_QUERY = 256
+MAX_QUERY = 256  # sent to Mapbox
+MAX_LINK = 4096  # a Google Maps place link with its encoded name and data runs past 400
+LINK_RE = re.compile(r"https?://[^\s<>\"']+")  # a link in shared text ("<place>\nhttps://maps.app.goo.gl/…")
 MAX_NAME = 120
 SEARCH_LIMIT = 5
 TIMEOUT = 10
@@ -180,6 +183,7 @@ class NavAPI:
       offline = {"present": path.is_file(), "size": path.stat().st_size if path.is_file() else 0}
     except OSError:
       offline = {"present": False, "size": 0}
+    offline["mapd"] = mapd_maps_present()  # the maps picked under Offline maps: the map without an archive
     position = coordinate_from_param("LastGPSPositionLLK", self.params)
     return {
       "enabled": self.params.get_bool("NavigationEnabled"),
@@ -259,18 +263,19 @@ class NavAPI:
     query = body.get("query")
     if not isinstance(query, str) or not query.strip():
       raise NavError(400, "query_required", "query required")
-    query = query.strip()[:MAX_QUERY]
+    query = query.strip()[:MAX_LINK]  # TOP: a link whole, cut it lost its coordinates (a 454-character Google link)
     if (c := parse_coordinates(query)) is not None:
       return {"source": "coordinates", "results": [place("", "", *c)]}
-    if map_link_host(query) is not None:
-      url = expand_link(query, self.session)
+    link = LINK_RE.search(query)
+    if link is not None and map_link_host(link[0]) is not None:
+      url = expand_link(link[0], self.session)
       coordinates, name = parse_map_link(url)
       if coordinates is not None:
         return {"source": "link", "results": [place(name, "", *coordinates)]}
       if not name:
         raise NavError(400, "link_no_place", "no place in the link")
       query = name  # a link with only the place's name: searched for
-    return {"source": "mapbox", "results": self._mapbox_search(query, str(body.get("language") or ""))}
+    return {"source": "mapbox", "results": self._mapbox_search(query[:MAX_QUERY], str(body.get("language") or ""))}
 
   def _mapbox_search(self, query: str, language: str) -> list[dict]:
     token = user_token(self.params)

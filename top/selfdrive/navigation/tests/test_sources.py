@@ -256,6 +256,7 @@ class TestMapSources(OpenpilotTestCase):
   def setUp(self):
     self.dir = Path(tempfile.mkdtemp())
     self.enterContext(mock.patch.object(sources, 'navigation_root', return_value=self.dir))
+    self.enterContext(mock.patch.object(sources, 'mapd_maps_present', return_value=False))  # test_mapd_offline.py has them
 
   def test_offline_first(self):
     (self.dir / 'offline.pmtiles').write_bytes(make_archive())
@@ -312,6 +313,7 @@ class TestCommaRefusesTheMap(TileServerCase):
     response = self.api.get.return_value
     response.status_code = 403
     response.raise_for_status.side_effect = requests.HTTPError("403 Client Error: Forbidden for url: .../nav/tiles")
+    self.enterContext(mock.patch.object(sources, 'mapd_maps_present', return_value=False))  # no mapd maps either
 
   def update(self, mapsd):
     sm = FakeSM()

@@ -181,6 +181,32 @@ class TestNavAPI(OpenpilotTestCase):
       api.search({"query": "  "})
     assert e.exception.code == "query_required"
 
+  def test_search_long_link(self):
+    # a Google Maps place link from the phone (2026-12-20): 454 characters, its coordinates after the encoded name;
+    # cut at 256 it was searched for by name, and needed a token
+    link = "".join([
+      "https://www.google.com/maps/place/241%E6%96%B0%E5%8C%97%E5%B8%82%E4%B8%89%E9%87%8D%E5%8D%80%E4%B8%AD%E5%B1%B1",
+      "%E9%87%8C%E4%B8%AD%E6%AD%A3%E5%8C%97%E8%B7%AF17%E8%99%9F%E5%BE%B7%E5%84%80%E7%9A%AE%E8%86%9A%E5%B0%88%E7%A7%91",
+      "%E8%A8%BA%E6%89%80%E4%B8%80%E6%A8%93/@25.0616845,121.492598,15z/data=!4m6!3m5!1s0x3442a91bcaf5b7c9:",
+      "0xcda72e5efa0a76b7!8m2!3d25.0616845!4d121.492598!16s%2Fg%2F11jjj9rklq?utm_campaign=ml-ardl&g_ep=",
+      "Eg1tbF8yMDI2MTIxNV8wIJvbDyoASAJQAQ%3D%3D",
+    ])
+    assert len(link) > nav.MAX_QUERY
+    api, _ = self.api()  # no token, nothing fetched
+    result = api.search({"query": link})
+    assert result == {"source": "link", "results": [
+      {"name": "241新北市三重區中山里中正北路17號德儀皮膚專科診所一樓", "address": "", "latitude": 25.0616845, "longitude": 121.492598}]}
+    # shared as text: the place's name, then the short link
+    session = FakeSession(response(302, location=link))
+    api, _ = self.api(session)
+    assert api.search({"query": "德儀皮膚專科診所\nhttps://maps.app.goo.gl/AbC123"})["results"][0]["latitude"] == 25.0616845
+    assert session.calls[0][0] == "https://maps.app.goo.gl/AbC123"
+    # a long name is still cut for Mapbox
+    session = FakeSession(response(200, {"features": []}))
+    api, _ = self.api(session, NavMapboxToken=TOKEN)
+    api.search({"query": "x" * 1000})
+    assert session.calls[0][1]["params"]["q"] == "x" * nav.MAX_QUERY
+
   def test_search_mapbox(self):
     features = {"features": [
       {"geometry": {"coordinates": [121.5645, 25.0339]}, "properties": {"name": "台北101", "full_address": "信義區市府路45號"}},
@@ -209,10 +235,13 @@ class TestNavAPI(OpenpilotTestCase):
       assert e.exception.code == code and TOKEN not in e.exception.message, code
 
   def test_status(self):
-    with mock.patch.object(nav, "offline_map_path", return_value=mock.Mock(is_file=lambda: True, stat=lambda: SimpleNamespace(st_size=123))):
+    with mock.patch.object(nav, "offline_map_path", return_value=mock.Mock(is_file=lambda: True, stat=lambda: SimpleNamespace(st_size=123))), \
+         mock.patch.object(nav, "mapd_maps_present", return_value=False):
       api, _ = self.api(NavigationEnabled=True, LastGPSPositionLLK='{"latitude": 25.04, "longitude": 121.51}')
       status = api.status()
-    assert status["enabled"] and status["offline_map"] == {"present": True, "size": 123}
+    assert status["enabled"] and status["offline_map"] == {"present": True, "size": 123, "mapd": False}
+    with mock.patch.object(nav, "mapd_maps_present", return_value=True):
+      assert api.status()["offline_map"]["mapd"]  # the maps picked under Offline maps: the map without the file
     assert status["position"] == {"latitude": 25.04, "longitude": 121.51} and status["token"] == ""
 
   def test_page_has_every_error(self):

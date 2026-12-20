@@ -7,7 +7,8 @@ override, as upstream.
 Map (mapsd), the first one there is:
   1. an offline PMTiles archive on the device (offline_map_path(), a Protomaps basemap extract: no network at all),
   2. comma's hosted archive (upstream's RemoteTiles),
-  3. Mapbox's vector tiles with the user's token, read as the Protomaps roads the renderer draws.
+  3. mapd's offline maps (the country or state picked under Offline maps, mapd_offline.py: no network or token),
+  4. Mapbox's vector tiles with the user's token, read as the Protomaps roads the renderer draws.
 """
 import os
 import re
@@ -23,6 +24,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.pmtiles import PMTiles
 from openpilot.selfdrive.navigation.tiles import RemoteTiles
 from openpilot.selfdrive.navigation.vector_tile import Road, decode_lines, decode_value, fields, integers
+from openpilot.top.selfdrive.navigation.mapd_offline import MapdTiles, mapd_maps_present
 
 TOKEN_PARAM = "NavMapboxToken"
 MAPBOX_HOST = "https://api.mapbox.com"
@@ -276,13 +278,14 @@ class MapboxTiles:
 
 
 class MapSources:
-  """mapsd's map: offline archive, comma's, Mapbox's (see the module docstring). comma failing once with a Mapbox
-  token set, Mapbox for the rest of the drive (comma reports no reason: a refusal and a dropped connection look the same)"""
+  """mapsd's map: offline archive, comma's, mapd's offline maps, Mapbox's (see the module docstring). comma failing
+  once with one of the last two there, that one for the rest of the drive (comma reports no reason: a refusal and a
+  dropped connection look the same)"""
 
   def __init__(self, params=None):
     self._params = params
     self.comma_failed = False
-    self.name = ''  # the source in use: 'offline', 'comma' or 'mapbox'
+    self.name = ''  # the source in use: 'offline', 'comma', 'mapd' or 'mapbox'
 
   @property
   def params(self):
@@ -301,16 +304,20 @@ class MapSources:
       except (OSError, ValueError):
         cloudlog.exception('navigation: the offline map is unreadable')
     token = user_token(self.params)
-    if not (self.comma_failed and token is not None):
+    mapd = mapd_maps_present()  # TOP: the OSM maps picked under Offline maps, no network or token needed
+    if not (self.comma_failed and (mapd or token is not None)):
       try:
         archive = PMTiles(RemoteTiles())
         self.name = 'comma'
         return archive
       except OSError:
-        if token is None:
+        if not mapd and token is None:
           raise
         self.comma_failed = True
-        cloudlog.warning('navigation: no map from comma, using Mapbox with the token set')
+        cloudlog.warning(f"navigation: no map from comma, using {'mapd' if mapd else 'Mapbox'}'s")
+    if mapd:
+      self.name = 'mapd'
+      return MapdTiles()
     assert token is not None
     self.name = 'mapbox'
     return MapboxTiles(token)

@@ -12,3 +12,7 @@ https://github.com/pfeiferj/openpilot-mapd/releases/
 To update it, put the new release's binary here as `mapd`, then run
 `python top/mapd/update_version.py --new_ver vX.Y.Z`: it writes the version and both hashes. Update the version and
 commit above too.
+
+Navigation reads mapd's offline maps itself (`top/selfdrive/navigation/mapd_offline.py`, by the field layout of mapd's
+`offline.capnp` as of v1.12.0): when updating, check that `offline.capnp` and the file names (`GenerateBoundsFileName`)
+didn't change, else update `mapd_offline.py` and its test.
