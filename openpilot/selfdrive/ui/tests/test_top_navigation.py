@@ -1,10 +1,15 @@
 """TOP: navigation on the comma 3 / 3X driving screen (selfdrive/ui/onroad/top_navigation.py) and its toggle"""
+from types import SimpleNamespace
+from typing import cast
+from unittest import mock
+
 import raylib_nb as rl
 
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.ui.layouts.settings.top_common import DISENGAGED_ONLY, TOP_TOGGLES
 from openpilot.selfdrive.ui.mici.layouts.settings.top import MICI_TITLES
-from openpilot.selfdrive.ui.onroad.top_navigation import PANEL_WIDTH, arrow_points, map_target, navigation_shown, split_rect
+from openpilot.selfdrive.ui.onroad import top_navigation as tn
+from openpilot.selfdrive.ui.onroad.top_navigation import PANEL_WIDTH, arrow_points, ellipsize, map_target, navigation_shown, split_rect
 
 
 def rect(r):
@@ -45,3 +50,26 @@ class TestTopNavigation(OpenpilotTestCase):
     assert "<" not in params["NavigationEnabled"][1]  # rendered as HTML
     assert "NavigationEnabled" not in DISENGAGED_ONLY  # navd and mapsd follow it, no restart
     assert all(param in MICI_TITLES for param in params), [p for p in params if p not in MICI_TITLES]
+
+  def test_ellipsize(self):
+    width = lambda text: 10 * len(text)  # noqa: E731
+    assert ellipsize("中正橋出口", 100, width) == "中正橋出口"
+    assert ellipsize("abcdefghijklmno", 100, width) == "abcdefg..."
+    assert ellipsize("abc", 20, width) == "..."
+
+  def test_road_name_font(self):
+    # Mapbox's Chinese road names aren't in the UI's fonts (they showed as ??街出?): a font with their characters, as
+    # mapd's road name (top_hud.py)
+    road_font = mock.Mock()
+    panel = cast(tn.TopNavigationPanel, SimpleNamespace(_road_font=road_font))  # no VisionIpc client
+    fallback = object()
+    area = rl.Rectangle(0, 0, 500, 60)
+    with mock.patch.object(tn, "rl") as raylib, mock.patch.object(tn.gui_app, "font", return_value=fallback), \
+         mock.patch.object(tn, "measure_text_cached", side_effect=lambda font, text, size: SimpleNamespace(x=10 * len(text))):
+      tn.TopNavigationPanel._draw_road(panel, "泉州街出口", area)
+      road_font.get.assert_called_once_with("泉州街出口", fallback)
+      assert raylib.draw_text_ex.call_args.args[:2] == (road_font.get.return_value, "泉州街出口")
+      tn.TopNavigationPanel._draw_road(panel, "Main St", area)
+      assert raylib.draw_text_ex.call_args.args[:2] == (fallback, "Main St") and road_font.get.call_count == 1
+      tn.TopNavigationPanel._draw_road(panel, "", area)
+      assert raylib.draw_text_ex.call_count == 2

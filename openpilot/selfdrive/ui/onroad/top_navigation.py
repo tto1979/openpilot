@@ -2,6 +2,8 @@
 (selfdrive/ui/mici/onroad/navigation.py): the next turn, its distance and road, the route map mapsd renders, and the
 time and distance left. Shown with navigation on (NavigationEnabled) and a destination set."""
 import itertools
+from collections.abc import Callable
+
 import numpy as np
 import raylib_nb as rl
 
@@ -12,7 +14,9 @@ from openpilot.selfdrive.navigation.renderer import SIZE
 from openpilot.selfdrive.ui.mici.onroad.navigation import MAP_COLORS, STALE_SECONDS, format_distance
 from openpilot.selfdrive.ui.onroad.cameraview import CONNECTION_RETRY_INTERVAL
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.system.ui.lib.application import FontWeight, TextAlignmentVertical
+from openpilot.system.ui.lib.application import FontWeight, TextAlignmentVertical, gui_app
+from openpilot.system.ui.lib.runtime_font import RuntimeFont
+from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.label import UnifiedLabel, gui_label
@@ -22,6 +26,7 @@ PADDING = 24
 HEADER_HEIGHT = 230
 FOOTER_HEIGHT = 90
 ARROW_SCALE = 3.4
+ROAD_SIZE = 46
 BACKGROUND = rl.Color(7, 13, 18, 255)
 ACCENT = rl.Color(155, 230, 185, 255)
 MUTED = rl.Color(162, 175, 185, 255)
@@ -33,6 +38,15 @@ MAP_TEXT = tr_noop("Map")
 YES_TEXT = tr_noop("yes")
 NO_TEXT = tr_noop("no")
 REMAINING_TEXT = tr_noop("{minutes} min · {distance}")
+
+
+def ellipsize(text: str, max_width: float, width_of: Callable[[str], float]) -> str:
+  """text cut at the end with ... to fit max_width (as top_hud.py's road name)"""
+  if width_of(text) <= max_width:
+    return text
+  while text and width_of(text + "...") > max_width:
+    text = text[:-1]
+  return text + "..."
 
 
 def navigation_shown(enabled: bool, destination_set: bool) -> bool:
@@ -68,7 +82,9 @@ class TopNavigationPanel(Widget):
     self._last_connect = 0.0
     self._frame_time = 0.0
     self._texture = None
-    self._road_label = UnifiedLabel('', 46, FontWeight.MEDIUM, rl.WHITE, scroll=True)
+    # Mapbox's road names: Chinese ones aren't in the UI's fonts (made with the translations' characters): a font with
+    # the name's characters, as mapd's road name (top_hud.py)
+    self._road_font = RuntimeFont("OpFont-SemiBold.otf")
     self._remaining_label = UnifiedLabel('', 44, FontWeight.BOLD, rl.WHITE, scroll=True)
 
   def _update_state(self):
@@ -103,6 +119,14 @@ class TopNavigationPanel(Widget):
     for point in points:
       rl.draw_circle_v(point, 8, ACCENT)
 
+  def _draw_road(self, text: str, area: rl.Rectangle):
+    if not text:
+      return
+    fallback = gui_app.font(FontWeight.SEMI_BOLD)
+    font = fallback if text.isascii() else self._road_font.get(text, fallback)
+    text = ellipsize(text, area.width, lambda t: measure_text_cached(font, t, ROAD_SIZE).x)
+    rl.draw_text_ex(font, text, rl.Vector2(area.x, area.y), ROAD_SIZE, 0, rl.WHITE)
+
   def _draw_status(self, area: rl.Rectangle):
     """What the map is waiting for, in its place"""
     statuses = ((GPS_TEXT, latest_gps_source(ui_state.sm) is not None), (ROUTE_TEXT, self.routing), (MAP_TEXT, self.map_ready))
@@ -118,8 +142,7 @@ class TopNavigationPanel(Widget):
       self._draw_arrow(x + 60, y + 60, instruction.maneuverModifier)
       gui_label(rl.Rectangle(x + 140, y + 10, width - 140, 100), format_distance(max(0, instruction.maneuverDistance)), 84, rl.WHITE,
                 FontWeight.BOLD, alignment_vertical=TextAlignmentVertical.TOP)
-      self._road_label.set_text(instruction.maneuverPrimaryText or instruction.maneuverSecondaryText)
-      self._road_label.render(rl.Rectangle(x, y + 140, width, 60))
+      self._draw_road(instruction.maneuverPrimaryText or instruction.maneuverSecondaryText, rl.Rectangle(x, y + 140, width, 60))
     else:
       gui_label(rl.Rectangle(x, y + 30, width, 60), tr(WAITING_TEXT), 50, rl.WHITE, FontWeight.BOLD,
                 alignment_vertical=TextAlignmentVertical.TOP)
