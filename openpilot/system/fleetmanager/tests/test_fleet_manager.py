@@ -290,6 +290,47 @@ class TestFleetManager(unittest.TestCase):
     assert response.status_code == 500
     assert b"secret" not in response.data and b"Traceback" not in response.data
 
+  def test_nav(self):
+    # TOP: navigation from the phone, linked from the pages the device's QR code opens; the opview /nav page and API
+    from typing import cast
+    from openpilot.common.params import Params
+    from openpilot.top.system.opview_api.nav import NavAPI
+    from openpilot.top.system.tests.test_opview_nav import FakeParams, FakeSession
+    params = FakeParams()
+    with mock.patch.object(fm, "_nav", NavAPI(cast(Params, params), FakeSession())):
+      page = self.client.get("/nav")
+      assert page.status_code == 200 and page.mimetype == "text/html" and page.headers["Cache-Control"] == "no-store"
+      assert b'<body data-home="/">' in page.data and b"/api/nav" in page.data
+      assert self.client.get("/api/nav").get_json()["destination"] is None
+      found = self.client.post("/api/nav/search", json={"query": "25.0330, 121.5654"})
+      assert found.status_code == 200
+      place = found.get_json()["results"][0]
+      assert self.client.post("/api/nav/destination", json=place).status_code == 200
+      assert params.values["NavDestination"]["latitude"] == 25.033
+      assert self.client.get("/api/nav").get_json()["recent"][0]["latitude"] == 25.033
+      assert self.client.post("/api/nav/enabled", json={"enabled": True}).get_json() == {"enabled": True}
+      assert params.values["NavigationEnabled"] is True
+      assert self.client.post("/api/nav/destination/clear", json={}).status_code == 200 and "NavDestination" not in params.values
+      # refusals as on the opview server: the code for the page's text
+      refused = self.client.post("/api/nav/search", json={"query": "Taipei 101"})
+      assert refused.status_code == 409 and refused.get_json()["code"] == "needs_token"
+      assert self.client.post("/api/nav/search", data="not json", content_type="application/json").status_code == 400
+      assert self.client.post("/api/nav/search", json=["a list"]).status_code == 400
+      assert self.client.post("/api/nav/search", data="x" * (fm.NAV_MAX_BODY + 1), content_type="application/json").status_code == 413
+      assert self.client.get("/api/nav/search").status_code == 405
+      assert self.client.post("/api/nav/unknown", json={}).status_code == 404
+      # another site's page can't change it (F-27)
+      other = self.client.post("/api/nav/enabled", json={"enabled": False}, headers={"Host": "192.168.1.213:8082", "Origin": "http://evil.example"})
+      assert other.status_code == 403 and params.values["NavigationEnabled"] is True
+    # made once, when first used
+    with mock.patch.object(fm, "_nav", None), mock.patch("openpilot.top.system.opview_api.nav.NavAPI") as made:
+      assert fm.nav_api() is fm.nav_api() and made.call_count == 1
+    # the way to it from the pages
+    for page in ("/", "/about"):
+      assert b'href="/nav"' in self.client.get(page).data or b"href='/nav'" in self.client.get(page).data, page
+    footage = open(os.path.join(os.path.dirname(fm.__file__), "templates", "footage.html")).read()
+    assert 'href="/nav"' in footage  # the page the QR code opens
+
   def test_only_by_address_or_name(self):
     # TOP (F-27): a web page's own name pointed at the device (DNS rebinding), or a request from another site
     assert self.client.get("/about", headers={"Host": "evil.example:8082"}).status_code == 403

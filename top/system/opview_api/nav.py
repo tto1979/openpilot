@@ -12,6 +12,7 @@ Recent and favorite places are kept in NavPlaces. The token is never sent back w
 import json
 import math
 import re
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import parse_qs, unquote, urljoin, urlparse
 
@@ -25,6 +26,7 @@ from openpilot.top.selfdrive.navigation.sources import MAPBOX_HOST, REFUSED, TOK
 
 PLACES_PARAM = "NavPlaces"
 DESTINATION_PARAM = "NavDestination"
+ENABLED_PARAM = "NavigationEnabled"
 MAX_RECENT = 10
 MAX_FAVORITES = 20
 MAX_QUERY = 256  # sent to Mapbox
@@ -186,7 +188,7 @@ class NavAPI:
     offline["mapd"] = mapd_maps_present()  # the maps picked under Offline maps: the map without an archive
     position = coordinate_from_param("LastGPSPositionLLK", self.params)
     return {
-      "enabled": self.params.get_bool("NavigationEnabled"),
+      "enabled": self.params.get_bool(ENABLED_PARAM),
       "destination": self.destination(),
       "token": mask_token(token),
       "offline_map": offline,
@@ -210,6 +212,25 @@ class NavAPI:
 
   def clear_destination(self) -> None:
     self.params.remove(DESTINATION_PARAM)
+
+  def set_enabled(self, body: dict) -> dict:
+    """NavigationEnabled (the TOP toggle): navd and mapsd run with it, from the next drive or at once while driving"""
+    enabled = body.get("enabled")
+    if not isinstance(enabled, bool):
+      raise NavError(400, "bad_value", "enabled: true or false")
+    self.params.put_bool(ENABLED_PARAM, enabled, block=True)
+    return {"enabled": enabled}
+
+  def actions(self) -> dict[str, Callable[[dict], dict]]:
+    """POST /api/nav/<action> with a JSON object, on the opview server and the fleet manager"""
+    return {
+      "search": self.search,
+      "destination": self.set_destination,
+      "destination/clear": lambda body: self.clear_destination() or {},
+      "favorite": self.favorite,
+      "token": self.set_token,
+      "enabled": self.set_enabled,
+    }
 
   def favorite(self, body: dict) -> dict:
     places = self.places()

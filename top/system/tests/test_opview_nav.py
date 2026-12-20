@@ -33,6 +33,9 @@ class FakeParams:
   def get_bool(self, key, block=False):
     return bool(self.values.get(key))
 
+  def put_bool(self, key, value, block=False):
+    self.values[key] = bool(value)
+
   def put(self, key, value, block=False):
     self.values[key] = value
 
@@ -244,6 +247,20 @@ class TestNavAPI(OpenpilotTestCase):
       assert api.status()["offline_map"]["mapd"]  # the maps picked under Offline maps: the map without the file
     assert status["position"] == {"latitude": 25.04, "longitude": 121.51} and status["token"] == ""
 
+  def test_enabled(self):
+    api, params = self.api()
+    assert api.set_enabled({"enabled": True}) == {"enabled": True} and params.values["NavigationEnabled"] is True
+    assert api.status()["enabled"]
+    api.set_enabled({"enabled": False})
+    assert params.values["NavigationEnabled"] is False
+    for bad in ({}, {"enabled": "yes"}, {"enabled": 1}):
+      with self.assertRaises(NavError) as e:
+        api.set_enabled(bad)
+      assert e.exception.code == "bad_value"
+    # what both servers answer (the opview API, the fleet manager)
+    assert set(api.actions()) == {"search", "destination", "destination/clear", "favorite", "token", "enabled"}
+    assert api.actions()["destination/clear"]({}) == {}
+
   def test_page_has_every_error(self):
     # the page shows each error code in the phone's language (nav.html STRINGS.*.errors)
     with open(nav.__file__) as f:
@@ -298,9 +315,15 @@ class TestNavHTTP(OpenpilotTestCase):
     assert self.call("POST", "/api/nav/unknown", json={}).status_code == 404
 
   def test_navigation_toggle_from_the_page(self):
-    # the page's switch: the TOP toggle through the settings API
-    r = self.call("POST", "/api/settings/params/NavigationEnabled", json={"value": True})
-    assert r.status_code == 200 and self.params.get_bool("NavigationEnabled")
+    # the page's switch (the TOP toggle), and the app's (the settings API)
+    r = self.call("POST", "/api/nav/enabled", json={"enabled": True})
+    assert r.status_code == 200 and r.json() == {"enabled": True} and self.params.get_bool("NavigationEnabled")
+    bad = self.call("POST", "/api/nav/enabled", json={"enabled": "on"})
+    assert bad.status_code == 400 and bad.json()["code"] == "bad_value"
+    r = self.call("POST", "/api/settings/params/NavigationEnabled", json={"value": False})
+    assert r.status_code == 200 and not self.params.get_bool("NavigationEnabled")
+    page = self.call("GET", "/nav", auth=False).text
+    assert 'api("/api/nav/enabled"' in page and "data-home" not in page.split("<body")[1][:20]  # no link to the fleet manager
 
   def test_unread_body_closes_connection(self):
     # an unpaired post (the page before its pairing code) and then the next request on the same connection

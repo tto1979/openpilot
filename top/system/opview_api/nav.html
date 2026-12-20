@@ -20,6 +20,8 @@
   button.small { padding: 7px 10px; font-size: 14px; }
   .muted { color: var(--muted); font-size: 14px; }
   .error { color: var(--warn); font-size: 14px; margin-top: 8px; min-height: 1em; }
+  .error.ok { color: var(--accent); }
+  .home { display: inline-block; color: var(--muted); font-size: 14px; text-decoration: none; margin-bottom: 6px; }
   ul { list-style: none; margin: 0; padding: 0; }
   li { padding: 10px 0; border-top: 1px solid var(--line); }
   li:first-child { border-top: 0; }
@@ -34,6 +36,7 @@
 </head>
 <body>
 <main>
+  <a id="home" class="home hidden" data-t="home"></a>
   <h1 data-t="title"></h1>
 
   <section id="pair" class="hidden">
@@ -86,8 +89,8 @@
     <section>
       <h2 data-t="offlineTitle"></h2>
       <p class="muted" id="offlineNow"></p>
-      <p class="muted" data-t="offlineHelp"></p>
-      <p class="muted"><code>/data/navigation/offline.pmtiles</code></p>
+      <p class="muted" id="offlineHelp" data-t="offlineHelp"></p>
+      <p class="muted" id="offlinePath"><code>/data/navigation/offline.pmtiles</code></p>
     </section>
   </div>
 </main>
@@ -95,7 +98,7 @@
 "use strict";
 const STRINGS = {
   en: {
-    title: "Navigation", pairTitle: "Pairing code", pairHelp: "The 6-digit code under \"Enable opview\" in the device's TOP settings.",
+    title: "Navigation", home: "← Fleet Manager", tokenSaved: "Token saved.", tokenRemoved: "Token removed.", pairTitle: "Pairing code", pairHelp: "The 6-digit code under \"Enable opview\" in the device's TOP settings.",
     save: "Save", enabled: "Navigation on the device", enabledHelp: "Turn-by-turn directions and a route map on the driving screen. Display only: openpilot doesn't steer or brake by it.",
     destination: "Destination", noDestination: "No destination", clear: "Clear", search: "Find a place",
     queryHint: "Address, place, Google Maps link or coordinates", find: "Find", go: "Go", star: "★", unstar: "☆",
@@ -112,11 +115,11 @@ const STRINGS = {
       needs_token: "Searching by name needs a Mapbox token below. A Google Maps link or coordinates work without one.",
       token_refused: "Mapbox refused the token.", search_failed: "The search didn't work (no internet on the device?).",
       token_format: "That isn't a Mapbox public token (pk.…).", token_invalid: "Mapbox says the token isn't valid.",
-      favorites_full: "Favorites are full.", unpaired: "Wrong pairing code.", network: "The device didn't answer."
+      favorites_full: "Favorites are full.", bad_value: "Not a valid value.", unpaired: "Wrong pairing code.", network: "The device didn't answer."
     }
   },
   zht: {
-    title: "導航", pairTitle: "配對碼", pairHelp: "裝置 TOP 設定裡「啟用 opview」說明下方的 6 位數字。",
+    title: "導航", home: "← 回 Fleet Manager", tokenSaved: "金鑰已儲存。", tokenRemoved: "金鑰已移除。", pairTitle: "配對碼", pairHelp: "裝置 TOP 設定裡「啟用 opview」說明下方的 6 位數字。",
     save: "儲存", enabled: "在裝置上導航", enabledHelp: "在行駛畫面顯示轉彎指示和路線地圖。只做顯示，openpilot 不會依導航轉向或煞車。",
     destination: "目的地", noDestination: "還沒有目的地", clear: "取消", search: "找地點",
     queryHint: "地址、地點、Google Maps 連結或座標", find: "搜尋", go: "導航", star: "★", unstar: "☆",
@@ -133,11 +136,11 @@ const STRINGS = {
       needs_token: "用名稱搜尋需要在下方填入 Mapbox 金鑰。貼 Google Maps 連結或座標則不需要。",
       token_refused: "Mapbox 拒絕了這個金鑰。", search_failed: "搜尋失敗（裝置沒有網路？）。",
       token_format: "這不是 Mapbox 公開金鑰（pk. 開頭）。", token_invalid: "Mapbox 說這個金鑰無效。",
-      favorites_full: "最愛已滿。", unpaired: "配對碼不對。", network: "裝置沒有回應。"
+      favorites_full: "最愛已滿。", bad_value: "數值不正確。", unpaired: "配對碼不對。", network: "裝置沒有回應。"
     }
   },
   zhs: {
-    title: "导航", pairTitle: "配对码", pairHelp: "设备 TOP 设置里“启用 opview”说明下方的 6 位数字。",
+    title: "导航", home: "← 返回 Fleet Manager", tokenSaved: "密钥已保存。", tokenRemoved: "密钥已移除。", pairTitle: "配对码", pairHelp: "设备 TOP 设置里“启用 opview”说明下方的 6 位数字。",
     save: "保存", enabled: "在设备上导航", enabledHelp: "在行驶画面显示转弯指示和路线地图。只做显示，openpilot 不会依导航转向或刹车。",
     destination: "目的地", noDestination: "还没有目的地", clear: "取消", search: "找地点",
     queryHint: "地址、地点、Google Maps 链接或坐标", find: "搜索", go: "导航", star: "★", unstar: "☆",
@@ -154,7 +157,7 @@ const STRINGS = {
       needs_token: "用名称搜索需要在下方填入 Mapbox 密钥。贴 Google Maps 链接或坐标则不需要。",
       token_refused: "Mapbox 拒绝了这个密钥。", search_failed: "搜索失败（设备没有网络？）。",
       token_format: "这不是 Mapbox 公开密钥（pk. 开头）。", token_invalid: "Mapbox 说这个密钥无效。",
-      favorites_full: "收藏已满。", unpaired: "配对码不对。", network: "设备没有响应。"
+      favorites_full: "收藏已满。", bad_value: "数值不正确。", unpaired: "配对码不对。", network: "设备没有响应。"
     }
   }
 };
@@ -175,6 +178,11 @@ function stored(key) {
 }
 let pairingCode = new URLSearchParams(location.search).get("token") || stored("opviewToken");
 if (pairingCode) store("opviewToken", pairingCode);
+
+function say(box, text, ok = false) {
+  box.textContent = text;
+  box.classList.toggle("ok", ok);
+}
 
 function errorText(err) {
   return (err && err.code && S.errors[err.code]) || (err && err.error) || S.errors.network;
@@ -268,6 +276,7 @@ function render() {
   const offline = state.offline_map || {};
   $("offlineNow").textContent = offline.present ? S.offlinePresent.replace("{size}", formatSize(offline.size))
     : offline.mapd ? S.offlineMapd : S.offlineMissing;
+  for (const id of ["offlineHelp", "offlinePath"]) $(id).classList.toggle("hidden", Boolean(offline.mapd && !offline.present));
 }
 
 async function load() {
@@ -282,8 +291,8 @@ async function go(p, errorBox) {
   try {
     await api("/api/nav/destination", p);
     await load();
-    errorBox.textContent = S.set.replace("{name}", p.name);
-  } catch (e) { errorBox.textContent = errorText(e); }
+    say(errorBox, S.set.replace("{name}", p.name), true);
+  } catch (e) { say(errorBox, errorText(e)); }
 }
 
 async function toggleFavorite(p, errorBox) {
@@ -291,7 +300,7 @@ async function toggleFavorite(p, errorBox) {
   try {
     await api("/api/nav/favorite", Object.assign({action: isFavorite(p) ? "remove" : "add"}, p));
     await load();
-  } catch (e) { errorBox.textContent = errorText(e); }
+  } catch (e) { say(errorBox, errorText(e)); }
 }
 
 function init() {
@@ -299,17 +308,21 @@ function init() {
   document.title = S.title;
   for (const el of document.querySelectorAll("[data-t]")) el.textContent = S[el.dataset.t];
   $("query").placeholder = S.queryHint;
+  if (document.body.dataset.home) {
+    $("home").href = document.body.dataset.home;
+    $("home").classList.remove("hidden");
+  }
 
   $("pairSave").addEventListener("click", async () => {
     pairingCode = $("pairCode").value.trim();
     store("opviewToken", pairingCode);
-    try { await load(); } catch (e) { $("pairError").textContent = errorText(e); }
+    try { await load(); } catch (e) { say($("pairError"), errorText(e)); }
   });
   $("enabled").addEventListener("change", async (ev) => {
-    try { await api("/api/settings/params/NavigationEnabled", {value: ev.target.checked}); } catch (e) { ev.target.checked = !ev.target.checked; }
+    try { await api("/api/nav/enabled", {enabled: ev.target.checked}); } catch (e) { ev.target.checked = !ev.target.checked; }
   });
   $("destClear").addEventListener("click", async () => {
-    try { await api("/api/nav/destination/clear", {}); await load(); } catch (e) { $("searchError").textContent = errorText(e); }
+    try { await api("/api/nav/destination/clear", {}); await load(); } catch (e) { say($("searchError"), errorText(e)); }
   });
   $("searchForm").addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -318,17 +331,22 @@ function init() {
     $("results").textContent = "";
     try {
       const data = await api("/api/nav/search", {query: $("query").value, language: SEARCH_LANGUAGE});
-      if (!data.results.length) box.textContent = S.noResults;
+      if (!data.results.length) say(box, S.noResults);
       for (const p of data.results) $("results").appendChild(placeItem(p, actionsFor(p, box)));
-    } catch (e) { box.textContent = errorText(e); }
+    } catch (e) { say(box, errorText(e)); }
   });
   $("tokenForm").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     $("tokenError").textContent = "";
-    try { await api("/api/nav/token", {token: $("token").value}); $("token").value = ""; await load(); } catch (e) { $("tokenError").textContent = errorText(e); }
+    try {
+      await api("/api/nav/token", {token: $("token").value});
+      $("token").value = "";
+      await load();
+      say($("tokenError"), S.tokenSaved, true);
+    } catch (e) { say($("tokenError"), errorText(e)); }
   });
   $("tokenClear").addEventListener("click", async () => {
-    try { await api("/api/nav/token", {token: ""}); await load(); } catch (e) { $("tokenError").textContent = errorText(e); }
+    try { await api("/api/nav/token", {token: ""}); await load(); say($("tokenError"), S.tokenRemoved, true); } catch (e) { say($("tokenError"), errorText(e)); }
   });
 
   if (!pairingCode) return showPairing();

@@ -3,3 +3,11 @@
 Fleet Manger on openpilot allows viewing dashcam footage, screen recordings, and error logs by connecting to the comma device via the same network, with your mobile device or PC. Big thanks to [actuallylemoncurd](https://github.com/actuallylemoncurd), [AlexandreSato](https://github.com/alexandreSato), [ntegan1](https://github.com/ntegan1), and [royjr](https://github.com/royjr).
 
 The network can be set up by Wi-Fi, mobile hotspot, or tethering on the comma device. Navigate to http://tici:8082/ OR http://ipAddress:8082 to access.
+
+## TOP: navigation
+
+`/nav` is TOP's navigation page (`top/system/opview_api/nav.html`: the destination from a Google / Apple Maps link,
+coordinates or a name, favorites and recent places, the Mapbox token, navigation on or off), with its API at `/api/nav`
+and `/api/nav/<action>` (`NavAPI.actions()` in `top/system/opview_api/nav.py`, the same as on the opview server). Linked
+from every page's menu and from the footage page the device's QR code opens. Like the rest of the fleet manager it asks
+for no pairing code (opview's `/nav` on port 5001 does); requests from other sites' pages are refused (F-27).

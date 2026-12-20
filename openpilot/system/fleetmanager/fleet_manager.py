@@ -67,6 +67,12 @@ _rlog_turns = Turns(RLOG_JOBS)
 SOCKET_TIMEOUT = 120.
 # TOP (B-58): connections served at once (a thread each): past it, 503 at once. A browser opens up to 6
 MAX_CONNECTIONS = 16
+# TOP: navigation from the phone, the opview /nav page and its API (top/system/opview_api/nav.py), here without opview's
+# pairing code, as the rest of the fleet manager (by the device's address or name only, local_only)
+NAV_HTML = os.path.join(BASEDIR, "top", "system", "opview_api", "nav.html")
+NAV_MAX_BODY = 64 * 1024
+_nav = None
+_nav_lock = threading.Lock()
 
 
 def take_ffmpeg_turn() -> bool:
@@ -241,6 +247,47 @@ def thumbnail(route):
 @app.route("/about")
 def about():
   return render_template("about.html")
+
+
+def nav_api():
+  """made when first used: the pages above don't need its imports"""
+  global _nav
+  with _nav_lock:
+    if _nav is None:
+      from openpilot.top.system.opview_api.nav import NavAPI
+      _nav = NavAPI()
+    return _nav
+
+
+@app.route("/nav")
+def nav_page():
+  """TOP: the opview /nav page, with a link back here (it asks for no pairing code: nothing here answers 401)"""
+  with open(NAV_HTML, encoding="utf-8") as f:
+    page = f.read().replace("<body>", '<body data-home="/">', 1)
+  return Response(page, mimetype="text/html", headers={"Cache-Control": "no-store"})
+
+
+@app.route("/api/nav")
+def nav_status():
+  return nav_api().status()
+
+
+@app.route("/api/nav/<path:action>", methods=["POST"])
+def nav_action(action):
+  from openpilot.top.system.opview_api.nav import NavError
+  api = nav_api()
+  handler = api.actions().get(action)
+  if handler is None:
+    return {"error": "not found"}, 404
+  if (request.content_length or 0) > NAV_MAX_BODY:
+    return {"error": "request body too large"}, 413
+  body = request.get_json(silent=True)
+  if not isinstance(body, dict):
+    return {"error": "body must be a JSON object"}, 400
+  try:
+    return handler(body)
+  except NavError as e:
+    return {"error": e.message, "code": e.code}, e.status
 
 
 @app.route("/error_logs")

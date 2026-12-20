@@ -142,7 +142,7 @@ HLS 播放清單，給 `video_player` 之類的播放器：
 
 ## 導航（TOP，C3/C3X/C4，不需要 comma prime）
 
-手機瀏覽器開 `http://<裝置 IP>:5001/nav`（跟裝置同一個 Wi-Fi 或熱點，「啟用 opview」要打開）。頁面本身不用配對碼，第一次會要配對碼，存在手機瀏覽器裡。頁面上可以：
+手機瀏覽器開 `http://<裝置 IP>:5001/nav`（跟裝置同一個 Wi-Fi 或熱點，「啟用 opview」要打開）。頁面本身不用配對碼，第一次會要配對碼，存在手機瀏覽器裡。也可以從 fleetmanager 開：掃裝置上的 QR code（行程影片頁）後按「Navigation」，或 `http://<裝置 IP>:8082/nav`，同一個頁面、同一套 API（`NavAPI.actions()`），跟 fleetmanager 其他頁面一樣不用配對碼，也不用打開 opview。頁面上可以：
 
 - 開關導航（`NavigationEnabled`，同 TOP 設定頁的「導航（Alpha）」）
 - 找目的地：貼 Google 地圖／Apple 地圖的分享連結（整段分享文字也可以，會找出裡面的網址；短網址只跟著轉到 Google、Apple 的網域；連結不限 256 字，地點的座標常在很長的名稱後面），或輸入「緯度, 經度」；這兩種不需要 Mapbox token。輸入地名搜尋要 Mapbox token（Search Box API，以目前位置附近優先）。
@@ -176,5 +176,6 @@ scp taiwan.pmtiles comma@<裝置 IP>:/data/navigation/offline.pmtiles
 | `POST /api/nav/destination/clear` | 清除目的地 |
 | `POST /api/nav/favorite` | `{"action": "add" \| "remove", "latitude", "longitude", "name"}` |
 | `POST /api/nav/token` | `{"token": "pk...."}`，空字串是移除 |
+| `POST /api/nav/enabled` | `{"enabled": true}`，開關導航（`NavigationEnabled`） |
 
 導航只顯示，不會依路線轉向或煞車。

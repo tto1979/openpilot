@@ -194,17 +194,10 @@ class OpviewAPI:
       req.send(200, f.read(), "text/html; charset=utf-8", {"Cache-Control": "no-cache"})
 
   def nav_api(self, req: Request, get: bool) -> None:
-    """TOP: GET /api/nav (state), POST /api/nav/search, /destination, /destination/clear, /favorite, /token"""
+    """TOP: GET /api/nav (state), POST /api/nav/<action> (NavAPI.actions: search, destination, favorite, token, ...)"""
     if req.path == "/api/nav":
       return req.json(self.nav.status()) if get else req.error(405, "method not allowed")
-    actions = {
-      "/api/nav/search": self.nav.search,
-      "/api/nav/destination": self.nav.set_destination,
-      "/api/nav/destination/clear": lambda body: self.nav.clear_destination() or {},
-      "/api/nav/favorite": self.nav.favorite,
-      "/api/nav/token": self.nav.set_token,
-    }
-    action = actions.get(req.path)
+    action = self.nav.actions().get(req.path.removeprefix("/api/nav/"))
     if action is None:
       return req.error(404, "not found")
     if req.method != "POST":
