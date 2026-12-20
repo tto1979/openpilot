@@ -43,7 +43,7 @@ DEFAULT_HEIGHT = 8.0
 
 # zoom: meters per pixel at the car for the speed (km/h), closer in town as Google's navigation does
 ZOOM_SPEEDS = (0.0, 30.0, 60.0, 100.0)
-ZOOM_SCALES = (0.45, 0.55, 0.8, 1.2)
+ZOOM_SCALES = (0.25, 0.3, 0.45, 0.7)  # about 145 m across at the car in town, 400 m at 100 km/h
 
 
 def color(r: int, g: int, b: int) -> np.ndarray:
@@ -114,8 +114,9 @@ STYLE_FILL = np.array([raster.pack(*st.fill) for st in LINE_STYLES], dtype=np.ui
 STYLE_EDGE = np.array([raster.pack(*(st.edge or st.fill)) for st in LINE_STYLES], dtype=np.uint32)
 STYLE_RANK = np.argsort(np.array(DRAW_ORDER))  # place in DRAW_ORDER of each style
 LABEL_LIMIT = 7
-LABEL_CHAR = (26, 14)  # pixels per CJK / other character, for spacing labels apart
-LABEL_HEIGHT = 34
+LABEL_FONT_SIZE = 34  # the panel draws the labels this size (top_navigation.py)
+LABEL_CHAR = (34, 18)  # pixels per CJK / other character at that size (OpFont-SemiBold), for spacing labels apart
+LABEL_HEIGHT = 42
 LABEL_SPOTS = (0.5, 0.3, 0.7, 0.15, 0.85)  # where along a road's piece on screen its label may go, in this order
 FRAME_BYTES = FRAME_WIDTH * FRAME_HEIGHT * 4  # RGBA
 LABEL_BYTES = 4096  # after the pixels: the length (uint32) and JSON of the labels and the haze
@@ -527,13 +528,14 @@ class DisplayMap:
       if self.buildings == SOLID:
         self._buildings(image, camera, scene)
     # the route over the buildings, as Google's: never hidden
+    route_lines = None
     if route is not None and len(route) >= 2:
-      self._route(image, camera, route)
+      route_lines = self._route(image, camera, route)
     if destination is not None:
       self._pin(image, camera, destination)
     self._car(image, camera)
     if scene is not None and segments is not None:
-      labels = self._labels(camera, scene, *segments)
+      labels = self._labels(camera, scene, *segments, route_lines=route_lines)
     rows = camera.ground_row(np.array([camera.far, camera.fog_start])) / camera.scale
     return Frame(image, labels, (float(rows[0]), float(rows[1])))
 
@@ -583,8 +585,10 @@ class DisplayMap:
     line = scene.segment_line
     style = scene.line_styles[line]
     side = np.maximum(a[s], a[e]) * 0.7 + 300  # meters to the side that can be in view
+    # a segment from far left to far right (a long straight road across the view) passes in front of the car
+    crossing = np.sign(r[s]) != np.sign(r[e])
     visible = ((np.maximum(a[s], a[e]) >= camera.cut) & (np.minimum(a[s], a[e]) <= np.minimum(STYLE_REACH[style], camera.far)) &
-               (np.minimum(np.abs(r[s]), np.abs(r[e])) <= side))
+               (crossing | (np.minimum(np.abs(r[s]), np.abs(r[e])) <= side)))
     s, e, line, style = s[visible], e[visible], line[visible], style[visible]
     level = scene.line_levels[line]
     # tunnels pale and under everything, then the casings, then the fills with the most important road on top, then
@@ -609,13 +613,14 @@ class DisplayMap:
     return r, a, s, e, line
 
   def _route(self, image: np.ndarray, camera: Camera, route: np.ndarray):
+    """the route, and its segments in the frame's pixels (x0, y0, x1, y1) for the labels to keep off"""
     lon_lat = np.asarray(route, dtype=np.float64)
     points = np.column_stack([(lon_lat[:, 0] + 180.0) / 360.0, (1.0 - np.arcsinh(np.tan(np.radians(lon_lat[:, 1]))) / np.pi) / 2.0])
     r, a = camera.local(points)
     r0, a0, r1, a1 = r[:-1], a[:-1], r[1:], a[1:]
     near = (np.maximum(a0, a1) >= camera.cut) & (np.minimum(a0, a1) <= camera.far)
     if not near.any():
-      return
+      return None
     joins = np.flatnonzero(near[:-1] & near[1:])  # bends between two drawn segments
     r0, a0, r1, a1 = r0[near], a0[near], r1[near], a1[near]
     jr, ja = r[1:-1][joins], a[1:-1][joins]
@@ -629,6 +634,10 @@ class DisplayMap:
         cr = (jr[:, None] + half[:, None] * np.cos(angles)).reshape(-1)
         ca = (ja[:, None] + half[:, None] * np.sin(angles)).reshape(-1)
         raster.fill(image, *self._closed_shapes(camera, cr, ca, 8), packed(fill_color), convex=True)
+    lr0, la0, lr1, la1, _ = clip_ahead(r0, a0, r1, a1, camera.cut, camera.far)
+    x0, y0, _ = camera.project(lr0, la0)
+    x1, y1, _ = camera.project(lr1, la1)
+    return x0, y0, x1, y1
 
   # buildings
   def _footprints(self, image: np.ndarray, camera: Camera, scene: Scene):
@@ -758,9 +767,10 @@ class DisplayMap:
     self._shape(image, np.column_stack([x + 5 * k * np.cos(angles), y + (-34 + 5 * np.sin(angles)) * k]), WHITE)
 
   # labels
-  def _labels(self, camera: Camera, scene: Scene, r, a, s, e, line) -> list[tuple[float, float, str]]:
-    """Road names at the middle of the longest piece of each road on screen, the most important roads first, apart.
-    Worked out in the frame's pixels, given in the panel's."""
+  def _labels(self, camera: Camera, scene: Scene, r, a, s, e, line, route_lines=None) -> list[tuple[float, float, str]]:
+    """Road names at the middle of the longest piece of each road on screen, the most important roads first, apart and
+    off the route (as Google's: the road the route takes is named above the map). Worked out in the frame's pixels,
+    given in the panel's."""
     names = scene.line_names[line]
     style = scene.line_styles[line]
     labeled = STYLE_LABELED[style] & (names >= 0) & (scene.line_levels[line] >= 0)
@@ -796,6 +806,11 @@ class DisplayMap:
           continue
         if any(rect[0] < p[2] and p[0] < rect[2] and rect[1] < p[3] and p[1] < rect[3] for p in placed):
           continue
+        if route_lines is not None:
+          margin = ROUTE_MIN_PIXELS * k
+          _, _, crossed = clip_to_box(*route_lines, (rect[0] - margin, rect[1] - margin, rect[2] + margin, rect[3] + margin))
+          if crossed.any():
+            continue
         placed.append(rect)
         labels.append((round(x / k, 1), round(y / k, 1), text))
         break

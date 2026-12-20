@@ -122,10 +122,17 @@ class TestDisplayMap(OpenpilotTestCase):
     thick, clear = frame.haze
     assert dm.FAR_ROW * dm.HEIGHT - 1 <= thick < clear < dm.CAR_ROW * dm.HEIGHT
     assert abs(thick - camera.ground_row(np.array([camera.far]))[0] / camera.scale) < 1e-6
+    # the road names off the route: the road it takes (中山北路) is named above the map
     labels = {text: (x, y) for x, y, text in frame.labels}
-    assert set(labels) == {'中山北路', '南京西路'}, frame.labels
+    assert set(labels) == {'南京西路'}, frame.labels
     assert all(0 < x < dm.WIDTH and 0 < y < dm.HEIGHT for x, y in labels.values())  # in the panel's pixels
-    assert abs(labels['南京西路'][1] - pixel(camera, 0, 120)[1] / camera.scale) < 2  # on the street
+    x, y = labels['南京西路']
+    assert abs(y - pixel(camera, 0, 120)[1] / camera.scale) < 2  # on the street
+    half = sum(dm.LABEL_CHAR[0] for _ in '南京西路') / 2 + 12
+    route_x = pixel(camera, 0, 120)[0] / camera.scale
+    assert x + half < route_x or x - half > route_x  # beside the route, not on it
+    no_route = view.render(LON, LAT, 0.0, SCALE)
+    assert {text for _, _, text in no_route.labels} == {'中山北路', '南京西路'}
 
   def test_footprints(self):
     # the default: buildings flat on the ground, under the roads, cut at the bottom of the frame as areas
@@ -150,6 +157,16 @@ class TestDisplayMap(OpenpilotTestCase):
       other = dm.DisplayMap(buildings=mode)
       other.set_scene(scene(buildings=[tower]))
       assert rgb(other.render(LON, LAT, 0.0, SCALE), *pixel(camera, 40, 70, 30 if mode == dm.SOLID else 0)) == roof_color, mode
+
+  def test_long_road_across(self):
+    # a straight road with its ends far off both sides of the view: drawn and labeled all the same
+    across = (dm.STREET, np.array([(-3000.0, 60.0), (3000.0, 60.0)]), 0, '忠孝西路')
+    view = dm.DisplayMap()
+    view.set_scene(scene(lines=[across]))
+    frame = view.render(LON, LAT, 0.0, SCALE)
+    camera = dm.Camera(LON, LAT, 0.0, SCALE)
+    assert rgb(frame, *pixel(camera, -40, 60)) == dm.LINE_STYLES[dm.STREET].fill
+    assert [text for _, _, text in frame.labels] == ['忠孝西路']
 
   def test_labels_apart(self):
     streets = [(dm.STREET, np.array([(x, -200.0), (x, 600.0)]), 0, f'路{i}') for i, x in enumerate(range(-200, 201, 25))]

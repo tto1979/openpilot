@@ -167,7 +167,7 @@ class TestNavMapD(OpenpilotTestCase):
       assert tuple(frame.rgba[int(y[0]), int(x[0]), :3]) == tuple(dm.ROUTE)  # the rest of the route, from the car
       x, y, _ = camera.project(np.array([0.0]), np.array([-30.0]))
       assert tuple(frame.rgba[int(y[0]), int(x[0]), :3]) == dm.LINE_STYLES[dm.PRIMARY].fill  # behind the car: the road only
-      assert [text for _, _, text in frame.labels] == ['中山北路']
+      assert frame.labels == []  # the only road is the route's: named above the map, not on it
       assert abs(nav.scale - dm.zoom_for_speed(10.0)) < 1e-9
       # standing still: the same frame again, not drawn again
       with mock.patch.object(nav.map, 'render', side_effect=AssertionError("drawn again")):
@@ -213,7 +213,7 @@ class TestNavMapD(OpenpilotTestCase):
       assert result is not None and np.array_equal(nav.route, new) and nav.scale is not None
       frame, _ = result
       camera = dm.Camera(LON, LAT, 0.0, nav.scale)
-      x, y, _ = camera.project(np.array([-150.0, 0.0]), np.array([50.0, 300.0]))
+      x, y, _ = camera.project(np.array([-50.0, 0.0]), np.array([50.0, 200.0]))
       assert tuple(frame.rgba[int(y[0]), int(x[0]), :3]) == tuple(dm.ROUTE)  # the new route's turn
       assert tuple(frame.rgba[int(y[1]), int(x[1]), :3]) != tuple(dm.ROUTE)  # not the old one ahead
     nav.close()
