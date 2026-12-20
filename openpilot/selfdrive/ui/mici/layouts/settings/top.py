@@ -6,8 +6,8 @@ import threading
 import time
 
 from openpilot.common.params import Params
-from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, load_car_list, apply_toggle, \
-  lag_learning_locked, driving_model_options, driving_model_texts, pick_driving_model, NOT_SELECTED, restart_locked, CAR_MODEL_DESC
+from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, NAVIGATION_TOGGLE, DISENGAGED_ONLY, load_car_list, \
+  apply_toggle, lag_learning_locked, driving_model_options, driving_model_texts, pick_driving_model, NOT_SELECTED, restart_locked, CAR_MODEL_DESC
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigParamControl
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog
 from openpilot.selfdrive.ui.mici.widgets.top_dialogs import CompactOptionDialog, elide_value
@@ -49,6 +49,14 @@ AUTO_DETECT = "auto detect"
 HIDDEN_BRANDS = {"MOCK"}
 
 
+def mici_toggles() -> list[tuple[str, str, str, str]]:
+  """TOP_TOGGLES with navigation where it was, before opview: on the comma 3/3X it moved to the maps panel (osm.py), the
+  comma four keeps it here"""
+  toggles = list(TOP_TOGGLES)
+  toggles.insert(next(i for i, (param, *_) in enumerate(toggles) if param == "dp_dev_opview"), NAVIGATION_TOGGLE)
+  return toggles
+
+
 def steering() -> bool:
   # TOP: openpilot steers, engaged or with ALKA alone
   return restart_locked(ui_state.engaged, ui_state.alka_active)
@@ -88,7 +96,7 @@ class TopLayoutMici(NavScroller):
     self._model_btn.set_enabled(lambda: not steering())
 
     self._toggles: dict[str, BigParamControl] = {}
-    for param, title, _desc, _icon in TOP_TOGGLES:
+    for param, title, _desc, _icon in mici_toggles():
       toggle = BigParamControl(MICI_TITLES.get(param, title.lower()), param,
                                toggle_callback=lambda checked, p=param: self._toggle_callback(p, checked))
       if param in DISENGAGED_ONLY:

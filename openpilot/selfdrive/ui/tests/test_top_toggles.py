@@ -3,7 +3,7 @@ from typing import cast
 
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.selfdrive.ui.layouts.settings.top_common import DISENGAGED_ONLY, TOP_TOGGLES, apply_toggle
+from openpilot.selfdrive.ui.layouts.settings.top_common import DISENGAGED_ONLY, NAVIGATION_TOGGLE, TOP_TOGGLES, apply_toggle, opview_locked
 
 
 class FakeParams:
@@ -41,3 +41,15 @@ class TestTopToggles(OpenpilotTestCase):
     apply_toggle(cast(Params, p), "NNFF", True)
     assert p.removed == ["LiveTorqueParameters", "LiveDelay"]
     assert p.values["DisableLateralLagLearning"] and p.values["OnroadCycleRequested"]
+
+  def test_navigation_turns_opview_on(self):
+    # destinations come from the phone through opview (topview): navigation on turns it on, off leaves it as it is
+    assert NAVIGATION_TOGGLE[0] == "NavigationEnabled" and "NavigationEnabled" not in {param for param, *_ in TOP_TOGGLES}  # the maps panel's
+    assert "8082/nav" in NAVIGATION_TOGGLE[2] and "5001" not in NAVIGATION_TOGGLE[2]
+    p = FakeParams()
+    apply_toggle(cast(Params, p), "NavigationEnabled", True)
+    assert p.values == {"NavigationEnabled": True, "dp_dev_opview": True}  # no restart
+    p = FakeParams()
+    apply_toggle(cast(Params, p), "NavigationEnabled", False)
+    assert p.values == {"NavigationEnabled": False}
+    assert opview_locked(True) and not opview_locked(False)

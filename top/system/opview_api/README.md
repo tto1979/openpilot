@@ -74,8 +74,8 @@ opview App 除了即時畫面，也能看行程、下載影片、直接改設定
 
 - `description` 是 HTML（`<br>`、`<b>`）。
 - `enabled: false` 表示目前不能從手機改，`disabled_reason` 說明原因（已翻譯）；沒有 `disabled_reason` 是唯讀項目（例如 `dp_dev_opview`，關掉會讓 App 斷線）。
-- 內容與裝置上的 TOP 設定頁、openpilot 常用開關、速限設定、離線地圖（OSM）頁一致。
-- 離線地圖：`MapdVersion`、`OsmMaps`（刪除地圖）、`OsmDbUpdate`（下載／更新，選好國家才有）、`OsmLocationTitle`（國家）、
+- 內容與裝置上的 TOP 設定頁、openpilot 常用開關、速限設定、導航地圖（OSM）頁一致。
+- 導航地圖：`NavigationEnabled`（導航（alpha），最上面）、`MapdVersion`、`OsmMaps`（刪除地圖）、`OsmDbUpdate`（下載／更新，選好國家才有）、`OsmLocationTitle`（國家）、
   `OsmStateTitle`（州，國家是美國才有）。國家／州清單由裝置從 mapd 的 GitHub 下載，沒有網路時無法選擇。
 - 第一次讀可能要幾秒（產生車型清單、下載國家清單）。
 
@@ -142,9 +142,9 @@ HLS 播放清單，給 `video_player` 之類的播放器：
 
 ## 導航（TOP，C3/C3X/C4，不需要 comma prime）
 
-手機瀏覽器開 `http://<裝置 IP>:5001/nav`（跟裝置同一個 Wi-Fi 或熱點，「啟用 opview」要打開）。頁面本身不用配對碼，第一次會要配對碼，存在手機瀏覽器裡。也可以從 fleetmanager 開：掃裝置上的 QR code（行程影片頁）後按「Navigation」，或 `http://<裝置 IP>:8082/nav`，同一個頁面、同一套 API（`NavAPI.actions()`），跟 fleetmanager 其他頁面一樣不用配對碼，也不用打開 opview。頁面上可以：
+手機瀏覽器開 `http://<裝置 IP>:8082/nav`（fleetmanager，跟裝置同一個 Wi-Fi 或熱點；裝置設定「導航與行車記錄」的 QR code 開的首頁上也有「Navigation」），不用配對碼。opview 的 `http://<裝置 IP>:5001/nav` 是同一個頁面、同一套 API（`NavAPI.actions()`），第一次會要配對碼，存在手機瀏覽器裡。開啟導航時也會開啟 opview，導航開著時 opview 關不掉（topview App 透過 opview 設目的地；配對碼在「導航（alpha）」的說明裡）。頁面上可以：
 
-- 開關導航（`NavigationEnabled`，同 TOP 設定頁的「導航（Alpha）」）
+- 開關導航（`NavigationEnabled`，同設定「導航地圖」頁最上面的「導航（alpha）」）
 - 找目的地：貼 Google 地圖／Apple 地圖的分享連結（整段分享文字也可以，會找出裡面的網址；短網址只跟著轉到 Google、Apple 的網域；連結不限 256 字，地點的座標常在很長的名稱後面），或輸入「緯度, 經度」；這兩種不需要 Mapbox token。輸入地名搜尋要 Mapbox token（Search Box API，以目前位置附近優先）。
 - 設定、清除目的地，最近 10 個、最愛 20 個（`NavPlaces`）
 - 填 Mapbox token（`NavMapboxToken`，只接受 `pk.` 開頭的公開 token；存之前用 Mapbox 的 Tokens API 驗證，連不上就先存著）。頁面和 log 只出現遮住的 `pk.eyJ1…abcd`。
@@ -155,7 +155,7 @@ HLS 播放清單，給 `video_player` 之類的播放器：
 - 地圖（mapsd 畫的 256×256 路線圖）：依序用
   1. 離線地圖 `/data/navigation/offline.pmtiles`（有就用，完全不用網路）
   2. comma 的地圖（有 prime）
-  3. mapd 的離線地圖（TOP 設定「離線地圖」選的國家，`/data/media/0/osm/offline`；不用網路也不用 token。`top/selfdrive/navigation/mapd_offline.py` 直接讀 mapd 每 0.25 度一格的資料，一格約 0.2 秒，車子到了才讀。只有一般道路到巷道，沒有服務道路，也沒有道路等級：依路線編號、車道數、速限分三種粗細）
+  3. mapd 的離線地圖（設定「導航地圖」選的國家，`/data/media/0/osm/offline`；不用網路也不用 token。`top/selfdrive/navigation/mapd_offline.py` 直接讀 mapd 每 0.25 度一格的資料，一格約 0.2 秒，車子到了才讀。只有一般道路到巷道，沒有服務道路，也沒有道路等級：依路線編號、車道數、速限分三種粗細）
   4. Mapbox 向量圖磚（有填 token；快取在 `/data/navigation/mapbox`，最多 64 MB）
 - 有 mapd 地圖時，沒有 prime 也只需要 Mapbox token 來算路線；路線還是要 comma 或 Mapbox，沒有離線路線。
 - C3/C3X 面板上的地圖（navmapd，`top/selfdrive/navigation/display_map.py`）：Google 地圖風格，建築（平面的輪廓；立體的在 C3 太慢，一張要約 0.12 秒）、水域、公園、路名，

@@ -338,7 +338,7 @@ msgid "Congratulations! You have completed openpilot training."
 msgstr ""
 
 #: openpilot/selfdrive/ui/widgets/footage_dialog.py
-msgid "Connect the device to Wi-Fi (or your phone's hotspot) to watch the recordings."
+msgid "Connect the device to Wi-Fi (or your phone's hotspot) to open the page."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
@@ -364,7 +364,7 @@ msgid "DOWNLOAD"
 msgstr "DESCARCĂ"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
-msgid "DashCam footage"
+msgid "Navigation & DashCam"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
@@ -576,7 +576,7 @@ msgid "Navigation (alpha)"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "Turn-by-turn directions and a route map on the driving screen. Set the destination on the phone at http://[device IP]:5001/nav (opview on, same Wi-Fi), or from comma connect. Without comma prime, enter your own Mapbox token on that page. Display only: openpilot doesn't steer or brake by it."
+msgid "Turn-by-turn directions and a route map on the driving screen. Set the destination on the phone at http://[device IP]:8082/nav (same Wi-Fi), from the topview app (share a place from Google Maps to it), or from comma connect. Without comma prime, enter your own Mapbox token on that page. Turns opview on, and keeps it on. Display only: openpilot doesn't steer or brake by it."
 msgstr ""
 
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
@@ -1758,9 +1758,8 @@ msgstr ""
 msgid "Warning: You are on a metered connection!"
 msgstr ""
 
-#: openpilot/selfdrive/ui/layouts/settings/device.py
 #: openpilot/selfdrive/ui/widgets/footage_dialog.py
-msgid "Watch and/or download recordings from comma device cameras"
+msgid "Set the navigation destination, and watch or download the recordings of the device's cameras"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/onboarding.py

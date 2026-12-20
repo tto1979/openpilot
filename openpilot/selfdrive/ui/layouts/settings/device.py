@@ -13,7 +13,7 @@ from openpilot.selfdrive.ui.layouts.training_guide import TrainingGuide
 from openpilot.selfdrive.ui.layouts.settings.top_common import run_flash_panda, restart_locked
 from openpilot.top.system.flash_panda import flash_allowed
 from openpilot.selfdrive.ui.widgets.pairing_dialog import PairingDialog
-from openpilot.selfdrive.ui.widgets.footage_dialog import FootageDialog
+from openpilot.selfdrive.ui.widgets.footage_dialog import PAGE_DESCRIPTION, FootageDialog
 from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.multilang import multilang, tr, tr_noop
 from openpilot.system.ui.widgets import Widget, DialogResult
@@ -29,7 +29,7 @@ DESCRIPTIONS = {
   'cabin_camera': tr_noop("Preview the cabin camera to ensure that driver monitoring has good visibility. (vehicle must be off)"),
   'reset_calibration': tr_noop("openpilot requires the device to be mounted within 4° left or right and within 5° up or 9° down."),
   'review_guide': tr_noop("Review the rules, features, and limitations of openpilot"),
-  'footage': tr_noop("Watch and/or download recordings from comma device cameras"),
+  'footage': PAGE_DESCRIPTION,  # TOP: the fleet manager's home page, navigation and the recordings
   'flash_panda': tr_noop("Reinstall the Panda firmware to fix connection or reliability issues."),
 }
 
@@ -70,7 +70,7 @@ class DeviceLayout(Widget):
     cabin_camera_btn.set_visible(not os.getenv("LITE"))  # LITE units have no driver camera
 
     items = [
-      button_item(lambda: tr("DashCam footage"), lambda: tr("QR-Code"), lambda: tr(DESCRIPTIONS['footage']), callback=self._show_footage),
+      button_item(lambda: tr("Navigation & DashCam"), lambda: tr("QR-Code"), lambda: tr(DESCRIPTIONS['footage']), callback=self._show_footage),
       text_item(lambda: tr("Dongle ID"), self._params.get("DongleId") or (lambda: tr("N/A"))),
       text_item(lambda: tr("Serial"), self._params.get("HardwareSerial") or (lambda: tr("N/A"))),
       self._pair_device_btn,

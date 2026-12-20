@@ -95,11 +95,6 @@ TOP_TOGGLES: list[tuple[str, str, str, str]] = [
            "Use web interface to control it: http://[device_ip]:8082\n" +
            "Internet access from mobile phone (tethering) is required."),
    "road.png"),
-  ("NavigationEnabled", tr_noop("Navigation (alpha)"),
-   tr_noop("Turn-by-turn directions and a route map on the driving screen. Set the destination on the phone at " +
-           "http://[device IP]:5001/nav (opview on, same Wi-Fi), or from comma connect. Without comma prime, enter your own " +
-           "Mapbox token on that page. Display only: openpilot doesn't steer or brake by it."),
-   "road.png"),
   ("dp_dev_opview", tr_noop("Enable opview"),
    tr_noop("Stream the road camera and driving display to the opview app (Android, github.com/eFiniLan/opview) " +
            "on a phone on the same Wi-Fi network as the device, such as the phone's hotspot. Uses extra CPU while driving."),
@@ -128,6 +123,16 @@ TOP_TOGGLES: list[tuple[str, str, str, str]] = [
            "Disabled (Stock): Short = 1, Long = 5.\nEnabled: Short and Long = 5."),
    "acc_change.png"),
 ]
+
+# TOP: on the navigation maps panel (OSM, osm.py), first: param, title, description, icon. Turning it on turns opview on too
+# (the topview app sets destinations through it; its pairing code follows the description), kept on while it's on
+NAVIGATION_TOGGLE = (
+  "NavigationEnabled", tr_noop("Navigation (alpha)"),
+  tr_noop("Turn-by-turn directions and a route map on the driving screen. Set the destination on the phone at " +
+          "http://[device IP]:8082/nav (same Wi-Fi), from the topview app (share a place from Google Maps to it), or from comma " +
+          "connect. Without comma prime, enter your own Mapbox token on that page. Turns opview on, and keeps it on. " +
+          "Display only: openpilot doesn't steer or brake by it."),
+  "road.png")
 
 # can't be changed while openpilot steers (restart_locked): flipping these restarts openpilot. NNFF swaps the lateral controller; the others are
 # read once when openpilot starts (card, controlsd, plannerd, modeld, radard), so without a restart a change onroad did
@@ -186,6 +191,9 @@ def apply_toggle(params: Params, param: str, state: bool, block: bool = False) -
     params.remove("LiveDelay")
     if state:
       params.put_bool("DisableLateralLagLearning", True, block=block)
+  if param == "NavigationEnabled" and state:
+    # destinations come from the phone through opview (topview), so navigation turns it on (opview_locked keeps it on)
+    params.put_bool("dp_dev_opview", True, block=block)
   if param in DISENGAGED_ONLY:
     # restart onroad, so the change applies now (offroad it only holds off going onroad for a moment)
     params.put_bool("OnroadCycleRequested", True, block=block)
@@ -203,6 +211,11 @@ def opview_description(params: Params, desc: str) -> Callable[[], str]:
       code.append(pairing_code(params))
     return tr(desc) + "\n\n" + tr(OPVIEW_PAIRING_TEXT).format(code[0])
   return text
+
+
+def opview_locked(navigation_enabled: bool) -> bool:
+  """opview can't be turned off while navigation is on (NAVIGATION_TOGGLE)"""
+  return navigation_enabled
 
 
 def lag_learning_locked(params: Params) -> bool:

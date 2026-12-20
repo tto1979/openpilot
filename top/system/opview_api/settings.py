@@ -5,7 +5,7 @@ Same settings and rules as the device's own settings pages:
 - TOP panel: TOP_TOGGLES (+ car model), with apply_toggle's side effects (NNFF)
 - common openpilot toggles, driving / acceleration personality
 - speed limit settings
-- OSM (mapd): see osm.py
+- OSM, the navigation maps panel: TOP's navigation toggle (NAVIGATION_TOGGLE), then mapd's maps (osm.py)
 
 Item fields (dashy): key, type, title, description, current_value, options, min_val, max_val, step, suffix.
 TOP adds: enabled (false = read only right now), disabled_reason, icon.
@@ -21,8 +21,8 @@ from typing import Any
 
 from opendbc.car.structs import car
 from openpilot.common.params import Params
-from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, NOT_SELECTED, CAR_MODEL_DESC, apply_toggle, \
-  lag_learning_locked, load_car_list
+from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, NAVIGATION_TOGGLE, NOT_SELECTED, CAR_MODEL_DESC, \
+  apply_toggle, lag_learning_locked, load_car_list
 from openpilot.system.ui.lib.multilang import tr_noop
 from openpilot.top.system.opview_api import osm
 from openpilot.top.system.opview_api.i18n import Translator
@@ -186,7 +186,8 @@ class SettingsAPI:
       osm.COUNTRY: Setting(osm.COUNTRY, "select_item", tr_noop("Country")),
       osm.STATE: Setting(osm.STATE, "select_item", tr_noop("State")),
     }
-    return [items[key] for key in self.osm.keys()]
+    param, title, desc, icon = NAVIGATION_TOGGLE
+    return [Setting(param, "toggle_item", title, desc, icon)] + [items[key] for key in self.osm.keys()]
 
   def _settings(self) -> dict[str, Setting]:
     return {s.key: s for _, items in self.sections() for s in items}

@@ -984,8 +984,8 @@ msgid "Configure speed limit settings including source policy, mode, and offset 
 msgstr "设定速限相关选项，包括来源政策、运作模式和偏移值。"
 
 #: openpilot/selfdrive/ui/widgets/footage_dialog.py
-msgid "Connect the device to Wi-Fi (or your phone's hotspot) to watch the recordings."
-msgstr "请将装置连上 Wi-Fi（或手机热点）以观看行车记录影像。"
+msgid "Connect the device to Wi-Fi (or your phone's hotspot) to open the page."
+msgstr "请将设备连上 Wi-Fi（或手机热点）以打开网页。"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
 msgid "Continue on Metered"
@@ -1002,8 +1002,8 @@ msgid "DELETE"
 msgstr "删除"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
-msgid "DashCam footage"
-msgstr "行车记录影像"
+msgid "Navigation & DashCam"
+msgstr "导航与行车记录"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
 #: top/system/opview_api/settings.py
@@ -1092,8 +1092,8 @@ msgid "Navigation (alpha)"
 msgstr "导航（alpha）"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "Turn-by-turn directions and a route map on the driving screen. Set the destination on the phone at http://[device IP]:5001/nav (opview on, same Wi-Fi), or from comma connect. Without comma prime, enter your own Mapbox token on that page. Display only: openpilot doesn't steer or brake by it."
-msgstr "在行驶画面显示转弯指示和路线地图。目的地在手机上设置：与设备连同一个 Wi-Fi、开启 opview 后，打开 http://[设备 IP]:5001/nav；也可以从 comma connect 设置。没有 comma prime 时，在该网页填入自己的 Mapbox 密钥。只做显示，openpilot 不会依导航转向或刹车。"
+msgid "Turn-by-turn directions and a route map on the driving screen. Set the destination on the phone at http://[device IP]:8082/nav (same Wi-Fi), from the topview app (share a place from Google Maps to it), or from comma connect. Without comma prime, enter your own Mapbox token on that page. Turns opview on, and keeps it on. Display only: openpilot doesn't steer or brake by it."
+msgstr "在行驶画面显示转弯指示和路线地图。目的地在手机上设置：与设备连同一个 Wi-Fi，打开 http://[设备 IP]:8082/nav；或用 topview App（在 Google 地图把地点分享给它）；也可以从 comma connect 设置。没有 comma prime 时，在该网页填入自己的 Mapbox 密钥。开启后也会开启 opview，并保持开启。只做显示，openpilot 不会依导航转向或刹车。"
 
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "Waiting for route"
@@ -1356,7 +1356,7 @@ msgstr "请熄火后再刷写 Panda。"
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
 #: top/system/opview_api/settings.py
 msgid "OSM"
-msgstr "离线地图"
+msgstr "导航地图"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
@@ -1691,10 +1691,9 @@ msgstr "警告：这会让您 GitHub 设置中的所有公钥都能通过 SSH �
 msgid "Warning: You are on a metered connection!"
 msgstr "警告：您正在使用计量网路连线！"
 
-#: openpilot/selfdrive/ui/layouts/settings/device.py
 #: openpilot/selfdrive/ui/widgets/footage_dialog.py
-msgid "Watch and/or download recordings from comma device cameras"
-msgstr "观看或下载comma设备的行车记录影像"
+msgid "Set the navigation destination, and watch or download the recordings of the device's cameras"
+msgstr "设置导航目的地，观看或下载设备镜头的行车记录影像"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "When the driving model keeps the car off the middle of a marked lane, cutting curves or hugging a line, steer it back toward the lane centre. Only from 45 km/h (full from 60 km/h) in normal-width lanes: off in alleys and slow streets, during lane changes, while you steer and where the lane lines are faint. Changing this setting will restart openpilot."

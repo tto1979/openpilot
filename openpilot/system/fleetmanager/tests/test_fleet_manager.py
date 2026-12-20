@@ -309,7 +309,7 @@ class TestFleetManager(unittest.TestCase):
       assert params.values["NavDestination"]["latitude"] == 25.033
       assert self.client.get("/api/nav").get_json()["recent"][0]["latitude"] == 25.033
       assert self.client.post("/api/nav/enabled", json={"enabled": True}).get_json() == {"enabled": True}
-      assert params.values["NavigationEnabled"] is True
+      assert params.values["NavigationEnabled"] is True and params.values["dp_dev_opview"] is True  # as the toggle: opview on
       assert self.client.post("/api/nav/destination/clear", json={}).status_code == 200 and "NavDestination" not in params.values
       # refusals as on the opview server: the code for the page's text
       refused = self.client.post("/api/nav/search", json={"query": "Taipei 101"})

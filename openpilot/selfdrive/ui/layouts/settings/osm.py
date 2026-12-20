@@ -1,5 +1,6 @@
 """
-OSM offline maps panel (raylib port of TOP's Qt OsmPanel, originally from sunnypilot).
+OSM offline maps panel (raylib port of TOP's Qt OsmPanel, originally from sunnypilot), the navigation maps panel: TOP's
+navigation toggle first (top_common.NAVIGATION_TOGGLE), then mapd's maps and the speed limit settings.
 """
 import threading
 import time
@@ -10,13 +11,14 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.layouts.settings.osm_common import NATIONS_URL, US_STATES_URL, NONE_LOCATION, ALL_STATES, OsmState, \
   fetch_locations, format_size
 from openpilot.selfdrive.ui.layouts.settings.speed_limit import SpeedLimitLayout
+from openpilot.selfdrive.ui.layouts.settings.top_common import NAVIGATION_TOGGLE, apply_toggle, opview_description
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.widgets import Widget, DialogResult
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog, alert_dialog
 from openpilot.system.ui.widgets.keyboard import Keyboard
-from openpilot.system.ui.widgets.list_view import button_item, text_item
+from openpilot.system.ui.widgets.list_view import button_item, text_item, toggle_item
 from openpilot.system.ui.widgets.option_dialog import MultiOptionDialog
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 
@@ -40,6 +42,11 @@ class OsmLayout(Widget):
     self._shown_dialog: Widget | None = None  # last dialog pushed on the nav stack
     self._pending: tuple[str, list[tuple[str, str]]] | None = None  # (kind, locations) after a background fetch
 
+    # TOP: navigation, first: its maps are this panel's. With the opview pairing code the topview app asks for
+    param, title, desc, icon = NAVIGATION_TOGGLE
+    navigation_desc = opview_description(self._params, desc)
+    self._navigation = toggle_item(lambda: tr(title), lambda: navigation_desc().replace("\n", "<br>"), self._params.get_bool(param),
+                                   callback=self._navigation_callback, icon=icon)
     self._version = text_item(lambda: tr("Mapd Version"), lambda: self._params.get("MapdVersion") or tr("Loading..."))
     self._delete_btn = button_item(lambda: tr("Downloaded Maps"), lambda: tr("DELETE"), callback=self._delete_maps_prompt,
                                    enabled=self._delete_enabled)
@@ -64,10 +71,14 @@ class OsmLayout(Widget):
                                         lambda: tr("Configure speed limit settings including source policy, mode, and offset options."),
                                         callback=lambda: self._show_speed_limit(True))
 
-    self._scroller = Scroller([self._version, self._delete_btn, self._eta, self._elapsed, self._update_btn,
+    self._scroller = Scroller([self._navigation, self._version, self._delete_btn, self._eta, self._elapsed, self._update_btn,
                                self._country_btn, self._state_btn, self._speed_limit_btn], line_separator=True, spacing=0)
 
   # *** state ***
+
+  def _navigation_callback(self, state: bool):
+    apply_toggle(self._params, NAVIGATION_TOGGLE[0], state)  # turns opview on too
+    ui_state.navigation_enabled = state  # the driving screen's panel and the opview lock, before the params are read again
 
   def _downloading(self) -> bool:
     return bool(self._osm.downloading())
@@ -217,6 +228,7 @@ class OsmLayout(Widget):
   def show_event(self):
     self._showing_speed_limit = False
     self._last_refresh = 0.0
+    self._navigation.action_item.set_state(self._params.get_bool(NAVIGATION_TOGGLE[0]))  # changed from the phone, maybe
     self._scroller.show_event()
 
   def _render(self, rect: rl.Rectangle):

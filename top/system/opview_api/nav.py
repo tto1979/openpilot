@@ -214,11 +214,14 @@ class NavAPI:
     self.params.remove(DESTINATION_PARAM)
 
   def set_enabled(self, body: dict) -> dict:
-    """NavigationEnabled (the TOP toggle): navd and mapsd run with it, from the next drive or at once while driving"""
+    """NavigationEnabled (the TOP toggle): navd and mapsd run with it, from the next drive or at once while driving. As the
+    toggle, it turns opview on too (top_common.apply_toggle)"""
     enabled = body.get("enabled")
     if not isinstance(enabled, bool):
       raise NavError(400, "bad_value", "enabled: true or false")
-    self.params.put_bool(ENABLED_PARAM, enabled, block=True)
+    # imported here: the settings code is heavy, and the fleet manager (which serves this page too) needs it only for this
+    from openpilot.selfdrive.ui.layouts.settings.top_common import apply_toggle
+    apply_toggle(self.params, ENABLED_PARAM, enabled, block=True)
     return {"enabled": enabled}
 
   def actions(self) -> dict[str, Callable[[dict], dict]]:

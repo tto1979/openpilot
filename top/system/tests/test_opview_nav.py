@@ -250,6 +250,7 @@ class TestNavAPI(OpenpilotTestCase):
   def test_enabled(self):
     api, params = self.api()
     assert api.set_enabled({"enabled": True}) == {"enabled": True} and params.values["NavigationEnabled"] is True
+    assert params.values["dp_dev_opview"] is True  # as the toggle: opview on, for the topview app
     assert api.status()["enabled"]
     api.set_enabled({"enabled": False})
     assert params.values["NavigationEnabled"] is False

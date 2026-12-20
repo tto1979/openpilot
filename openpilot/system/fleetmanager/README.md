@@ -9,5 +9,5 @@ The network can be set up by Wi-Fi, mobile hotspot, or tethering on the comma de
 `/nav` is TOP's navigation page (`top/system/opview_api/nav.html`: the destination from a Google / Apple Maps link,
 coordinates or a name, favorites and recent places, the Mapbox token, navigation on or off), with its API at `/api/nav`
 and `/api/nav/<action>` (`NavAPI.actions()` in `top/system/opview_api/nav.py`, the same as on the opview server). Linked
-from every page's menu and from the footage page the device's QR code opens. Like the rest of the fleet manager it asks
+from every page's menu and from the home page the device's QR code opens (Device > Navigation & DashCam). Like the rest of the fleet manager it asks
 for no pairing code (opview's `/nav` on port 5001 does); requests from other sites' pages are refused (F-27).

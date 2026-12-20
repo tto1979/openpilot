@@ -1,5 +1,6 @@
 """
-QR code to the fleetmanager footage page (raylib port of TOP's Qt MyFootagePopup).
+QR code to the fleetmanager's home page: navigation (the destination) and the recordings (raylib port of TOP's Qt
+MyFootagePopup, which went to the recordings).
 """
 import time
 
@@ -9,7 +10,7 @@ from openpilot.common.qrcode import make_texture
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.hardware import HARDWARE
 from openpilot.system.ui.lib.application import FontWeight, gui_app
-from openpilot.system.ui.lib.multilang import tr
+from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.lib.wrap_text import wrap_text
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.button import IconButton
@@ -20,10 +21,19 @@ FLEETMANAGER_PORT = 8082
 IP_REFRESH_INTERVAL = 3.0
 
 
+PAGE_DESCRIPTION = tr_noop("Set the navigation destination, and watch or download the recordings of the device's cameras")
+
+
 def footage_url() -> str:
-  """fleetmanager footage page on the device's current IP, empty when not on a network."""
+  """fleetmanager footage page on the device's current IP, empty when not on a network (the comma four's dialog)"""
   ip = HARDWARE.get_ip_address() or ""
   return f"http://{ip}:{FLEETMANAGER_PORT}/footage" if ip and ip != "--" else ""
+
+
+def fleetmanager_url() -> str:
+  """fleetmanager home page on the device's current IP, empty when not on a network: navigation and the recordings"""
+  ip = HARDWARE.get_ip_address() or ""
+  return f"http://{ip}:{FLEETMANAGER_PORT}/" if ip and ip != "--" else ""
 
 
 def make_qr_texture(data: str, inverted: bool = False) -> "rl.Texture | None":
@@ -53,7 +63,7 @@ class FootageDialog(Widget):
     self._last_refresh = float('-inf')
 
   def _refresh(self):
-    url = footage_url()
+    url = fleetmanager_url()
     if url == self._url and self._qr_texture is not None and not self._regenerate:
       return
     self._regenerate = False
@@ -87,7 +97,7 @@ class FootageDialog(Widget):
 
     left_width = int(content.width * 0.5 - 15)
     font = gui_app.font(FontWeight.NORMAL)
-    title = wrap_text(font, tr("Watch and/or download recordings from comma device cameras"), 75, left_width)
+    title = wrap_text(font, tr(PAGE_DESCRIPTION), 75, left_width)
     rl.draw_text_ex(font, "\n".join(title), rl.Vector2(content.x, y), 75, 0.0, rl.BLACK)
     y += len(title) * 75 + 60
 
@@ -95,7 +105,7 @@ class FootageDialog(Widget):
     if self._url:
       hint = tr("Scan the QR code with a phone on the same network as the device, or open:") + "\n" + self._url
     else:
-      hint = tr("Connect the device to Wi-Fi (or your phone's hotspot) to watch the recordings.")
+      hint = tr("Connect the device to Wi-Fi (or your phone's hotspot) to open the page.")
     hint_lines = wrap_text(bold, hint, 47, left_width)
     rl.draw_text_ex(bold, "\n".join(hint_lines), rl.Vector2(content.x, y), 47, 0.0, rl.BLACK)
 

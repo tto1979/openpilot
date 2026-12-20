@@ -300,6 +300,21 @@ class TestOpviewAPI(OpenpilotTestCase):
 
   # *** OSM ***
 
+  def test_navigation_on_the_maps_panel(self):
+    # as the device's settings: navigation first on the maps panel (OSM), not on the TOP one; turning it on turns opview on
+    status, data = self.json("GET", "/api/settings")
+    assert status == 200
+    sections = {section["title"]: [s["key"] for s in section["settings"]] for section in data["settings"]}
+    assert sections["OSM"][0] == "NavigationEnabled" and "NavigationEnabled" not in sections["TOP"]
+    status, data = self.json("GET", "/api/settings", params={"lang": "zh-CHT"})
+    zh = {section["title"]: section["settings"] for section in data["settings"]}
+    assert zh["導航地圖"][0]["title"] == "導航（alpha）" and "8082/nav" in zh["導航地圖"][0]["description"]
+    self.params.put_bool("dp_dev_opview", False, block=True)
+    with mock.patch("openpilot.system.webrtc.webrtcd.lan_client", return_value=False):
+      assert self.put("NavigationEnabled", True)[0] == 200
+    assert self.params.get_bool("NavigationEnabled") and self.params.get_bool("dp_dev_opview")
+    assert self.put("dp_dev_opview", False)[0] == 409  # read only from the phone, as before
+
   def test_osm_items(self):
     self.params.put("MapdVersion", "v1.2.3", block=True)
     s = self.settings()

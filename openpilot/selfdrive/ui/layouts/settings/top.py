@@ -7,7 +7,8 @@ import time
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, NOT_SELECTED, CAR_MODEL_DESC, load_car_list, \
   restart_locked, \
-  apply_toggle, lag_learning_locked, opview_description, driving_model_html, driving_model_options, driving_model_texts, pick_driving_model
+  apply_toggle, lag_learning_locked, opview_description, opview_locked, driving_model_html, driving_model_options, driving_model_texts, \
+  pick_driving_model
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr
@@ -47,6 +48,8 @@ class TopLayout(Widget):
     self._toggles = {}
     for param, title, desc, icon in TOP_TOGGLES:
       enabled = (lambda: not steering()) if param in DISENGAGED_ONLY else True
+      if param == "dp_dev_opview":
+        enabled = lambda: not opview_locked(ui_state.navigation_enabled)  # noqa: E731 (kept on by navigation)
       # descriptions are rendered as HTML: newlines need <br>
       desc_fn = opview_description(self._params, desc) if param == "dp_dev_opview" else (lambda d=desc: tr(d))
       self._toggles[param] = toggle_item(lambda t=title: tr(t), lambda f=desc_fn: f().replace("\n", "<br>"), self._params.get_bool(param),
@@ -67,6 +70,10 @@ class TopLayout(Widget):
     for param, item in self._toggles.items():
       item.action_item.set_state(self._params.get_bool(param))
     self._lock_lag_toggle(lag_learning_locked(self._params))
+    if opview_locked(self._params.get_bool("NavigationEnabled")):
+      # navigation turned it on (top_common.apply_toggle): shown on, and on, even if it was turned off since
+      self._params.put_bool("dp_dev_opview", True)
+      self._toggles["dp_dev_opview"].action_item.set_state(True)
 
   def _lock_lag_toggle(self, nnff_on: bool):
     # NNFF always runs on a fixed delay, so with NNFF on, delay learning is switched off and locked
