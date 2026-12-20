@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TOP: the comma 3 / 3X navigation panel's map in the style of Google Maps (display_map.py), with buildings in 3D.
+"""TOP: the comma 3 / 3X navigation panel's map in the style of Google Maps (display_map.py), the buildings flat.
 
 Publishes RGBA frames over VisionIpc (server 'navmapd', VISION_STREAM_MAP) with the road labels and the haze's rows
 after the pixels (display_map.pack_labels), as often as it can without taking more than DUTY of a core, at most

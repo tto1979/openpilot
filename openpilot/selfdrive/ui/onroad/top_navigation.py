@@ -2,7 +2,7 @@
 (selfdrive/ui/mici/onroad/navigation.py): the next turn, its distance and road, the map, and the time and distance left.
 Shown with navigation on (NavigationEnabled) and a destination set.
 
-The map is navmapd's (Google Maps' style, buildings in 3D, top/selfdrive/navigation/display_map.py) with its road names
+The map is navmapd's (Google Maps' style, top/selfdrive/navigation/display_map.py) with its road names
 drawn here; without navmapd's frames, the model's map mapsd renders."""
 import itertools
 from collections.abc import Callable

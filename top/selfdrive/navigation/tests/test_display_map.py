@@ -98,7 +98,7 @@ class TestDisplayMap(OpenpilotTestCase):
     water = (dm.WATER, [box(-135, -3000, -100, 600)])  # reaching behind the camera: cut at the bottom
     tower = ([box(30, 60, 50, 80)], 30.0, 0.0)
     on_route = ([box(-15, 200, 15, 220)], 40.0, 0.0)  # a building the route passes behind
-    view = dm.DisplayMap()
+    view = dm.DisplayMap(buildings=dm.SOLID)
     view.set_scene(scene([park, water], [road, cross], [tower, on_route]))
     route = lon_lat([(0, 0), (0, 260.0)])
     destination = tuple(lon_lat([(0, 260.0)])[0])
@@ -126,6 +126,30 @@ class TestDisplayMap(OpenpilotTestCase):
     assert set(labels) == {'中山北路', '南京西路'}, frame.labels
     assert all(0 < x < dm.WIDTH and 0 < y < dm.HEIGHT for x, y in labels.values())  # in the panel's pixels
     assert abs(labels['南京西路'][1] - pixel(camera, 0, 120)[1] / camera.scale) < 2  # on the street
+
+  def test_footprints(self):
+    # the default: buildings flat on the ground, under the roads, cut at the bottom of the frame as areas
+    street = (dm.STREET, np.array([(-300.0, 100.0), (300.0, 100.0)]), 0, '')
+    over_street = ([box(-90, 95, -60, 108)], 30.0, 0.0)  # mapped across the street (a building over an arcade)
+    tower = ([box(30, 60, 50, 80)], 30.0, 0.0)
+    courtyard = ([box(-50, 140, -10, 180), box(-38, 152, -22, 168)[::-1]], 9.0, 0.0)
+    behind = ([box(40, -2000, 90, 40)], 12.0, 0.0)  # reaching behind the camera
+    view = dm.DisplayMap()
+    assert view.buildings == dm.FLAT
+    view.set_scene(scene(lines=[street], buildings=[over_street, tower, courtyard, behind]))
+    frame = view.render(LON, LAT, 0.0, SCALE)
+    camera = dm.Camera(LON, LAT, 0.0, SCALE)
+    footprint = tuple(dm.FOOTPRINT)
+    assert rgb(frame, *pixel(camera, 40, 70)) == footprint
+    assert rgb(frame, *pixel(camera, 40, 59)) == tuple(dm.LAND)  # flat: nothing stands up in front of it
+    assert rgb(frame, *pixel(camera, -75, 100)) == dm.LINE_STYLES[dm.STREET].fill  # the street over it
+    assert rgb(frame, *pixel(camera, -75, 106)) == footprint
+    assert rgb(frame, *pixel(camera, -30, 160)) == tuple(dm.LAND) and rgb(frame, *pixel(camera, -44, 160)) == footprint  # the yard
+    assert rgb(frame, *pixel(camera, 65, -20)) == footprint and rgb(frame, *pixel(camera, 30, -20)) == tuple(dm.LAND)
+    for mode, roof_color in ((dm.SOLID, tuple(dm.ROOF)), (dm.NO_BUILDINGS, tuple(dm.LAND))):
+      other = dm.DisplayMap(buildings=mode)
+      other.set_scene(scene(buildings=[tower]))
+      assert rgb(other.render(LON, LAT, 0.0, SCALE), *pixel(camera, 40, 70, 30 if mode == dm.SOLID else 0)) == roof_color, mode
 
   def test_labels_apart(self):
     streets = [(dm.STREET, np.array([(x, -200.0), (x, 600.0)]), 0, f'路{i}') for i, x in enumerate(range(-200, 201, 25))]
@@ -159,7 +183,7 @@ class TestDisplayMap(OpenpilotTestCase):
     court = box(-8, 72, 8, 88)
     frames = []
     for rings in ([ring, court[::-1]], [ring[::-1], court]):
-      view = dm.DisplayMap()
+      view = dm.DisplayMap(buildings=dm.SOLID)
       view.set_scene(scene(buildings=[(rings, 6.0, 0.0)]))
       frames.append(view.render(LON, LAT, 0.0, SCALE).image)
     np.testing.assert_array_equal(frames[0], frames[1])

@@ -177,7 +177,7 @@ def decode_mapbox(data: bytes) -> dm.TileFeatures:
         road_name = road_name if isinstance(road_name, str) else ''
         tile.lines.extend((MAPBOX_ROADS[properties['class']], line / extent, level, road_name) for line in decode_lines(geometry))
       elif name == 'building' and geometry_type == 3:
-        # 3D as Mapbox's own styles: extrude 'false' marks an outline whose parts are drawn instead
+        # as Mapbox's own styles: extrude 'false' marks an outline whose parts (with their own heights) are drawn instead
         if properties.get('underground') == 'true' or properties.get('extrude') == 'false':
           continue
         rings = [r / extent for r in decode_rings(geometry)]

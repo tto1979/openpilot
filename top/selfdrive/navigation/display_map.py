@@ -1,7 +1,10 @@
 """TOP: the navigation panel's map in the style of Google Maps (top_navigation.py on the comma 3 / 3X), rendered by
-navmapd. Seen from behind and above the car, headed along the route: land, parks and water, the roads in their
-colors, the route in blue, buildings in 3D, a haze far ahead, the car's arrow and the destination's pin. The road
-names are given as labels for the UI to draw (it has the fonts; the device has no text rasterizer for numpy).
+navmapd. Seen from behind and above the car, headed along the route: land, parks and water, the buildings' footprints,
+the roads in their colors, the route in blue, the car's arrow and the destination's pin. The road names are given as
+labels, and the haze far ahead as rows, for the UI to draw (it has the fonts and the GPU).
+
+Buildings can also be drawn in 3D (SOLID, with their heights) or not at all. In 3D a comma 3 takes about 0.12 s a frame,
+two and a half times as long as with footprints.
 
 Upstream's 256x256 map (renderer.py) stays the navigation model's: its training style can't change. Pure numpy
 (raster.py), no OpenCV or Pillow on the device.
@@ -34,6 +37,7 @@ FAR_ROW, FOG_ROW, BUILDING_ROW = 0.08, 0.32, 0.25
 FAR = 1500.0  # meters at most
 BUILDING_RANGE = 650.0  # meters at most: a city at highway zoom would be too many buildings
 SMALL_BUILDING = 60.0  # m2: buildings smaller than this only half as far
+FLAT, SOLID, NO_BUILDINGS = 'flat', 'solid', 'none'  # how buildings are drawn: footprints, in 3D, not at all
 MAX_HEIGHT = 90.0  # meters: taller ones would hide the road ahead
 DEFAULT_HEIGHT = 8.0
 
@@ -53,6 +57,7 @@ def packed(rgb) -> int:
 LAND = color(241, 242, 244)
 HAZE = color(226, 231, 237)
 ROOF = color(239, 240, 243)
+FOOTPRINT = color(227, 229, 234)
 WALL_LIT = color(226, 228, 233)
 WALL_DARK = color(203, 207, 215)
 ROUTE = color(66, 133, 244)
@@ -493,8 +498,9 @@ class DisplayMap:
   """Renders frames of a scene; the scene is swapped as the car moves on (set_scene). The haze far ahead is the panel's
   to draw (a gradient over the frame costs the GPU nothing, blending it here a twentieth of a second on a comma 3)."""
 
-  def __init__(self, width: int = FRAME_WIDTH, height: int = FRAME_HEIGHT):
+  def __init__(self, width: int = FRAME_WIDTH, height: int = FRAME_HEIGHT, buildings: str = FLAT):
     self.width, self.height = width, height
+    self.buildings = buildings
     self.scene: Scene | None = None
     self._car_pixels: tuple[np.ndarray, np.ndarray] | None = None
 
@@ -515,8 +521,11 @@ class DisplayMap:
     segments = None
     if scene is not None:
       self._areas(image, camera, scene)
+      if self.buildings == FLAT:  # under the roads: an elevated road over buildings stays in view
+        self._footprints(image, camera, scene)
       segments = self._roads(image, camera, scene)
-      self._buildings(image, camera, scene)
+      if self.buildings == SOLID:
+        self._buildings(image, camera, scene)
     # the route over the buildings, as Google's: never hidden
     if route is not None and len(route) >= 2:
       self._route(image, camera, route)
@@ -622,7 +631,32 @@ class DisplayMap:
         raster.fill(image, *self._closed_shapes(camera, cr, ca, 8), packed(fill_color), convex=True)
 
   # buildings
+  def _footprints(self, image: np.ndarray, camera: Camera, scene: Scene):
+    """buildings flat on the ground: one color, no walls or order (they don't overlap), cut at the bottom as areas"""
+    if not len(scene.building_heights):
+      return
+    cr, ca = camera.local(scene.building_centers.copy())
+    radius = scene.building_radius
+    reach = np.where(scene.building_area < SMALL_BUILDING, camera.building_range / 2, camera.building_range)
+    ids = np.flatnonzero((ca + radius > camera.cut) & (ca - radius <= reach) & (np.abs(cr) <= ca * 0.75 + 250 + radius))
+    if not len(ids):
+      return
+    first, point_counts = scene.building_first[ids], scene.building_point_count[ids]
+    points = ranges(first, point_counts)
+    owner = np.repeat(np.arange(len(ids)), point_counts)
+    ends = scene.building_edges[1][points] - np.repeat(first - (np.cumsum(point_counts) - point_counts), point_counts)
+    r, a = camera.local(scene.building_points[points])
+    r0, a0, r1, a1, kept = clip_ahead(r, a, r[ends], a[ends], camera.cut, camera.far)
+    x0, y0, _ = camera.project(r0, a0)
+    x1, y1, _ = camera.project(r1, a1)
+    owner = owner[kept]
+    convex = scene.building_convex[ids][owner]
+    for chosen, is_convex in ((convex, True), (~convex, False)):
+      if chosen.any():
+        raster.fill(image, x0[chosen], y0[chosen], x1[chosen], y1[chosen], owner[chosen], packed(FOOTPRINT), convex=is_convex)
+
   def _buildings(self, image: np.ndarray, camera: Camera, scene: Scene):
+    """buildings in 3D (SOLID)"""
     if not len(scene.building_heights):
       return
     # in view (from each building's center and reach, made once per scene): all of it past the cut, near enough (small
