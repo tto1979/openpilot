@@ -139,6 +139,7 @@ class MapRenderer:
     self.archive = archive
     self.zoom = min(max(ZOOM, archive.min_zoom), archive.max_zoom)
     self.roads = lru_cache(maxsize=128)(self._load_roads)
+    self.decode_roads = getattr(archive, 'decode_roads', decode_roads)  # TOP: Mapbox's tiles bring their own (sources.py)
 
   def _load_roads(self, x: int, y: int):
     """A tile's visible road segments as flat arrays: mercator starts/ends, style index, level and polyline end flags."""
@@ -146,7 +147,7 @@ class MapRenderer:
     if tile is None:
       return None
     starts, ends, styles, levels, caps = [np.empty((0, 2))], [np.empty((0, 2))], [np.empty(0, int)], [np.empty(0, int)], [np.empty((0, 2), bool)]
-    for road in decode_roads(tile):
+    for road in self.decode_roads(tile):
       style = road_style(road)
       if style is None:
         continue

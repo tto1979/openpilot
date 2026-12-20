@@ -10,6 +10,7 @@ from openpilot.selfdrive.ui.onroad.alert_renderer import AlertRenderer
 from openpilot.selfdrive.ui.onroad.driver_state import DriverStateRenderer
 from openpilot.selfdrive.ui.onroad.top_hud import TopHudRenderer
 from openpilot.selfdrive.ui.onroad.top_model import TopModelRenderer
+from openpilot.selfdrive.ui.onroad.top_navigation import TopNavigationPanel, navigation_shown, split_rect
 from openpilot.selfdrive.ui.onroad.cameraview import CameraView
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.common.transformations.camera import DEVICE_CAMERAS, DeviceCameraConfig, view_frame_from_device_frame
@@ -88,11 +89,17 @@ class AugmentedRoadView(CameraView):
     self._indicator_left = SideIndicator()
     self._indicator_right = SideIndicator()
     self._last_tap_t = 0.0
+    self._navigation = TopNavigationPanel()  # TOP
 
   def _render(self, rect):
     # Only render when system is started to avoid invalid data access
     if not ui_state.started:
       return
+
+    # TOP: navigation's panel on the right, the camera in the rest
+    rect, nav_rect = split_rect(rect, navigation_shown(ui_state.navigation_enabled, ui_state.nav_destination_set))
+    if nav_rect is not None:
+      self._navigation.render(nav_rect)
 
     self._switch_stream_if_needed(ui_state.sm)
 

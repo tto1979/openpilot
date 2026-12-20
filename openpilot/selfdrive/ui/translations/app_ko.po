@@ -1077,6 +1077,42 @@ msgid "Enable opview"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Navigation (alpha)"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Turn-by-turn directions and a route map on the driving screen. Set the destination on the phone at http://[device IP]:5001/nav (opview on, same Wi-Fi), or from comma connect. Without comma prime, enter your own Mapbox token on that page. Display only: openpilot doesn't steer or brake by it."
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "Waiting for route"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "GPS fix"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "Route"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "Map"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "yes"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "no"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "{minutes} min · {distance}"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Enable to use Toyota's stock longitudinal control."
 msgstr ""
 

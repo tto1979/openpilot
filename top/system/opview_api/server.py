@@ -26,11 +26,14 @@ from openpilot.top.system.connection_limit import Turns
 from openpilot.top.system.opview_api import routes
 from openpilot.top.system.opview_api.pairing import pairing_code
 from openpilot.top.system.opview_api.i18n import Translator, resolve_language
+from openpilot.top.system.opview_api.nav import NavAPI, NavError
 from openpilot.top.system.opview_api.settings import SettingError, SettingsAPI
 
 API_VERSION = 1
 TOKEN_HEADER = "X-Opview-Token"
-OPEN_PATHS = {"/api/init"}
+NAV_PAGE = "/nav"  # TOP: navigation from the phone's browser (nav.html: a page, no data, it asks for the pairing code)
+NAV_HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "nav.html")
+OPEN_PATHS = {"/api/init", NAV_PAGE}
 PROTECTED_PREFIXES = ("/api/", "/media/", "/download/")
 # big files: not while driving, loggerd is writing to the same disk
 ONROAD_BLOCKED_PREFIXES = ("/download/",)
@@ -54,10 +57,18 @@ class Request:
     self.path = unquote(url.path)
     self.query = {k: v[0] for k, v in parse_qs(url.query).items()}
     self.headers = handler.headers
+    self.body_read = False
 
   def body(self) -> bytes:
+    self.body_read = True
     length = int(self.headers.get("Content-Length", 0) or 0)
     return self.handler.rfile.read(length) if length else b""
+
+  def body_left(self) -> bool:
+    try:
+      return not self.body_read and int(self.headers.get("Content-Length", 0) or 0) > 0
+    except ValueError:
+      return True
 
   def token(self) -> str:
     return self.headers.get(TOKEN_HEADER) or self.query.get("token") or ""
@@ -72,6 +83,11 @@ class Request:
     h.send_header("Content-Length", str(len(body)))
     for k, v in (headers or {}).items():
       h.send_header(k, v)
+    if self.body_left():
+      # TOP: answered without reading its body (unpaired, onroad, 404/405): on this keep-alive connection the body would be
+      # read as the next request and the client's next request get a 400, so the connection closes, and the client is told
+      h.send_header("Connection", "close")
+      h.close_connection = True
     h.end_headers()
     if self.method != "HEAD":
       h.wfile.write(body)
@@ -105,10 +121,11 @@ class OpviewAPI:
     os.makedirs(self.root, exist_ok=True)
     pairing_code(self.params)
     self.settings = SettingsAPI(self.params)
+    self.nav = NavAPI(self.params)  # TOP
 
   @staticmethod
   def handles(path: str) -> bool:
-    return path.startswith(PROTECTED_PREFIXES)
+    return path.startswith(PROTECTED_PREFIXES) or path == NAV_PAGE
 
   def handle(self, handler: BaseHTTPRequestHandler, url: ParseResult) -> None:
     req = Request(handler, url)
@@ -121,6 +138,9 @@ class OpviewAPI:
     except Exception as e:
       cloudlog.exception(f"opview: {req.method} {req.path} failed")
       req.error(500, f"{type(e).__name__}: {e}")
+    finally:
+      if req.body_left():  # TOP: not answered through send() (the client went away): no next request from its body either
+        handler.close_connection = True
 
   def _dispatch(self, req: Request) -> None:
     path = req.path
@@ -135,6 +155,11 @@ class OpviewAPI:
       return self._file(req, path.removeprefix("/media/"), attachment=False) if get else req.error(405, "method not allowed")
     if path.startswith("/download/"):
       return self._file(req, path.removeprefix("/download/"), attachment=True) if get else req.error(405, "method not allowed")
+
+    if path == NAV_PAGE:
+      return self.nav_page(req) if get else req.error(405, "method not allowed")
+    if path == "/api/nav" or path.startswith("/api/nav/"):
+      return self.nav_api(req, get)
 
     if (m := PARAM_PATH_RE.match(path)) is not None:
       if get:
@@ -163,6 +188,37 @@ class OpviewAPI:
               "version": self.params.get("Version") or "", "dongle_id": self.params.get("DongleId") or "",
               "hud": hud_settings(self.params)},
     })
+
+  def nav_page(self, req: Request) -> None:
+    with open(NAV_HTML, "rb") as f:
+      req.send(200, f.read(), "text/html; charset=utf-8", {"Cache-Control": "no-cache"})
+
+  def nav_api(self, req: Request, get: bool) -> None:
+    """TOP: GET /api/nav (state), POST /api/nav/search, /destination, /destination/clear, /favorite, /token"""
+    if req.path == "/api/nav":
+      return req.json(self.nav.status()) if get else req.error(405, "method not allowed")
+    actions = {
+      "/api/nav/search": self.nav.search,
+      "/api/nav/destination": self.nav.set_destination,
+      "/api/nav/destination/clear": lambda body: self.nav.clear_destination() or {},
+      "/api/nav/favorite": self.nav.favorite,
+      "/api/nav/token": self.nav.set_token,
+    }
+    action = actions.get(req.path)
+    if action is None:
+      return req.error(404, "not found")
+    if req.method != "POST":
+      return req.error(405, "method not allowed")
+    try:
+      body = json.loads(req.body() or b"{}")
+    except (json.JSONDecodeError, UnicodeDecodeError):
+      return req.error(400, "body must be JSON")
+    if not isinstance(body, dict):
+      return req.error(400, "body must be a JSON object")
+    try:
+      req.json(action(body))
+    except NavError as e:
+      req.error(e.status, e.message, code=e.code)
 
   def settings_schema(self, req: Request) -> None:
     req.json(self.settings.schema(req.translator()))

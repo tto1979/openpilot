@@ -11,6 +11,7 @@ from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import latest_gps_source
 from openpilot.selfdrive.navigation.route import along_path, local_meters
+from openpilot.top.selfdrive.navigation.sources import RouteSource, mapbox_language
 
 REROUTE_DISTANCE = 25
 MANEUVER_TRANSITION_THRESHOLD = 10
@@ -53,6 +54,8 @@ class RouteEngine:
     self.mapbox_token = os.environ.get("MAPBOX_TOKEN")
     self.api = Api(self.params.get("DongleId")) if self.mapbox_token is None else None
     self.mapbox_host = "https://api.mapbox.com" if self.mapbox_token is not None else API_HOST.rstrip('/') + '/v1/nav'
+    # TOP: comma's server, or the user's Mapbox token (NavMapboxToken) once comma refuses a route (no prime)
+    self.source = RouteSource(self.params, self.api, self.mapbox_token)
 
   def update(self):
     self.sm.update(0)
@@ -97,13 +100,8 @@ class RouteEngine:
     cloudlog.warning(f"Calculating route {self.last_position} -> {destination}")
     self.nav_destination = destination
 
-    lang = self.params.get('LanguageSetting')
-    if lang is not None:
-      lang = lang.replace('main_', '')
-
-    token = self.mapbox_token
-    if self.api is not None:
-      token = self.api.get_token()
+    lang = mapbox_language(self.params.get('LanguageSetting'))  # TOP: Mapbox's code (zh-CHT is zh-TW there)
+    host, token = self.source.endpoint()  # TOP
 
     params = {
       'access_token': token,
@@ -118,11 +116,19 @@ class RouteEngine:
       params['bearings'] = f"{(self.last_bearing + 360) % 360:.0f},90;"
 
     coords_str = ';'.join(f'{lon},{lat}' for lon, lat in (self.last_position, destination))
-    url = self.mapbox_host + '/directions/v5/mapbox/driving-traffic/' + coords_str
+    path = '/directions/v5/mapbox/driving-traffic/' + coords_str
     try:
-      resp = requests.get(url, params=params, timeout=10)
+      resp = requests.get(host + path, params=params, timeout=10)
+      if self.source.refused(host, resp.status_code):
+        # TOP: no prime: asked again, of Mapbox with the user's token
+        host, token = self.source.endpoint()
+        params = {**params, 'access_token': token}
+        resp = requests.get(host + path, params=params, timeout=10)
       if resp.status_code != 200:
         cloudlog.event("API request failed", status_code=resp.status_code, text=resp.text, error=True)
+        # TOP: not raise_for_status(): its message is the URL, with the token, and the user's Mapbox one doesn't expire
+        self.clear_route()
+        return
       resp.raise_for_status()
 
       r = resp.json()
@@ -134,8 +140,8 @@ class RouteEngine:
         cloudlog.warning("Got empty route response")
         self.clear_route()
 
-    except requests.exceptions.RequestException:
-      cloudlog.exception("failed to get route")
+    except requests.exceptions.RequestException as e:
+      cloudlog.error(f"failed to get route: {type(e).__name__}")  # TOP: not its message, the URL with the token
       self.clear_route()
 
   def send_instruction(self):

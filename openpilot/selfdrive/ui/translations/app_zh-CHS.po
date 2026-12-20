@@ -1088,6 +1088,42 @@ msgid "Enable opview"
 msgstr "启用 opview"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Navigation (alpha)"
+msgstr "导航（alpha）"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Turn-by-turn directions and a route map on the driving screen. Set the destination on the phone at http://[device IP]:5001/nav (opview on, same Wi-Fi), or from comma connect. Without comma prime, enter your own Mapbox token on that page. Display only: openpilot doesn't steer or brake by it."
+msgstr "在行驶画面显示转弯指示和路线地图。目的地在手机上设置：与设备连同一个 Wi-Fi、开启 opview 后，打开 http://[设备 IP]:5001/nav；也可以从 comma connect 设置。没有 comma prime 时，在该网页填入自己的 Mapbox 密钥。只做显示，openpilot 不会依导航转向或刹车。"
+
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "Waiting for route"
+msgstr "等待路线"
+
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "GPS fix"
+msgstr "GPS 定位"
+
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "Route"
+msgstr "路线"
+
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "Map"
+msgstr "地图"
+
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "yes"
+msgstr "有"
+
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "no"
+msgstr "无"
+
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "{minutes} min · {distance}"
+msgstr "{minutes} 分钟 · {distance}"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Enable to use Toyota's stock longitudinal control."
 msgstr "开启后将以Toyota原厂的踪向控制加减速，而openpilot只进行方向盘的横向车道维持。"
 

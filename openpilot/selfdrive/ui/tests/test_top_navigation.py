@@ -1,0 +1,47 @@
+"""TOP: navigation on the comma 3 / 3X driving screen (selfdrive/ui/onroad/top_navigation.py) and its toggle"""
+import raylib_nb as rl
+
+from openpilot.common.test import OpenpilotTestCase
+from openpilot.selfdrive.ui.layouts.settings.top_common import DISENGAGED_ONLY, TOP_TOGGLES
+from openpilot.selfdrive.ui.mici.layouts.settings.top import MICI_TITLES
+from openpilot.selfdrive.ui.onroad.top_navigation import PANEL_WIDTH, arrow_points, map_target, navigation_shown, split_rect
+
+
+def rect(r):
+  return (r.x, r.y, r.width, r.height)
+
+
+class TestTopNavigation(OpenpilotTestCase):
+  def test_shown_with_a_destination(self):
+    assert navigation_shown(True, True)
+    assert not navigation_shown(True, False) and not navigation_shown(False, True) and not navigation_shown(False, False)
+
+  def test_split(self):
+    screen = rl.Rectangle(0, 0, 2160, 1080)
+    camera, panel = split_rect(screen, True)
+    assert rect(camera) == (0, 0, 2160 - PANEL_WIDTH, 1080) and rect(panel) == (2160 - PANEL_WIDTH, 0, PANEL_WIDTH, 1080)
+    camera, panel = split_rect(rl.Rectangle(30, 30, 2100, 1020), True)  # inside the border
+    assert panel is not None
+    assert camera.x + camera.width == panel.x and panel.x + panel.width == 2130
+    assert split_rect(screen, False) == (screen, None)
+    narrow = rl.Rectangle(0, 0, 2 * PANEL_WIDTH, 500)  # too narrow for both: the camera only
+    assert split_rect(narrow, True) == (narrow, None)
+
+  def test_arrows(self):
+    left, right = arrow_points("left"), arrow_points("right")
+    assert left == [(-x, y) for x, y in right]  # mirrored
+    assert arrow_points("sharp left") == left and arrow_points("slight right") == right
+    assert arrow_points("straight") == arrow_points("") and all(abs(x) <= 6 for x, _ in arrow_points("straight"))
+    for modifier in ("left", "right", "straight", "uturn"):
+      assert all(abs(x) <= 15 and abs(y) <= 15 for x, y in arrow_points(modifier)), modifier
+
+  def test_map_target(self):
+    assert rect(map_target(rl.Rectangle(10, 100, 572, 700))) == (10, 228, 572, 572)  # as wide as the panel, at the bottom
+    assert rect(map_target(rl.Rectangle(0, 0, 572, 300))) == (136, 0, 300, 300)  # short: as high as it fits, centered
+
+  def test_toggle(self):
+    params = {param: (title, description) for param, title, description, *_ in TOP_TOGGLES}
+    assert "NavigationEnabled" in params and "/nav" in params["NavigationEnabled"][1]
+    assert "<" not in params["NavigationEnabled"][1]  # rendered as HTML
+    assert "NavigationEnabled" not in DISENGAGED_ONLY  # navd and mapsd follow it, no restart
+    assert all(param in MICI_TITLES for param in params), [p for p in params if p not in MICI_TITLES]

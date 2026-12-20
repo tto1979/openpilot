@@ -153,6 +153,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"PandaFlashRequest", {CLEAR_ON_MANAGER_START, FLOAT}},  // "Flash Panda" in settings asks pandad.py to reflash, by this time.monotonic()
     {"PandaFlashResult", {CLEAR_ON_MANAGER_START, STRING}},  // pandad.py's answer: "ok" or what failed
     {"OpviewPairingCode", {PERSISTENT | DONT_LOG, STRING}},  // opview app API (top/system/opview_api)
+    {"NavMapboxToken", {PERSISTENT | DONT_LOG, STRING}},  // navigation without comma prime: the user's Mapbox public token (top/selfdrive/navigation)
+    {"NavPlaces", {PERSISTENT, JSON}},  // navigation: recent and favorite destinations (opview /nav)
     {"AccelPersonality", {PERSISTENT, INT}},
     {"AleSato_AutomaticBrakeHold", {PERSISTENT, BOOL}},
     {"Dynamic_Follow", {PERSISTENT, BOOL}},
