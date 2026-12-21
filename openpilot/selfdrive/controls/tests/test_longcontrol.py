@@ -1,9 +1,11 @@
 from opendbc.car.structs import car
+from openpilot.cereal import custom
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_CTRL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl, LongCtrlState, long_control_state_trans, \
-                                                         START_STOP_CONFIRM_TIME, START_WINDOW_SPEED, START_WINDOW_TIME
+                                                         START_STOP_CONFIRM_TIME, START_WINDOW_SPEED, START_WINDOW_TIME, \
+                                                         STANDSTILL_DECEL_RATE
 
 
 class TestLongControlStateTransition(OpenpilotTestCase):
@@ -110,6 +112,45 @@ class TestStartDebounce(OpenpilotTestCase):
     self._run(loc, False, int(START_WINDOW_TIME / DT_CTRL) + 1)
     self._run(loc, True, 1)
     assert loc.long_control_state == LongCtrlState.stopping
+
+
+class TestStandstillHold(OpenpilotTestCase):
+  """TOP: at standstill the hold ramps at least STANDSTILL_DECEL_RATE. Corolla TSS2 hybrid rlog 00000030--5: the
+  0.03 m/s^2/s stopping rate held -0.39..-0.6 for 7 s after the wheels read 0 and the creep moved the car 0.3-0.8 m"""
+
+  def _loc(self, rate):
+    params = Params()
+    params.put_bool("ToyotaTune", False)
+    params.put_bool("SmoothStops", False)
+    CP = car.CarParams.new_message()
+    CP.longitudinalTuning.kiBP = [0.]
+    CP.longitudinalTuning.kiV = [0.]
+    CP.stopAccel = -2.0
+    loc = LongControl(CP, custom.CarParamsTOP.new_message(stoppingDecelRate=rate))
+    loc.long_control_state = LongCtrlState.stopping
+    loc.last_output_accel = -0.39  # the hold the 00000030--5 stop started from
+    return loc
+
+  def _run(self, loc, standstill, seconds):
+    CS = car.CarState.new_message(vEgo=0.0 if standstill else 0.1, aEgo=0., standstill=standstill)
+    out = 0.
+    for _ in range(round(seconds / DT_CTRL)):
+      out = loc.update(True, CS, -0.05, True, (-3.5, 2.0))
+    return out
+
+  def test_rolling_keeps_the_car_rate(self):
+    out = self._run(self._loc(0.03), False, 1.0)
+    assert abs(out - (-0.39 - 0.03)) < 1e-3
+
+  def test_standstill_firms_up_fast(self):
+    loc = self._loc(0.03)
+    assert self._run(loc, True, 0.25) <= -0.6  # 00000030--5's creep only stopped at ~-0.6
+    assert self._run(loc, True, 1.5) <= loc.CP.stopAccel  # 1.75 s in all
+    assert self._run(loc, True, 5.0) >= loc.CP.stopAccel - STANDSTILL_DECEL_RATE * DT_CTRL
+
+  def test_faster_car_rate_is_kept(self):
+    out = self._run(self._loc(2.0), True, 0.5)
+    assert abs(out - (-0.39 - 2.0 * 0.5)) < 1e-3
 
 
 class TestSmoothStopsApproachGuard(OpenpilotTestCase):
