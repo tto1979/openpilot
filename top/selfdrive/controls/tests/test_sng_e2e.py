@@ -9,11 +9,13 @@ from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
 from openpilot.selfdrive.controls.lib import longitudinal_planner
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
 from openpilot.selfdrive.modeld.constants import ModelConstants
+from openpilot.top.selfdrive.controls.lib.sng_lead import SETTLE_D_MAX, SETTLE_FRAMES
 
 
 def make_sm(v_ego: float, standstill: bool, experimental_mode: bool, lead_d: float = 3.0, lead: bool = True,
-            lead_v: float = 0.0, path: float | None = None):
-  """lead_v: the lead's own speed; path: how far the model's path goes (at a standstill 1 m: a red light)"""
+            lead_v: float = 0.0, path: float | None = None, model_lead: tuple[float, float] | None = None):
+  """lead_v: the lead's own speed; path: how far the model's path goes (at a standstill 1 m: a red light);
+  model_lead: the model's own lead (prob, x)"""
   msgs = {s: messaging.new_message(s) for s in ('radarState', 'carState', 'carControl', 'controlsState', 'selfdriveState',
                                                  'vehicleParameters', 'modelV2', 'carStateTOP', 'liveMapDataTOP', 'gpsLocation')}
   lead_one = msgs['radarState'].radarState.leadOne
@@ -28,6 +30,10 @@ def make_sm(v_ego: float, standstill: bool, experimental_mode: bool, lead_d: flo
   msgs['modelV2'].modelV2.position.x = [float(x) for x in xs]
   msgs['modelV2'].modelV2.position.t = [float(t) for t in ModelConstants.T_IDXS]
   msgs['modelV2'].modelV2.meta.disengagePredictions.gasPressProbs = [1.0] * 6
+  if model_lead is not None:
+    lead_v3 = msgs['modelV2'].modelV2.init('leadsV3', 1)[0]
+    lead_v3.prob = model_lead[0]
+    lead_v3.x = [model_lead[1]] * 6
   msgs['carState'].carState.vEgo = v_ego
   msgs['carState'].carState.standstill = standstill
   msgs['carState'].carState.vCruise = 50.
@@ -149,19 +155,82 @@ class TestSngE2E(OpenpilotTestCase):
       planner.update(make_sm(0.0, True, True, lead_d=d, lead_v=2.))
     assert planner.sng_experimental
 
-  def test_red_light_kept_until_driving_off(self):
+  def test_red_light_kept_until_green(self):
     # first at a red light (no lead, the model's path 1 m): a scooter riding into the path (until 12/17 the red light
-    # was put out), or the path going long (a green light by its length): on until the car drives off
+    # was put out, and ACC drove up behind it) keeps it; the path going long with nothing ahead (a green light) for
+    # GREEN_EXIT_FRAMES is ACC's: standing still the model's accel stays under should_stop's 0.1 (00000042--27)
     planner = self._planner(False)
     self.stand(planner, lead=False)
     assert planner.sng_experimental and planner.experimental_mode_active_by_traffic_light
     self.stand(planner, lead_d=7., lead_v=15. / 3.6, path=20.)
     assert planner.sng_experimental
-    self.stand(planner, lead=False, path=60.)
-    assert planner.sng_experimental and Params().get_bool("ExperimentalMode")
-    for _ in range(2 * planner.STANDSTILL_TRANSIT_FRAMES):
-      planner.update(make_sm(2.0, False, True, lead=False))
+    for _ in range(longitudinal_planner.GREEN_EXIT_FRAMES):  # green from the 3rd frame (CONSECUTIVE_THRESHOLD)
+      planner.update(make_sm(0.0, True, True, lead=False, path=60.))
+    assert planner.sng_experimental
+    for _ in range(3):
+      planner.update(make_sm(0.0, True, True, lead=False, path=60.))
     assert not planner.sng_experimental and not Params().get_bool("ExperimentalMode")
+    assert not planner.experimental_mode_active_by_traffic_light
+    # the rest of the standstill stays in ACC, and the car driving off ends it as usual
+    self.stand(planner, lead=False)
+    assert not planner.sng_experimental
+    for _ in range(2 * planner.STANDSTILL_TRANSIT_FRAMES):
+      planner.update(make_sm(2.0, False, False, lead=False))
+    assert not planner.sng_experimental and not Params().get_bool("ExperimentalMode")
+
+  def test_green_with_something_ahead_keeps_it(self):
+    # a long path with the model's own lead in it (one the radar doesn't see), or one the path stays short of: the
+    # model decides
+    for model_lead, path in (((0.9, 8.), 60.), ((0.3, 8.), 30.)):
+      planner = self._planner(False)
+      self.stand(planner, lead=False)
+      for _ in range(4 * longitudinal_planner.GREEN_EXIT_FRAMES):
+        planner.update(make_sm(0.0, True, True, lead=False, path=path, model_lead=model_lead))
+      assert planner.sng_experimental, (model_lead, path)
+    # a far, unsure one of the model's doesn't (00000042--27's green: 0.3-0.4 at 34-36 m, the path 46-55 m)
+    planner = self._planner(False)
+    self.stand(planner, lead=False)
+    for _ in range(4 * longitudinal_planner.GREEN_EXIT_FRAMES):
+      planner.update(make_sm(0.0, True, True, lead=False, path=50., model_lead=(0.4, 35.)))
+    assert not planner.sng_experimental
+
+  def test_lead_stopping_in_front_then_driving_off(self):
+    # 00000042--28/--29: at a red light with no lead, a scooter stopped 3.5 m ahead during the red and crawled off at
+    # the green; the model held until the driver pressed the gas. Standing there SETTLE_FRAMES it's followed: ACC
+    # once it's driven off (as the lead we stopped behind)
+    planner = self._planner(False)
+    self.stand(planner, lead=False)
+    assert planner.experimental_mode_active_by_traffic_light
+    for _ in range(SETTLE_FRAMES):
+      planner.update(make_sm(0.0, True, True, lead_d=3.5, path=3.))
+    assert planner.sng_lead.d0 == 3.5
+    v, d, off_at = 4. / 3.6, 3.5, None
+    for _ in range(80):
+      d += v * 0.05
+      planner.update(make_sm(0.0, True, True, lead_d=d, lead_v=v, path=3.))
+      if not planner.sng_experimental:
+        off_at = d
+        break
+    assert off_at is not None and 5. < off_at < 5.5, off_at
+    assert not Params().get_bool("ExperimentalMode")
+
+  def test_lead_riding_past_or_standing_far_keeps_it(self):
+    # a scooter riding up to the waiting box (never standing still), or one standing past SETTLE_D_MAX (a queue past
+    # the intersection may move on our red): not followed, the model decides
+    planner = self._planner(False)
+    self.stand(planner, lead=False)
+    d = 4.
+    for _ in range(3 * SETTLE_FRAMES):
+      d += 15. / 3.6 * 0.05
+      planner.update(make_sm(0.0, True, True, lead_d=min(d, 9.), lead_v=15. / 3.6, path=3.))
+    assert planner.sng_experimental and planner.sng_lead.d0 is None
+    far = SETTLE_D_MAX + 2.
+    for _ in range(2 * SETTLE_FRAMES):
+      planner.update(make_sm(0.0, True, True, lead_d=far, path=3.))
+    for _ in range(40):
+      far += 2. * 0.05
+      planner.update(make_sm(0.0, True, True, lead_d=far, lead_v=2., path=3.))
+    assert planner.sng_experimental and planner.sng_lead.d0 is None
 
   def test_plans_in_experimental_mode(self):
     # the model's accel (with upstream's boost) is a candidate only in experimental mode: also while sng_e2e's is on

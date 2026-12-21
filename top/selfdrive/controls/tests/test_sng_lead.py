@@ -1,6 +1,7 @@
 """TOP: sng_e2e's lead driving off at a standstill (sng_lead.py)"""
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.top.selfdrive.controls.lib.sng_lead import D_MIN, FRAMES, GAIN, JUMP, V_MIN, SngLead
+from openpilot.top.selfdrive.controls.lib.sng_lead import D_MIN, FRAMES, GAIN, JUMP, SETTLE_D_MAX, SETTLE_FRAMES, SETTLE_V, \
+                                                            V_MIN, SngLead
 
 
 def crawl(sl: SngLead, d: float, v: float, frames: int, dt: float = 0.05) -> tuple[bool, float]:
@@ -48,7 +49,7 @@ class TestSngLead(OpenpilotTestCase):
     sl = SngLead()
     sl.start(3.)
     assert not sl.driving_off(True, 3. + JUMP + 0.1, 4.)  # a scooter in front of it
-    assert not crawl(sl, 4.1, 1.1, 200)[0]  # nothing after it this standstill
+    assert not crawl(sl, 4.1, 1.1, 200)[0]  # not followed while it moves
     assert sl.d0 is None
 
   def test_lost(self):
@@ -62,3 +63,57 @@ class TestSngLead(OpenpilotTestCase):
     sl.start(3.)
     sl.stop()
     assert not crawl(sl, 3., 1.1, 200)[0]
+
+  def test_one_stopping_in_front_is_followed(self):
+    # 00000042--28/--29: nothing ahead at the red light, a scooter stopped 3.5 m ahead, then crawled off at the green
+    sl = SngLead()
+    sl.watch()
+    for _ in range(SETTLE_FRAMES - 1):
+      assert not sl.driving_off(True, 3.5, 0.02)
+    assert sl.d0 is None
+    assert not sl.driving_off(True, 3.5, 0.02)
+    assert sl.d0 == 3.5
+    off, d = crawl(sl, 3.5, 1.1, 100)
+    assert off and max(3.5 + GAIN, D_MIN) < d < max(3.5 + GAIN, D_MIN) + FRAMES * 1.1 * 0.05 + 1e-6
+
+  def test_after_a_jump_one_stopping_is_followed(self):
+    sl = SngLead()
+    sl.start(6.)
+    assert not sl.driving_off(True, 3., 0.)  # a scooter squeezed in front of it
+    for _ in range(SETTLE_FRAMES):
+      sl.driving_off(True, 3., 0.)
+    assert sl.d0 == 3.
+
+  def test_not_followed_unless_standing_close(self):
+    for d, v in ((4., SETTLE_V * 1.1), (SETTLE_D_MAX, 0.), (4., -SETTLE_V * 1.1)):  # riding, too far, backing
+      sl = SngLead()
+      sl.watch()
+      for _ in range(3 * SETTLE_FRAMES):
+        sl.driving_off(True, d, v)
+      assert sl.d0 is None, (d, v)
+
+  def test_standing_must_be_one_object(self):
+    sl = SngLead()
+    sl.watch()
+    for i in range(SETTLE_FRAMES - 1):
+      sl.driving_off(True, 4. if i % 2 else 4. + JUMP + 0.1, 0.)  # two objects taking turns: never followed
+    for _ in range(SETTLE_FRAMES - 1):
+      sl.driving_off(True, 4., 0.)
+    assert sl.d0 is None
+    sl.driving_off(False, 0., 0.)  # lost: starts over
+    for _ in range(SETTLE_FRAMES - 1):
+      sl.driving_off(True, 4., 0.)
+    assert sl.d0 is None
+    sl.driving_off(True, 4., 0.)
+    assert sl.d0 == 4.
+
+  def test_no_watch_outside_a_standstill(self):
+    sl = SngLead()
+    for _ in range(2 * SETTLE_FRAMES):
+      sl.driving_off(True, 4., 0.)
+    assert sl.d0 is None
+    sl.watch()
+    sl.stop()
+    for _ in range(2 * SETTLE_FRAMES):
+      sl.driving_off(True, 4., 0.)
+    assert sl.d0 is None

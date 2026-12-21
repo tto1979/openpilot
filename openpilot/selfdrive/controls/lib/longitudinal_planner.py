@@ -46,6 +46,10 @@ RED_LIGHT_DISTANCE_THRESHOLD = 25.0
 GREEN_LIGHT_DISTANCE_THRESHOLD = 35.0
 FILTER_TIME_CONSTANT = 0.5
 FILTER_THRESHOLD = 0.6
+# TOP: sng_e2e's green light exit at a standstill: green (the model's path, no radar lead in it) this long, and no lead of
+# the model's in the path either
+GREEN_EXIT_FRAMES = 10  # 0.5 s
+GREEN_EXIT_MODEL_LEAD_PROB = 0.5
 
 def get_max_accel(v_ego):
   return np.interp(v_ego, A_CRUISE_MAX_BP, A_CRUISE_MAX_VALS)
@@ -111,12 +115,17 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
 
     # StandstillMode
     # TOP: sng_e2e turns ExperimentalMode on at a standstill (behind a lead, or at a red light) and off once the car has
-    # driven off (0.5 s out of standstill), or, at the standstill, once the lead it stopped behind has driven off
-    # (sng_lead.py: radar-followed since, a scooter riding in isn't it): the model decides when to go otherwise, the
-    # drive after it is in ACC whoever had turned it on. It shows, everything that goes by experimental mode takes it.
-    # Until 12/17 any lead over 5 m and 3 km/h, or a green light (the model's path), turned it off at the standstill:
-    # a scooter riding up to the waiting box ahead was a lead driving off (or put the red light out), and ACC drove up
-    # behind it at the red light. d983eb69 then left it to the model, which held behind leads crawling off in jams.
+    # driven off (0.5 s out of standstill), or, at the standstill, once the lead in front of us drives off (sng_lead.py:
+    # the one we stopped behind, or one that stopped in front of us since; radar-followed, a scooter riding in isn't it),
+    # or at a green light with nothing ahead (GREEN_EXIT_FRAMES): the model decides when to go otherwise, the drive
+    # after it is in ACC whoever had turned it on. It shows, everything that goes by experimental mode takes it.
+    # Until 12/17 any lead over 5 m and 3 km/h, or a green light (the model's path), or the red light no longer detected
+    # turned it off at the standstill: a scooter riding up to the waiting box ahead was a lead driving off (or put the
+    # red light out), and ACC drove up behind it at the red light. d983eb69 then left it to the model, which held behind
+    # leads crawling off in jams, and at green lights: standing still its accel stays under should_stop's 0.1
+    # (00000042--27: the path 46-55 m for 1.4 s at the green, its accel at most +0.07, until the driver pressed the gas).
+    # So the green exit is back, not the red light going out: green 0.5 s (TOP01130: 0.15 s), nothing ahead by radar or
+    # the model.
     # 12/12 kept it in the planner and never touched the param: one left on stayed on, and
     # the whole drive was in experimental mode (00000019--86382eabe2, the param on from the start). SngExperimental
     # marks it as sng's: one left on (plannerd restarted, or the power went with it on) goes back off here.
@@ -134,6 +143,7 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
       self.experimental_mode_active_by_standstill = False
       self.experimental_mode_active_by_traffic_light = False
       self.sng_lead = SngLead()
+      self.green_exit_frames = 0
 
       # Red light detection
       self.red_light_filter = FirstOrderFilter(0, FILTER_TIME_CONSTANT, self.dt)
@@ -244,6 +254,13 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
       self.params.put_bool("ExperimentalMode", False)
       self.params.put_bool("SngExperimental", False)
 
+  def _leave_sng_standstill(self) -> None:
+    """TOP: sng_e2e back to ACC at the standstill (the lead in front driving off, or a green light): for the rest of it"""
+    self._set_sng_experimental(False)
+    self.experimental_mode_active_by_standstill = False
+    self.experimental_mode_active_by_traffic_light = False
+    self.sng_lead.stop()
+
   def update(self, sm):
     # standstill e2e
     v_ego = sm['carState'].vEgo
@@ -276,6 +293,7 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
               should_enable_experimental = True
               self.experimental_mode_active_by_standstill = False
               self.experimental_mode_active_by_traffic_light = True
+              self.sng_lead.watch()  # nothing ahead yet: a lead that stops in front of us gets followed
               print("Entering standstill at red light: sng experimental mode")
 
             if should_enable_experimental:
@@ -288,13 +306,21 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
               print("Leaving standstill: leaving sng experimental mode")
             self.sng_lead.stop()
 
-      # TOP: at the standstill, the lead it stopped behind driving off (sng_lead.py): ACC follows it
-      if self.sng_experimental and self.experimental_mode_active_by_standstill and self.standstill_current and \
-         self.sng_lead.driving_off(has_lead, lead_one.dRel, lead_one.vLead):
-        self._set_sng_experimental(False)
-        self.experimental_mode_active_by_standstill = False
-        self.sng_lead.stop()
+      # TOP: at the standstill, the lead in front of us driving off (sng_lead.py): ACC follows it. Or a green light with
+      # nothing ahead (the radar's leads are in detect_traffic_light, the model's here): ACC drives off
+      model_leads = sm['modelV2'].leadsV3
+      model_lead_ahead = len(model_leads) > 0 and len(model_leads[0].x) > 0 and \
+                         model_leads[0].prob > GREEN_EXIT_MODEL_LEAD_PROB and model_leads[0].x[0] < self.model_length
+      self.green_exit_frames = self.green_exit_frames + 1 if self.green_light_detected and not model_lead_ahead else 0
+      sng_standstill = self.sng_experimental and self.standstill_current and \
+                       (self.experimental_mode_active_by_standstill or self.experimental_mode_active_by_traffic_light)
+      if sng_standstill and self.sng_lead.driving_off(has_lead, lead_one.dRel, lead_one.vLead):
         print(f"Lead driving off: {lead_one.dRel:.1f}m, {lead_one.vLead * 3.6:.1f}km/h, leaving sng experimental mode")
+        sng_standstill = False
+        self._leave_sng_standstill()
+      if sng_standstill and self.green_exit_frames >= GREEN_EXIT_FRAMES:
+        print(f"Green light, nothing ahead: path {self.model_length:.1f}m, leaving sng experimental mode")
+        self._leave_sng_standstill()
 
       self.standstill_prev = self.standstill_current
 
