@@ -18,6 +18,13 @@ START_STOP_CONFIRM_TIME = 0.5  # s should_stop must persist to re-enter the hold
 START_WINDOW_TIME = 3.0        # s after leaving the hold
 START_WINDOW_SPEED = 1.0       # m/s, the start is over once rolling faster than this
 
+# TOP: once the wheels read standstill, the hold ramps to stopAccel at least this fast (upstream's fixed rate). The slow
+# per-car stopping rate is for the last metres while rolling; at standstill it left the hold too weak for too long.
+# Corolla TSS2 hybrid rlog 00000030--5: 0.03 m/s^2/s held -0.39..-0.6 for 7 s after the wheels read 0 (they read 0 below
+# ~0.5 km/h), the hybrid's creep kept the car rolling at 0.2-0.4 km/h, 0.3-0.8 m toward a stopped lead, until the hold
+# reached ~-0.6 and the driver braked
+STANDSTILL_DECEL_RATE = 1.0    # m/s^2/s
+
 
 def long_control_state_trans(active, long_control_state, should_stop, brake_pressed, cruise_standstill):
   starting_condition = (not should_stop and
@@ -151,8 +158,10 @@ class LongControl:
       output_accel = self.last_output_accel
       if output_accel > self.CP.stopAccel:
         output_accel = min(output_accel, 0.0)
-        # TOP: per-car stopping decel rate (CarParamsTOP, Toyota tunes it), upstream uses a fixed 1.0
-        output_accel -= self.stopping_decel_rate * DT_CTRL  # m/s^2/s while trying to stop
+        # TOP: per-car stopping decel rate (CarParamsTOP, Toyota tunes it), upstream uses a fixed 1.0;
+        # at standstill no slower than STANDSTILL_DECEL_RATE, so the hold firms up before the creep moves the car
+        rate = max(self.stopping_decel_rate, STANDSTILL_DECEL_RATE) if CS.standstill else self.stopping_decel_rate
+        output_accel -= rate * DT_CTRL  # m/s^2/s while trying to stop
       self.reset()
       self.smooth.reset()
 
