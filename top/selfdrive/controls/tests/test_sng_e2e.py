@@ -196,23 +196,45 @@ class TestSngE2E(OpenpilotTestCase):
 
   def test_lead_stopping_in_front_then_driving_off(self):
     # 00000042--28/--29: at a red light with no lead, a scooter stopped 3.5 m ahead during the red and crawled off at
-    # the green; the model held until the driver pressed the gas. Standing there SETTLE_FRAMES it's followed: ACC
-    # once it's driven off (as the lead we stopped behind)
+    # the green; the model held until the driver pressed the gas. Standing there SETTLE_FRAMES it's followed. Riding
+    # off on the red (the model's path short: on to the waiting box) it isn't ACC's; once the path is past the red
+    # light's for ADOPTED_GREEN_FRAMES (the green) it is
     planner = self._planner(False)
     self.stand(planner, lead=False)
-    assert planner.experimental_mode_active_by_traffic_light
+    assert planner.experimental_mode_active_by_traffic_light and planner.red_seen
     for _ in range(SETTLE_FRAMES):
       planner.update(make_sm(0.0, True, True, lead_d=3.5, path=3.))
-    assert planner.sng_lead.d0 == 3.5
-    v, d, off_at = 4. / 3.6, 3.5, None
-    for _ in range(80):
+    assert planner.sng_lead.d0 == 3.5 and planner.sng_lead.adopted
+    v, d = 4. / 3.6, 3.5
+    for _ in range(40):  # 2.2 m on, at 4 km/h, the path still the red light's
       d += v * 0.05
       planner.update(make_sm(0.0, True, True, lead_d=d, lead_v=v, path=3.))
+    assert planner.sng_experimental
+    off_after = None
+    for i in range(20):  # the green: the path past the red light's, short of the lead-free 35 m
+      d += v * 0.05
+      planner.update(make_sm(0.0, True, True, lead_d=d, lead_v=v, path=30.))
       if not planner.sng_experimental:
-        off_at = d
+        off_after = i + 1
         break
-    assert off_at is not None and 5. < off_at < 5.5, off_at
+    assert off_after == longitudinal_planner.ADOPTED_GREEN_FRAMES, off_after
     assert not Params().get_bool("ExperimentalMode")
+
+  def test_adopted_lead_needs_a_red_light_first(self):
+    # no red light read this standstill (the model's path past the lead the whole time), a scooter squeezes in front of
+    # the lead and stands there: followed, but its driving off, even with the path long after, isn't a red light gone
+    # green: the model decides
+    planner = self._planner(False)
+    self.stand(planner, path=4.)
+    assert planner.experimental_mode_active_by_standstill and not planner.red_seen
+    for _ in range(SETTLE_FRAMES + 1):
+      planner.update(make_sm(0.0, True, True, lead_d=1.5, path=4.))
+    assert planner.sng_lead.adopted and not planner.red_seen
+    d = 1.5
+    for _ in range(80):
+      d += 1.5 * 0.05
+      planner.update(make_sm(0.0, True, True, lead_d=d, lead_v=1.5, path=30.))
+    assert planner.sng_experimental
 
   def test_lead_riding_past_or_standing_far_keeps_it(self):
     # a scooter riding up to the waiting box (never standing still), or one standing past SETTLE_D_MAX (a queue past

@@ -50,6 +50,10 @@ FILTER_THRESHOLD = 0.6
 # the model's in the path either
 GREEN_EXIT_FRAMES = 10  # 0.5 s
 GREEN_EXIT_MODEL_LEAD_PROB = 0.5
+# TOP: a lead that stopped in front of us after the standstill began (sng_lead.py: adopted, a scooter in the waiting box)
+# driving off takes ACC only after a red light this standstill, once the model's path is past where it reads a red
+# light (RED_LIGHT_DISTANCE_THRESHOLD; the lead in the path keeps it short of the green's 35 m) this long
+ADOPTED_GREEN_FRAMES = 6  # 0.3 s
 
 def get_max_accel(v_ego):
   return np.interp(v_ego, A_CRUISE_MAX_BP, A_CRUISE_MAX_VALS)
@@ -125,7 +129,8 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
     # leads crawling off in jams, and at green lights: standing still its accel stays under should_stop's 0.1
     # (00000042--27: the path 46-55 m for 1.4 s at the green, its accel at most +0.07, until the driver pressed the gas).
     # So the green exit is back, not the red light going out: green 0.5 s (TOP01130: 0.15 s), nothing ahead by radar or
-    # the model.
+    # the model. A lead that stopped in front after us driving off counts only from a red light gone green
+    # (ADOPTED_GREEN_FRAMES): a scooter riding on to the waiting box on our red isn't the light changing.
     # 12/12 kept it in the planner and never touched the param: one left on stayed on, and
     # the whole drive was in experimental mode (00000019--86382eabe2, the param on from the start). SngExperimental
     # marks it as sng's: one left on (plannerd restarted, or the power went with it on) goes back off here.
@@ -144,6 +149,8 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
       self.experimental_mode_active_by_traffic_light = False
       self.sng_lead = SngLead()
       self.green_exit_frames = 0
+      self.red_seen = False  # a red light detected this standstill
+      self.path_go_frames = 0  # the model's path past RED_LIGHT_DISTANCE_THRESHOLD, in a row
 
       # Red light detection
       self.red_light_filter = FirstOrderFilter(0, FILTER_TIME_CONSTANT, self.dt)
@@ -274,7 +281,10 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
 
       if self.standstill_current != self.standstill_prev:
         self.standstill_transit_counter = self.STANDSTILL_TRANSIT_FRAMES
+        self.red_seen = False
         print(f"Standstill state change: {self.standstill_prev} -> {self.standstill_current}")
+      self.red_seen = self.red_seen or (self.standstill_current and red_light_detected)
+      self.path_go_frames = self.path_go_frames + 1 if self.model_length > RED_LIGHT_DISTANCE_THRESHOLD else 0
 
       if self.standstill_transit_counter > 0:
         self.standstill_transit_counter -= 1
@@ -314,8 +324,12 @@ class LongitudinalPlanner(LongitudinalPlannerTOP):
       self.green_exit_frames = self.green_exit_frames + 1 if self.green_light_detected and not model_lead_ahead else 0
       sng_standstill = self.sng_experimental and self.standstill_current and \
                        (self.experimental_mode_active_by_standstill or self.experimental_mode_active_by_traffic_light)
-      if sng_standstill and self.sng_lead.driving_off(has_lead, lead_one.dRel, lead_one.vLead):
-        print(f"Lead driving off: {lead_one.dRel:.1f}m, {lead_one.vLead * 3.6:.1f}km/h, leaving sng experimental mode")
+      lead_off = sng_standstill and self.sng_lead.driving_off(has_lead, lead_one.dRel, lead_one.vLead)
+      if lead_off and self.sng_lead.adopted and not (self.red_seen and self.path_go_frames >= ADOPTED_GREEN_FRAMES):
+        lead_off = False  # one that stopped in front of us: only after the red light went green
+      if lead_off:
+        print(f"Lead driving off: {lead_one.dRel:.1f}m, {lead_one.vLead * 3.6:.1f}km/h, adopted {self.sng_lead.adopted}, " +
+              f"path {self.model_length:.1f}m, leaving sng experimental mode")
         sng_standstill = False
         self._leave_sng_standstill()
       if sng_standstill and self.green_exit_frames >= GREEN_EXIT_FRAMES:

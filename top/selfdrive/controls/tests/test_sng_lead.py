@@ -19,6 +19,7 @@ class TestSngLead(OpenpilotTestCase):
   def test_drives_off(self):
     sl = SngLead()
     sl.start(3.)
+    assert not sl.adopted  # the one we stopped behind
     off, d = crawl(sl, 3., 1.1, 100)
     assert off and max(3. + GAIN, D_MIN) < d < max(3. + GAIN, D_MIN) + FRAMES * 1.1 * 0.05 + 1e-6
 
@@ -72,7 +73,7 @@ class TestSngLead(OpenpilotTestCase):
       assert not sl.driving_off(True, 3.5, 0.02)
     assert sl.d0 is None
     assert not sl.driving_off(True, 3.5, 0.02)
-    assert sl.d0 == 3.5
+    assert sl.d0 == 3.5 and sl.adopted
     off, d = crawl(sl, 3.5, 1.1, 100)
     assert off and max(3.5 + GAIN, D_MIN) < d < max(3.5 + GAIN, D_MIN) + FRAMES * 1.1 * 0.05 + 1e-6
 
@@ -80,9 +81,10 @@ class TestSngLead(OpenpilotTestCase):
     sl = SngLead()
     sl.start(6.)
     assert not sl.driving_off(True, 3., 0.)  # a scooter squeezed in front of it
+    assert not sl.adopted
     for _ in range(SETTLE_FRAMES):
       sl.driving_off(True, 3., 0.)
-    assert sl.d0 == 3.
+    assert sl.d0 == 3. and sl.adopted
 
   def test_not_followed_unless_standing_close(self):
     for d, v in ((4., SETTLE_V * 1.1), (SETTLE_D_MAX, 0.), (4., -SETTLE_V * 1.1)):  # riding, too far, backing

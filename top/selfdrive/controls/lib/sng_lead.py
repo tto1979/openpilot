@@ -12,7 +12,8 @@ afterwards (watch): at a red light with nothing ahead, or after the followed one
 at a red light with no lead, something stopped 3.5-9 m ahead during the red (a scooter, by radar and the model's lead)
 and crawled off at the green; the model held the car until the driver pressed the gas with it 8-11 m ahead. It has to
 have stood still (under SETTLE_V) within SETTLE_D_MAX for SETTLE_FRAMES first: one riding past isn't, and one standing
-farther may be a queue past the intersection, moving on our red.
+farther may be a queue past the intersection, moving on our red. Such a lead (adopted) driving off is also a scooter
+riding on to the waiting box on our red: the planner takes it only after a red light, once the light has gone green.
 """
 from openpilot.common.constants import CV
 
@@ -32,24 +33,28 @@ class SngLead:
     self.d0: float | None = None  # where the followed lead was when we started following it; None: not following one
     self.prev = 0.0
     self.count = 0
+    self.adopted = False  # the followed lead stopped in front of us after the standstill began
     self.watching = False  # in a standstill: a lead that stops in front of us gets followed
     self.settle = 0
     self.settle_prev = 0.0
 
-  def start(self, d_rel: float) -> None:
-    """follow this lead (the one in front when the standstill began, or one that stopped there since)"""
+  def start(self, d_rel: float, adopted: bool = False) -> None:
+    """follow this lead (the one in front when the standstill began, or one that stopped there since: adopted)"""
     self.d0, self.prev, self.count = d_rel, d_rel, 0
+    self.adopted = adopted
     self.watching = True
     self.settle = 0
 
   def watch(self) -> None:
     """a standstill with no lead to follow yet: follow one that stops in front of us"""
     self.d0 = None
+    self.adopted = False
     self.watching = True
     self.settle = 0
 
   def stop(self) -> None:
     self.d0 = None
+    self.adopted = False
     self.watching = False
     self.settle = 0
 
@@ -61,7 +66,7 @@ class SngLead:
       self.settle = 1 if standing else 0  # a jump starts over with the new object
     self.settle_prev = d_rel
     if self.settle >= SETTLE_FRAMES:
-      self.start(d_rel)
+      self.start(d_rel, adopted=True)
 
   def driving_off(self, present: bool, d_rel: float, v_lead: float) -> bool:
     """this frame's leadOne: True once the lead we follow has driven off"""
@@ -71,6 +76,7 @@ class SngLead:
       return False
     if not present or abs(d_rel - self.prev) > JUMP:
       self.d0 = None  # another object, or lost: watch for one that stops in front of us
+      self.adopted = False
       self.settle = 0
       return False
     self.prev = d_rel
