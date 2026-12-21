@@ -164,11 +164,10 @@ class TestSngE2E(OpenpilotTestCase):
     assert planner.sng_experimental and planner.experimental_mode_active_by_traffic_light
     self.stand(planner, lead_d=7., lead_v=15. / 3.6, path=20.)
     assert planner.sng_experimental
-    for _ in range(longitudinal_planner.GREEN_EXIT_FRAMES):  # green from the 3rd frame (CONSECUTIVE_THRESHOLD)
+    for _ in range(longitudinal_planner.GREEN_EXIT_FRAMES - 1):
       planner.update(make_sm(0.0, True, True, lead=False, path=60.))
     assert planner.sng_experimental
-    for _ in range(3):
-      planner.update(make_sm(0.0, True, True, lead=False, path=60.))
+    planner.update(make_sm(0.0, True, True, lead=False, path=60.))
     assert not planner.sng_experimental and not Params().get_bool("ExperimentalMode")
     assert not planner.experimental_mode_active_by_traffic_light
     # the rest of the standstill stays in ACC, and the car driving off ends it as usual
@@ -178,21 +177,29 @@ class TestSngE2E(OpenpilotTestCase):
       planner.update(make_sm(2.0, False, False, lead=False))
     assert not planner.sng_experimental and not Params().get_bool("ExperimentalMode")
 
-  def test_green_with_something_ahead_keeps_it(self):
-    # a long path with the model's own lead in it (one the radar doesn't see), or one the path stays short of: the
-    # model decides
-    for model_lead, path in (((0.9, 8.), 60.), ((0.3, 8.), 30.)):
+  def test_green_with_something_near_keeps_it(self):
+    # a long path with a lead within GREEN_EXIT_LEAD_MIN_D, the model's (one the radar doesn't see) or the radar's, or a
+    # path short of the green's: the model decides
+    near = longitudinal_planner.GREEN_EXIT_LEAD_MIN_D - 3.
+    for kw in ({'lead': False, 'path': 60., 'model_lead': (0.9, near)}, {'lead_d': near, 'path': 60.},
+               {'lead': False, 'path': 30.}):
       planner = self._planner(False)
       self.stand(planner, lead=False)
       for _ in range(4 * longitudinal_planner.GREEN_EXIT_FRAMES):
-        planner.update(make_sm(0.0, True, True, lead=False, path=path, model_lead=model_lead))
-      assert planner.sng_experimental, (model_lead, path)
-    # a far, unsure one of the model's doesn't (00000042--27's green: 0.3-0.4 at 34-36 m, the path 46-55 m)
-    planner = self._planner(False)
-    self.stand(planner, lead=False)
-    for _ in range(4 * longitudinal_planner.GREEN_EXIT_FRAMES):
-      planner.update(make_sm(0.0, True, True, lead=False, path=50., model_lead=(0.4, 35.)))
-    assert not planner.sng_experimental
+        planner.update(make_sm(0.0, True, True, **kw))
+      assert planner.sng_experimental, kw
+
+  def test_green_with_a_lead_far_ahead(self):
+    # 00000046--34: stopped 21-24 m behind a car (the model's lead 0.8, the radar's at 21-23 m); at the green the path
+    # went 47-52 m and the model held until the driver pressed the gas 4.1 s later. A lead past GREEN_EXIT_LEAD_MIN_D is
+    # ACC's to follow; an unsure one of the model's anywhere doesn't count either (00000042--27: 0.3-0.4 at 34-36 m)
+    far = longitudinal_planner.GREEN_EXIT_LEAD_MIN_D + 7.
+    for kw in ({'lead_d': far, 'path': 50., 'model_lead': (0.8, far + 1.)}, {'lead': False, 'path': 50., 'model_lead': (0.4, 8.)}):
+      planner = self._planner(False)
+      self.stand(planner, lead=False)
+      for _ in range(longitudinal_planner.GREEN_EXIT_FRAMES + 1):
+        planner.update(make_sm(0.0, True, True, **kw))
+      assert not planner.sng_experimental, kw
 
   def test_lead_stopping_in_front_then_driving_off(self):
     # 00000042--28/--29: at a red light with no lead, a scooter stopped 3.5 m ahead during the red and crawled off at
