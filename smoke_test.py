@@ -121,7 +121,8 @@ def roads(offline_schema) -> list[tuple[float, float, float, float, str]]:
       if (way.maxSpeed <= 0 or not way.name or way.maxSpeedForward or way.maxSpeedBackward or len(way.nodes) < 2
           or way.maxSpeedConditional or way.maxSpeedForwardConditional or way.maxSpeedBackwardConditional):
         continue
-      for a, b in zip(way.nodes, way.nodes[1:], strict=False):
+      nodes = list(way.nodes)
+      for a, b in zip(nodes, nodes[1:], strict=False):
         dy = (b.latitude - a.latitude) * 111_000
         dx = (b.longitude - a.longitude) * 111_000 * math.cos(math.radians(a.latitude))
         if math.hypot(dx, dy) > 150:
