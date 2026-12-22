@@ -71,9 +71,11 @@ class TestMapdVersion(OpenpilotTestCase):
   def test_update_writes_both(self):
     with tempfile.TemporaryDirectory() as d:
       installer, hash_path = self._installer(d, 'VERSION = "v1.0"\nMAPD_SHA256 = "abc"\n')
+      os.chmod(installer, 0o755)  # mapd_installer.py has a shebang: it stays executable (ruff's EXE001 otherwise)
       update_version.update("v2.0", installer, hash_path)
       with open(installer) as f, open(hash_path) as h:
         assert f.read() == f'VERSION = "v2.0"\nMAPD_SHA256 = "{MAPD_SHA256}"\n' and h.read() == MAPD_SHA256
+      assert os.stat(installer).st_mode & 0o777 == 0o755
 
   def test_update_finds_both_lines_here(self):
     # the script on this mapd_installer.py: both lines found, the same values give the same file

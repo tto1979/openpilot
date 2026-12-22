@@ -1,6 +1,6 @@
+import itertools
 import json
 import math
-import platform
 
 import openpilot.cereal.messaging as messaging
 from openpilot.cereal import custom
@@ -37,12 +37,12 @@ TARGET_OFFSET = 1.0  # seconds - This controls how soon before the curve you rea
 
 
 def parse_velocities(raw) -> list[dict]:
-  """TOP: mapd's MapTargetVelocities, a list of {latitude, longitude, velocity}. [] for anything else: a bad value
-  used to crash plannerd (json.loads, or a missing key further on). And (F-08) for a negative velocity: it took the
-  target down to MIN_V.
+  """TOP: mapd's curve speeds, a list of {latitude, longitude, velocity} (v1's MapTargetVelocities JSON, or
+  velocities_from_path's from v2). [] for anything else: a bad value used to crash plannerd (json.loads, or a missing
+  key further on). And (F-08) for a negative velocity: it took the target down to MIN_V.
 
-  TOP (B-13): without its points of velocity 0. mapd (v1.12.0, GetTargetVelocities) leaves a point where the road is
-  straight (curvature 0) as its zero value, {0, 0, 0}, among the curves': no speed, not a stop. As the lowest, one in
+  TOP (B-13): without its points of velocity 0. mapd (v1.12.0, GetTargetVelocities; v2's path too) leaves a point
+  where the road is straight (curvature 0) as its zero value, {0, 0, 0}, among the curves': no speed, not a stop. As the lowest, one in
   reach was the target, and a v_target of 0 is none (_update_state_machine): it hid the curves after it and never
   turned. Its own point is skipped, not the list: straight points are in most lists, and dropping those would have
   turned the map's curve speeds off on most roads. (At 0, 0 they're out of reach on a road, but not at any position a
@@ -74,15 +74,13 @@ def parse_velocities(raw) -> list[dict]:
   return points
 
 
-def velocities_from_param(param: str, params: Params):
-  if params is None:
-    params = Params()
-
-  json_str = params.get(param)
-  if json_str is None:
-    return None
-
-  return parse_velocities(json_str)
+def velocities_from_path(path) -> list[dict]:
+  """TOP: the curve speeds of mapd (v2), its mapdExtendedOut.path: the road's points in travel order (from the current
+  way's start), a targetVelocity where it gave one (0 elsewhere, B-13). As parse_velocities, of the first
+  MAX_TARGET_VELOCITIES points: the nearest ahead, not none for a long road (v1's list too long wasn't mapd's)"""
+  points = [{"latitude": p.latitude, "longitude": p.longitude, "velocity": p.targetVelocity}
+            for p in itertools.islice(path, MAX_TARGET_VELOCITIES)]
+  return parse_velocities(points)
 
 
 def calculate_accel(t, target_jerk, a_ego):
@@ -117,7 +115,6 @@ class SmartCruiseControlMap:
 
   def __init__(self):
     self.params = Params()
-    self.mem_params = Params("/dev/shm/params") if platform.system() != "Darwin" else self.params
     self.enabled = self.params.get_bool("SmartCruiseControlMap")
     self.long_enabled = False
     self.long_override = False
@@ -132,16 +129,20 @@ class SmartCruiseControlMap:
     # as sunnypilot: position from plannerd's GPS subscription, not a /dev/shm param read every frame
     self.gps_location_service = get_gps_location_service(self.params)
     self.last_position = Coordinate(0.0, 0.0)
-    self._velocities_raw: str | bytes | None = None
+    self._path_stamp: int | None = None
     self.target_velocities: list[dict] = []
-    self._read_target_velocities()
 
-  def _read_target_velocities(self) -> None:
-    # TOP: parsed again only when mapd wrote something new, not every frame
-    raw = self.mem_params.get("MapTargetVelocities")
-    if raw != self._velocities_raw:
-      self._velocities_raw = raw
-      self.target_velocities = parse_velocities(raw) if raw is not None else []
+  def _read_target_velocities(self, sm: messaging.SubMaster) -> None:
+    """TOP: from mapd (v2)'s mapdExtendedOut (once a second), parsed again only when another message came, not every
+    frame. None while mapd isn't sending it: SubMaster keeps its last message, an old road's"""
+    if not hasattr(sm, "alive"):  # the longitudinal maneuver tests' dict of messages (current(), speed_limit_resolver)
+      self._path_stamp = None
+      self.target_velocities = velocities_from_path(sm['mapdExtendedOut'].path) if 'mapdExtendedOut' in sm else []
+    elif not sm.alive['mapdExtendedOut']:
+      self._path_stamp, self.target_velocities = None, []
+    elif sm.logMonoTime['mapdExtendedOut'] != self._path_stamp:
+      self._path_stamp = sm.logMonoTime['mapdExtendedOut']
+      self.target_velocities = velocities_from_path(sm['mapdExtendedOut'].path)
 
   def get_v_target_from_control(self) -> float:
     if self.is_active:
@@ -169,11 +170,11 @@ class SmartCruiseControlMap:
     return Coordinate(gps.latitude, gps.longitude)
 
   def update_calculations(self, sm: messaging.SubMaster) -> None:
-    self._read_target_velocities()
+    self._read_target_velocities(sm)
 
     position = self._position(sm)
     # TOP (F-08): nor while the map data isn't current and valid (mapd_manager: mapd stopped, or an old position):
-    # MapTargetVelocities is mapd's param, left as it was when mapd stopped, and was used for the rest of the drive
+    # mapd's curve speeds (v1's param) were left as they were when mapd stopped, and used for the rest of the drive
     if position is None or not current(sm, 'liveMapDataTOP', valid=True):
       # no curve ahead it can tell: back to enabled (_update_state_machine), none kept to find again
       self.v_target = 0.

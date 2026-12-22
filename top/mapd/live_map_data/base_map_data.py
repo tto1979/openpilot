@@ -15,14 +15,14 @@ class BaseMapData(ABC):
   def __init__(self):
     self.params = Params()
 
-    self.sm = messaging.SubMaster(['liveLocationKalman', 'managerState'])  # TOP: managerState, mapd_running()
+    # TOP: managerState, mapd_running(); mapdOut, pfeiferj's mapd (v2)
+    self.sm = messaging.SubMaster(['liveLocationKalman', 'managerState', 'mapdOut'])
     self.pm = messaging.PubMaster(['liveMapDataTOP'])
 
     self.localizer_valid = False
     self.last_valid_t: float | None = None  # TOP: when the localizer last had a position
     self.position_fresh = False
-    self.outputs_current = False  # TOP (B-08): mapd's outputs were written for the current position (OsmMapData)
-    self.last_bearing = None
+    self.outputs_current = False  # TOP (B-08): mapd's outputs are the current position's (OsmMapData)
     self.last_position = coordinate_from_param("LastGPSPositionLLK", self.params)
 
   @abstractmethod
@@ -42,10 +42,10 @@ class BaseMapData(ABC):
     pass
 
   def mapd_running(self) -> bool:
-    """TOP (F-06, F-08): mapd still running. Its outputs (the speed limits here, the curve speeds SCC reads) are params
-    it leaves as they were when it stops or crashes: an old road's, read as current. TOP (B-30): by a manager that's
-    still sending (2 Hz, alive within 5 s): SubMaster keeps the last managerState, whose mapd ran forever once the
-    manager hung, nobody restarting a mapd that crashed"""
+    """TOP (F-06, F-08): mapd still running. Its outputs (the speed limits here, the curve speeds SCC reads) stay as
+    they were when it stops or crashes (v1's params; v2's last message, which SubMaster keeps): an old road's, read as
+    current. TOP (B-30): by a manager that's still sending (2 Hz, alive within 5 s): SubMaster keeps the last
+    managerState, whose mapd ran forever once the manager hung, nobody restarting a mapd that crashed"""
     return self.sm.alive['managerState'] and any(p.name == "mapd" and p.running for p in self.sm['managerState'].processes)
 
   def mapd_pid(self) -> int | None:

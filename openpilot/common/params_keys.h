@@ -195,14 +195,10 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"ToyotaDriveMode", {PERSISTENT, BOOL}},
     {"toyota_stock_long", {PERSISTENT, BOOL}},
 
-    // mapd
-    {"MapAdvisorySpeedLimit", {CLEAR_ON_ONROAD_TRANSITION, FLOAT}},
+    // mapd. TOP: v1's outputs (MapSpeedLimit, RoadName, MapTargetVelocities...) are v2's mapdOut/mapdExtendedOut
     {"MapdVersion", {PERSISTENT, STRING}},
-    {"MapSpeedLimit", {CLEAR_ON_ONROAD_TRANSITION, FLOAT, "0.0"}},
-    {"NextMapSpeedLimit", {CLEAR_ON_ONROAD_TRANSITION, JSON}},
     {"Offroad_OSMUpdateRequired", {CLEAR_ON_MANAGER_START, JSON}},
     {"OsmDbUpdatesCheck", {CLEAR_ON_MANAGER_START, BOOL}},
-    {"OSMDownloadBounds", {PERSISTENT, STRING}},
     {"OsmDownloadedDate", {PERSISTENT, STRING, "0.0"}},
     {"OsmDownloadIncomplete", {PERSISTENT, BOOL}},  // TOP (B-29): the last map download asked of mapd didn't finish whole
     {"OSMDownloadLocations", {PERSISTENT, JSON}},
@@ -214,7 +210,6 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"OsmStateName", {PERSISTENT, STRING, "All"}},
     {"OsmStateTitle", {PERSISTENT, STRING}},
     {"OsmWayTest", {PERSISTENT, STRING}},
-    {"RoadName", {CLEAR_ON_ONROAD_TRANSITION, STRING}},
 
     // Speed Limit
     {"SpeedLimitMode", {PERSISTENT, INT, "1"}},
@@ -222,7 +217,6 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"SpeedLimitPolicy", {PERSISTENT, INT, "3"}},
     {"SpeedLimitValueOffset", {PERSISTENT, INT, "0"}},
     // Smart Cruise Control
-    {"MapTargetVelocities", {CLEAR_ON_ONROAD_TRANSITION, STRING}},
     {"SmartCruiseControlMap", {PERSISTENT, BOOL, "0"}},
     {"SmartCruiseControlVision", {PERSISTENT, BOOL, "1"}},
     {"SmartCruiseControlNav", {PERSISTENT, BOOL, "0"}},  // TOP: N-TSC, slow down for the navigation route's turns

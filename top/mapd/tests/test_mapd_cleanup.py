@@ -3,11 +3,13 @@ import hashlib
 import json
 import os
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
+from openpilot.cereal import log
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.top.mapd import mapd_installer, mapd_manager
+from openpilot.top.mapd import MAPD_BIN_DIR, mapd_installer, mapd_manager
 
 
 class FakeParams:
@@ -125,27 +127,39 @@ class TestMapdCleanup(OpenpilotTestCase):
     # TOP (B-29): asked, then sent once mapd (pid 7) has run MAPD_SETTLE_S
     store = FakeParams(OsmDbUpdatesCheck=True, **values)
     mem = FakeParams()
+    sent: list[str] = []
     mapd_manager.download = mapd_manager.MapDownload()
     with mock.patch.object(mapd_manager, "params", store), mock.patch.object(mapd_manager, "mem_params", mem):
       mapd_manager.update_osm_db()
-      mapd_manager.download.update(7, 0.)
-      mapd_manager.download.update(7, mapd_manager.MAPD_SETTLE_S)
-    return store.values, mem.values
+      mapd_manager.download.update(7, 0., None, sent.append)
+      mapd_manager.download.update(7, mapd_manager.MAPD_SETTLE_S, None, sent.append)
+    return store.values, mem.values, sent
 
   def test_update_db_state_only_in_the_us(self):
     # TOP (B-35): a state left from before a switch to another country (cleared at the settings' next refresh) was
-    # downloaded with it, GBs
-    store, mem = self._update_db(OsmLocationName="TW", OsmStateName="CA")
+    # downloaded with it, GBs. mapd (v2)'s paths: nation.<code>, us_state.<code>
+    store, mem, sent = self._update_db(OsmLocationName="TW", OsmStateName="CA")
     assert mem["OSMDownloadLocations"] == {"nations": ["TW"], "states": []} and store["OsmDbUpdatesCheck"] is False
-    _, mem = self._update_db(OsmLocationName="US", OsmStateName="CA")
-    assert mem["OSMDownloadLocations"] == {"nations": [], "states": ["CA"]}
-    _, mem = self._update_db(OsmLocationName="US", OsmStateName="All")
-    assert mem["OSMDownloadLocations"] == {"nations": ["US"], "states": []}
+    assert sent == ["nation.TW"]
+    _, mem, sent = self._update_db(OsmLocationName="US", OsmStateName="CA")
+    assert mem["OSMDownloadLocations"] == {"nations": [], "states": ["CA"]} and sent == ["us_state.CA"]
+    _, mem, sent = self._update_db(OsmLocationName="US", OsmStateName="All")
+    assert mem["OSMDownloadLocations"] == {"nations": ["US"], "states": []} and sent == ["nation.US"]
+    assert mapd_manager.download_paths({"nations": ["TW", "JP"], "states": ["CA", "NV"]}) == \
+      ["nation.TW", "nation.JP", "us_state.CA", "us_state.NV"]
 
   def test_update_db_without_a_country(self):
     # TOP (B-35): set to None after the download was asked: nothing asked for [None], no date of a download
-    store, mem = self._update_db(OsmLocationName=None)
+    store, mem, sent = self._update_db(OsmLocationName=None)
     assert store["OsmDbUpdatesCheck"] is False and "OsmDownloadedDate" not in store and "OSMDownloadLocations" not in mem
+    assert sent == []
+
+  def test_codes_in_mapds_menu(self):
+    # the settings' lists are pfeiferj's nation/US state bounding boxes (osm_common): every code there is in mapd
+    # (v2)'s download menu, else the path downloads nothing
+    menu = json.loads((Path(MAPD_BIN_DIR) / "download_menu.json").read_text())
+    assert {"nation", "us_state"} <= menu.keys() and {"TW", "US", "JP", "DE"} <= menu["nation"].keys()
+    assert {"CA", "NY", "TX"} <= menu["us_state"].keys()
 
   def test_filter_all_any_case(self):
     # TOP (B-33): remove("All") raised on "all" outside the US
@@ -175,6 +189,20 @@ class TestMapdCleanup(OpenpilotTestCase):
     assert (self.root / "v1").exists() and not (self.root / "db").exists()  # the rest removed
 
 
+class FakeMapd:
+  """mapd (v2) as mapd_manager sees it: the downloads sent to it (mapdIn), and the progress on its mapdExtendedOut"""
+  def __init__(self):
+    self.sent: list[str] = []
+    self.progress: mapd_manager.Progress | None = mapd_manager.Progress()  # nothing downloaded since it started
+
+  def take(self, total: int = 3, done: int = 0) -> None:
+    self.progress = mapd_manager.Progress(True, False, total, done, tuple(self.sent[-1].split(",")))
+
+  def finish(self, done: int, cancelled: bool = False) -> None:
+    assert self.progress is not None
+    self.progress = replace(self.progress, active=False, done=done, cancelled=cancelled)
+
+
 class TestMapDownload(OpenpilotTestCase):
   """TOP (B-29): OsmDownloadedDate was written when the download was asked for, and the request put where mapd's start
   (ResetParams), or a reboot, emptied it: maps that never came showed as downloaded, with no alert"""
@@ -184,6 +212,7 @@ class TestMapDownload(OpenpilotTestCase):
     self.root = Path(self.tmp.name)
     self.store = FakeParams(OsmLocal=True, OsmLocationName="TW", OsmDbUpdatesCheck=True)
     self.mem = FakeParams()
+    self.mapd = FakeMapd()
     self.patches = [mock.patch.object(mapd_manager.Paths, "mapd_root", return_value=str(self.root)),
                     mock.patch.object(mapd_manager, "params", self.store), mock.patch.object(mapd_manager, "mem_params", self.mem),
                     mock.patch.object(mapd_manager, "download", mapd_manager.MapDownload())]
@@ -198,27 +227,30 @@ class TestMapDownload(OpenpilotTestCase):
 
   def _tick(self, pid, seconds=1.):
     mapd_manager.update_osm_db()
-    mapd_manager.download.update(pid, self.t)
+    mapd_manager.download.update(pid, self.t, self.mapd.progress if pid is not None else None, self.mapd.sent.append)
     self.t += seconds
-
-  def _mapd_done(self, total, done):
-    # as mapd: the progress after each file it got, then the request emptied, whatever failed
-    self.store.values["OSMDownloadProgress"] = json.dumps({"total_files": total, "downloaded_files": done})
-    self.mem.values.pop("OSMDownloadLocations")
 
   def _sent(self, pid=7):
     for _ in range(int(mapd_manager.MAPD_SETTLE_S) + 2):
       self._tick(pid)
     assert self.mem.values.get("OSMDownloadLocations") == {"nations": ["TW"], "states": []}
+    assert self.mapd.sent == ["nation.TW"]
+
+  def _done(self, total=3, done=3, **kw):
+    self._sent()
+    self.mapd.take(total)
+    self._tick(7)
+    self.mapd.finish(done, **kw)
+    self._tick(7)
 
   def test_sent_once_mapd_has_run(self):
-    # mapd empties the request when it starts: put there before, it was lost
+    # msgq drops what's sent before mapd reads mapdIn (a few s after it starts)
     for _ in range(10):
       self._tick(None)
     assert "OSMDownloadLocations" not in self.mem.values and self.store.values["OsmDbUpdatesCheck"] is True
     for _ in range(int(mapd_manager.MAPD_SETTLE_S)):
       self._tick(7)
-    assert "OSMDownloadLocations" not in self.mem.values
+    assert "OSMDownloadLocations" not in self.mem.values and self.mapd.sent == []
     self._tick(8)  # restarted: another wait
     assert "OSMDownloadLocations" not in self.mem.values
     self._sent(8)
@@ -226,58 +258,159 @@ class TestMapDownload(OpenpilotTestCase):
     assert "OsmDownloadedDate" not in self.store.values
 
   def test_old_progress_removed(self):
-    # an earlier download's progress isn't this one's: it was whole, this one finished nothing
-    self.store.values["OSMDownloadProgress"] = json.dumps({"total_files": 3, "downloaded_files": 3})
+    # an earlier download's progress isn't this one's: it was whole, this one hasn't started
+    self.store.values["OSMDownloadProgress"] = {"total_files": 3, "downloaded_files": 3}
     self._sent()
     assert "OSMDownloadProgress" not in self.store.values
-    self.mem.values.pop("OSMDownloadLocations")
+
+  def test_progress_shown(self):
+    # mapd's progress, as the settings and the app read it (OsmState: OSMDownloadLocations, OSMDownloadProgress)
+    self._sent()
+    self.mapd.take(3, 1)
     self._tick(7)
-    assert "OsmDownloadedDate" not in self.store.values
+    assert self.store.values["OSMDownloadProgress"] == {"total_files": 3, "downloaded_files": 1}
+    assert self.mem.values["OSMDownloadLocations"]
+    assert self.mapd.progress is not None
+    self.mapd.progress = replace(self.mapd.progress, done=2)
+    self._tick(7)
+    assert self.store.values["OSMDownloadProgress"] == {"total_files": 3, "downloaded_files": 2}
+    self.mapd.progress = None  # not sending for a moment: still going
+    self._tick(7)
+    assert self.mem.values["OSMDownloadLocations"] and "OsmDownloadedDate" not in self.store.values
 
   def test_done_whole(self):
-    self._sent()
-    self._tick(7)  # going
-    assert "OsmDownloadedDate" not in self.store.values
-    self._mapd_done(3, 3)
-    self._tick(7)
+    self._done(3, 3)
     assert "OsmDownloadedDate" in self.store.values and self.store.values[mapd_manager.DOWNLOAD_INCOMPLETE] is False
+    assert self.store.values["OSMDownloadProgress"] == {"total_files": 3, "downloaded_files": 3}
+    assert "OSMDownloadLocations" not in self.mem.values
     (self.root / "offline" / "12").mkdir(parents=True)
     assert not mapd_manager.maps_needed()
+    for _ in range(20):  # sent once
+      self._tick(7)
+    assert self.mapd.sent == ["nation.TW"]
 
   def test_files_that_failed(self):
-    # mapd logs them and empties the request: not asked again on its own (GBs, maybe on cellular); the alert stays on
+    # mapd goes on to the next: not asked again on its own (GBs, maybe on cellular); the alert stays on
     (self.root / "offline" / "12").mkdir(parents=True)
-    self._sent()
-    self._mapd_done(3, 2)
-    for _ in range(10):
+    self._done(3, 2)
+    for _ in range(20):
       self._tick(7)
     assert "OsmDownloadedDate" not in self.store.values and "OSMDownloadLocations" not in self.mem.values
-    assert mapd_manager.maps_needed()
+    assert mapd_manager.maps_needed() and self.mapd.sent == ["nation.TW"]
+
+  def test_cancelled_or_nothing_to_download(self):
+    # cancelled (mapdIn cancelDownload), or paths mapd's menu doesn't have (0 files): not downloaded
+    for total, done, cancelled in ((3, 3, True), (0, 0, False)):
+      self.store.values.update(OsmDbUpdatesCheck=True)
+      self.store.values.pop("OsmDownloadedDate", None)
+      self.mapd, mapd_manager.download = FakeMapd(), mapd_manager.MapDownload()
+      self._done(total, done, cancelled=cancelled)
+      assert "OsmDownloadedDate" not in self.store.values and self.store.values[mapd_manager.DOWNLOAD_INCOMPLETE] is True
+      assert "OSMDownloadLocations" not in self.mem.values, (total, cancelled)
+
+  def test_sent_again_until_mapd_takes_it(self):
+    # mapd wasn't reading mapdIn yet: sent again every TAKE_TIMEOUT_S, SEND_TRIES times, then not finished
+    self._sent()
+    for tries in range(2, mapd_manager.SEND_TRIES + 1):
+      for _ in range(int(mapd_manager.TAKE_TIMEOUT_S)):
+        self._tick(7)
+      assert self.mapd.sent == ["nation.TW"] * tries and self.mem.values["OSMDownloadLocations"]
+    for _ in range(int(mapd_manager.TAKE_TIMEOUT_S)):
+      self._tick(7)
+    assert self.mapd.sent == ["nation.TW"] * mapd_manager.SEND_TRIES and "OSMDownloadLocations" not in self.mem.values
+    assert "OsmDownloadedDate" not in self.store.values and self.store.values[mapd_manager.DOWNLOAD_INCOMPLETE] is True
+
+  def test_taken_on_a_later_try(self):
+    self._sent()
+    for _ in range(int(mapd_manager.TAKE_TIMEOUT_S)):
+      self._tick(7)
+    self.mapd.take(3)
+    self._tick(7)
+    self.mapd.finish(3)
+    self._tick(7)
+    assert "OsmDownloadedDate" in self.store.values and len(self.mapd.sent) == 2
+
+  def test_done_between_two_messages(self):
+    # mapd says how it's going once a second: a download over before that is seen only finished
+    self._sent()
+    self.mapd.take(2)
+    self.mapd.finish(2)
+    self._tick(7)
+    assert "OsmDownloadedDate" in self.store.values and "OSMDownloadLocations" not in self.mem.values
+
+  def test_the_same_download_again(self):
+    # mapd shows its last download until the next: the same paths, done, isn't this one until it changes
+    self.mapd.sent.append("nation.TW")
+    self.mapd.take(3)
+    self.mapd.finish(2)  # the last one: 2 of 3
+    self.mapd.sent.clear()
+    self._sent()
+    self._tick(7)
+    assert self.mem.values["OSMDownloadLocations"] and self.store.values[mapd_manager.DOWNLOAD_INCOMPLETE] is True
+    self.mapd.take(3)
+    self._tick(7)
+    self.mapd.finish(3)
+    self._tick(7)
+    assert "OsmDownloadedDate" in self.store.values
+    # and if it never looks different (done again the same, between two messages): how it went after the tries
+    self.store.values.update(OsmDbUpdatesCheck=True)
+    self.store.values.pop("OsmDownloadedDate")
+    self.mapd.sent.clear()
+    self._sent()
+    for _ in range(int(mapd_manager.TAKE_TIMEOUT_S) * mapd_manager.SEND_TRIES):
+      self._tick(7)
+    assert "OsmDownloadedDate" in self.store.values and "OSMDownloadLocations" not in self.mem.values
 
   def test_mapd_restarted_meanwhile(self):
-    # its start emptied the request: the files it had before it stopped aren't all
+    # a mapd that stops forgets the download: the files it had before aren't all
     self._sent()
-    self.store.values["OSMDownloadProgress"] = json.dumps({"total_files": 3, "downloaded_files": 3})  # even if they look so
-    self.mem.values.pop("OSMDownloadLocations")
+    self.mapd.take(3, 3)
+    self._tick(7)
     self._tick(9)
     assert "OsmDownloadedDate" not in self.store.values and mapd_manager.maps_needed()
+    assert "OSMDownloadLocations" not in self.mem.values
 
   def test_going_when_mapd_manager_restarted(self):
     self._sent()
+    self.mapd.take(3, 1)
     mapd_manager.download = mapd_manager.MapDownload()
     self._tick(7)
-    self._mapd_done(3, 3)
+    assert self.mem.values["OSMDownloadLocations"]
+    self.mapd.finish(3)
     self._tick(7)
-    assert "OsmDownloadedDate" in self.store.values
+    assert "OsmDownloadedDate" in self.store.values and self.mapd.sent == ["nation.TW"]
 
   def test_rebooted_meanwhile(self):
     # the request (memory) gone, DOWNLOAD_INCOMPLETE (persistent) not: the alert asks for it again
     self._sent()
     self.mem.values.clear()
     mapd_manager.download = mapd_manager.MapDownload()
+    self.mapd = FakeMapd()
     for _ in range(10):
       self._tick(7)
     assert "OSMDownloadLocations" not in self.mem.values and mapd_manager.maps_needed()
+
+  def test_none_going_left_over(self):
+    # an earlier mapd_manager's OSMDownloadLocations, with nothing going: removed (maps_needed reads it)
+    self.store.values["OsmDbUpdatesCheck"] = False
+    self.mem.values["OSMDownloadLocations"] = {"nations": ["TW"], "states": []}
+    self._tick(7)
+    assert "OSMDownloadLocations" not in self.mem.values
+
+  def test_download_msg_and_progress(self):
+    msg = mapd_manager.download_msg("nation.TW,us_state.CA")
+    assert msg.which() == "mapdIn" and str(msg.mapdIn.type) == "download" and msg.mapdIn.str == "nation.TW,us_state.CA"
+    ext = log.Event.new_message().init("mapdExtendedOut")
+    p = ext.init("downloadProgress")
+    p.active, p.totalFiles, p.downloadedFiles = True, 3, 1
+    p.locations = ["nation.TW"]
+    sm = mock.MagicMock()
+    sm.alive, sm.seen = {"mapdExtendedOut": True}, {"mapdExtendedOut": True}
+    sm.__getitem__.return_value = ext
+    assert mapd_manager.mapd_progress(sm) == mapd_manager.Progress(True, False, 3, 1, ("nation.TW",))
+    for alive, seen in ((False, True), (True, False)):
+      sm.alive, sm.seen = {"mapdExtendedOut": alive}, {"mapdExtendedOut": seen}
+      assert mapd_manager.mapd_progress(sm) is None
 
   def test_maps_needed(self):
     self.store.values["OsmDbUpdatesCheck"] = False
@@ -310,19 +443,18 @@ class TestMapDownload(OpenpilotTestCase):
       self._tick(7)
     assert self.mem.values["OSMDownloadLocations"] == {"nations": ["JP"], "states": []}
 
-  def test_progress_malformed(self):
-    for bad in (None, "{", "[1]", json.dumps({"total_files": "x"}), json.dumps({"total_files": 1e400})):
-      self.store.values["OSMDownloadProgress"] = bad
-      assert mapd_manager.download_progress() == (0, 0), bad
-
-  def test_waits_for_a_request_not_ours(self):
-    # one already with mapd that isn't this one's (not DOWNLOAD_INCOMPLETE): not overwritten, sent once it's done
-    self.mem.values["OSMDownloadLocations"] = {"nations": ["JP"], "states": []}
+  def test_waits_for_a_download_not_ours(self):
+    # mapd busy with another download (an earlier mapd_manager's, mapd's CLI): shown, and this one sent once it's done
+    self.mapd.sent.append("nation.JP")
+    self.mapd.take(5, 1)
     for _ in range(int(mapd_manager.MAPD_SETTLE_S) + 2):
       self._tick(7)
-    assert self.mem.values["OSMDownloadLocations"] == {"nations": ["JP"], "states": []}
-    self.mem.values.clear()
+    assert self.mapd.sent == ["nation.JP"] and self.mem.values["OSMDownloadLocations"]
+    assert self.store.values["OSMDownloadProgress"] == {"total_files": 5, "downloaded_files": 1}
+    self.mapd.finish(5)
     self._tick(7)
+    self._tick(7)
+    assert self.mapd.sent == ["nation.JP", "nation.TW"]
     assert self.mem.values["OSMDownloadLocations"] == {"nations": ["TW"], "states": []}
 
   def test_country_removed_while_waiting(self):

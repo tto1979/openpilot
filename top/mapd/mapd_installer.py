@@ -16,9 +16,9 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.top.mapd import MAPD_PATH
 
-VERSION = "v1.12.0"
+VERSION = "v2.5.0"
 # sha256 of the bundled mapd, the same as top/mapd/tests/mapd_hash (top/mapd/update_version.py writes both)
-MAPD_SHA256 = "fdb3b49ee19956e6ce09fdc3373cbba557f1263b2180e9f344c1d4053852284b"
+MAPD_SHA256 = "d343e906c7c8a36493ded236e21c68dd54ab32c0e12e71f356dc1f89d537ee5a"
 
 
 def mapd_sha256(path: str = MAPD_PATH) -> str | None:

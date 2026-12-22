@@ -8,6 +8,7 @@ See the LICENSE.md file in the root directory for more details.
 import argparse
 import os
 import re
+import shutil
 import sys
 
 from openpilot.top import get_file_hash
@@ -43,9 +44,12 @@ def get_current_mapd_version(path: str) -> str:
 
 
 def _write(path: str, content: str) -> None:
+  """TOP: replaced whole, with the file's mode: a new file's (644) took the executable bit off mapd_installer.py"""
   tmp = path + ".tmp"
   with open(tmp, "w") as f:
     f.write(content)
+  if os.path.exists(path):
+    shutil.copymode(path, tmp)
   os.replace(tmp, path)
 
 
@@ -69,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
   if not args.new_ver:
     print("Warning: No new mapd version provided. Use --new_ver to specify")
     print("Example:")
-    print("  python top/mapd/update_version.py --new_ver \"v1.12.0\"")
+    print("  python top/mapd/update_version.py --new_ver \"v2.5.0\"")
     print("Current mapd version and hash will not be updated! (aborted)")
     return 0
 

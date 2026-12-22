@@ -107,7 +107,8 @@ def pack(data: bytes) -> bytes:
   return bytes(out)
 
 
-WAY_WORDS, WAY_POINTERS = 9, 4
+WAY_WORDS, WAY_POINTERS = 9, 4  # mapd v1.12.0's Way
+V2_WAY_WORDS, V2_WAY_POINTERS = 10, 7  # v2.5.0's: id (word 9), highwayClass (bytes 42-43), 3 conditional limits (texts)
 
 
 def way_data(b: Builder, segment: int, index: int, nodes: list[tuple[float, float]], speed: float = 0, lanes: int = 0,
@@ -133,7 +134,7 @@ ROAD_C = [(25.0615, 121.4925), (25.0618, 121.4940), (25.0612, 121.4950)]  # resi
 FAR_AWAY = [(25.2000, 121.3000), (25.2010, 121.3010)]  # in the box, not in the tiles near the others
 
 
-def sanchong_box(far: bool = True) -> bytes:
+def sanchong_box(far: bool = True, way_words: int = WAY_WORDS, way_pointers: int = WAY_POINTERS) -> bytes:
   b = Builder(4 if far else 1)
   b.alloc(0, 1)  # root pointer
   root = b.alloc(0, 6)  # Offline: 5 data words, 1 pointer
@@ -141,13 +142,16 @@ def sanchong_box(far: bool = True) -> bytes:
   for word, value in enumerate((25.0, 121.25, 25.25, 121.5, 0.01)):
     b.f64(0, root + word, value)
   ways = [(ROAD_A, '台1線', 0.0, 2), (ROAD_B, '', 0.0, 3), (ROAD_C, '', 30 / 3.6, 1), (FAR_AWAY, '', 0.0, 0)]
-  first = b.struct_list((0, root + 5), 1 if far else 0, len(ways), WAY_WORDS, WAY_POINTERS, far='single')
+  first = b.struct_list((0, root + 5), 1 if far else 0, len(ways), way_words, way_pointers, far='single')
   seg = 1 if far else 0
-  stride = WAY_WORDS + WAY_POINTERS
+  stride = way_words + way_pointers
   for i, (nodes, ref, speed, lanes) in enumerate(ways):
     way = first + i * stride
     way_data(b, seg, way, nodes, speed, lanes, one_way=i == 2)  # oneWay: the bit after lanes
-    ptr = way + WAY_WORDS
+    if way_words > WAY_WORDS:  # v2: its id, and its highwayClass next to lanes and oneWay (a motorway, 1)
+      b.segments[seg][way + 9] = 1_000_000 + i
+      b.segments[seg][way + 5] |= 1 << 16
+    ptr = way + way_words
     b.text((seg, ptr), f"road {i}")  # name
     if i == 0 and far:
       b.text((seg, ptr + 1), ref, segment=2, far='single')
@@ -208,6 +212,17 @@ class TestArea(OpenpilotTestCase):
       assert area.nodes(0) is area.nodes(0)  # read once
       # a ref: major; 3 lanes: medium; a one-way street at 30 km/h with ref '': street
       assert [mapd_offline.DETAILS[d] for d in area.details[:3]] == ['primary', 'tertiary', 'residential']
+
+  def test_reads_mapd_v2_ways(self):
+    # mapd v2's Way is larger (V2_WAY_WORDS, V2_WAY_POINTERS): the list's tag says how large, the fields read are where
+    # they were. A highwayClass next to lanes isn't taken for lanes
+    for far in (True, False):
+      v1, v2 = Area(sanchong_box(far)), Area(sanchong_box(far, V2_WAY_WORDS, V2_WAY_POINTERS))
+      assert (v2.data_words, v2.pointers) == (V2_WAY_WORDS, V2_WAY_POINTERS)
+      for field in ("min_lat", "min_lon", "max_lat", "max_lon", "details"):
+        np.testing.assert_array_equal(getattr(v2, field), getattr(v1, field), err_msg=field)
+      for i in range(4):
+        np.testing.assert_array_equal(v2.nodes(i), v1.nodes(i))
 
   def test_styles(self):
     details = mapd_offline.road_details(np.array([0, 4, 0, 3, 0, 2, 0]), np.array([0, 0, 80 / 3.6, 0, 50 / 3.6, 30 / 3.6, 0]),

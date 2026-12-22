@@ -105,6 +105,11 @@ _services: dict[str, tuple] = {
   "carParamsTOP": (True, 0.02, 1),
   "deviceStateTOP": (True, 2., 1),
   "selfdriveStateTOP": (True, 100., 10),
+  # TOP: pfeiferj's mapd (v2). MEDIUM, the size mapd opens them with (its settings/const.go): msgq sizes a queue's file
+  # to whoever opens it, and two sizes for one queue is a reader past its end (top/mapd/tests/test_mapd_cereal.py)
+  "mapdOut": (True, 20., 20, QueueSize.MEDIUM),
+  "mapdExtendedOut": (True, 1., None, QueueSize.MEDIUM),
+  "mapdIn": (True, 0., 1, QueueSize.MEDIUM),
 }
 SERVICE_LIST = {name: Service(*vals) for
                 idx, (name, vals) in enumerate(_services.items())}

@@ -8,7 +8,7 @@ from openpilot.common.params import Params
 from openpilot.common.hardware import HARDWARE, PC, COMMA_HARDWARE
 from openpilot.system.manager.process import PythonProcess, NativeProcess, DaemonProcess
 from openpilot.common.hardware.hw import Paths
-from openpilot.top.mapd.mapd_manager import MAPD_PATH
+from openpilot.top.mapd import MAPD_PATH, mapd_command
 
 WEBCAM = os.getenv("USE_WEBCAM") is not None
 LITE = os.getenv("LITE") is not None  # comma three without the driver camera and modem
@@ -152,7 +152,7 @@ procs = [
   # TOP
   # TOP: Flask ships in third_party/flask, nothing to install first
   NativeProcess("fleetmanager", "openpilot/system/fleetmanager", ["./fleet_manager.py"], fleetmanager, restart_if_crash=True),
-  NativeProcess("mapd", Paths.mapd_root(), ["bash", "-c", f"{MAPD_PATH} > /dev/null 2>&1"], mapd_ready, restart_if_crash=True),
+  NativeProcess("mapd", Paths.mapd_root(), mapd_command(), mapd_ready, restart_if_crash=True),  # TOP: mapd v2's env
   # TOP (B-76): restarted too: a dead mapd_manager stopped liveMapDataTOP (the speed limits) for the rest of the drive, a
   # dead locationd_llk the map position, and model_manager left its DrivingModelStatus (busy: on for an hour offroad)
   PythonProcess("mapd_manager", "openpilot.top.mapd.mapd_manager", always_run, restart_if_crash=True),
