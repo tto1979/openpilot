@@ -142,9 +142,23 @@ class TestTopNavigation(OpenpilotTestCase):
   def test_estimate_note(self):
     # TOP: no fix (a tunnel), navmapd's frames are its estimate by the car's speed: said on the map
     assert tn.estimate_shown(None) and not tn.estimate_shown("gpsLocationExternal")
-    with mock.patch.object(tn, "rl"), mock.patch.object(tn, "gui_label") as label:
-      tn.TopNavigationPanel._draw_estimate_note(cast(tn.TopNavigationPanel, SimpleNamespace()), rl.Rectangle(0, 300, 600, 500))
-    assert label.call_args.args[1] == tn.tr(tn.ESTIMATE_TEXT) == "No GPS: position from the car's speed"
+    # big enough to read at a glance: the biggest size that fits a line
+    def width(text, size):  # full width for CJK, about half for the rest
+      return sum(size if ord(c) > 0x2E80 else 0.55 * size for c in text)
+
+    area = rl.Rectangle(24, 230, tn.PANEL_WIDTH - 2 * tn.PADDING, 500)
+    for text in ("無 GPS：依車速推算位置", "No GPS: estimated by car speed"):
+      with mock.patch.object(tn.rl, "draw_rectangle_rounded"), mock.patch.object(tn, "gui_label") as label, mock.patch.object(tn, "gui_app"), \
+           mock.patch.object(tn, "tr", lambda t, text=text: text), \
+           mock.patch.object(tn, "measure_text_cached", lambda font, t, s: SimpleNamespace(x=width(t, s))):
+        tn.TopNavigationPanel._draw_estimate_note(cast(tn.TopNavigationPanel, SimpleNamespace()), area)
+      note, drawn, size = label.call_args.args[:3]
+      assert drawn == text and note.height == size + 24 and width(text, size) <= area.width - 48
+      assert size == tn.NOTE_MAX_SIZE or width(text, size + 2) > area.width - 48  # the biggest that fits
+      if text.startswith("無"):
+        assert size >= 44, size  # was 32
+    assert tn.note_size(10, lambda s: 100) == tn.NOTE_MIN_SIZE  # never under the minimum
+    assert tn.ESTIMATE_TEXT == "No GPS: estimated by car speed"
 
   def test_haze(self):
     # far ahead the map fades into a haze the panel draws over navmapd's frame (navmapd sends its rows)

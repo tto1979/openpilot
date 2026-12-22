@@ -44,7 +44,7 @@ WAITING_TEXT = tr_noop("Waiting for route")
 GPS_TEXT = tr_noop("GPS fix")
 ROUTE_TEXT = tr_noop("Route")
 MAP_TEXT = tr_noop("Map")
-ESTIMATE_TEXT = tr_noop("No GPS: position from the car's speed")  # TOP: navmapd's estimate in a tunnel
+ESTIMATE_TEXT = tr_noop("No GPS: estimated by car speed")  # TOP: navmapd's estimate in a tunnel
 YES_TEXT = tr_noop("yes")
 NO_TEXT = tr_noop("no")
 REMAINING_TEXT = tr_noop("{minutes} min · {distance}")
@@ -61,6 +61,17 @@ def ellipsize(text: str, max_width: float, width_of: Callable[[str], float]) -> 
 
 def navigation_shown(enabled: bool, destination_set: bool) -> bool:
   return enabled and destination_set
+
+
+NOTE_MAX_SIZE, NOTE_MIN_SIZE = 52, 30  # the estimate's note on the map: as big as fits in a line, within these
+
+
+def note_size(width: float, measure: Callable[[int], float]) -> int:
+  """the biggest font size (even, NOTE_MAX_SIZE at most) the note fits a line of `width` with; NOTE_MIN_SIZE else"""
+  size = NOTE_MAX_SIZE
+  while size > NOTE_MIN_SIZE and measure(size) > width:
+    size -= 2
+  return size
 
 
 def estimate_shown(gps_source: str | None) -> bool:
@@ -220,9 +231,12 @@ class TopNavigationPanel(Widget):
 
   def _draw_estimate_note(self, area: rl.Rectangle):
     """the map shows navmapd's estimate (no fix, a tunnel): said on top of it"""
-    note = rl.Rectangle(area.x + 12, area.y + 12, area.width - 24, 52)
-    rl.draw_rectangle_rounded(note, 0.3, 8, rl.Color(0, 0, 0, 170))
-    gui_label(note, tr(ESTIMATE_TEXT), 32, rl.WHITE, FontWeight.MEDIUM, alignment=TextAlignment.CENTER)
+    text = tr(ESTIMATE_TEXT)
+    font = gui_app.font(FontWeight.BOLD)
+    size = note_size(area.width - 48, lambda s: measure_text_cached(font, text, s).x)  # big enough to read at a glance
+    note = rl.Rectangle(area.x + 8, area.y + 8, area.width - 16, size + 24)
+    rl.draw_rectangle_rounded(note, 0.3, 8, rl.Color(0, 0, 0, 190))
+    gui_label(note, text, size, rl.WHITE, FontWeight.BOLD, alignment=TextAlignment.CENTER)
 
   def _draw_status(self, area: rl.Rectangle):
     """What the map is waiting for, in its place"""
