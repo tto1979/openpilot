@@ -25,9 +25,9 @@ def main():
   # TOP (B-27): both GPS services, the controllers read the one coming (helpers.gps_service): UbloxAvailable read here at
   # start could differ from the controllers' reads, or flip after (manager writes it)
   # TOP: navInstruction for N-TSC (nav_controller.py)
-  # TOP: mapdExtendedOut, the map's curve speeds (pfeiferj's mapd, SmartCruiseControlMap)
+  # TOP: mapdOut, the map's curve speed (pfeiferj's mapd, SmartCruiseControlMap)
   top_services = ['liveMapDataTOP', 'carStateTOP', 'selfdriveStateTOP', *GPS_SERVICES, 'topControlsState', 'navInstruction',
-                  'mapdExtendedOut']
+                  'mapdOut']
   sm = messaging.SubMaster(['carControl', 'carState', 'controlsState', 'vehicleParameters', 'radarState', 'modelV2', 'selfdriveState'] +
                            top_services, ignore_alive=top_services, ignore_avg_freq=top_services, ignore_valid=top_services,
                            poll='modelV2')

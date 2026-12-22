@@ -20,12 +20,16 @@ https://github.com/pfeiferj/mapd (MIT, `LICENSE`)
 v1 used params (`/dev/shm/params`); v2 uses msgq:
 
 - `mapdOut` (20 Hz): speed limits, the next one and how far, road name. `top/mapd/live_map_data/osm_map_data.py`
-  publishes them as `liveMapDataTOP`.
-- `mapdExtendedOut` (1 Hz): download progress, and the path ahead with curve speeds (`targetVelocity`), which M-TSC
-  reads (`top/selfdrive/controls/lib/smart_cruise_control/map_controller.py`).
+  publishes them as `liveMapDataTOP`. And `mapCurveSpeed`, the curve speed ahead measured along the road, which M-TSC
+  takes (`top/selfdrive/controls/lib/smart_cruise_control/map_controller.py`).
+- `mapdExtendedOut` (1 Hz): download progress (and the path ahead with its curve speeds).
 - `mapdIn`: downloads, `<menu>.<key>` of its download menu (`download_menu.json` here: `nation.TW`, `us_state.CA`),
   sent by `top/mapd/mapd_manager.py`, which mirrors the progress to the params the settings show.
 - mapd reads the GPS (`gpsLocation`/`gpsLocationExternal`), `carState`, `modelV2` and `selfdriveState` itself.
+- Its settings (`MapdSettings` in `/data/params/d`, JSON over its `settings/defaults.json`) are written by
+  `top/mapd/mapd_manager.py` (`MAPD_SETTINGS`): the curves' lateral acceleration 2.0 m/s² for every personality, as v1.12.0
+  had it (v2: 1.9/2.2/2.4). mapd's own controls (its speed limit control, curve speeds, suggested speed) stay off: TOP's
+  SLA, V-TSC and M-TSC do that.
 
 The messages are mapd's own: `openpilot/cereal/custom.capnp` has them as in `cereal/custom.capnp` here (mapd's
 `cereal/custom/custom.capnp`), at `log.capnp`'s `mapdExtendedOut`/`mapdIn`/`mapdOut` (@143–145, where mapd has them).

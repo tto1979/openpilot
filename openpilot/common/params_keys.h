@@ -197,6 +197,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
 
     // mapd. TOP: v1's outputs (MapSpeedLimit, RoadName, MapTargetVelocities...) are v2's mapdOut/mapdExtendedOut
     {"MapdVersion", {PERSISTENT, STRING}},
+    {"MapdSettings", {PERSISTENT, JSON}},  // TOP: mapd (v2)'s own settings, which it reads; mapd_manager sets the curves' lateral accel
     {"Offroad_OSMUpdateRequired", {CLEAR_ON_MANAGER_START, JSON}},
     {"OsmDbUpdatesCheck", {CLEAR_ON_MANAGER_START, BOOL}},
     {"OsmDownloadedDate", {PERSISTENT, STRING, "0.0"}},

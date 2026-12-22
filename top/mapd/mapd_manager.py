@@ -281,11 +281,96 @@ def download_msg(paths: str):
   return msg
 
 
+def reload_settings_msg():
+  """mapdIn asking mapd (v2) to read its settings again (MapdSettings over its defaults)"""
+  msg = messaging.new_message('mapdIn')
+  msg.mapdIn.type = custom.MapdInputType.reloadSettings
+  return msg
+
+
+# TOP: the lateral acceleration mapd (v2) takes a curve's speed at (M-TSC's curve speeds), the same for every personality:
+# v1.12.0's 2.0 m/s^2. v2's defaults are relaxed 1.9, standard 2.2, aggressive 2.4 (aggressive ~10% faster in a curve)
+MAPD_CURVE_LAT_A = 2.0
+MAPD_PERSONALITIES = ("relaxed", "standard", "aggressive")
+# s between asking mapd to read its settings again while they aren't TOP's (MapdSettingsSync)
+SETTINGS_RESEND_S = 10.
+
+
+def mapd_settings_with_curve_lat_a(settings) -> dict:
+  """mapd's settings (MapdSettings: what it saved, or nothing yet) with MAPD_CURVE_LAT_A, the rest as they were: mapd
+  reads them over its defaults, and saves them all once it had to wait for them (LoadWithRetries)"""
+  out = dict(settings) if isinstance(settings, dict) else {}
+  personalities = dict(out["personalities"]) if isinstance(out.get("personalities"), dict) else {}
+  for name in MAPD_PERSONALITIES:
+    personality = dict(personalities[name]) if isinstance(personalities.get(name), dict) else {}
+    personality["map_curve_target_lat_a"] = MAPD_CURVE_LAT_A
+    personalities[name] = personality
+  out["personalities"] = personalities
+  return out
+
+
+def write_mapd_settings() -> None:
+  """MapdSettings with TOP's curve lateral acceleration, written only when that changes it. Before mapd starts, it
+  doesn't wait for them either (5 s, a try a second, while there are none)"""
+  try:
+    current = params.get("MapdSettings")
+    wanted = mapd_settings_with_curve_lat_a(current)
+    if current != wanted:
+      params.put("MapdSettings", wanted)
+  except Exception:
+    cloudlog.exception("mapd: couldn't write MapdSettings")
+
+
+def mapd_curve_lat_a_applied(settings_text: str) -> bool | None:
+  """whether mapd runs with MAPD_CURVE_LAT_A, from its mapdExtendedOut.settings (its settings as JSON); None if that
+  can't tell (none yet, not its JSON)"""
+  try:
+    personalities = json.loads(settings_text)["personalities"]
+    return all(abs(float(personalities[name]["map_curve_target_lat_a"]) - MAPD_CURVE_LAT_A) < 1e-3 for name in MAPD_PERSONALITIES)
+  except (ValueError, TypeError, KeyError, OverflowError):
+    return None
+
+
+class MapdSettingsSync:
+  """TOP: mapd reads its settings when it starts, maybe before mapd_manager wrote them (both start with manager), or
+  saved its own over them then: while its mapdExtendedOut shows other curve settings, they're written again and it's
+  asked to read them (once SETTINGS_RESEND_S, a mapd that has run MAPD_SETTLE_S: it reads mapdIn once it's set up)"""
+  def __init__(self):
+    self.mapd_pid: int | None = None
+    self.mapd_since = 0.
+    self.asked_at: float | None = None
+
+  def update(self, pid: int | None, now: float, settings_text: str | None, send: Callable[[], None]) -> None:
+    """settings_text: mapdExtendedOut.settings, None while mapd isn't sending it"""
+    if pid != self.mapd_pid:
+      self.mapd_pid, self.mapd_since, self.asked_at = pid, now, None
+    if pid is None or settings_text is None or now - self.mapd_since < MAPD_SETTLE_S:
+      return
+    if mapd_curve_lat_a_applied(settings_text) is not False:
+      return
+    if self.asked_at is not None and now - self.asked_at < SETTINGS_RESEND_S:
+      return
+    write_mapd_settings()
+    send()
+    self.asked_at = now
+    cloudlog.warning("mapd: curve settings not TOP's, asked mapd to read them again")
+
+
+settings_sync = MapdSettingsSync()
+
+
 def mapd_progress(sm: messaging.SubMaster) -> Progress | None:
   """mapd's download progress, None while mapd isn't sending it (SubMaster keeps its last message)"""
   if not (sm.alive['mapdExtendedOut'] and sm.seen['mapdExtendedOut']):
     return None
   return Progress.from_msg(sm['mapdExtendedOut'].downloadProgress)
+
+
+def mapd_settings_text(sm: messaging.SubMaster) -> str | None:
+  """mapd's settings as it runs with them (JSON), None while mapd isn't sending them"""
+  if not (sm.alive['mapdExtendedOut'] and sm.seen['mapdExtendedOut']):
+    return None
+  return str(sm['mapdExtendedOut'].settings)
 
 
 def main_thread():
@@ -298,6 +383,7 @@ def main_thread():
   pm = messaging.PubMaster(['mapdIn'])
 
   make_mapd_root()
+  write_mapd_settings()
 
   while True:
     show_alert = osm_update_required() and params.get_bool("OsmLocal")
@@ -306,8 +392,10 @@ def main_thread():
     update_osm_db()
     live_map_top.tick()
     sm.update(0)
-    download.update(live_map_top.mapd_pid(), time.monotonic(), mapd_progress(sm),  # TOP (B-29)
+    now = time.monotonic()
+    download.update(live_map_top.mapd_pid(), now, mapd_progress(sm),  # TOP (B-29)
                     lambda paths: pm.send('mapdIn', download_msg(paths)))
+    settings_sync.update(live_map_top.mapd_pid(), now, mapd_settings_text(sm), lambda: pm.send('mapdIn', reload_settings_msg()))
     rk.keep_time()
 
 

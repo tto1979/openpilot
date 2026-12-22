@@ -472,3 +472,100 @@ class TestMapDownload(OpenpilotTestCase):
       assert mapd_manager.osm_update_required()
       (self.root / "offline" / "12").mkdir(parents=True)
       assert not mapd_manager.osm_update_required()
+
+
+class TestMapdSettings(OpenpilotTestCase):
+  """TOP: M-TSC's curve speeds at MAPD_CURVE_LAT_A (v1.12.0's 2.0 m/s^2) for every personality, in mapd's own settings
+  (MapdSettings, which it reads over its defaults), and the running mapd on them"""
+
+  def setup_method(self):
+    self.store = FakeParams()
+    self.sent: list[int] = []
+    self.patches = [mock.patch.object(mapd_manager, "params", self.store),
+                    mock.patch.object(mapd_manager, "settings_sync", mapd_manager.MapdSettingsSync())]
+    for p in self.patches:
+      p.start()
+
+  def teardown_method(self):
+    for p in self.patches:
+      p.stop()
+
+  @staticmethod
+  def _mapd_json(lat_a: float | dict) -> str:
+    """mapdExtendedOut.settings: all of mapd's settings as JSON"""
+    values = lat_a if isinstance(lat_a, dict) else dict.fromkeys(mapd_manager.MAPD_PERSONALITIES, lat_a)
+    return json.dumps({"settings_version": 2, "speed_limit_control_enabled": False,
+                       "personalities": {p: {"target_speed_jerk": 0.6, "map_curve_target_lat_a": v} for p, v in values.items()}})
+
+  def test_written_over_what_mapd_saved(self):
+    mapd_manager.write_mapd_settings()  # none yet: only TOP's
+    assert self.store.values["MapdSettings"] == {"personalities": {p: {"map_curve_target_lat_a": 2.0} for p in mapd_manager.MAPD_PERSONALITIES}}
+    saved = json.loads(self._mapd_json(2.2))  # what mapd saved (all of them, its defaults' 2.2)
+    self.store.values["MapdSettings"] = saved
+    mapd_manager.write_mapd_settings()
+    written = self.store.values["MapdSettings"]
+    assert written["settings_version"] == 2 and written["speed_limit_control_enabled"] is False  # the rest as it was
+    for p in mapd_manager.MAPD_PERSONALITIES:
+      assert written["personalities"][p] == {"target_speed_jerk": 0.6, "map_curve_target_lat_a": 2.0}, p
+    for bad in ("x", [1], {"personalities": "x"}, {"personalities": {"relaxed": 5}}):
+      self.store.values["MapdSettings"] = bad
+      mapd_manager.write_mapd_settings()
+      assert mapd_manager.mapd_curve_lat_a_applied(json.dumps(self.store.values["MapdSettings"])) is True, bad
+
+  def test_written_only_when_it_changes(self):
+    mapd_manager.write_mapd_settings()
+    with mock.patch.object(self.store, "put") as put:
+      mapd_manager.write_mapd_settings()
+    put.assert_not_called()
+
+  def test_applied(self):
+    assert mapd_manager.mapd_curve_lat_a_applied(self._mapd_json(2.0)) is True
+    assert mapd_manager.mapd_curve_lat_a_applied(self._mapd_json(2.2)) is False
+    assert mapd_manager.mapd_curve_lat_a_applied(self._mapd_json({"relaxed": 2.0, "standard": 2.0, "aggressive": 2.4})) is False
+    for unknown in ("", "{", "[]", json.dumps({"personalities": {}}), json.dumps({"personalities": {"relaxed": {}}})):
+      assert mapd_manager.mapd_curve_lat_a_applied(unknown) is None, unknown
+
+  def _tick(self, pid, t: float, settings: str | None):
+    mapd_manager.settings_sync.update(pid, t, settings, lambda: self.sent.append(1))
+
+  def test_mapd_asked_to_read_them_again(self):
+    # mapd read its settings before mapd_manager wrote them, or saved its own: written again, mapd asked to read them
+    for t in range(int(mapd_manager.MAPD_SETTLE_S)):
+      self._tick(7, float(t), self._mapd_json(2.2))
+    assert self.sent == []  # not before it reads mapdIn
+    self._tick(7, mapd_manager.MAPD_SETTLE_S, self._mapd_json(2.2))
+    assert self.sent == [1] and mapd_manager.mapd_curve_lat_a_applied(json.dumps(self.store.values["MapdSettings"]))
+    for t in range(1, int(mapd_manager.SETTINGS_RESEND_S)):
+      self._tick(7, mapd_manager.MAPD_SETTLE_S + t, self._mapd_json(2.2))
+    assert self.sent == [1]  # once SETTINGS_RESEND_S
+    self._tick(7, mapd_manager.MAPD_SETTLE_S + mapd_manager.SETTINGS_RESEND_S, self._mapd_json(2.2))
+    assert self.sent == [1, 1]
+    for t in range(30):  # it has them
+      self._tick(7, 100. + t, self._mapd_json(2.0))
+    assert self.sent == [1, 1]
+
+  def test_nothing_asked_without_mapd_or_its_settings(self):
+    for pid, settings in ((None, self._mapd_json(2.2)), (7, None), (7, ""), (7, self._mapd_json(2.0))):
+      sync = mapd_manager.MapdSettingsSync()
+      for t in range(30):
+        sync.update(pid, float(t), settings, lambda: self.sent.append(1))
+      assert self.sent == [], (pid, settings)
+
+  def test_new_mapd_waited_for(self):
+    self._tick(7, 0., self._mapd_json(2.0))
+    self._tick(8, 20., self._mapd_json(2.2))  # restarted
+    assert self.sent == []
+    self._tick(8, 20. + mapd_manager.MAPD_SETTLE_S, self._mapd_json(2.2))
+    assert self.sent == [1]
+
+  def test_new_mapd_not_held_by_the_last_ask(self):
+    # the mapd before it was asked a moment ago: another mapd is asked once it reads mapdIn, not SETTINGS_RESEND_S later
+    self._tick(7, 0., self._mapd_json(2.2))
+    self._tick(7, mapd_manager.MAPD_SETTLE_S, self._mapd_json(2.2))
+    self._tick(8, mapd_manager.MAPD_SETTLE_S + 0.5, self._mapd_json(2.2))
+    self._tick(8, 2 * mapd_manager.MAPD_SETTLE_S + 0.5, self._mapd_json(2.2))
+    assert len(self.sent) == 2 and 2 * mapd_manager.MAPD_SETTLE_S + 0.5 - mapd_manager.MAPD_SETTLE_S < mapd_manager.SETTINGS_RESEND_S
+
+  def test_reload_msg(self):
+    msg = mapd_manager.reload_settings_msg()
+    assert msg.which() == "mapdIn" and str(msg.mapdIn.type) == "reloadSettings"
