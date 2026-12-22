@@ -58,12 +58,16 @@ jobs:
         run: |
           cp mapd-src/build/mapd mapd
           sha="$(sha256sum mapd | cut -d' ' -f1)"
-          printf '{"version":"%s","sourceCommit":"%s","goVersion":"%s","target":"linux-arm64-static","sha256":"%s"}\n' \
-            "$MAPD_REF" "$MAPD_COMMIT" "$(go env GOVERSION)" "$sha" > manifest.json
+          printf '{"version":"%s","sourceCommit":"%s","goVersion":"%s","target":"linux-arm64-static","sha256":"%s","smokeTest":"passed, %s"}\n' \
+            "$MAPD_REF" "$MAPD_COMMIT" "$(go env GOVERSION)" "$sha" "$(tr -d '[:space:]' < MSGQ_COMMIT | cut -c1-12) msgq" > manifest.json
           cat manifest.json
           rm -rf mapd-src
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add mapd manifest.json
-          git commit -m "mapd $MAPD_REF linux-arm64 static, sha256 $sha"
-          git push origin HEAD:mapd-build
+          if git diff --cached --quiet; then
+            echo "mapd and its manifest unchanged (the build is reproducible): nothing to commit"
+          else
+            git commit -m "mapd $MAPD_REF linux-arm64 static, sha256 $sha, smoke-tested"
+            git push origin HEAD:mapd-build
+          fi
