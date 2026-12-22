@@ -17,9 +17,10 @@ takes it faster:
 - a sharper curve isn't taken faster than a gentler one: sqrt(a / k) doesn't rise with k anywhere.
 
 TOP: what was learned fades back to the prior with the distance driven (learning on) since its bucket last learned:
-half its weight every HALF_LIFE_KM. A habit the driver keeps is learned again as fast; one from a season ago, another
-driver or a dry day's isn't kept for good, nor until someone resets it. Distance, not the clock: the device's clock can
-be wrong until it syncs, and a car left parked doesn't forget.
+half its weight every HALF_LIFE_KM. A habit the driver keeps is learned again as fast; one from a season ago or another
+driver's isn't kept for good, nor until someone resets it. Distance, not the clock: the device's clock can be wrong
+until it syncs, and a car left parked doesn't forget. It's for what went stale, not the weather: a dry day's 2.6 is
+2.49 after 100 km. Rain the same day is the driver's to reset or turn it off for (the settings say so).
 
 A saved document that isn't one is refused whole, not partly read and later saved over.
 """
@@ -44,19 +45,21 @@ MIN_COMFORT = 1.2
 MAX_COMFORT = 2.6
 # samples are the learner's, one a second in a curve (learner.SAMPLE_INTERVAL_S): StarPilot's came 20 a second, the prior
 # weighed 5 s of curves and 5 s at 2.6 took every sharper curve 6 % faster
-HISTORY_WEIGHT = 600  # samples the history weighs at most against a new one: it keeps following the driver
+# samples a bucket weighs at most, against a new one and against the prior (600: confidence 0.86): it keeps following
+# the driver, and fades from there (TOP: what it stored had no bound, 3000 samples still 2.47 after 1500 km)
+HISTORY_WEIGHT = 600
 PRIOR_WEIGHT = 100  # samples the prior weighs against a bucket's: 100 s of curves of that curvature for half of it
 # TOP: what an unlearned bucket weighs in the fit (StarPilot: PRIOR_WEIGHT): learned buckets set it
 FIT_PRIOR_WEIGHT = 1
 CALIBRATION_SAMPLES = 200  # a bucket's samples for its share of progress
 NUDGE_WEIGHT = 5  # samples a feedback (gas or brake while slowing down for a curve) weighs (StarPilot: 20, a second)
-# TOP: km driven (learning on) for a bucket's weight to halve since it last learned: 600 samples (its most) are under
-# PRIOR_WEIGHT's after ~1300 km, 100 after another 500; a bucket under FORGOTTEN_WEIGHT is dropped
-HALF_LIFE_KM = 500.
+# TOP: km driven (learning on) for a bucket's weight to halve since it last learned. A bucket learned whole at 2.6
+# (2.51): 2.45 after 200 km, 2.36 after 400, 2.26 after 600, 2.10 after 1000, 2.02 after 1500. One driven every 200 km
+# with a minute of its curves stays at 2.33 (weight 120). A bucket under FORGOTTEN_WEIGHT is dropped
+HALF_LIFE_KM = 200.
 FORGOTTEN_WEIGHT = 0.5
 REBUILD_KM = 1.  # km between the fits redone as it fades
 SAVE_KM = 10.  # km between saves of the distance alone (what was learned is saved as it changes)
-MAX_WEIGHT = 1e9
 MAX_KM = 1e9
 DOCUMENT_VERSION = 2  # 1: counts, no fading (read as learned at 0 km)
 
@@ -146,11 +149,12 @@ class LearnedCurve:
       average = value["average"]
       if version == 2:
         weight, at_km = value["weight"], value["at_km"]
-      else:
+      else:  # counts had no bound: HISTORY_WEIGHT at most, as stored now
         weight, at_km = value["count"], 0.
         if type(weight) is not int:
           return curve, False
-      if not finite_number(average) or not 0. <= average <= 10. or not finite_number(weight) or not 0. < weight <= MAX_WEIGHT \
+        weight = min(weight, HISTORY_WEIGHT)
+      if not finite_number(average) or not 0. <= average <= 10. or not finite_number(weight) or not 0. < weight <= HISTORY_WEIGHT \
          or not finite_number(at_km) or not 0. <= at_km <= driven:
         return curve, False
       buckets[KEYS.index(key)] = Bucket(float(average), float(weight), float(at_km))
@@ -218,7 +222,7 @@ class LearnedCurve:
     average = old.average if old is not None else sample
     history = min(old_weight, HISTORY_WEIGHT)
     total = history + weight
-    self._buckets[index] = Bucket(average * (history / total) + sample * (weight / total), min(old_weight + weight, MAX_WEIGHT),
+    self._buckets[index] = Bucket(average * (history / total) + sample * (weight / total), min(old_weight + weight, HISTORY_WEIGHT),
                                   self.driven_km)
     self.revision += 1
     self._rebuild()

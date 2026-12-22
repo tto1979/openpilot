@@ -12,7 +12,8 @@ driver takes curves at, and gives V-TSC and M-TSC theirs by curvature (comfort).
 - feedback while V-TSC or M-TSC leads the plan: the gas pressed is the driver wanting faster, the most lateral
   acceleration of the next OVERRIDE_WATCH_S (or NUDGE over what it was) taken; the brake pressed or openpilot's speed
   control dropped in a curve, NUDGE under it. TOP: from frames a sample could be from only (no junction's turn, no car
-  ahead or second car, no blinker, not past MAX_SAMPLE_ACCEL): a spike or a junction was a feedback's 5 samples
+  ahead or second car, no blinker), and none past MAX_COMFORT (a spike, 2.6-4 m/s^2, was taken as 2.6 at a feedback's
+  5 samples; a curve the driver took that fast is learned from its samples, as 2.6)
 - the distance driven with it on fades what was learned (learned.HALF_LIFE_KM)
 
 Off, or with a saved document that isn't one, it learns nothing and gives PRIOR (2.0 m/s^2, as before). The learned
@@ -21,7 +22,7 @@ and reset from the settings offroad only (plannerd runs onroad: it reads the res
 
 Only curves with IN_CURVE_ACCEL or more are samples, so a bucket's average is of the faster ones, over what the driver
 does (taken as it is, test_learner's test_sample_bias): for one who takes a curvature at 1.5 +- 0.4 m/s^2 it's 1.70 (a
-curve 6.5 % faster than the driver's own, 8 % slower than before), at 1.8 1.88, at 2.0 2.04, at 2.2 2.21. By tenths well
+curve 6.6 % faster than the driver's own, 8 % slower than before; the settings say so), at 1.8 1.88, at 2.0 2.04, at 2.2 2.21. By tenths well
 under the prior, slower than before all the same; by a few hundredths (1 % of the speed) from it up. Not corrected: that
 needs each bucket's spread too, and a lower threshold takes curves a speed limit slowed down (slower than the driver's
 own, the other way)
@@ -32,8 +33,8 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.swaglog import cloudlog
 from openpilot.top import PARAMS_UPDATE_PERIOD
-from openpilot.top.selfdrive.controls.lib.curve_speed.learned import MAX_CURVATURE as LEARNED_MAX_CURVATURE, PRIOR, \
-  LearnedCurve, finite_number
+from openpilot.top.selfdrive.controls.lib.curve_speed.learned import MAX_COMFORT, MAX_CURVATURE as LEARNED_MAX_CURVATURE, \
+  PRIOR, LearnedCurve, finite_number
 
 PARAM_ENABLED = "CurveSpeedLearning"
 PARAM_LEARNED = "CurveSpeedLearned"
@@ -158,7 +159,7 @@ class CurveSpeedLearner:
     # what a sample (or a feedback) can be from: not a junction's turn, a spike, a car ahead or a blinker
     sample_ok = (curvature <= LEARNED_MAX_CURVATURE and lat_accel <= MAX_SAMPLE_ACCEL and now - self.last_lead_t >= LEAD_CLEAR_S
                  and not blinker)
-    self._feedback(now, curvature, lat_accel, in_curve, gas, brake, long_active, sample_ok)
+    self._feedback(now, curvature, lat_accel, in_curve, gas, brake, long_active, sample_ok and lat_accel <= MAX_COMFORT)
     if controlling:
       self.quiet_until = now + TRAINING_QUIET_S
 
@@ -182,7 +183,7 @@ class CurveSpeedLearner:
 
   def _feedback(self, now: float, curvature: float, lat_accel: float, in_curve: bool, gas: bool, brake: bool,
                 long_active: bool, sample_ok: bool) -> None:
-    """sample_ok: this frame could be a sample (update): only those are taken"""
+    """sample_ok: this frame could be a sample (update), and isn't past MAX_COMFORT: only those are taken"""
     if self.watch_until:
       if sample_ok and lat_accel > self.watch_peak:
         self.watch_peak, self.watch_curvature = lat_accel, curvature

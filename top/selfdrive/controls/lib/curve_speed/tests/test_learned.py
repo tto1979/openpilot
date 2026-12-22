@@ -176,6 +176,27 @@ class TestLearnedCurve(OpenpilotTestCase):
       curve.advance(bad)
     assert curve.driven_km == 21 * HALF_LIFE_KM
 
+  def test_weight_bounded_and_fading(self):
+    # what it stores weighs HISTORY_WEIGHT at most (it had no bound: 3000 samples were still 2.47 after 1500 km), and fades
+    # as learned.py says: a bucket learned whole at 2.6 is 2.51, then 2.49, 2.45, 2.36, 2.26, 2.10, 2.02
+    curve = LearnedCurve()
+    for _ in range(3000):
+      for b in range(BUCKET_COUNT):  # every bucket: none pooled with an unlearned one
+        curve.observe(CURVATURES[b], 2.6)
+    assert all(b.weight == learned.HISTORY_WEIGHT for b in curve._buckets.values())
+    assert curve.document()["buckets"][KEYS[10]]["weight"] == learned.HISTORY_WEIGHT
+    driven = 0.
+    for km, expected in ((0., 2.514), (100., 2.486), (200., 2.450), (400., 2.360), (600., 2.257), (1000., 2.095), (1500., 2.019)):
+      curve.advance(km - driven)
+      driven = km
+      weight = learned.HISTORY_WEIGHT * 0.5 ** (km / HALF_LIFE_KM)
+      assert abs(curve.comfort(CURVATURES[10]) - (2. + 0.6 * weight / (weight + PRIOR_WEIGHT))) < 1e-9, km
+      assert abs(curve.comfort(CURVATURES[10]) - expected) < 0.0005, (km, curve.comfort(CURVATURES[10]))
+    # a version-1 count past it: read as HISTORY_WEIGHT; a version-2 weight past it isn't a document
+    old, valid = LearnedCurve.load({"version": 1, "buckets": {KEYS[3]: {"average": 2.4, "count": 3000}}})
+    assert valid and old._buckets[3].weight == learned.HISTORY_WEIGHT
+    assert not LearnedCurve.load({"version": 2, "driven_km": 0., "buckets": {KEYS[3]: {"average": 2.4, "weight": 601., "at_km": 0.}}})[1]
+
   def test_fades_a_little_at_a_time(self):
     curve = LearnedCurve()
     for _ in range(600):

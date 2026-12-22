@@ -97,7 +97,8 @@ TOP_TOGGLES: list[tuple[str, str, str, str]] = [
            "Controls Always On steering alone, or the gas or brake pressed), with no car ahead and no blinker; and from the gas " +
            "(faster) or the brake (slower) pressed while turn control slows down for a curve. Nothing changes until it has " +
            "learned, and a curve is taken at most 14% faster than before (2.6 m/s²), only where you took such curves faster. " +
-           "What it learned fades by half every 500 km driven unless you take such curves again. " +
+           "What it learned fades back over about 1000 km driven (half every 200 km) unless you take such curves again. " +
+           "Curves you take slower than that are learned up to about 7% faster than you take them, still slower than before. " +
            "It doesn't know rain or night: reset it or turn it off if it learned on dry roads. Turning it off keeps what it learned."),
    "road.png"),
   ("fleetmanager", tr_noop("Enable Local File Server"),

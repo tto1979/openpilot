@@ -168,13 +168,14 @@ class TestCurveSpeedLearner(OpenpilotTestCase):
     slow = self._curve(2.0, v=math.sqrt(2.0 / K))
     cases: tuple[tuple[str, dict[str, Any]], ...] = (
       ("a junction's turn", {"v": 7., "k": 0.04}), ("a spike", {"v": 20., "k": 5. / 400}), ("a second car", {"lead2": True}),
+      ("a spike under MAX_SAMPLE_ACCEL", {"v": 20., "k": 3.9 / 400}), ("past MAX_COMFORT", {"v": 20., "k": 2.7 / 400}),
       ("a car ahead", {"lead": True}), ("a blinker", {"blinker": True}))
     for name, kw in cases:
       for pedal in ({"brake": True, "long_active": False}, {"long_active": False}):
         self._new()
         self._run(2., controlling=True, long_active=True, **slow)
         self._run(0.05, controlling=False, **{**kw, **pedal})
-        self._run(L.OVERRIDE_WATCH_S + 1.)
+        self._run(L.OVERRIDE_WATCH_S + 1., **self._curve(0.5))  # out of the curve (2.6-4 m/s^2 driven on is a sample)
         assert self.learner.curve.revision == 0, (name, pedal)
       # the gas: the most of the next seconds, of the frames a sample could be from
       self._new()
@@ -188,6 +189,7 @@ class TestCurveSpeedLearner(OpenpilotTestCase):
     self._run(2., controlling=True, long_active=True, **slow)
     self._run(0.1, controlling=False, gas=True, **self._curve(2.4, v=math.sqrt(2.4 / K)))
     self._run(0.05, gas=False, v=20., k=5. / 400)
+    self._run(0.05, v=20., k=3.9 / 400)  # 2.6-4 m/s^2: not taken as 2.6 either
     self._run(1., **self._curve(2.4, v=math.sqrt(2.4 / K)))
     self._run(L.OVERRIDE_WATCH_S, **self._curve(0.5))
     assert self.learner.curve.revision == 1 and abs(self.learner.curve._buckets[bucket_index(K)].average - 2.4) < 1e-9
