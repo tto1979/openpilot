@@ -70,7 +70,9 @@ msgstr "openpilot 啟動時，畫面周圍會出現綠色邊框。"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "ACC +/- long press reverse"
-msgstr "ACC +/- 反轉長按"
+msgstr ""
+"ACC +/-\n"
+"反轉長按"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "ACC +/-: Long Press Reverse"
@@ -2723,7 +2725,9 @@ msgstr "返回"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "blinker lane change"
-msgstr "方向燈自動變換車道"
+msgstr ""
+"方向燈\n"
+"自動變換車道"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/software.py
 msgid "branch"
@@ -3087,7 +3091,9 @@ msgstr "Firehose 模式"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "fix toyota BSM signal"
-msgstr "修正 Toyota 盲點訊號"
+msgstr ""
+"修正 Toyota\n"
+"盲點訊號"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "fixed"
@@ -3202,7 +3208,7 @@ msgstr "學習彎道速度"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "learned turn speeds"
-msgstr "已學彎道速度"
+msgstr "彎道學習"
 
 #: openpilot/system/ui/widgets/network.py
 msgid "leave blank for automatic configuration"
@@ -3319,13 +3325,13 @@ msgstr "導航（alpha）"
 msgid "navigation turn control (alpha)"
 msgstr ""
 "導航轉彎減速\n"
-"（alpha）"
+"(alpha)"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "navigation turns (alpha)"
 msgstr ""
 "導航轉彎\n"
-"（alpha）"
+"(alpha)"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/settings.py
 msgid "network"
@@ -3537,7 +3543,9 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "opview phone display"
-msgstr "opview 手機顯示"
+msgstr ""
+"opview\n"
+"手機顯示"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "or go to https://comma.ai/terms"
@@ -3675,7 +3683,9 @@ msgstr "找不到 rlog（或仍在錄製）：{}"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "road edge detection"
-msgstr "變換車道邊緣偵測"
+msgstr ""
+"變換車道\n"
+"邊緣偵測"
 
 #: openpilot/system/fleetmanager/fleet_manager.py
 msgid "route not found"
@@ -3911,11 +3921,15 @@ msgstr "TOP"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "toyota drive mode button"
-msgstr "Toyota 駕駛模式按鍵"
+msgstr ""
+"Toyota\n"
+"駕駛模式按鍵"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "toyota stock longitudinal"
-msgstr "Toyota 原廠縱向控制"
+msgstr ""
+"Toyota\n"
+"原廠縱向控制"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/prime.py
 msgid ""
