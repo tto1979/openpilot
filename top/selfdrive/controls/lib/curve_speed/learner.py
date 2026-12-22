@@ -11,15 +11,20 @@ driver takes curves at, and gives V-TSC and M-TSC theirs by curvature (comfort).
   learned.MAX_CURVATURE), a second car ahead (radar's leadTwo), or past MAX_SAMPLE_ACCEL (a curvature that isn't one)
 - feedback while V-TSC or M-TSC leads the plan: the gas pressed is the driver wanting faster, the most lateral
   acceleration of the next OVERRIDE_WATCH_S (or NUDGE over what it was) taken; the brake pressed or openpilot's speed
-  control dropped in a curve, NUDGE under it
+  control dropped in a curve, NUDGE under it. TOP: from frames a sample could be from only (no junction's turn, no car
+  ahead or second car, no blinker, not past MAX_SAMPLE_ACCEL): a spike or a junction was a feedback's 5 samples
+- the distance driven with it on fades what was learned (learned.HALF_LIFE_KM)
 
 Off, or with a saved document that isn't one, it learns nothing and gives PRIOR (2.0 m/s^2, as before). The learned
 curve is saved every PERSIST_S while it changed (CurveSpeedLearned; a failed write is tried again then, plannerd goes on),
 and reset from the settings offroad only (plannerd runs onroad: it reads the reset at the next drive).
 
 Only curves with IN_CURVE_ACCEL or more are samples, so a bucket's average is of the faster ones, over what the driver
-does: for one who takes a curvature at 1.5 +- 0.4 m/s^2 it's 1.70, at 1.8 1.88, at 2.0 2.04, at 2.2 2.21. By tenths
-well under the prior (slower than before all the same), by a few hundredths from it up.
+does (taken as it is, test_learner's test_sample_bias): for one who takes a curvature at 1.5 +- 0.4 m/s^2 it's 1.70 (a
+curve 6.5 % faster than the driver's own, 8 % slower than before), at 1.8 1.88, at 2.0 2.04, at 2.2 2.21. By tenths well
+under the prior, slower than before all the same; by a few hundredths (1 % of the speed) from it up. Not corrected: that
+needs each bucket's spread too, and a lower threshold takes curves a speed limit slowed down (slower than the driver's
+own, the other way)
 """
 import math
 
@@ -126,8 +131,10 @@ class CurveSpeedLearner:
       self.reset_drive()  # learned from again once it's all there, after the settling
       return
     now = t_ns * 1e-9
-    if self.t is not None and not 0. < now - self.t < 1.:
+    dt = now - self.t if self.t is not None else 0.
+    if self.t is not None and not 0. < dt < 1.:
       self.reset_drive()  # a gap or time going back: not one drive's frames
+      dt = 0.
     self.t = now
     if self.last_save_t is None:
       self.last_save_t = now
@@ -138,6 +145,7 @@ class CurveSpeedLearner:
     if not (finite_number(v) and finite_number(curvature) and 0. <= v < 100. and curvature <= MAX_CURVATURE):
       self.reset_drive()
       return
+    self.curve.advance(v * dt / 1000.)  # km: what was learned fades with the distance
     lat_accel = curvature * v ** 2
     in_curve = lat_accel >= IN_CURVE_ACCEL
     gas, brake = bool(cs.gasPressed), bool(cs.brakePressed)
@@ -147,14 +155,15 @@ class CurveSpeedLearner:
     if radar.leadOne.present or radar.leadTwo.present or self.last_lead_t is None:
       self.last_lead_t = now
 
-    self._feedback(now, curvature, lat_accel, in_curve, gas, brake, long_active)
+    # what a sample (or a feedback) can be from: not a junction's turn, a spike, a car ahead or a blinker
+    sample_ok = (curvature <= LEARNED_MAX_CURVATURE and lat_accel <= MAX_SAMPLE_ACCEL and now - self.last_lead_t >= LEAD_CLEAR_S
+                 and not blinker)
+    self._feedback(now, curvature, lat_accel, in_curve, gas, brake, long_active, sample_ok)
     if controlling:
       self.quiet_until = now + TRAINING_QUIET_S
 
     manual = not long_active or gas or brake
-    trainable = (manual and v > CRUISING_SPEED and now - self.last_lead_t >= LEAD_CLEAR_S and not blinker and
-                 now >= self.quiet_until and not controlling and curvature <= LEARNED_MAX_CURVATURE and
-                 lat_accel <= MAX_SAMPLE_ACCEL)
+    trainable = manual and v > CRUISING_SPEED and sample_ok and now >= self.quiet_until and not controlling
     if trainable:
       if self.train_since is None:
         self.train_since = now
@@ -172,9 +181,10 @@ class CurveSpeedLearner:
       self.last_save_t = now
 
   def _feedback(self, now: float, curvature: float, lat_accel: float, in_curve: bool, gas: bool, brake: bool,
-                long_active: bool) -> None:
+                long_active: bool, sample_ok: bool) -> None:
+    """sample_ok: this frame could be a sample (update): only those are taken"""
     if self.watch_until:
-      if lat_accel > self.watch_peak:
+      if sample_ok and lat_accel > self.watch_peak:
         self.watch_peak, self.watch_curvature = lat_accel, curvature
       if not (now < self.watch_until and (gas or brake or in_curve)):
         if self.watch_curvature > 0.:  # the most the driver took after the gas, or NUDGE over what it was
@@ -182,9 +192,10 @@ class CurveSpeedLearner:
         self.watch_until = 0.
     if self.was_controlling and not self.nudged:
       if gas and not self.was_gas:
-        self.watch_until, self.watch_curvature, self.watch_peak = now + OVERRIDE_WATCH_S, curvature, lat_accel
+        if sample_ok:  # not for a junction's turn, a spike, a car ahead or a blinker: none watched
+          self.watch_until, self.watch_curvature, self.watch_peak = now + OVERRIDE_WATCH_S, curvature, lat_accel
         self.nudged = True
-      elif ((brake and not self.was_brake) or (self.was_long_active and not long_active)) and in_curve:
+      elif ((brake and not self.was_brake) or (self.was_long_active and not long_active)) and in_curve and sample_ok:
         self.curve.nudge(curvature, self.curve.comfort(curvature) - NUDGE)
         self.nudged = True
     if not self.was_controlling and not self.watch_until:

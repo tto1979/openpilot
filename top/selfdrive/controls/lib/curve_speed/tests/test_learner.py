@@ -162,6 +162,77 @@ class TestCurveSpeedLearner(OpenpilotTestCase):
     self._run(0.05, controlling=False, brake=True)
     assert self.learner.curve.revision == 0
 
+  def test_feedback_from_sample_frames_only(self):
+    # the gas and brake feedback took any frame: a spike (2.6-4 m/s^2 and more) a whole nudge, a junction's turn into the
+    # sharpest bucket. Now from frames a sample could be from: none of these nudges
+    slow = self._curve(2.0, v=math.sqrt(2.0 / K))
+    cases: tuple[tuple[str, dict[str, Any]], ...] = (
+      ("a junction's turn", {"v": 7., "k": 0.04}), ("a spike", {"v": 20., "k": 5. / 400}), ("a second car", {"lead2": True}),
+      ("a car ahead", {"lead": True}), ("a blinker", {"blinker": True}))
+    for name, kw in cases:
+      for pedal in ({"brake": True, "long_active": False}, {"long_active": False}):
+        self._new()
+        self._run(2., controlling=True, long_active=True, **slow)
+        self._run(0.05, controlling=False, **{**kw, **pedal})
+        self._run(L.OVERRIDE_WATCH_S + 1.)
+        assert self.learner.curve.revision == 0, (name, pedal)
+      # the gas: the most of the next seconds, of the frames a sample could be from
+      self._new()
+      self._run(2., controlling=True, long_active=True, **slow)
+      self._run(0.1, controlling=False, gas=True, **kw)
+      self._run(3., gas=False)
+      self._run(L.OVERRIDE_WATCH_S, **self._curve(0.5), lead=False, lead2=False, blinker=False)
+      assert self.learner.curve.revision == 0, name
+    # a spike in the middle of a gas feedback isn't its most
+    self._new()
+    self._run(2., controlling=True, long_active=True, **slow)
+    self._run(0.1, controlling=False, gas=True, **self._curve(2.4, v=math.sqrt(2.4 / K)))
+    self._run(0.05, gas=False, v=20., k=5. / 400)
+    self._run(1., **self._curve(2.4, v=math.sqrt(2.4 / K)))
+    self._run(L.OVERRIDE_WATCH_S, **self._curve(0.5))
+    assert self.learner.curve.revision == 1 and abs(self.learner.curve._buckets[bucket_index(K)].average - 2.4) < 1e-9
+
+  def test_fades_with_the_distance_driven(self):
+    # what was learned fades with the km driven with it on (learned.HALF_LIFE_KM), counted from vEgo, saved every SAVE_KM
+    self._run(100., v=30., k=0.)
+    assert abs(self.learner.curve.driven_km - 3.) < 0.01 and not self.learner.curve.dirty
+    self._run(300.)
+    assert abs(self.learner.curve.driven_km - 12.) < 0.01
+    saved, valid = LearnedCurve.load(self.params.values[L.PARAM_LEARNED])
+    assert valid and saved.driven_km >= 10.
+    self.drive.alive['controlsState'] = False  # nothing counted while it can't learn
+    self._run(10.)
+    assert abs(self.learner.curve.driven_km - 12.) < 0.01
+    self.drive.alive['controlsState'] = True
+    self._run(0.05)
+    self.drive.t += 60.  # nor over a gap in the frames (the speed then isn't known)
+    self._run(0.05)
+    assert abs(self.learner.curve.driven_km - 12.) < 0.01
+    self.params.values[L.PARAM_ENABLED] = False  # nor while it's off (read every PARAMS_UPDATE_PERIOD)
+    self.drive.alive['controlsState'] = True
+    self._run(5.)
+    off_at = self.learner.curve.driven_km
+    self._run(10.)
+    assert self.learner.curve.driven_km == off_at
+
+  def test_sample_bias(self):
+    # samples from IN_CURVE_ACCEL up only: a driver at 1.5 +- 0.4 m/s^2 learned as 1.70 (learner.py's numbers), still
+    # slower than before; at 2.0 +- 0.4 as 2.04
+    from statistics import NormalDist
+    for mean, learned_as in ((1.5, 1.70), (2.0, 2.04)):
+      self._new()
+      lats = [NormalDist(mean, 0.4).inv_cdf((n + 0.5) / 300) for n in range(300)]
+      for lat in lats:
+        self._run(1., **self._curve(max(lat, 0.05), v=math.sqrt(max(lat, 0.05) / K)))
+      bucket = self.learner.curve._buckets[bucket_index(K)]
+      taken = [lat for lat in lats if lat >= L.IN_CURVE_ACCEL]
+      assert abs(bucket.average - sum(taken) / len(taken)) < 0.02 and abs(bucket.average - learned_as) < 0.02, (mean, bucket.average)
+    assert self.learner.comfort(K) > PRIOR  # 2.04, a little faster than before
+    self._new()
+    for lat in [NormalDist(1.5, 0.4).inv_cdf((n + 0.5) / 300) for n in range(300)]:
+      self._run(1., **self._curve(max(lat, 0.05), v=math.sqrt(max(lat, 0.05) / K)))
+    assert self.learner.comfort(K) < PRIOR
+
   def test_saved(self):
     # every PERSIST_S while it learned something since
     self._run(L.PERSIST_S + 3., **self._curve(2.6))

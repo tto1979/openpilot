@@ -5,8 +5,27 @@ import math
 
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.top.selfdrive.controls.lib.curve_speed import learned
-from openpilot.top.selfdrive.controls.lib.curve_speed.learned import BUCKET_COUNT, CALIBRATION_SAMPLES, CURVATURES, KEYS, MAX_COMFORT, \
-  MIN_COMFORT, PRIOR, PRIOR_WEIGHT, LearnedCurve, bucket_index, monotone_fit
+from openpilot.top.selfdrive.controls.lib.curve_speed.learned import BOUNDARIES, BUCKET_COUNT, CALIBRATION_SAMPLES, CURVATURES, \
+  HALF_LIFE_KM, KEYS, MAX_COMFORT, MIN_COMFORT, PRIOR, PRIOR_WEIGHT, LearnedCurve, bucket_index, monotone_fit
+
+# curvatures every way across the buckets and past them, for what holds between the buckets' centers too
+DENSE = tuple(1e-4 * (0.1 / 1e-4) ** (n / 4000) for n in range(4001)) + CURVATURES + BOUNDARIES
+
+
+def unlearned_at(curve: LearnedCurve, k: float) -> bool:
+  """k is an unlearned curvature: sharper than the buckets, or its bucket (bucket_index's) has learned nothing"""
+  return k > CURVATURES[-1] or bucket_index(k) not in curve._buckets
+
+
+def check_shape(curve: LearnedCurve) -> None:
+  """what holds for any learned curve: unlearned curvatures at the prior at most, and a sharper curve never faster"""
+  speeds = []
+  for k in sorted(DENSE):
+    a = curve.comfort(k)
+    if unlearned_at(curve, k):
+      assert a <= PRIOR + 1e-12, (k, a)
+    speeds.append(math.sqrt(a / k))
+  assert all(b <= a * (1 + 1e-12) for a, b in itertools.pairwise(speeds))
 
 
 class TestLearnedCurve(OpenpilotTestCase):
@@ -27,9 +46,12 @@ class TestLearnedCurve(OpenpilotTestCase):
     sharper = BUCKET_COUNT - 1 - i
     pooled = ((2.0 + 2.6) / 2 * (100 + learned.FIT_PRIOR_WEIGHT) + 2.0 * sharper * learned.FIT_PRIOR_WEIGHT) / \
              (100 + learned.FIT_PRIOR_WEIGHT + sharper * learned.FIT_PRIOR_WEIGHT)
-    assert abs(curve.comfort(CURVATURES[i]) - pooled) < 1e-9 and pooled > 2.28
+    # and no faster than the unlearned gentler curvatures next to it (at 2.0 to the halfway point): 2.0 * k / k_boundary
+    assert pooled > 2.28 and abs(curve.comfort(CURVATURES[i]) - min(pooled, 2.0 * CURVATURES[i] / BOUNDARIES[i - 1])) < 1e-9
+    assert curve.comfort(CURVATURES[i]) > 2.15
     for k in CURVATURES[i + 1:] + CURVATURES[:i] + (0.05,):
       assert curve.comfort(k) == 2.0, k  # the others: as before (StarPilot's took every sharper one to the pooled value)
+    check_shape(curve)
     assert curve.dirty and curve.revision == 100
 
   def test_gentle_curve_doesnt_raise_sharp_ones(self):
@@ -38,10 +60,33 @@ class TestLearnedCurve(OpenpilotTestCase):
     i = bucket_index(0.001)
     for _ in range(2000):
       curve.observe(0.001, 2.6)
-    # as fast as the gentler curve next to it at most (still at the prior): sqrt(a / k) doesn't rise with k
-    assert abs(curve.comfort(CURVATURES[i]) - 2.0 * CURVATURES[i] / CURVATURES[i - 1]) < 1e-9
+    # as fast as the unlearned gentler curvatures next to it at most (at the prior): sqrt(a / k) doesn't rise with k
+    assert abs(curve.comfort(CURVATURES[i]) - 2.0 * CURVATURES[i] / BOUNDARIES[i - 1]) < 1e-9
     for j in range(i + 1, BUCKET_COUNT):
       assert curve.comfort(CURVATURES[j]) == 2.0, j
+    check_shape(curve)
+
+  def test_unlearned_curvatures_not_faster(self):
+    # between a learned bucket's center and an unlearned one's, straight interpolation took the unlearned half up: a
+    # bucket learned whole gave its halfway point 4.5 % more speed, all the gentle side learned 7.2 %, and past the
+    # sharpest bucket (radius under 50 m, never learned) its 2.6, 13.4 %. Any curvature an unlearned bucket has: the prior
+    # at most; one learned: under MAX_COMFORT; never faster where sharper
+    def learn(*buckets, value=2.6, times=3000):
+      curve = LearnedCurve()
+      for i in buckets:
+        for _ in range(times):
+          curve.observe(CURVATURES[i], value)
+      return curve
+    cases = [learn(10), learn(*range(12)), learn(BUCKET_COUNT - 1), learn(*range(12, BUCKET_COUNT)), learn(*range(0, BUCKET_COUNT, 2)),
+             learn(*range(BUCKET_COUNT)), learn(5, 6, value=1.2), learn(0), learn(10, times=1)]
+    mixed = learn(*range(8, 16))
+    for _ in range(3000):
+      mixed.observe(CURVATURES[12], 1.3)
+    for curve in [*cases, mixed]:
+      check_shape(curve)
+    whole = cases[-4]
+    assert whole.comfort(CURVATURES[-1]) > 2.5 and whole.comfort(0.03) == PRIOR  # past the buckets: the prior at most
+    assert cases[1].comfort(BOUNDARIES[11] * 1.001) <= PRIOR and cases[1].comfort(CURVATURES[11]) > 2.5
 
   def test_fit_only_slows(self):
     # a gentle curve taken faster than a sharp one: the gentle one isn't taken faster than that sharp one (pooled down),
@@ -106,6 +151,43 @@ class TestLearnedCurve(OpenpilotTestCase):
     curve.nudge(0.01, 99.)  # bounded
     assert curve.comfort(0.01) <= MAX_COMFORT
 
+  def test_fades_with_the_distance(self):
+    # a bucket not learned again fades back to the prior with the distance driven: half its weight every HALF_LIFE_KM
+    # (the gentler ones learned too: one alone is as fast as the unlearned gentler curvatures next to it at most)
+    curve = LearnedCurve()
+    i, j = bucket_index(0.01), bucket_index(0.005)
+    for _ in range(600):
+      for b in range(i + 1):
+        curve.observe(CURVATURES[b], 2.6)
+    learned_k = curve.comfort(CURVATURES[i])
+    assert learned_k > 2.4
+    curve.saved_revision = curve.revision
+    curve.advance(HALF_LIFE_KM)
+    assert abs(curve._weight(curve._buckets[i]) - 300.) < 1e-6 and PRIOR < curve.comfort(CURVATURES[i]) < learned_k
+    assert curve.dirty  # the distance is saved (every SAVE_KM)
+    for _ in range(300):  # learned again: its weight from what's left, not from what it was
+      curve.observe(0.005, 2.6)
+    assert abs(curve._weight(curve._buckets[j]) - 600.) < 1e-6
+    curve.advance(20 * HALF_LIFE_KM)
+    assert not curve._buckets and curve.progress == 0.  # forgotten
+    for k in DENSE:
+      assert curve.comfort(k) == PRIOR, k
+    for bad in (0., -1., math.nan):
+      curve.advance(bad)
+    assert curve.driven_km == 21 * HALF_LIFE_KM
+
+  def test_fades_a_little_at_a_time(self):
+    curve = LearnedCurve()
+    for _ in range(600):
+      for b in range(bucket_index(0.01) + 1):
+        curve.observe(CURVATURES[b], 2.6)
+    before = curve.comfort(0.01)
+    for _ in range(int(learned.REBUILD_KM / 0.01) - 1):
+      curve.advance(0.01)  # a frame's distance at a time
+    assert curve.comfort(0.01) == before  # the fit redone every REBUILD_KM, not every frame
+    curve.advance(0.02)
+    assert curve.comfort(0.01) < before
+
   def test_progress(self):
     curve = LearnedCurve()
     for _ in range(CALIBRATION_SAMPLES * 2):
@@ -117,12 +199,16 @@ class TestLearnedCurve(OpenpilotTestCase):
     for k, a in ((0.001, 1.7), (0.01, 2.4), (0.02, 2.8)):
       for _ in range(50):
         curve.observe(k, a)
+    curve.advance(123.)
     doc = json.loads(json.dumps(curve.document()))
     back, valid = LearnedCurve.load(doc)
-    assert valid and not back.dirty
-    for k in CURVATURES:
+    assert valid and not back.dirty and back.driven_km == 123. and doc["version"] == 2
+    for k in DENSE:
       assert abs(back.comfort(k) - curve.comfort(k)) < 1e-12
     assert LearnedCurve.load(None)[1] is True  # nothing saved yet
+    # version 1 (counts, no distance): learned at 0 km
+    old, valid = LearnedCurve.load({"version": 1, "buckets": {KEYS[19]: {"average": 2.4, "count": 300}}})
+    assert valid and old.driven_km == 0. and old._buckets[19].weight == 300. and old.comfort(CURVATURES[19]) > PRIOR
 
   def test_not_a_document(self):
     good = {"version": 1, "buckets": {KEYS[5]: {"average": 2.1, "count": 10}}}
@@ -136,7 +222,14 @@ class TestLearnedCurve(OpenpilotTestCase):
       {"version": 1, "buckets": {KEYS[0]: {"average": math.nan, "count": 1}}},
       {"version": 1, "buckets": {KEYS[0]: {"average": -1., "count": 1}}},
       {"version": 1, "buckets": {KEYS[0]: {"average": 2., "count": 1, "x": 0}}},
+      {"version": 2, "driven_km": -1., "buckets": {}}, {"version": 2, "driven_km": math.inf, "buckets": {}},
+      {"version": 2, "driven_km": 5., "buckets": {KEYS[0]: {"average": 2., "weight": 1., "at_km": 6.}}},
+      {"version": 2, "driven_km": 5., "buckets": {KEYS[0]: {"average": 2., "weight": 0., "at_km": 1.}}},
+      {"version": 2, "driven_km": 5., "buckets": {KEYS[0]: {"average": 2., "weight": 1., "at_km": -1.}}},
+      {"version": 2, "driven_km": 5., "buckets": {KEYS[0]: {"average": 2., "count": 1}}},
+      {"version": 3, "driven_km": 5., "buckets": {}},
     ]
+    assert LearnedCurve.load({"version": 2, "driven_km": 5, "buckets": {KEYS[0]: {"average": 2., "weight": 1.5, "at_km": 5.}}})[1]
     for doc in bad:
       curve, valid = LearnedCurve.load(doc)
       assert not valid and curve.comfort(0.01) == PRIOR, doc

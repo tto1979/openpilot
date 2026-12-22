@@ -1644,7 +1644,7 @@ msgid "Learn Turn Speeds"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "Vision and Map Based Turn Control take curves at the lateral acceleration you do, learned for how sharp the curve is, instead of the same 2.0 m/s² for all. Learned while you control the speed in a curve (openpilot not, Lateral Controls Always On steering alone, or the gas or brake pressed), with no car ahead and no blinker; and from the gas (faster) or the brake (slower) pressed while turn control slows down for a curve. Nothing changes until it has learned, and a curve is taken at most 14% faster than before (2.6 m/s²), only where you took such curves faster. It doesn't know rain or night: reset it or turn it off if it learned on dry roads. Turning it off keeps what it learned."
+msgid "Vision and Map Based Turn Control take curves at the lateral acceleration you do, learned for how sharp the curve is, instead of the same 2.0 m/s² for all. Learned while you control the speed in a curve (openpilot not, Lateral Controls Always On steering alone, or the gas or brake pressed), with no car ahead and no blinker; and from the gas (faster) or the brake (slower) pressed while turn control slows down for a curve. Nothing changes until it has learned, and a curve is taken at most 14% faster than before (2.6 m/s²), only where you took such curves faster. What it learned fades by half every 500 km driven unless you take such curves again. It doesn't know rain or night: reset it or turn it off if it learned on dry roads. Turning it off keeps what it learned."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
