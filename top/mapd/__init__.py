@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import shlex
@@ -11,6 +12,17 @@ MAPD_PATH = os.path.join(MAPD_BIN_DIR, 'mapd')
 # v1.12.0's 2.0 m/s^2 (mapd_manager writes it into mapd's settings). v2's defaults are relaxed 1.9, standard 2.2,
 # aggressive 2.4 (aggressive ~10% faster in a curve). M-TSC scales mapd's speeds from it to the learned ones
 MAPD_CURVE_LAT_A = 2.0
+MAPD_PERSONALITIES = ("relaxed", "standard", "aggressive")
+
+
+def mapd_curve_lat_a_applied(settings_text: str) -> bool | None:
+  """whether mapd runs with MAPD_CURVE_LAT_A, from its mapdExtendedOut.settings (its settings as JSON); None if that
+  can't tell (none yet, not its JSON)"""
+  try:
+    personalities = json.loads(settings_text)["personalities"]
+    return all(abs(float(personalities[name]["map_curve_target_lat_a"]) - MAPD_CURVE_LAT_A) < 1e-3 for name in MAPD_PERSONALITIES)
+  except (ValueError, TypeError, KeyError, OverflowError):
+    return None
 
 # TOP: msgq's reader slots, which size each queue's header. mapd (v2) reads them from /data/openpilot/msgq_repo's
 # msgq.h, 15 if it isn't there: another header than openpilot's for the same queue, both reading each other's slots

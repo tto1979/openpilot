@@ -9,24 +9,27 @@ import shutil
 import threading
 import time
 
-import requests
-
 from openpilot.common.params import Params
 from openpilot.common.hardware import PC
 from openpilot.system.ui.lib.multilang import tr
+from openpilot.top.mapd import MAPD_BIN_DIR
 
 MAP_PATH = os.path.expanduser("~/.comma/media/0/osm/offline/") if PC else "/data/media/0/osm/offline/"
-NATIONS_URL = "https://raw.githubusercontent.com/pfeiferj/openpilot-mapd/main/nation_bounding_boxes.json"
-US_STATES_URL = "https://raw.githubusercontent.com/pfeiferj/openpilot-mapd/main/us_states_bounding_boxes.json"
+# TOP: the lists to pick from, mapd (v2)'s own download menu, shipped with it: the codes it downloads (mapd_manager's
+# download_paths, "<menu>.<code>"). They were fetched from mapd v1's repo, so no list without the internet (a first
+# setup), and v1's codes
+DOWNLOAD_MENU = os.path.join(MAPD_BIN_DIR, "download_menu.json")
+NATIONS_MENU = "nation"
+US_STATES_MENU = "us_state"
 NONE_LOCATION = ("== None ==", "")
 ALL_STATES = ("All States (~4.8 GB)", "All")
 
 
-def fetch_locations(url: str, first: tuple[str, str]) -> list[tuple[str, str]]:
-  """[(full name, code)], sorted by name, with `first` on top."""
-  resp = requests.get(url, timeout=10)
-  resp.raise_for_status()
-  locations = sorted(((v.get("full_name", code), code) for code, v in resp.json().items()), key=lambda x: x[0])
+def fetch_locations(menu: str, first: tuple[str, str], path: str = DOWNLOAD_MENU) -> list[tuple[str, str]]:
+  """[(full name, code)] of mapd's download menu (NATIONS_MENU, US_STATES_MENU), sorted by name, with `first` on top"""
+  with open(path, encoding="utf-8") as f:
+    entries = json.load(f)[menu]
+  locations = sorted(((str(v.get("full_name", code)), code) for code, v in entries.items()), key=lambda x: x[0])
   return [first, *locations]
 
 

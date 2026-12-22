@@ -278,6 +278,44 @@ class TestMapDownload(OpenpilotTestCase):
     self._tick(7)
     assert self.mem.values["OSMDownloadLocations"] and "OsmDownloadedDate" not in self.store.values
 
+  def test_stuck_download_given_up(self):
+    # TOP: mapd stuck (its mapdExtendedOut stopped, or no file more for DOWNLOAD_STALL_S): OSMDownloadLocations stayed
+    # for good (deleting the maps refused, the alert held back). Over, not finished; the alert on
+    self._sent()
+    self.mapd.take(3, 1)
+    self._tick(7)
+    self.mapd.progress = None  # mapd stopped sending, still running
+    self._tick(7, mapd_manager.DOWNLOAD_SILENT_S - 1.)
+    assert self.mem.values["OSMDownloadLocations"]
+    self._tick(7)
+    assert "OSMDownloadLocations" not in self.mem.values and "OsmDownloadedDate" not in self.store.values
+    assert self.store.values[mapd_manager.DOWNLOAD_INCOMPLETE] is True
+    # it comes back and goes on: taken up again
+    self.mapd.take(3, 2)
+    self._tick(7)
+    assert self.mem.values["OSMDownloadLocations"]
+
+  def test_download_without_progress_given_up(self):
+    self._sent()
+    self.mapd.take(3, 1)
+    for _ in range(int(mapd_manager.DOWNLOAD_STALL_S / 60.) - 1):
+      self._tick(7, 60.)  # its messages keep coming, no file more
+    assert self.mem.values["OSMDownloadLocations"] and self.mapd.progress is not None
+    self.mapd.progress = replace(self.mapd.progress, done=2)  # a file more: the time starts again
+    self._tick(7, 60.)
+    for _ in range(int(mapd_manager.DOWNLOAD_STALL_S / 60.) - 1):
+      self._tick(7, 60.)
+    assert self.mem.values["OSMDownloadLocations"]
+    self._tick(7, 60.)
+    self._tick(7, 60.)
+    assert "OSMDownloadLocations" not in self.mem.values and self.store.values[mapd_manager.DOWNLOAD_INCOMPLETE] is True
+    for _ in range(5):  # not taken up again as it is (mapd still shows it going)
+      self._tick(7, 60.)
+    assert "OSMDownloadLocations" not in self.mem.values
+    self.mapd.progress = replace(self.mapd.progress, done=3, active=False)  # it ended after all
+    self._tick(7)
+    assert "OSMDownloadLocations" not in self.mem.values and self.mapd.sent == ["nation.TW"]
+
   def test_done_whole(self):
     self._done(3, 3)
     assert "OsmDownloadedDate" in self.store.values and self.store.values[mapd_manager.DOWNLOAD_INCOMPLETE] is False

@@ -8,7 +8,7 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET
 from openpilot.top import PARAMS_UPDATE_PERIOD
-from openpilot.top.mapd import MAPD_CURVE_LAT_A
+from openpilot.top.mapd import MAPD_CURVE_LAT_A, mapd_curve_lat_a_applied
 from openpilot.top.selfdrive.controls.lib.curve_speed.learned import PRIOR
 from openpilot.top.selfdrive.controls.lib.curve_speed.learner import curvature_of
 from openpilot.top.selfdrive.controls.lib.smart_cruise_control import MIN_V
@@ -70,6 +70,8 @@ class SmartCruiseControlMap:
     self.state = MapState.disabled
     self.v_cruise = 0
     self.frame = -1
+    self.settings_seen_at: int | None = None  # mapdExtendedOut's logMonoTime its settings were read from
+    self.settings_applied = False
 
     # as sunnypilot: the GPS from plannerd's subscription (whether it has a fix), not a /dev/shm param read every frame
     self.gps_location_service = get_gps_location_service(self.params)
@@ -105,10 +107,26 @@ class SmartCruiseControlMap:
       return sm['mapdOut'] if 'mapdOut' in sm else None
     return sm['mapdOut'] if sm.alive['mapdOut'] and sm.valid['mapdOut'] else None
 
+  def _mapd_settings_applied(self, sm: messaging.SubMaster) -> bool:
+    """TOP: mapd's curve speeds are at MAPD_CURVE_LAT_A once it runs with the settings mapd_manager writes; until then
+    (it can start with its own: aggressive's 2.4, a curve 9.5 % faster) or while that can't be told (mapd's
+    mapdExtendedOut not coming, its settings not its JSON), M-TSC takes no curve speed from it. mapdExtendedOut comes once
+    a second: its settings are read when a new one came"""
+    if not hasattr(sm, "alive"):  # the longitudinal maneuver tests' dict of messages: theirs are TOP's
+      return True
+    if not (sm.alive['mapdExtendedOut'] and sm.seen['mapdExtendedOut']):
+      return False
+    seen_at = sm.logMonoTime['mapdExtendedOut']
+    if seen_at != self.settings_seen_at:
+      self.settings_seen_at = seen_at
+      self.settings_applied = mapd_curve_lat_a_applied(str(sm['mapdExtendedOut'].settings)) is True
+    return self.settings_applied
+
   def update_calculations(self, sm: messaging.SubMaster) -> None:
     out = self._mapd_out(sm)
     # TOP (F-08): nor while the map data isn't current and valid (mapd_manager: mapd stopped, or an old position)
-    if out is None or not self._gps_current(sm) or not current(sm, 'liveMapDataTOP', valid=True):
+    if out is None or not self._gps_current(sm) or not current(sm, 'liveMapDataTOP', valid=True) or \
+       not self._mapd_settings_applied(sm):
       self.v_target = 0.  # no curve ahead it can tell: back to enabled (_update_state_machine)
       return
     self.v_target = learned_speed(curve_speed(out), self.comfort)

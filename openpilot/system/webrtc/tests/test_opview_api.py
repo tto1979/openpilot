@@ -48,7 +48,7 @@ class TestOpviewAPI(OpenpilotTestCase):
     patcher = mock.patch.object(SettingsAPI, "_cars_list", return_value=CARS)
     patcher.start()
     self.addCleanup(patcher.stop)
-    patcher = mock.patch.object(osm, "fetch_locations", side_effect=lambda url, first: COUNTRIES if url == osm.NATIONS_URL else STATES)
+    patcher = mock.patch.object(osm, "fetch_locations", side_effect=lambda menu, first: COUNTRIES if menu == osm.NATIONS_MENU else STATES)
     patcher.start()
     self.addCleanup(patcher.stop)
     self.params = Params()

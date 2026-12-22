@@ -486,15 +486,19 @@ class TestSpeedLimitResolverRoadChange(OpenpilotTestCase):
     self.t = 100.
 
   def _drive(self, limit: float, road: str | None, distance: float, v_ego: float = 15., car_limit: float = 0.,
-             has_fix: bool = True) -> None:
-    """distance m at v_ego, the map giving limit (0: none) on road (None: no road found)"""
+             has_fix: bool = True, map_period: float | None = None) -> None:
+    """distance m at v_ego, the map giving limit (0: none) on road (None: no road found): a new map message every frame,
+    or every map_period s (liveMapDataTOP's 1 Hz) from the first frame"""
+    sent = None
     for _ in range(max(1, round(distance / (v_ego * 0.05))) if v_ego > 0. else 100):
       self.t += 0.05
+      if sent is None or map_period is None or self.t - sent >= map_period - 1e-6:
+        sent = self.t
       map_data = SimpleNamespace(speedLimit=limit, speedLimitValid=limit > 0., speedLimitAhead=0., speedLimitAheadValid=False,
                                  speedLimitAheadDistance=0., roadName=road or "", roadKnown=road is not None)
       fix = SimpleNamespace(unixTimestampMillis=gps_now() * 1e3, hasFix=has_fix)
       sm: Any = FakeSM({'liveMapDataTOP': map_data, 'gpsLocation': fix, 'carStateTOP': SimpleNamespace(speedLimit=car_limit)},
-                       logMonoTime={'modelV2': int(self.t * 1e9), 'liveMapDataTOP': int(self.t * 1e9)})
+                       logMonoTime={'modelV2': int(self.t * 1e9), 'liveMapDataTOP': int(sent * 1e9)})
       self.resolver.update(v_ego, sm)
 
   def test_same_road_bridged(self):
@@ -519,6 +523,26 @@ class TestSpeedLimitResolverRoadChange(OpenpilotTestCase):
       self._drive(0., "民族路", LIMIT_LAST_OTHER_ROAD_DISTANCE - 10.)
       self._drive(0., "中豐路", 15.)
     assert self.resolver.speed_limit_last == 50 / 3.6
+
+  def test_one_map_message_on_the_road_crossing(self):
+    # liveMapDataTOP comes once a second: one message on the road crossing held a second is 30 m at 30 m/s. Dropped only
+    # once LIMIT_LAST_OTHER_ROAD_MESSAGES of them, one after another, and LIMIT_LAST_OTHER_ROAD_DISTANCE on it
+    for v in (30., 40.):
+      self._new()
+      self._drive(70 / 3.6, "中豐路", 300., v_ego=v, map_period=1.)
+      self._drive(0., "民族路", v * 0.99, v_ego=v, map_period=1.)  # one message, held
+      assert self.resolver.other_road_distance >= LIMIT_LAST_OTHER_ROAD_DISTANCE and self.resolver.other_road_messages == 1
+      self._drive(0., "中豐路", v, v_ego=v, map_period=1.)
+      assert self.resolver.speed_limit_last == 70 / 3.6, v
+      self._drive(0., "民族路", 2 * v, v_ego=v, map_period=1.)  # two: it's on that road
+      assert not self.resolver.speed_limit_last_valid, v
+    # slow, two messages but not yet the distance: kept until it's driven
+    self._new()
+    self._drive(50 / 3.6, "中豐路", 100., v_ego=10., map_period=1.)
+    self._drive(0., "民族路", 15., v_ego=10., map_period=1.)
+    assert self.resolver.other_road_messages == 2 and self.resolver.speed_limit_last == 50 / 3.6
+    self._drive(0., "民族路", 20., v_ego=10., map_period=1.)
+    assert not self.resolver.speed_limit_last_valid
 
   def test_sections_are_one_road(self):
     for before, after in (("中正路一段", "中正路二段"), ("中豐路山頂段", "中豐路"), ("台1線", "台1線")):

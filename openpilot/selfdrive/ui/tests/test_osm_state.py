@@ -34,6 +34,19 @@ def osm(**values) -> OsmState:
 
 
 class TestOsmState(OpenpilotTestCase):
+  def test_locations_from_mapds_menu(self):
+    # TOP: the lists are mapd (v2)'s own download menu, shipped with it (they were fetched from mapd v1's repo: none
+    # without the internet), every code in it, as mapd_manager sends them ("<menu>.<code>")
+    with open(osm_common.DOWNLOAD_MENU, encoding="utf-8") as f:
+      menu = json.load(f)
+    with mock.patch("requests.get", side_effect=AssertionError("no network")):
+      nations = osm_common.fetch_locations(osm_common.NATIONS_MENU, osm_common.NONE_LOCATION)
+      states = osm_common.fetch_locations(osm_common.US_STATES_MENU, osm_common.ALL_STATES)
+    for got, first, key in ((nations, osm_common.NONE_LOCATION, "nation"), (states, osm_common.ALL_STATES, "us_state")):
+      assert got[0] == first and sorted(code for _, code in got[1:]) == sorted(menu[key]), key
+      assert [name for name, _ in got[1:]] == sorted(name for name, _ in got[1:]), key
+    assert ("Taiwan", "TW") in nations and ("California", "CA") in states
+
   def test_progress(self):
     assert osm(OSMDownloadProgress={"total_files": 4, "downloaded_files": 1}).progress() == (4, 1)
     assert osm(OSMDownloadProgress=json.dumps({"total_files": 4, "downloaded_files": 4})).progress() == (4, 4)

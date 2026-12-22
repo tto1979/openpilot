@@ -8,7 +8,7 @@ import time
 from collections.abc import Callable
 
 from openpilot.common.swaglog import cloudlog
-from openpilot.selfdrive.ui.layouts.settings.osm_common import NATIONS_URL, US_STATES_URL, NONE_LOCATION, ALL_STATES, OsmState, \
+from openpilot.selfdrive.ui.layouts.settings.osm_common import NATIONS_MENU, US_STATES_MENU, NONE_LOCATION, ALL_STATES, OsmState, \
   fetch_locations
 from openpilot.system.ui.lib.multilang import tr_noop
 
@@ -27,9 +27,9 @@ ONROAD_REASON = tr_noop("Not available while driving.")  # server.py's ONROAD_TE
 
 
 class LocationList:
-  """A location list from mapd's repo, fetched in the background on first use and kept."""
-  def __init__(self, url: str, first: tuple[str, str], fetching_text: str):
-    self.url = url
+  """A location list from mapd's download menu (osm_common.fetch_locations), read in the background on first use and kept."""
+  def __init__(self, menu: str, first: tuple[str, str], fetching_text: str):
+    self.menu = menu
     self.first = first
     self.fetching_text = fetching_text
     self.items: list[tuple[str, str]] | None = None
@@ -39,7 +39,7 @@ class LocationList:
 
   def _fetch(self):
     try:
-      self.items = fetch_locations(self.url, self.first)
+      self.items = fetch_locations(self.menu, self.first)
     except Exception:
       cloudlog.exception("opview: failed to fetch OSM locations")
       self._failed_at = time.monotonic()
@@ -66,8 +66,8 @@ class OsmSettings:
   def __init__(self, osm: OsmState | None = None):
     self.osm = osm or OsmState()
     self.params = self.osm.params
-    self.countries = LocationList(NATIONS_URL, NONE_LOCATION, tr_noop("Fetching Country list..."))
-    self.states = LocationList(US_STATES_URL, ALL_STATES, tr_noop("Fetching State list..."))
+    self.countries = LocationList(NATIONS_MENU, NONE_LOCATION, tr_noop("Fetching Country list..."))
+    self.states = LocationList(US_STATES_MENU, ALL_STATES, tr_noop("Fetching State list..."))
     self._deleting = False
 
   def keys(self) -> list[str]:

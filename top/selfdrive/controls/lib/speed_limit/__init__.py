@@ -13,6 +13,9 @@ LIMIT_LAST_MAX_DISTANCE = 500.
 # TOP: m on another road without a limit (the map has the car on it, by another name), after which the map's last limit
 # is dropped: it's that road's, not this one's. Not at once: at a junction mapd can take the road crossing for a moment
 LIMIT_LAST_OTHER_ROAD_DISTANCE = 30.
+# and seen on it in this many map messages one after another: liveMapDataTOP comes once a second, and one of them on the
+# road crossing at a junction is held a second, 30 m at 30 m/s
+LIMIT_LAST_OTHER_ROAD_MESSAGES = 2
 # TOP (F-51, F-15): m/s, past this a limit from the map or the car isn't one (255 km/h let a unit mistake through, km/h
 # read as mph). Posted limits go up to 150 km/h (some Italian motorways); the 1 km/h over it keeps a posted 150 a limit
 # whatever the rounding in m/s

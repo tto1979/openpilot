@@ -23,7 +23,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
 from openpilot.top.mapd.live_map_data.osm_map_data import OsmMapData
 from openpilot.common.hardware.hw import Paths
-from openpilot.top.mapd import MAPD_CURVE_LAT_A, MAPD_PATH
+from openpilot.top.mapd import MAPD_CURVE_LAT_A, MAPD_PATH, MAPD_PERSONALITIES, mapd_curve_lat_a_applied
 from openpilot.top.mapd.mapd_installer import VERSION, mapd_ok, update_installed_version
 
 # PFEIFER - MAPD {{
@@ -47,6 +47,11 @@ MAPD_SETTLE_S = 8.
 # s for mapd to show it took a download (mapdExtendedOut, once a second) before it's sent again, and how many times
 TAKE_TIMEOUT_S = 10.
 SEND_TRIES = 3
+# TOP: s a download mapd took may go without mapd showing how it goes (mapdExtendedOut stopped: mapd stuck), or without
+# a file more (its progress is in files, a country's ~100 MB each: at 0.5 Mbit/s 27 min): then it's over, not finished.
+# It kept OSMDownloadLocations up for good (deleting the maps refused, the not-finished alert held back)
+DOWNLOAD_SILENT_S = 60.
+DOWNLOAD_STALL_S = 30 * 60.
 
 
 def offline_maps() -> bool:
@@ -140,6 +145,10 @@ class MapDownload:
     self.sent_at = 0.
     self.tries = 0
     self.before: Progress | None = None  # mapd's progress when it was sent: its last download's
+    self.seen: Progress | None = None  # mapd's progress for it, and when it last moved or came
+    self.moved_at = 0.
+    self.heard_at = 0.
+    self.stalled: Progress | None = None  # the progress a download was given up at (not taken up again as it is)
     self.mapd_pid: int | None = None
     self.mapd_since = 0.
 
@@ -150,6 +159,9 @@ class MapDownload:
     if pid != self.mapd_pid:
       self.mapd_pid, self.mapd_since = pid, now
     return pid is not None and now - self.mapd_since >= MAPD_SETTLE_S
+
+  def _take(self, now: float) -> None:
+    self.taken, self.seen, self.moved_at, self.heard_at = True, None, now, now
 
   def _end(self, progress: Progress | None, pid: int | None) -> None:
     total, done = (progress.total, progress.done) if progress is not None else (0, 0)
@@ -170,9 +182,12 @@ class MapDownload:
   def update(self, pid: int | None, now: float, progress: Progress | None, send: Callable[[str], None]) -> None:
     """pid: mapd's, None while it isn't running. progress: its mapdExtendedOut's, None while it isn't sending that"""
     settled = self._mapd_settled(pid, now)
-    if self.sent_pid is None and pid is not None and progress is not None and progress.active:
+    if self.stalled is not None and progress != self.stalled:
+      self.stalled = None
+    if self.sent_pid is None and pid is not None and progress is not None and progress.active and self.stalled is None:
       # going when mapd_manager (re)started
-      self.sent_pid, self.paths, self.taken, self.before = pid, progress.locations, True, None
+      self.sent_pid, self.paths, self.before = pid, progress.locations, None
+      self._take(now)
       mem_params.put("OSMDownloadLocations", {"locations": list(progress.locations)})
     if self.sent_pid is not None:
       if pid != self.sent_pid:
@@ -180,12 +195,20 @@ class MapDownload:
         return
       ours = progress is not None and progress.locations == self.paths
       if not self.taken and ours and (progress.active or progress != self.before):
-        self.taken = True
+        self._take(now)
       if self.taken:
         if ours:
+          self.heard_at = now
+          if progress != self.seen:
+            self.seen, self.moved_at = progress, now
           params.put("OSMDownloadProgress", {"total_files": progress.total, "downloaded_files": progress.done})
           if not progress.active:
             self._end(progress, pid)
+            return
+        if now - self.heard_at >= DOWNLOAD_SILENT_S or now - self.moved_at >= DOWNLOAD_STALL_S:
+          cloudlog.warning(f"mapd: map download stuck ({'no progress' if ours else 'not heard from mapd'}), given up")
+          self.stalled = progress if ours else None
+          self._end(None, pid)
         return
       if now - self.sent_at >= TAKE_TIMEOUT_S:
         if self.tries < SEND_TRIES:
@@ -288,7 +311,6 @@ def reload_settings_msg():
   return msg
 
 
-MAPD_PERSONALITIES = ("relaxed", "standard", "aggressive")
 # s between asking mapd to read its settings again while they aren't TOP's (MapdSettingsSync)
 SETTINGS_RESEND_S = 10.
 
@@ -316,16 +338,6 @@ def write_mapd_settings() -> None:
       params.put("MapdSettings", wanted)
   except Exception:
     cloudlog.exception("mapd: couldn't write MapdSettings")
-
-
-def mapd_curve_lat_a_applied(settings_text: str) -> bool | None:
-  """whether mapd runs with MAPD_CURVE_LAT_A, from its mapdExtendedOut.settings (its settings as JSON); None if that
-  can't tell (none yet, not its JSON)"""
-  try:
-    personalities = json.loads(settings_text)["personalities"]
-    return all(abs(float(personalities[name]["map_curve_target_lat_a"]) - MAPD_CURVE_LAT_A) < 1e-3 for name in MAPD_PERSONALITIES)
-  except (ValueError, TypeError, KeyError, OverflowError):
-    return None
 
 
 class MapdSettingsSync:

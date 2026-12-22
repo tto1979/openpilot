@@ -8,7 +8,7 @@ import time
 import raylib_nb as rl
 
 from openpilot.common.swaglog import cloudlog
-from openpilot.selfdrive.ui.layouts.settings.osm_common import NATIONS_URL, US_STATES_URL, NONE_LOCATION, ALL_STATES, OsmState, \
+from openpilot.selfdrive.ui.layouts.settings.osm_common import NATIONS_MENU, US_STATES_MENU, NONE_LOCATION, ALL_STATES, OsmState, \
   fetch_locations, format_size
 from openpilot.selfdrive.ui.layouts.settings.speed_limit import SpeedLimitLayout
 from openpilot.selfdrive.ui.layouts.settings.top_common import NAVIGATION_TOGGLE, NAV_DRIVING_TOGGLES, apply_toggle, opview_description
@@ -155,9 +155,9 @@ class OsmLayout(Widget):
     def fetch():
       try:
         if kind == "country":
-          locations = fetch_locations(NATIONS_URL, NONE_LOCATION)
+          locations = fetch_locations(NATIONS_MENU, NONE_LOCATION)
         else:
-          locations = fetch_locations(US_STATES_URL, ALL_STATES)
+          locations = fetch_locations(US_STATES_MENU, ALL_STATES)
       except Exception:
         cloudlog.exception("osm: failed to fetch locations")
         locations = []

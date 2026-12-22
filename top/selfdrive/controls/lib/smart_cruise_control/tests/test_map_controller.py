@@ -6,6 +6,7 @@ See the LICENSE.md file in the root directory for more details.
 
 TOP: M-TSC takes mapd (v2)'s curve speed, mapdOut.mapCurveSpeed (measured along the road)
 """
+import json
 import math
 import time
 from types import SimpleNamespace
@@ -23,6 +24,12 @@ from openpilot.common.test import OpenpilotTestCase
 MapState = VisionState = custom.LongitudinalPlanTOP.SmartCruiseControl.MapState
 
 
+def mapd_settings(lat_a) -> str:
+  """mapdExtendedOut.settings: mapd's settings as JSON, a curve lateral acceleration for each personality"""
+  values = lat_a if isinstance(lat_a, dict) else dict.fromkeys(("relaxed", "standard", "aggressive"), lat_a)
+  return json.dumps({"personalities": {p: {"map_curve_target_lat_a": a, "map_curve_target_jerk": 0.6} for p, a in values.items()}})
+
+
 class TestSmartCruiseControlMap(OpenpilotTestCase):
 
   def setup_method(self):
@@ -31,11 +38,14 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
     self.scc_m = SmartCruiseControlMap()
     self.gps = SimpleNamespace(latitude=25.03, longitude=121.56, hasFix=True, unixTimestampMillis=time.time() * 1e3)  # noqa: TID251
     self.out = SimpleNamespace(mapCurveSpeed=0.)  # mapd's mapdOut
+    self.ext = SimpleNamespace(settings=mapd_settings(2.0))  # mapd's mapdExtendedOut: it runs with TOP's settings
     self.sm = MagicMock()
-    self.sm.__getitem__.side_effect = lambda s: self.out if s == 'mapdOut' else self.gps
+    self.sm.__getitem__.side_effect = lambda s: {'mapdOut': self.out, 'mapdExtendedOut': self.ext}.get(s, self.gps)
     # TOP: real tables, as a SubMaster's (a MagicMock's answer yes for anything)
-    self.sm.alive = {'liveMapDataTOP': True, 'mapdOut': True}
-    self.sm.valid = {'liveMapDataTOP': True, 'mapdOut': True}
+    self.sm.alive = {'liveMapDataTOP': True, 'mapdOut': True, 'mapdExtendedOut': True}
+    self.sm.valid = {'liveMapDataTOP': True, 'mapdOut': True, 'mapdExtendedOut': True}
+    self.sm.seen = {'mapdExtendedOut': True}
+    self.sm.logMonoTime = {'mapdExtendedOut': 1}
 
   def _run(self, frames: int = 3, v_ego: float = 25., v_cruise: float = 30., long_enabled: bool = True, long_override: bool = False):
     for _ in range(frames):
@@ -117,8 +127,8 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
     # SubMaster keeps mapd's last mapdOut once it stops (or one it says isn't valid): an old road's curve
     self.out.mapCurveSpeed = 15.
     for alive, valid, turning in ((True, True, True), (False, True, False), (True, False, False), (True, True, True)):
-      self.sm.alive = {'liveMapDataTOP': True, 'mapdOut': alive}
-      self.sm.valid = {'liveMapDataTOP': True, 'mapdOut': valid}
+      self.sm.alive = {'liveMapDataTOP': True, 'mapdOut': alive, 'mapdExtendedOut': True}
+      self.sm.valid = {'liveMapDataTOP': True, 'mapdOut': valid, 'mapdExtendedOut': True}
       self._run()
       assert (self.scc_m.state == MapState.turning) == turning, (alive, valid)
 
@@ -126,8 +136,8 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
     # TOP (F-08): not while mapd_manager says the map data isn't the car's position's (mapd stopped, an old position)
     self.out.mapCurveSpeed = 15.
     for alive, valid, turning in ((True, True, True), (False, True, False), (True, False, False), (True, True, True)):
-      self.sm.alive = {'liveMapDataTOP': alive, 'mapdOut': True}
-      self.sm.valid = {'liveMapDataTOP': valid, 'mapdOut': True}
+      self.sm.alive = {'liveMapDataTOP': alive, 'mapdOut': True, 'mapdExtendedOut': True}
+      self.sm.valid = {'liveMapDataTOP': valid, 'mapdOut': True, 'mapdExtendedOut': True}
       self._run()
       assert (self.scc_m.state == MapState.turning) == turning, (alive, valid, self.scc_m.state)
       assert (self.scc_m.output_v_target == V_CRUISE_UNSET) != turning, (alive, valid)
@@ -151,9 +161,32 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
       self.scc_m.gps_location_service = preferred
       self.sm.services = ['modelV2', 'liveMapDataTOP', 'mapdOut', subscribed]
       self.sm.__getitem__.side_effect = lambda s, subscribed=subscribed: self.gps if s == subscribed else \
-        self.out if s == 'mapdOut' else (_ for _ in ()).throw(KeyError(s))
+        {'mapdOut': self.out, 'mapdExtendedOut': self.ext}[s]
       self._run()
       assert self.scc_m.state == MapState.turning, (preferred, self.scc_m.state)
+
+  def test_mapd_settings_not_tops(self):
+    # mapd started with its own settings (aggressive's 2.4: a curve 9.5 % faster), or they can't be told: no curve speed
+    # from it until mapdExtendedOut shows TOP's 2.0 for every personality
+    self.out.mapCurveSpeed = 15.
+    cases = ((mapd_settings(2.0), True, True, True), (mapd_settings(2.4), True, True, False),
+             (mapd_settings({"relaxed": 2.0, "standard": 2.0, "aggressive": 2.4}), True, True, False),
+             ("", True, True, False), ("{", True, True, False), (mapd_settings(2.0), False, True, False),
+             (mapd_settings(2.0), True, False, False), (mapd_settings(2.0), True, True, True))
+    for n, (settings, alive, seen, turning) in enumerate(cases):
+      self.ext.settings = settings
+      self.sm.alive['mapdExtendedOut'], self.sm.seen['mapdExtendedOut'] = alive, seen
+      self.sm.logMonoTime['mapdExtendedOut'] = n + 2  # a new one
+      self._run()
+      assert (self.scc_m.state == MapState.turning) == turning, (settings, alive, seen, self.scc_m.state)
+      assert (self.scc_m.output_v_target == V_CRUISE_UNSET) != turning, (settings, alive, seen)
+    # read once a message: the same one isn't parsed again every frame
+    self.ext.settings = mapd_settings(2.4)
+    self._run()
+    assert self.scc_m.state == MapState.turning  # still the last message's
+    self.sm.logMonoTime['mapdExtendedOut'] += 1
+    self._run()
+    assert self.scc_m.state != MapState.turning
 
   def test_off_reads_nothing(self):
     # TOP (M10): turned off, nothing read every frame

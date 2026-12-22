@@ -17,7 +17,8 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.common.swaglog import cloudlog
 from openpilot.top import PARAMS_UPDATE_PERIOD
 from openpilot.top.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE, LIMIT_ADAPT_ACC, LIMIT_MIN_SPEED, \
-                                                             LIMIT_LAST_MAX_DISTANCE, LIMIT_LAST_OTHER_ROAD_DISTANCE, MAX_SPEED_LIMIT
+                                                             LIMIT_LAST_MAX_DISTANCE, LIMIT_LAST_OTHER_ROAD_DISTANCE, \
+                                                             LIMIT_LAST_OTHER_ROAD_MESSAGES, MAX_SPEED_LIMIT
 from openpilot.top.selfdrive.controls.lib.speed_limit.common import Policy, OffsetType
 from openpilot.top.selfdrive.controls.lib.speed_limit.helpers import gps_service, message_age
 
@@ -124,7 +125,10 @@ class SpeedLimitResolver:
     # TOP: the road (road_of) the map's last limit was on; None if the last limit wasn't the map's
     self.last_map_road: str | None = None
     self.map_road: str | None = None  # this frame's road from the map, None without one (no map data, no road found)
+    self.map_road_message: int | None = None  # the liveMapDataTOP (its logMonoTime) map_road is from
     self.other_road_distance = 0.  # m on another road than last_map_road, without a limit
+    self.other_road_messages = 0  # map messages one after another on it
+    self.other_road_last_message: int | None = None
 
   def update_speed_limit_states(self) -> None:
     self.speed_limit_final = self.speed_limit + self.speed_limit_offset
@@ -138,7 +142,7 @@ class SpeedLimitResolver:
       self.speed_limit_final_last = self.speed_limit_final
       self.distance_without_limit = 0.
       self.last_map_road = self.map_road if self.source == SpeedLimitSource.map else None
-      self.other_road_distance = 0.
+      self.other_road_distance, self.other_road_messages, self.other_road_last_message = 0., 0, None
     elif self.speed_limit_last > 0.:
       # TOP (F-06): the last limit used to stay for the rest of the drive, on any road after it. Distance, not time:
       # it stays while stopped (a red light) and goes sooner the faster the car goes. TOP (B-26): over the time that
@@ -149,8 +153,15 @@ class SpeedLimitResolver:
       # isn't this road's: it went on for 500 m (an untagged street after a 70 road). Kept on the same road (a stretch
       # missing from the map, its next section) and without the map's road (no data, none found), as before
       on_another_road = self.last_map_road is not None and self.map_road is not None and self.map_road != self.last_map_road
-      self.other_road_distance = self.other_road_distance + driven if on_another_road else 0.
-      if self.distance_without_limit > LIMIT_LAST_MAX_DISTANCE or self.other_road_distance >= LIMIT_LAST_OTHER_ROAD_DISTANCE:
+      if on_another_road:
+        self.other_road_distance += driven
+        if self.map_road_message != self.other_road_last_message:
+          self.other_road_messages += 1
+          self.other_road_last_message = self.map_road_message
+      else:
+        self.other_road_distance, self.other_road_messages, self.other_road_last_message = 0., 0, None
+      if self.distance_without_limit > LIMIT_LAST_MAX_DISTANCE or \
+         (self.other_road_distance >= LIMIT_LAST_OTHER_ROAD_DISTANCE and self.other_road_messages >= LIMIT_LAST_OTHER_ROAD_MESSAGES):
         self.forget_last()
 
   def forget_last(self) -> None:
@@ -160,7 +171,7 @@ class SpeedLimitResolver:
     self.speed_limit_final_last = 0.
     self.distance_without_limit = 0.
     self.last_map_road = None
-    self.other_road_distance = 0.
+    self.other_road_distance, self.other_road_messages, self.other_road_last_message = 0., 0, None
 
   @property
   def speed_limit_valid(self) -> bool:
@@ -245,6 +256,7 @@ class SpeedLimitResolver:
     # TOP: the road the map has the car on, with or without a limit (roadKnown: not one of the tests' stand-ins)
     if getattr(map_data, "roadKnown", False) is True:
       self.map_road = road_of(map_data.roadName)
+      self.map_road_message = sm.logMonoTime['liveMapDataTOP'] if hasattr(sm, "logMonoTime") else None
 
     # TOP (B-24): the Valid flags said only that mapd has one, not that it's a number: one usable_limit takes
     speed_limit = usable_limit(map_data.speedLimit) if map_data.speedLimitValid else 0.
