@@ -62,6 +62,30 @@ class TestRuntimeFont(unittest.TestCase):
     assert [name for name, _ in loaded] == [FALLBACK_FILE, OPFONT]
     assert 0x7887 in loaded[0][1] and ord("A") in loaded[0][1]
 
+  def test_kept_between_texts(self):
+    # TOP: the whole font was loaded again, on the UI thread, whenever the text changed: a road name flickering at a
+    # junction every few frames. Each file's font kept with the characters of the texts before it
+    loaded, unloaded = [], []
+
+    def load(path, size, codepoints, count):
+      loaded.append((Path(path).name, set(codepoints)))
+      return SimpleNamespace(texture=SimpleNamespace(id=len(loaded)))
+
+    font = RuntimeFont(OPFONT)
+    fallback = cast(Any, object())
+    with mock.patch.multiple(runtime_font.rl, load_font_ex=load, set_texture_filter=lambda *a: None, unload_font=unloaded.append):
+      for _ in range(10):  # back and forth at a junction, and a rare hanzi's road (Noto) in between
+        a, b, c = font.get("中山路", fallback), font.get("民族路", fallback), font.get("石碇", fallback)
+      assert len(loaded) == 3 and [name for name, _ in loaded] == [OPFONT, OPFONT, FALLBACK_FILE]
+      assert {ord(ch) for ch in "中山民族路"} <= loaded[1][1] and a is b and a is not c and len(unloaded) == 1
+      font.get("中山", fallback)  # characters it has: none loaded
+      assert len(loaded) == 3
+      with mock.patch.object(runtime_font, "MAX_CODEPOINTS", len(loaded[1][1])):
+        font.get("中正路", fallback)  # past MAX_CODEPOINTS: loaded with its own only
+      assert len(loaded) == 4 and loaded[3][1] == set(runtime_font.ASCII) | {ord(ch) for ch in "中正路"}
+      font._unload()
+      assert len(unloaded) == 4  # both files' fonts unloaded with it
+
   def test_missing_or_lfs_pointer(self):
     with tempfile.TemporaryDirectory() as d:
       Path(d, "Pointer.otf").write_bytes(b"version https://git-lfs.github.com/spec/v1\noid sha256:00\nsize 1\n")

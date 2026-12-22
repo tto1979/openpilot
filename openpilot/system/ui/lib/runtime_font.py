@@ -2,7 +2,10 @@
 TOP: draw text with characters the prebuilt font atlases don't have (road names from mapd).
 
 The UI fonts are loaded with the characters of the translations (and TOP's own text) only. RuntimeFont loads
-the glyphs a given text needs from a TTF/OTF on the fly and keeps the font until the text changes.
+the glyphs a given text needs from a TTF/OTF on the fly, on the UI thread. TOP: it keeps them, each file's with the
+characters of the texts before it (up to MAX_CODEPOINTS): a name it had, or one of characters it had, is drawn with no
+load. It loaded the whole font again whenever the text changed: a road name flickering at a junction loaded it every
+few frames.
 
 OpFont has 6316 hanzi: rarer ones in Taiwan's road and place names (碇 of 石碇, 垵) aren't in it. A text with any
 of those is drawn whole from NotoSansTC-Bold.otf (Noto Sans TC, 15383 hanzi; OpFont's hanzi come from Noto too).
@@ -16,6 +19,7 @@ from openpilot.system.ui.lib.application import FONT_DIR
 
 ASCII = range(32, 127)
 FALLBACK_FILE = "NotoSansTC-Bold.otf"
+MAX_CODEPOINTS = 1024  # a file's characters kept loaded: past them, it's loaded with the text's own again
 
 
 def _cmap_codepoints(data: bytes) -> frozenset[int]:
@@ -85,7 +89,8 @@ class RuntimeFont:
     self._fallback_file = fallback_file
     self._size = size
     self._text: str | None = None
-    self._font: rl.Font | None = None
+    self._file: str | None = None  # the text's file
+    self._fonts: dict[str, tuple[rl.Font | None, frozenset[int]]] = {}  # file: (its font, the characters it has)
 
   def font_file_for(self, text: str) -> str:
     """The font file `text` is drawn from: the first one with all its characters (ASCII aside), else the first"""
@@ -100,21 +105,31 @@ class RuntimeFont:
   def get(self, text: str, fallback: rl.Font) -> rl.Font:
     """A font with all characters of `text` (plus ASCII), `fallback` if the font file can't be loaded."""
     if text != self._text:
-      self._unload()
       self._text = text
-      codepoints = sorted(set(ASCII) | {ord(c) for c in text})
-      with as_file(FONT_DIR.joinpath(self.font_file_for(text))) as path:
-        if path.exists():
-          font = rl.load_font_ex(path.as_posix(), self._size, codepoints, len(codepoints))
-          if font.texture.id != 0:
-            rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
-            self._font = font
-    return self._font if self._font is not None else fallback
+      self._file = self.font_file_for(text)
+      needed = frozenset(ASCII) | {ord(c) for c in text}
+      font, have = self._fonts.get(self._file, (None, frozenset()))
+      if font is None or not needed <= have:
+        wanted = needed | have if len(needed | have) <= MAX_CODEPOINTS else needed
+        self._unload(self._file)
+        self._fonts[self._file] = (self._load(self._file, sorted(wanted)), wanted)
+    font = self._fonts.get(self._file, (None, frozenset()))[0] if self._file is not None else None
+    return font if font is not None else fallback
 
-  def _unload(self):
-    if self._font is not None:
-      rl.unload_font(self._font)
-      self._font = None
+  def _load(self, font_file: str, codepoints: list[int]) -> rl.Font | None:
+    with as_file(FONT_DIR.joinpath(font_file)) as path:
+      if path.exists():
+        font = rl.load_font_ex(path.as_posix(), self._size, codepoints, len(codepoints))
+        if font.texture.id != 0:
+          rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
+          return font
+    return None
+
+  def _unload(self, font_file: str | None = None):
+    for name in [font_file] if font_file is not None else list(self._fonts):
+      font = self._fonts.pop(name, (None, frozenset()))[0]
+      if font is not None:
+        rl.unload_font(font)
 
   def __del__(self):
     try:
