@@ -111,13 +111,24 @@ def roads(offline_schema) -> list[tuple[float, float, float, float, str]]:
   if not tiles:
     fail(f"no map tiles in {OSM / 'offline'}")
   print(f"{len(tiles)} tile files, {sum(t.stat().st_size for t in tiles) / 1e6:.1f} MB", flush=True)
-  stats = {"ways": 0, "limit": 0, "named": 0}
+  stats = {"ways": 0, "limit": 0, "named": 0, "advisory": 0, "conditional": 0, "hazard": 0, "named_no_limit": 0}
+  hazards: dict[str, int] = {}
+  classes: dict[str, list[int]] = {}
   for tile in sorted(tiles, key=lambda t: t.stat().st_size, reverse=True)[:20]:
     data = offline_schema.Offline.from_bytes_packed(tile.read_bytes(), traversal_limit_in_words=2**63)
     for way in data.ways:
       stats["ways"] += 1
       stats["limit"] += way.maxSpeed > 0
       stats["named"] += bool(way.name)
+      stats["advisory"] += way.advisorySpeed > 0
+      stats["conditional"] += bool(way.maxSpeedConditional or way.maxSpeedForwardConditional or way.maxSpeedBackwardConditional)
+      stats["named_no_limit"] += bool(way.name) and way.maxSpeed <= 0 and way.maxSpeedForward <= 0
+      if way.hazard:
+        stats["hazard"] += 1
+        hazards[way.hazard] = hazards.get(way.hazard, 0) + 1
+      c = classes.setdefault(str(way.highwayClass), [0, 0])
+      c[0] += 1
+      c[1] += way.maxSpeed > 0 or way.maxSpeedForward > 0
       if (way.maxSpeed <= 0 or not way.name or way.maxSpeedForward or way.maxSpeedBackward or len(way.nodes) < 2
           or way.maxSpeedConditional or way.maxSpeedForwardConditional or way.maxSpeedBackwardConditional):
         continue
@@ -129,6 +140,8 @@ def roads(offline_schema) -> list[tuple[float, float, float, float, str]]:
           found.append(((a.latitude + b.latitude) / 2, (a.longitude + b.longitude) / 2, bearing(a, b), way.maxSpeed, way.name))
           break
   print(f"in the 20 largest tiles: {stats}, {len(found)} road segments to try", flush=True)
+  print(f"hazards: {sorted(hazards.items(), key=lambda kv: -kv[1])[:25]}", flush=True)
+  print(f"ways (with a limit) by class: {classes}", flush=True)
   return found
 
 
