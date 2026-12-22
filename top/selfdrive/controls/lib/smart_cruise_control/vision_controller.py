@@ -4,6 +4,8 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+from collections.abc import Callable
+
 import numpy as np
 
 import openpilot.cereal.messaging as messaging
@@ -70,8 +72,9 @@ class SmartCruiseControlVision:
   output_v_target: float = V_CRUISE_UNSET
   output_a_target: float = 0.
 
-  def __init__(self):
+  def __init__(self, comfort: Callable[[float], float] | None = None):
     self.params = Params()
+    self.comfort = comfort or (lambda curvature: _A_LAT_REG_MAX)  # TOP: learned turn speeds (CurveSpeedLearner.comfort)
     self.frame = -1
     self.long_enabled = False
     self.long_override = False
@@ -133,7 +136,8 @@ class SmartCruiseControlVision:
       self.max_pred_lat_acc = min(max_curve * v_ego ** 2, _MAX_PRED_LAT_ACC)
 
       # Get the target velocity for the maximum curve. No curve ahead: no target (it was inf, published as it was)
-      self.v_target = (_A_LAT_REG_MAX / max_curve) ** 0.5 if max_curve > 0. else V_CRUISE_UNSET
+      # TOP (CurveSpeedLearning): at the learned lateral acceleration for this curvature (_A_LAT_REG_MAX until learned)
+      self.v_target = (max(self.comfort(max_curve), 0.) / max_curve) ** 0.5 if max_curve > 0. else V_CRUISE_UNSET
 
   def _update_state_machine(self) -> tuple[bool, bool]:
     # ENABLED, ENTERING, TURNING, LEAVING, OVERRIDING

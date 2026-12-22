@@ -7,6 +7,11 @@ from openpilot.common.basedir import BASEDIR
 MAPD_BIN_DIR = os.path.join(BASEDIR, 'third_party/mapd_pfeiferj')
 MAPD_PATH = os.path.join(MAPD_BIN_DIR, 'mapd')
 
+# TOP: the lateral acceleration mapd (v2) takes a curve's speed at (M-TSC's curve speeds), the same for every personality:
+# v1.12.0's 2.0 m/s^2 (mapd_manager writes it into mapd's settings). v2's defaults are relaxed 1.9, standard 2.2,
+# aggressive 2.4 (aggressive ~10% faster in a curve). M-TSC scales mapd's speeds from it to the learned ones
+MAPD_CURVE_LAT_A = 2.0
+
 # TOP: msgq's reader slots, which size each queue's header. mapd (v2) reads them from /data/openpilot/msgq_repo's
 # msgq.h, 15 if it isn't there: another header than openpilot's for the same queue, both reading each other's slots
 MSGQ_HEADER = os.path.join(BASEDIR, 'msgq_repo', 'msgq', 'msgq.h')

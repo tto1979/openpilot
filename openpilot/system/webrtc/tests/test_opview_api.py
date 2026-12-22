@@ -19,6 +19,7 @@ from openpilot.system.webrtc.webrtcd import WebrtcdHandler, WebrtcdHTTPServer, w
 from openpilot.top.system.opview_api import osm, server
 from openpilot.top.system.opview_api.pairing import pairing_code
 from openpilot.top.system.opview_api.settings import SettingsAPI
+from openpilot.top.selfdrive.controls.lib.curve_speed.learned import CALIBRATION_SAMPLES, CURVATURES, LearnedCurve
 
 CARS = ["TOYOTA_COROLLA_TSS2", "TOYOTA_RAV4_TSS2"]
 COUNTRIES = [("== None ==", ""), ("Taiwan", "TW"), ("United States", "US")]
@@ -243,6 +244,27 @@ class TestOpviewAPI(OpenpilotTestCase):
     s = self.settings()["DisableLateralLagLearning"]
     assert not s["enabled"] and s["disabled_reason"]
     assert self.put("DisableLateralLagLearning", False)[0] == 409
+
+  def test_curve_speed_reset(self):
+    # TOP: right after Learn Turn Speeds, how much it learned and resetting it, with the car off only
+    keys = [item["key"] for section in self.json("GET", "/api/settings")[1]["settings"] for item in section["settings"]]
+    assert keys[keys.index("CurveSpeedLearning") + 1] == "CurveSpeedReset"
+    item = self.settings()["CurveSpeedReset"]
+    assert item["type"] == "button_item" and item["enabled"] and item["current_value"] == "0%" and item["button"] == "RESET"
+    curve = LearnedCurve()
+    for _ in range(CALIBRATION_SAMPLES * 12):
+      curve.observe(CURVATURES[3], 2.3)
+    self.params.put("CurveSpeedLearned", curve.document(), block=True)
+    assert self.settings()["CurveSpeedReset"]["current_value"] == "4%"
+    self.params.put_bool("IsOffroad", False, block=True)
+    item = self.settings()["CurveSpeedReset"]
+    assert not item["enabled"] and item["disabled_reason"]
+    assert self.put("CurveSpeedReset", True)[0] == 409 and self.params.get("CurveSpeedLearned")
+    self.params.put_bool("IsOffroad", True, block=True)
+    assert self.put("CurveSpeedReset", True)[0] == 200
+    assert self.params.get("CurveSpeedLearned") is None and self.settings()["CurveSpeedReset"]["current_value"] == "0%"
+    self.params.put("CurveSpeedLearned", {"version": 9}, block=True)  # not one: shown as such, reset clears it
+    assert self.settings()["CurveSpeedReset"]["current_value"] == "-"
 
   def test_onroad_locks_restart_settings(self):
     self.params.put_bool("IsOffroad", False, block=True)

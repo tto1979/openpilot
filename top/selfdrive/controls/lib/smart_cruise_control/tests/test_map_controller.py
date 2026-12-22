@@ -74,6 +74,14 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
     assert self.scc_m.state == MapState.enabled and self.scc_m.output_v_target == V_CRUISE_UNSET
     assert self.scc_m.output_a_target == 0.
 
+  def test_learned_turn_speeds(self):
+    # TOP (CurveSpeedLearning): mapd's speed (at MAPD_CURVE_LAT_A) at the learned lateral acceleration for its curvature
+    seen = []
+    self.scc_m = SmartCruiseControlMap(lambda k: seen.append(k) or 2.42)
+    self.out.mapCurveSpeed = 15.
+    self._run()
+    assert abs(self.scc_m.output_v_target - 15. * 1.1) < 1e-9 and abs(seen[-1] - 2.0 / 225.) < 1e-12
+
   def test_floor_and_set_speed(self):
     # not under MIN_V; a curve over the set speed isn't one to slow down for. One a little over the speed (mapd counts
     # them up to 10 mph over it) holds the speed under it

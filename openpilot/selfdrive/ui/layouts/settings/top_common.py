@@ -10,6 +10,7 @@ import subprocess
 from openpilot.common.basedir import BASEDIR
 from openpilot.top.system import crash_log
 from openpilot.common.params import Params
+from openpilot.top.selfdrive.controls.lib.curve_speed.learner import PARAM_LEARNED as CURVE_SPEED_LEARNED, learned_progress
 from openpilot.common.swaglog import cloudlog
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.top.system.opview_api.pairing import pairing_code
@@ -90,6 +91,13 @@ TOP_TOGGLES: list[tuple[str, str, str, str]] = [
   ("SmartCruiseControlMap", tr_noop("Map Based Turn Control"),
    tr_noop("Use map data to estimate the appropriate speed to drive through turns ahead."),
    "road.png"),
+  ("CurveSpeedLearning", tr_noop("Learn Turn Speeds"),
+   tr_noop("Vision and Map Based Turn Control take curves at the lateral acceleration you do, learned for how sharp the curve " +
+           "is, instead of the same 2.0 m/s² for all. Learned while you control the speed in a curve (openpilot not, Lateral " +
+           "Controls Always On steering alone, or the gas or brake pressed), with no car ahead and no blinker; and from the gas " +
+           "(faster) or the brake (slower) pressed while turn control slows down for a curve. Nothing changes until it has " +
+           "learned. Turning it off keeps what it learned."),
+   "road.png"),
   ("fleetmanager", tr_noop("Enable Local File Server"),
    tr_noop("This will allow you to play or download openpilot driving record files through your browser.\n" +
            "Use web interface to control it: http://[device_ip]:8082\n" +
@@ -123,6 +131,29 @@ TOP_TOGGLES: list[tuple[str, str, str, str]] = [
            "Disabled (Stock): Short = 1, Long = 5.\nEnabled: Short and Long = 5."),
    "acc_change.png"),
 ]
+
+# TOP: right after Learn Turn Speeds: how much it learned, and forgetting it (offroad: plannerd keeps it while it runs)
+CURVE_SPEED_RESET = "CurveSpeedReset"  # not a param: the settings' button
+CURVE_SPEED_RESET_TITLE = tr_noop("Learned Turn Speeds")
+CURVE_SPEED_RESET_DESC = tr_noop("How much Learn Turn Speeds has learned. Reset forgets it: curves at 2.0 m/s² again until it " +
+                                 "learns. Only with the car off.")
+CURVE_SPEED_RESET_BUTTON = tr_noop("RESET")
+CURVE_SPEED_RESET_CONFIRM = tr_noop("Forget the learned turn speeds?")
+CURVE_SPEED_RESET_CONFIRM_BUTTON = tr_noop("Reset")
+
+
+def curve_speed_progress_text(params: Params) -> str:
+  """what Learn Turn Speeds learned, in %; "-" when what was saved can't be read (reset clears it)"""
+  try:
+    progress = learned_progress(params.get(CURVE_SPEED_LEARNED))
+  except Exception:
+    progress = None
+  return "-" if progress is None else f"{progress:.0f}%"
+
+
+def reset_curve_speed(params: Params) -> None:
+  params.remove(CURVE_SPEED_LEARNED)
+
 
 # TOP: on the navigation maps panel (OSM, osm.py), first: param, title, description, icon. Turning it on turns opview on too
 # (the topview app sets destinations through it; its pairing code follows the description), kept on while it's on

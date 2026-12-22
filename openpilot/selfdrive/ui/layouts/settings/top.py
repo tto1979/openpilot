@@ -6,14 +6,15 @@ import time
 
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, NOT_SELECTED, CAR_MODEL_DESC, load_car_list, \
-  restart_locked, \
+  restart_locked, CURVE_SPEED_RESET_BUTTON, CURVE_SPEED_RESET_CONFIRM, CURVE_SPEED_RESET_CONFIRM_BUTTON, CURVE_SPEED_RESET_DESC, \
+  CURVE_SPEED_RESET_TITLE, curve_speed_progress_text, reset_curve_speed, \
   apply_toggle, lag_learning_locked, opview_description, opview_locked, driving_model_html, driving_model_options, driving_model_texts, \
   pick_driving_model
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.widgets import Widget, DialogResult
-from openpilot.system.ui.widgets.confirm_dialog import alert_dialog
+from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog, alert_dialog
 from openpilot.system.ui.widgets.list_view import button_item, toggle_item
 from openpilot.system.ui.widgets.option_dialog import MultiOptionDialog
 from openpilot.system.ui.widgets.scroller_tici import Scroller
@@ -55,7 +56,16 @@ class TopLayout(Widget):
       self._toggles[param] = toggle_item(lambda t=title: tr(t), lambda f=desc_fn: f().replace("\n", "<br>"), self._params.get_bool(param),
                                          callback=lambda state, p=param: self._toggle_callback(p, state), icon=icon, enabled=enabled)
 
-    self._scroller = Scroller([self._car_btn, self._model_btn, *self._toggles.values()], line_separator=True, spacing=0)
+    # TOP: how much Learn Turn Speeds learned, and resetting it (offroad), right after it
+    self._curve_reset_btn = button_item(lambda: tr(CURVE_SPEED_RESET_TITLE), lambda: tr(CURVE_SPEED_RESET_BUTTON),
+                                        lambda: f"{tr(CURVE_SPEED_RESET_DESC)}<br>{curve_speed_progress_text(self._params)}",
+                                        callback=self._curve_reset_prompt, enabled=lambda: ui_state.is_offroad())
+    items = []
+    for param, item in self._toggles.items():
+      items.append(item)
+      if param == "CurveSpeedLearning":
+        items.append(self._curve_reset_btn)
+    self._scroller = Scroller([self._car_btn, self._model_btn, *items], line_separator=True, spacing=0)
 
   def show_event(self):
     self._scroller.show_event()
@@ -83,6 +93,12 @@ class TopLayout(Widget):
       lag.action_item.set_state(True)
     # TOP: and, as the other restart toggles, not while openpilot steers (a plain bool here dropped that lock)
     lag.action_item.set_enabled(lambda: not nnff_on and not steering())
+
+  def _curve_reset_prompt(self):
+    def callback(result: DialogResult):
+      if result == DialogResult.CONFIRM and ui_state.is_offroad():
+        reset_curve_speed(self._params)
+    gui_app.push_widget(ConfirmDialog(tr(CURVE_SPEED_RESET_CONFIRM), tr(CURVE_SPEED_RESET_CONFIRM_BUTTON), callback=callback))
 
   def _toggle_callback(self, param: str, state: bool):
     apply_toggle(self._params, param, state)

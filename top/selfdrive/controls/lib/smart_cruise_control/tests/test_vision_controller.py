@@ -117,8 +117,8 @@ class TestSmartCruiseControlVision(OpenpilotTestCase):
 class TestVisionPlanValues(OpenpilotTestCase):
   """TOP (F-16): what the model's plan holds doesn't make v_target NaN or inf, nor raise in plannerd"""
 
-  def _calc(self, z, x, v_ego=20.):
-    scc_v = SmartCruiseControlVision()
+  def _calc(self, z, x, v_ego=20., comfort=None):
+    scc_v = SmartCruiseControlVision(comfort)
     scc_v.long_enabled = True
     scc_v.v_ego = v_ego
     sm: Any = {'modelV2': SimpleNamespace(orientationRate=SimpleNamespace(z=list(z)), velocity=SimpleNamespace(x=list(x)))}
@@ -129,6 +129,12 @@ class TestVisionPlanValues(OpenpilotTestCase):
     scc_v = self._calc([0.1] * 33, [20.] * 33)
     assert abs(scc_v.max_pred_lat_acc - 2.) < 1e-9 and abs(scc_v.current_lat_acc - 2.) < 1e-9
     assert abs(scc_v.v_target - 20.) < 1e-9  # 2 m/s^2 at 20 m/s: the limit itself
+
+  def test_learned_turn_speeds(self):
+    # TOP (CurveSpeedLearning): at the learned lateral acceleration for the curve's curvature (0.1 / 20 here)
+    seen = []
+    scc_v = self._calc([0.1] * 33, [20.] * 33, comfort=lambda k: seen.append(k) or 2.42)
+    assert abs(scc_v.v_target - 22.) < 1e-9 and abs(seen[-1] - 0.005) < 1e-12
 
   def test_straight_road_is_no_target(self):
     scc_v = self._calc([0.] * 33, [20.] * 33)

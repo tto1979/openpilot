@@ -1672,6 +1672,26 @@ msgstr ""
 msgid "Use map data to estimate the appropriate speed to drive through turns ahead."
 msgstr "利用地圖資料計算前方轉彎處的合適車速進行減速。"
 
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Learn Turn Speeds"
+msgstr "學習彎道速度"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Vision and Map Based Turn Control take curves at the lateral acceleration you do, learned for how sharp the curve is, instead of the same 2.0 m/s² for all. Learned while you control the speed in a curve (openpilot not, Lateral Controls Always On steering alone, or the gas or brake pressed), with no car ahead and no blinker; and from the gas (faster) or the brake (slower) pressed while turn control slows down for a curve. Nothing changes until it has learned. Turning it off keeps what it learned."
+msgstr "鏡頭和地圖轉彎減速改用你自己過彎的橫向加速度，依彎的急緩分別學習，不再全部固定 2.0 m/s²。在你自己控制車速過彎時學習（openpilot 沒在控速、ALKA 只轉向，或踩著油門或煞車），前方沒有車、沒打方向燈；轉彎減速作用時踩油門（要快一點）或煞車（要慢一點）也會調整。還沒學到之前完全不變。關閉後保留已學到的資料。"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Learned Turn Speeds"
+msgstr "已學彎道速度"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "How much Learn Turn Speeds has learned. Reset forgets it: curves at 2.0 m/s² again until it learns. Only with the car off."
+msgstr "學習彎道速度目前學到的程度。重設會清除已學資料，回到 2.0 m/s²，直到重新學到。只能在熄火時操作。"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Forget the learned turn speeds?"
+msgstr "要清除已學的彎道速度嗎？"
+
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 #: top/system/opview_api/settings.py
 msgid "Use the openpilot system for adaptive cruise control and lane keep driver assistance. Your attention is required at all times to use this feature."

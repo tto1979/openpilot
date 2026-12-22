@@ -6,9 +6,11 @@ import threading
 import time
 
 from openpilot.common.params import Params
+from openpilot.selfdrive.ui.layouts.settings.top_common import curve_speed_progress_text, reset_curve_speed
 from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, load_car_list, apply_toggle, \
   lag_learning_locked, opview_locked, driving_model_options, driving_model_texts, pick_driving_model, NOT_SELECTED, restart_locked, CAR_MODEL_DESC
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigParamControl
+from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog
 from openpilot.selfdrive.ui.mici.widgets.top_dialogs import CompactOptionDialog, elide_value
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -34,6 +36,7 @@ MICI_TITLES = {
   "road_edge_detection": "road edge detection",
   "SmartCruiseControlVision": "vision turn control",
   "SmartCruiseControlMap": "map turn control",
+  "CurveSpeedLearning": "learn turn speeds",
   "fleetmanager": "local file server",
   "dp_dev_opview": "opview phone display",
   "toyota_stock_long": "toyota stock longitudinal",
@@ -101,11 +104,19 @@ class TopLayoutMici(NavScroller):
     self._opview_code_btn = BigButton("opview pairing code", "", gui_app.texture("icons/road.png", 64, 64))
     self._opview_code_btn.set_visible(lambda: self._toggles["dp_dev_opview"]._checked)
 
+    # TOP: how much Learn Turn Speeds learned; reset (slide to confirm) with the car off, as on the comma 3/3X
+    self._curve_reset_icon = gui_app.texture("icons_mici/settings/device/uninstall.png", 64, 64)
+    self._curve_reset_btn = BigButton("learned turn speeds", "-", self._curve_reset_icon)
+    self._curve_reset_btn.set_click_callback(self._curve_reset_prompt)
+    self._curve_reset_btn.set_enabled(lambda: ui_state.is_offroad())
+
     widgets = []
     for param, toggle in self._toggles.items():
       widgets.append(toggle)
       if param == "dp_dev_opview":
         widgets.append(self._opview_code_btn)
+      if param == "CurveSpeedLearning":
+        widgets.append(self._curve_reset_btn)
     self._scroller.add_widgets([self._car_btn, self._model_btn, *widgets])
 
   def show_event(self):
@@ -121,7 +132,15 @@ class TopLayoutMici(NavScroller):
       self._toggles["dp_dev_opview"].set_checked(True)
     self._car_btn.set_value(self._car_value())
     self._opview_code_btn.set_value(pairing_code(self._params))
+    self._curve_reset_btn.set_value(curve_speed_progress_text(self._params))
     self._lock_lag_toggle()
+
+  def _curve_reset_prompt(self):
+    def confirmed():
+      if ui_state.is_offroad():
+        reset_curve_speed(self._params)
+      self._curve_reset_btn.set_value(curve_speed_progress_text(self._params))
+    gui_app.push_widget(BigConfirmationDialog("slide to reset\nlearned turn speeds", self._curve_reset_icon, confirmed, red=True))
 
   def _lock_lag_toggle(self, locked: bool | None = None):
     lag = self._toggles["DisableLateralLagLearning"]

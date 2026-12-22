@@ -220,6 +220,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     // Smart Cruise Control
     {"SmartCruiseControlMap", {PERSISTENT, BOOL, "0"}},
     {"SmartCruiseControlVision", {PERSISTENT, BOOL, "1"}},
-    {"SmartCruiseControlNav", {PERSISTENT, BOOL, "0"}},  // TOP: N-TSC, slow down for the navigation route's turns
+    {"SmartCruiseControlNav", {PERSISTENT, BOOL, "0"}},
+    {"CurveSpeedLearning", {PERSISTENT, BOOL, "0"}},  // TOP: learned turn speeds for V-TSC and M-TSC
+    {"CurveSpeedLearned", {PERSISTENT, JSON}},  // TOP: what CurveSpeedLearning learned (curve_speed/learned.py)  // TOP: N-TSC, slow down for the navigation route's turns
     {"NavTurnDesire", {PERSISTENT, BOOL, "0"}},  // TOP: at a turn of the route, the matching blinker asks the model to turn
 };

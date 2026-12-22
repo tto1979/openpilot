@@ -169,6 +169,28 @@ class TestSetSpeedsThatArentOnes(OpenpilotTestCase):
     nav = pm.send.call_args.args[1].longitudinalPlanTOP.smartCruiseControl.nav
     assert nav.active and nav.vTarget == 9. and nav.aTarget == -1.0
 
+  def test_turn_speeds_learner(self):
+    # TOP: V-TSC and M-TSC take the learner's comfort; it's told when one of them leads the plan (the driver's feedback)
+    planner = LongitudinalPlannerTOP(CarInterface.get_non_essential_params(CAR.HONDA_CIVIC))
+    assert planner.scc.vision.comfort == planner.curve_learner.comfort and planner.scc.map.comfort == planner.curve_learner.comfort
+    told = []
+    planner.curve_learner.update = lambda sm, controlling: told.append(controlling)  # type: ignore[method-assign]
+    vision_update = planner.scc.vision.update
+
+    def vision_in_a_curve(*args, **kwargs):
+      vision_update(*args, **kwargs)
+      planner.scc.vision.is_active, planner.scc.vision.output_v_target, planner.scc.vision.output_a_target = True, 12., -0.5
+
+    on: Any = messages(enabled=True)
+    off: Any = messages(enabled=False)
+    for sm in (on, off):
+      planner.update_targets(sm, 20., 0., 30.)
+    planner.scc.vision.update = vision_in_a_curve  # type: ignore[method-assign]
+    planner.update_targets(on, 20., 0., 30.)
+    assert planner.source == LongitudinalPlanSource.sccVision
+    planner.update_targets(off, 20., 0., 30.)
+    assert told == [False, False, True, False]
+
   def test_a_nan_target_never_leads(self):
     planner = LongitudinalPlannerTOP(CarInterface.get_non_essential_params(CAR.HONDA_CIVIC))
     sm: Any = messages(enabled=True)

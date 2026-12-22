@@ -1,4 +1,5 @@
 import math
+from collections.abc import Callable
 
 import openpilot.cereal.messaging as messaging
 from openpilot.cereal import custom
@@ -7,6 +8,9 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET
 from openpilot.top import PARAMS_UPDATE_PERIOD
+from openpilot.top.mapd import MAPD_CURVE_LAT_A
+from openpilot.top.selfdrive.controls.lib.curve_speed.learned import PRIOR
+from openpilot.top.selfdrive.controls.lib.curve_speed.learner import curvature_of
 from openpilot.top.selfdrive.controls.lib.smart_cruise_control import MIN_V
 from openpilot.top.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE
 from openpilot.top.selfdrive.controls.lib.speed_limit.helpers import gps_service
@@ -37,6 +41,16 @@ def curve_speed(out) -> float:
   return float(v) if math.isfinite(v) and v > 0. else 0.
 
 
+def learned_speed(mapd_speed: float, comfort: Callable[[float], float]) -> float:
+  """TOP (CurveSpeedLearning): mapd's curve speed at the learned lateral acceleration. mapd takes it at
+  MAPD_CURVE_LAT_A (mapd_manager sets it), so its curvature is MAPD_CURVE_LAT_A / v^2 and the speed there
+  sqrt(comfort / curvature) = v * sqrt(comfort / MAPD_CURVE_LAT_A). mapd starts it for its own speed: a lower learned
+  one (under 2.0) is braked to a little later than it would start for it"""
+  if mapd_speed <= 0.:
+    return 0.
+  return mapd_speed * math.sqrt(max(comfort(curvature_of(mapd_speed, MAPD_CURVE_LAT_A)), 0.) / MAPD_CURVE_LAT_A)
+
+
 class SmartCruiseControlMap:
   v_target: float = 0
   a_target: float = 0.
@@ -45,8 +59,9 @@ class SmartCruiseControlMap:
   output_v_target: float = V_CRUISE_UNSET
   output_a_target: float = 0.
 
-  def __init__(self):
+  def __init__(self, comfort: Callable[[float], float] | None = None):
     self.params = Params()
+    self.comfort = comfort or (lambda curvature: PRIOR)  # TOP: learned turn speeds (CurveSpeedLearner.comfort)
     self.enabled = self.params.get_bool("SmartCruiseControlMap")
     self.long_enabled = False
     self.long_override = False
@@ -96,7 +111,7 @@ class SmartCruiseControlMap:
     if out is None or not self._gps_current(sm) or not current(sm, 'liveMapDataTOP', valid=True):
       self.v_target = 0.  # no curve ahead it can tell: back to enabled (_update_state_machine)
       return
-    self.v_target = curve_speed(out)
+    self.v_target = learned_speed(curve_speed(out), self.comfort)
 
   def _update_state_machine(self) -> tuple[bool, bool]:
     # ENABLED, TURNING

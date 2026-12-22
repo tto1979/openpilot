@@ -23,7 +23,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
 from openpilot.top.mapd.live_map_data.osm_map_data import OsmMapData
 from openpilot.common.hardware.hw import Paths
-from openpilot.top.mapd import MAPD_PATH
+from openpilot.top.mapd import MAPD_CURVE_LAT_A, MAPD_PATH
 from openpilot.top.mapd.mapd_installer import VERSION, mapd_ok, update_installed_version
 
 # PFEIFER - MAPD {{
@@ -288,9 +288,6 @@ def reload_settings_msg():
   return msg
 
 
-# TOP: the lateral acceleration mapd (v2) takes a curve's speed at (M-TSC's curve speeds), the same for every personality:
-# v1.12.0's 2.0 m/s^2. v2's defaults are relaxed 1.9, standard 2.2, aggressive 2.4 (aggressive ~10% faster in a curve)
-MAPD_CURVE_LAT_A = 2.0
 MAPD_PERSONALITIES = ("relaxed", "standard", "aggressive")
 # s between asking mapd to read its settings again while they aren't TOP's (MapdSettingsSync)
 SETTINGS_RESEND_S = 10.

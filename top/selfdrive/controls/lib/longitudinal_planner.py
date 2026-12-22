@@ -12,6 +12,7 @@ from opendbc.car import structs
 from openpilot.common.constants import CV
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.top.selfdrive.controls.lib.accel_personality.accel_controller import AccelController
+from openpilot.top.selfdrive.controls.lib.curve_speed.learner import CurveSpeedLearner
 from openpilot.top.selfdrive.controls.lib.smart_cruise_control.smart_cruise_control import SmartCruiseControl
 from openpilot.top.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist
 from openpilot.top.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver
@@ -39,7 +40,8 @@ class LongitudinalPlannerTOP:
   def __init__(self, CP: structs.CarParams):
     self.events = Events()
     self.accel_controller = AccelController(CP.brand)
-    self.scc = SmartCruiseControl()
+    self.curve_learner = CurveSpeedLearner()  # TOP: learned turn speeds, V-TSC's and M-TSC's
+    self.scc = SmartCruiseControl(self.curve_learner.comfort)
     self.resolver = SpeedLimitResolver()
     self.sla = SpeedLimitAssist(CP)
     self.source = LongitudinalPlanSource.cruise
@@ -102,6 +104,10 @@ class LongitudinalPlannerTOP:
     self.source = min(finite, key=lambda k: targets[k][0]) if finite else LongitudinalPlanSource.cruise
     self.output_v_target, self.output_a_target = targets[self.source]
     self.a_target_floor = self._decel_floor()
+    # TOP: learned turn speeds, fed back while V-TSC or M-TSC leads the plan (the driver's gas or brake then)
+    turn_control = (self.source == LongitudinalPlanSource.sccVision and self.scc.vision.is_active) or \
+                   (self.source == LongitudinalPlanSource.sccMap and self.scc.map.is_active)
+    self.curve_learner.update(sm, bool(long_enabled and turn_control))
     return self.output_v_target, self.output_a_target
 
   def _decel_floor(self) -> float | None:

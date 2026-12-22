@@ -21,6 +21,8 @@ from typing import Any
 
 from opendbc.car.structs import car
 from openpilot.common.params import Params
+from openpilot.selfdrive.ui.layouts.settings.top_common import CURVE_SPEED_RESET, CURVE_SPEED_RESET_BUTTON, CURVE_SPEED_RESET_CONFIRM, \
+  CURVE_SPEED_RESET_CONFIRM_BUTTON, CURVE_SPEED_RESET_DESC, CURVE_SPEED_RESET_TITLE, curve_speed_progress_text, reset_curve_speed
 from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, NAVIGATION_TOGGLE, NAV_DRIVING_TOGGLES, \
   NOT_SELECTED, CAR_MODEL_DESC, \
   apply_toggle, lag_learning_locked, load_car_list
@@ -150,8 +152,12 @@ class SettingsAPI:
   def sections(self) -> list[tuple[str, list[Setting]]]:
     top = [Setting("CarModel", "select_item", tr_noop("Car Model"), CAR_MODEL_DESC, icon="road.png", default=NOT_SELECTED,
                    offroad_only=True)]
-    top += [Setting(param, "toggle_item", title, desc, icon, needs_restart=param in DISENGAGED_ONLY)
-            for param, title, desc, icon in TOP_TOGGLES]
+    for param, title, desc, icon in TOP_TOGGLES:
+      top.append(Setting(param, "toggle_item", title, desc, icon, needs_restart=param in DISENGAGED_ONLY))
+      if param == "CurveSpeedLearning":  # TOP: how much it learned (the value), and resetting it with the car off
+        top.append(Setting(CURVE_SPEED_RESET, "button_item", CURVE_SPEED_RESET_TITLE, CURVE_SPEED_RESET_DESC, icon,
+                           offroad_only=True, button=CURVE_SPEED_RESET_BUTTON, confirm=CURVE_SPEED_RESET_CONFIRM,
+                           confirm_button=CURVE_SPEED_RESET_CONFIRM_BUTTON))
 
     openpilot = []
     for param, (title, desc, icon, restart) in OPENPILOT_TOGGLES.items():
@@ -200,6 +206,8 @@ class SettingsAPI:
     p = self.params
     if s.key in osm.KEYS:
       return self.osm.value(s.key)
+    if s.key == CURVE_SPEED_RESET:
+      return curve_speed_progress_text(p)
     if s.type == "toggle_item":
       if s.key == "ExperimentalMode":  # TOP (B-53): kept on a car without openpilot longitudinal, off there as it is
         return p.get_bool(s.key) and _long_available(p) is not False
@@ -279,6 +287,9 @@ class SettingsAPI:
       raise SettingError(409, reason or "Read-only param")
 
     p = self.params
+    if s.key == CURVE_SPEED_RESET:  # the button: pressed (and confirmed in the app)
+      reset_curve_speed(p)
+      return curve_speed_progress_text(p)
     if s.key in osm.KEYS:
       if s.type == "text_item":
         raise SettingError(409, "Read-only param")
