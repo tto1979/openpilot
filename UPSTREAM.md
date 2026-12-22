@@ -72,6 +72,8 @@
 
 process replay 在 fork 上不跑（`tests.yaml` 的 `if: github.repository == 'commaai/openpilot'`，官方的 ci-artifacts 參考檔不在 fork 上），所以 controls、cereal schema 這些改動沒有 replay 的回歸基準（F-13）。取而代之的是 `top/` 和各檔案旁的單元測試，以及用實車 rlog 跑的模擬；改到控制的合併，要在實車上看過再發布。
 
+- `.gitattributes`：`openpilot/selfdrive/assets/fonts/NotoSansTC-*.otf` 跟 OpFont 一樣不走 LFS（一般檔案）。`NotoSansTC-Bold.otf` 是 TOP 精簡過的思源黑體繁中 Bold（中文範圍，15383 個漢字，授權 `NotoSansTC-OFL.txt`）：路名有 OpFont 沒收的字（例如「碇」「垵」）時，`runtime_font.RuntimeFont` 整個路名改用它畫。
+
 ## main-0.11.3-dev（2026-12-17）
 
 | repo | TOP 分支 | 跟進的官方 commit | 合併前的 TOP 基底 |

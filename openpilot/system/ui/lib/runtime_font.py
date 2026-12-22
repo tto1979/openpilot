@@ -3,21 +3,99 @@ TOP: draw text with characters the prebuilt font atlases don't have (road names 
 
 The UI fonts are loaded with the characters of the translations (and TOP's own text) only. RuntimeFont loads
 the glyphs a given text needs from a TTF/OTF on the fly and keeps the font until the text changes.
+
+OpFont has 6316 hanzi: rarer ones in Taiwan's road and place names (碇 of 石碇, 垵) aren't in it. A text with any
+of those is drawn whole from NotoSansTC-Bold.otf (Noto Sans TC, 15383 hanzi; OpFont's hanzi come from Noto too).
 """
+import struct
+from functools import cache
 from importlib.resources import as_file
 
 import raylib_nb as rl
 from openpilot.system.ui.lib.application import FONT_DIR
 
 ASCII = range(32, 127)
+FALLBACK_FILE = "NotoSansTC-Bold.otf"
+
+
+def _cmap_codepoints(data: bytes) -> frozenset[int]:
+  """The characters an OpenType/TrueType font maps, from its cmap table (formats 4 and 12; no fontTools on the device)"""
+  num_tables = struct.unpack_from(">H", data, 4)[0]
+  cmap = next((offset for tag, _, offset, _ in (struct.unpack_from(">4sIII", data, 12 + 16 * i) for i in range(num_tables))
+               if tag == b"cmap"), None)
+  if cmap is None:
+    return frozenset()
+  subtables = {}
+  for i in range(struct.unpack_from(">H", data, cmap + 2)[0]):
+    platform, encoding, offset = struct.unpack_from(">HHI", data, cmap + 4 + 8 * i)
+    subtables[(platform, encoding)] = cmap + offset
+  codepoints: set[int] = set()
+  # the full Unicode one, else the BMP one
+  for key in ((3, 10), (0, 4), (0, 6), (3, 1), (0, 3), (0, 1), (0, 0)):
+    if key not in subtables:
+      continue
+    at = subtables[key]
+    fmt = struct.unpack_from(">H", data, at)[0]
+    if fmt == 12:
+      for g in range(struct.unpack_from(">I", data, at + 12)[0]):
+        start, end, glyph = struct.unpack_from(">III", data, at + 16 + 12 * g)
+        codepoints.update(c for i, c in enumerate(range(start, end + 1)) if glyph + i)
+      return frozenset(codepoints)
+    if fmt == 4:
+      segments = struct.unpack_from(">H", data, at + 6)[0] // 2
+      ends = at + 14
+      starts = ends + 2 * segments + 2
+      deltas = starts + 2 * segments
+      range_offsets = deltas + 2 * segments
+      for s in range(segments):
+        end = struct.unpack_from(">H", data, ends + 2 * s)[0]
+        start = struct.unpack_from(">H", data, starts + 2 * s)[0]
+        delta = struct.unpack_from(">h", data, deltas + 2 * s)[0]
+        range_offset = struct.unpack_from(">H", data, range_offsets + 2 * s)[0]
+        for c in range(start, min(end, 0xFFFE) + 1):
+          if range_offset == 0:
+            glyph = (c + delta) & 0xFFFF
+          else:
+            glyph = struct.unpack_from(">H", data, range_offsets + 2 * s + range_offset + 2 * (c - start))[0]
+            glyph = (glyph + delta) & 0xFFFF if glyph else 0
+          if glyph:
+            codepoints.add(c)
+      return frozenset(codepoints)
+  return frozenset()
+
+
+@cache
+def font_codepoints(font_file: str) -> frozenset[int] | None:
+  """The characters of a font in the fonts folder, None where it's missing or a Git LFS pointer (not pulled)"""
+  with as_file(FONT_DIR.joinpath(font_file)) as path:
+    if not path.exists():
+      return None
+    data = path.read_bytes()
+  if len(data) < 1024 and data.startswith(b"version https://git-lfs"):
+    return None
+  try:
+    return _cmap_codepoints(data)
+  except struct.error:
+    return None
 
 
 class RuntimeFont:
-  def __init__(self, font_file: str = "OpFont-SemiBold.otf", size: int = 64):
+  def __init__(self, font_file: str = "OpFont-SemiBold.otf", size: int = 64, fallback_file: str | None = FALLBACK_FILE):
     self._font_file = font_file
+    self._fallback_file = fallback_file
     self._size = size
     self._text: str | None = None
     self._font: rl.Font | None = None
+
+  def font_file_for(self, text: str) -> str:
+    """The font file `text` is drawn from: the first one with all its characters (ASCII aside), else the first"""
+    needed = {ord(c) for c in text} - set(ASCII)
+    files = [self._font_file] + ([self._fallback_file] if self._fallback_file else [])
+    for name in files:
+      have = font_codepoints(name)
+      if have is not None and needed <= have:
+        return name
+    return self._font_file
 
   def get(self, text: str, fallback: rl.Font) -> rl.Font:
     """A font with all characters of `text` (plus ASCII), `fallback` if the font file can't be loaded."""
@@ -25,7 +103,7 @@ class RuntimeFont:
       self._unload()
       self._text = text
       codepoints = sorted(set(ASCII) | {ord(c) for c in text})
-      with as_file(FONT_DIR.joinpath(self._font_file)) as path:
+      with as_file(FONT_DIR.joinpath(self.font_file_for(text))) as path:
         if path.exists():
           font = rl.load_font_ex(path.as_posix(), self._size, codepoints, len(codepoints))
           if font.texture.id != 0:
