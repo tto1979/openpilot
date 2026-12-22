@@ -1,12 +1,12 @@
 {% extends "layout.html" %}
 
 {% block title %}
-    Error Log
+    {{ tr("Error Log") }}
 {% endblock %}
 
 {% block main %}
     <br>
-    <h1>Error Log of<br>{{ file_name }}</h1>
+    <h1>{{ tr("Error Log of") }}<br>{{ file_name }}</h1>
     <br>
 {% endblock %}
 

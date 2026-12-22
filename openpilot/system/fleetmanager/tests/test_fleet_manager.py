@@ -12,7 +12,9 @@ import unittest
 from unittest import mock
 
 from openpilot.common.basedir import BASEDIR
+from openpilot.selfdrive.ui.translations.potools import parse_po
 from openpilot.system.fleetmanager import fleet_manager as fm
+from openpilot.top.system.opview_api.i18n import Translator
 
 FLASK_DIR = os.path.join(BASEDIR, "third_party", "flask")
 PACKAGES = ("flask", "werkzeug", "jinja2", "markupsafe", "itsdangerous", "click", "blinker")
@@ -54,6 +56,37 @@ class TestFleetManager(unittest.TestCase):
       response = self.client.get(page)
       assert response.status_code == 200, page
       assert b"<html" in response.data.lower(), page
+
+  def test_pages_in_the_phones_language(self):
+    # TOP: a phone in Traditional Chinese gets the pages in it (its browser's Accept-Language), others in English
+    zh = Translator("zh-CHT")
+    page = self.client.get("/", headers={"Accept-Language": "zh-TW,zh;q=0.9,en;q=0.8"}).get_data(as_text=True)
+    assert 'lang="zh-Hant"' in page
+    for text in ("View Dashcam Footage", "Access Error Logs", "Toggle Dark Mode"):
+      assert zh(text) != text and zh(text) in page, text
+    page = self.client.get("/", headers={"Accept-Language": "en-US,en;q=0.9"}).get_data(as_text=True)
+    assert 'lang="en"' in page and "View Dashcam Footage" in page
+    # ?lang= picks one
+    page = self.client.get("/?lang=zh-CHT", headers={"Accept-Language": "en-US"}).get_data(as_text=True)
+    assert zh("View Dashcam Footage") in page
+
+  def test_messages_in_the_phones_language(self):
+    zh = Translator("zh-CHT")
+    response = self.client.get("/footage/full/xcamera/route", headers={"Accept-Language": "zh-Hant-TW"})
+    assert response.status_code == 404
+    assert zh("unknown camera: {}").format("xcamera") in response.get_data(as_text=True)
+
+  def test_every_page_text_in_traditional_chinese(self):
+    # {{ tr("...") }} in the templates and tr() here are in the .po files (update_translations.py), each translated
+    _, entries = parse_po(os.path.join(BASEDIR, "openpilot", "selfdrive", "ui", "translations", "app_zh-CHT.po"))
+    zh = {e.msgid: e.msgstr for e in entries}
+    texts = set(re.findall(r'tr\("((?:[^"\\]|\\.)*)"\)', open(fm.__file__, encoding="utf-8").read()))
+    templates = os.path.join(os.path.dirname(fm.__file__), "templates")
+    for name in os.listdir(templates):
+      texts |= set(re.findall(r'tr\("((?:[^"\\]|\\.)*)"\)', open(os.path.join(templates, name), encoding="utf-8").read()))
+    assert texts
+    missing = sorted(t for t in texts if not zh.get(t))
+    assert not missing, missing
 
   def test_error_logs(self):
     with tempfile.TemporaryDirectory() as d:

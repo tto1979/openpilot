@@ -35,7 +35,7 @@ FLASK_DIR = os.path.join(BASEDIR, "third_party", "flask")
 if FLASK_DIR not in sys.path:
   sys.path.insert(0, FLASK_DIR)
 
-from flask import Flask, abort, render_template, Response, request
+from flask import Flask, abort, g, render_template, Response, request
 from werkzeug.serving import WSGIRequestHandler
 from openpilot.common.realtime import set_core_affinity
 import openpilot.system.fleetmanager.helpers as fleet
@@ -43,6 +43,7 @@ from openpilot.common.hardware.hw import Paths
 from openpilot.common.swaglog import cloudlog
 from openpilot.top.system.connection_limit import ConnectionLimit, Turn, Turns, released
 from openpilot.top.system.local_host import request_allowed
+from openpilot.top.system.opview_api.i18n import Translator, resolve_language
 from openpilot.top.system.request_deadline import RequestDeadline
 
 app = Flask(__name__)
@@ -77,6 +78,14 @@ NAV_MAX_BODY = 64 * 1024
 NAV_TOKEN_HEADER = "X-Opview-Token"
 _nav = None
 _nav_lock = threading.Lock()
+# TOP: the pages in the phone's language (?lang=, else the browser's Accept-Language, else the device's), from the UI's
+# .po files (selfdrive/ui/translations, update_translations.py collects tr() here and in the templates)
+HTML_LANG = {"zh-CHT": "zh-Hant", "zh-CHS": "zh-Hans"}
+
+
+def tr(text: str) -> str:
+  translator = getattr(g, "translator", None)
+  return translator(text) if translator is not None else text
 
 
 def take_ffmpeg_turn() -> bool:
@@ -96,7 +105,7 @@ def take_ffmpeg_turn() -> bool:
 
 
 def busy():
-  return render_template("error.html", error="busy with other videos, try again"), 503
+  return render_template("error.html", error=tr("busy with other videos, try again")), 503
 
 
 @app.before_request
@@ -104,6 +113,18 @@ def local_only():
   # TOP (F-27): by the device's address or name only (see top/system/local_host.py)
   if not request_allowed(request.headers.get("Host"), request.headers.get("Origin")):
     abort(403)
+
+
+@app.before_request
+def language():
+  g.translator = Translator(resolve_language(request.args.get("lang"), request.headers.get("Accept-Language")))
+
+
+@app.context_processor
+def translations():
+  translator = getattr(g, "translator", None)
+  lang = translator.lang if translator is not None else "en"
+  return {"tr": tr, "html_lang": HTML_LANG.get(lang, lang)}
 
 
 @app.route("/")
@@ -114,18 +135,18 @@ def home_page():
 def internal_error(exception):
   # TOP (F-24): the traceback goes to the log, not to the page
   cloudlog.error(f"fleet_manager: {request.path} failed", exc_info=getattr(exception, "original_exception", None) or exception)
-  return render_template("error.html", error="internal error, see the device's log"), 500
+  return render_template("error.html", error=tr("internal error, see the device's log")), 500
 
 @app.route("/footage/full/<cameratype>/<route>")
 def full(cameratype, route):
   if cameratype not in CAMERAS:
-    return render_template("error.html", error="unknown camera: " + cameratype), 404
+    return render_template("error.html", error=tr("unknown camera: {}").format(cameratype)), 404
   chunk_size = 1024 * 512  # 512KiB
   file_name = cameratype + (".ts" if cameratype == "qcamera" else ".hevc")
   vidlist = [os.path.join(Paths.log_root(), segment, file_name) for segment in fleet.segments_in_route(route)]
   vidlist = [fn for fn in vidlist if os.path.isfile(fn)]
   if not vidlist:
-    return render_template("error.html", error="no " + cameratype + " footage in route: " + route)
+    return render_template("error.html", error=tr("no {} footage in route: {}").format(cameratype, route))
   if not take_ffmpeg_turn():
     return busy()
 
@@ -149,7 +170,7 @@ def full(cameratype, route):
 @app.route("/footage/<cameratype>/<segment>")
 def fcamera(cameratype, segment):
   if cameratype not in CAMERAS or not fleet.is_valid_segment(segment):
-    return render_template("error.html", error="invalid segment")
+    return render_template("error.html", error=tr("invalid segment"))
   file_name = Paths.log_root() + "/" + segment + "/" + cameratype + (".ts" if cameratype == "qcamera" else ".hevc")
   if not take_ffmpeg_turn():
     return busy()
@@ -175,7 +196,7 @@ def fcamera(cameratype, segment):
 @app.route("/footage/<route>")
 def route(route):
   if len(route) != 20:
-    return render_template("error.html", error="route not found")
+    return render_template("error.html", error=tr("route not found"))
 
   # "?<segment number>,<camera>"; anything else (none, a missing comma, an unknown camera): the first segment, qcamera
   number, _, camera = request.query_string.decode(errors="replace").partition(",")
@@ -188,7 +209,12 @@ def route(route):
            for segment in route_segments]
   start = fleet.route_start_time(route_segments)
   return render_template("route.html", route=route, query_type=query_type, links=links, segments=route_segments,
-                         query_segment=query_segment, start=start, start_text=fleet.route_time_utc(start))
+                         query_segment=query_segment, start=start, start_text=route_time_text(start))
+
+
+def route_time_text(start):
+  # the page rewrites the time in the phone's time zone
+  return fleet.route_time_utc(start) if start is not None else tr("unknown time")
 
 
 def attachment(body, filename, mimetype, length=None):
@@ -203,7 +229,7 @@ def attachment(body, filename, mimetype, length=None):
 def rlog_segment(segment):
   fn = fleet.rlog_path(segment)
   if fn is None:
-    return render_template("error.html", error="rlog not found (or still recording): " + segment)
+    return render_template("error.html", error=tr("rlog not found (or still recording): {}").format(segment))
   # flat name the nnlc tools recognize: <dongle>_<route>--<seg>--rlog.zst
   filename = fleet.dongle_prefix() + segment + "--" + os.path.basename(fn)
   if (turn := _rlog_turns.take()) is None:  # TOP (B-58)
@@ -216,10 +242,10 @@ def rlog_segment(segment):
 @app.route("/rlog/full/<route>")
 def rlog_route(route):
   if len(route) != 20:
-    return render_template("error.html", error="route not found")
+    return render_template("error.html", error=tr("route not found"))
   files = fleet.rlogs_in_route(route)
   if not files:
-    return render_template("error.html", error="no finished rlogs in route: " + route)
+    return render_template("error.html", error=tr("no finished rlogs in route: {}").format(route))
   if (turn := _rlog_turns.take()) is None:  # TOP (B-58)
     return busy()
   response = attachment(released(fleet.zip_stream(files), turn.release), fleet.dongle_prefix() + route + "--rlog.zip", "application/zip")
@@ -231,7 +257,7 @@ def rlog_route(route):
 @app.route("/footage")
 def footage():
   # thumbnails are made lazily by /thumbnail/<route>, so the list renders right away
-  routes = [{"route": route, "start": start, "start_text": fleet.route_time_utc(start)} for route, start in fleet.routes_by_time()]
+  routes = [{"route": route, "start": start, "start_text": route_time_text(start)} for route, start in fleet.routes_by_time()]
   return render_template("footage.html", routes=routes)
 
 
@@ -310,7 +336,7 @@ def nav_action(action):
 def error_logs():
   rows = fleet.list_file(fleet.ERROR_LOGS_PATH)
   if not rows:
-    return render_template("error.html", error="no error logs found at: " + fleet.ERROR_LOGS_PATH)
+    return render_template("error.html", error=tr("no error logs found at: {}").format(fleet.ERROR_LOGS_PATH))
   return render_template("error_logs.html", rows=rows)
 
 
@@ -318,7 +344,7 @@ def error_logs():
 def open_error_log(file_name):
   # TOP: one of the logs listed on /error_logs
   if file_name not in fleet.list_file(fleet.ERROR_LOGS_PATH):
-    return render_template("error.html", error="error log not found"), 404
+    return render_template("error.html", error=tr("error log not found")), 404
   with open(fleet.ERROR_LOGS_PATH + file_name, errors="replace") as f:
     error = f.read()
   return render_template("error_log.html", file_name=file_name, file_content=error)

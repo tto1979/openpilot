@@ -1,25 +1,25 @@
 {% extends "layout.html" %}
 
 {% block title %}
-    Dashcam Segments
+    {{ tr("Dashcam Segments") }}
 {% endblock %}
 
 
 {% block main %}
     <br>
-    <h1>Dashcam Segments (one per minute)</h1>
+    <h1>{{ tr("Dashcam Segments (one per minute)") }}</h1>
     <p class="route-time" {% if start is not none %}data-start="{{ start }}"{% endif %}>{{ start_text }}</p>
     <p><small>{{ route }}</small></p>
     <video id="video" width="320" height="240" controls autoplay="autoplay" style="background:black">
     </video>
     <br><br>
-    current segment: <span id="currentsegment"></span>
+    {{ tr("current segment:") }} <span id="currentsegment"></span>
     <br>
-    current view: <span id="currentview"></span>
+    {{ tr("current view:") }} <span id="currentview"></span>
     <br>
-    <a download="{{ route }}-{{ query_type }}.mp4" href="/footage/full/{{ query_type }}/{{ route }}">download full route {{ query_type }}</a>
+    <a download="{{ route }}-{{ query_type }}.mp4" href="/footage/full/{{ query_type }}/{{ route }}">{{ tr("download full route {}").format(query_type) }}</a>
     <br>
-    <a href="/rlog/full/{{ route }}">download full route rlog (.zip)</a>
+    <a href="/rlog/full/{{ route }}">{{ tr("download full route rlog (.zip)") }}</a>
     <br><br>
     <a href="{{ route }}?{{ query_segment }},qcamera">qcamera</a> -
     <a href="{{ route }}?{{ query_segment }},fcamera">fcamera</a> -

@@ -96,6 +96,14 @@ msgstr "前方"
 msgid "APN Setting"
 msgstr "APN 设置"
 
+#: openpilot/system/fleetmanager/templates/about.html
+msgid "About"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/index.html
+msgid "About Fleet Manager"
+msgstr ""
+
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "Above 20 mph (32 km/h), signal and nudge the wheel to initiate."
 msgstr ""
@@ -104,6 +112,10 @@ msgstr ""
 #: top/system/opview_api/settings.py
 msgid "Acceleration Personality"
 msgstr "个性化加速模式"
+
+#: openpilot/system/fleetmanager/templates/index.html
+msgid "Access Error Logs"
+msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "Access the device remotely using your SSH keys."
@@ -530,6 +542,19 @@ msgstr "下载"
 msgid "Dashcam Mode"
 msgstr ""
 
+#: openpilot/system/fleetmanager/templates/footage.html
+#: openpilot/system/fleetmanager/templates/layout.html
+msgid "Dashcam Routes"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/route.html
+msgid "Dashcam Segments"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/route.html
+msgid "Dashcam Segments (one per minute)"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
 #: top/system/opview_api/settings.py
 msgid "Database Update"
@@ -854,13 +879,24 @@ msgstr "请输入搜寻关键字，或保持空白即可显示所有州/省列�
 msgid "Enter your GitHub username"
 msgstr "输入您的 GitHub 用户名"
 
+#: openpilot/system/fleetmanager/templates/error.html
 #: openpilot/system/ui/widgets/list_view.py
 msgid "Error"
 msgstr "错误"
 
 #: openpilot/selfdrive/ui/layouts/settings/software.py
+#: openpilot/system/fleetmanager/templates/error_log.html
 msgid "Error Log"
 msgstr "错误日志"
+
+#: openpilot/system/fleetmanager/templates/error_log.html
+msgid "Error Log of"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/error_logs.html
+#: openpilot/system/fleetmanager/templates/layout.html
+msgid "Error Logs"
+msgstr ""
 
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "Excessive %1 actuation. This was detected on your last drive. Please contact comma.ai/support and share your device's Dongle ID for troubleshooting."
@@ -973,6 +1009,10 @@ msgstr "已刷新！"
 msgid "Flashing..."
 msgstr "刷新中"
 
+#: openpilot/system/fleetmanager/templates/index.html
+msgid "Fleet Manager"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/firehose.py
 msgid ""
 "For maximum effectiveness, bring your device inside and connect to a good USB-C adapter and Wi-Fi weekly.\n"
@@ -1060,6 +1100,10 @@ msgstr "将您的驾驶数据纳入训练数据集，帮助改进驾驶员监控
 #: openpilot/system/ui/widgets/network.py
 msgid "Hidden Network"
 msgstr "隐藏网络"
+
+#: openpilot/system/fleetmanager/templates/index.html
+msgid "Home"
+msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "How much Learn Turn Speeds has learned. Reset forgets it: curves at 2.0 m/s² again until it learns. Only with the car off."
@@ -1388,6 +1432,12 @@ msgstr "否"
 msgid "NVMe drive not mounted."
 msgstr ""
 
+#: openpilot/system/fleetmanager/templates/footage.html
+#: openpilot/system/fleetmanager/templates/index.html
+#: openpilot/system/fleetmanager/templates/layout.html
+msgid "Navigation"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "Navigation & DashCam"
 msgstr "导航与行车记录"
@@ -1517,6 +1567,10 @@ msgstr "一旦开始，不论旁边是否有其他车辆，openpilot 都会变�
 #: openpilot/selfdrive/ui/layouts/settings/software.py
 msgid "Onroad/Offroad Mode"
 msgstr "切换 连线/离线 模式"
+
+#: openpilot/system/fleetmanager/templates/error.html
+msgid "Oops"
+msgstr ""
 
 #: openpilot/selfdrive/ui/widgets/setup.py
 msgid "Open"
@@ -1964,6 +2018,10 @@ msgstr "延后更新"
 msgid "Software"
 msgstr "软件"
 
+#: openpilot/system/fleetmanager/templates/about.html
+msgid "Special thanks to:"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
 #: top/system/opview_api/settings.py
 msgid "Speed Limit"
@@ -2229,6 +2287,10 @@ msgstr "剩余时间： "
 msgid "To read more about openpilot, visit github.com/commaai/openpilot and join the community at discord.comma.ai."
 msgstr "想进一步了解 openpilot，请访问 github.com/commaai/openpilot，并到 discord.comma.ai 加入社区。"
 
+#: openpilot/system/fleetmanager/templates/layout.html
+msgid "Toggle Dark Mode"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
 #: top/system/opview_api/settings.py
 msgid "Toggles"
@@ -2382,6 +2444,14 @@ msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Vehicle Steering Time Limit"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/index.html
+msgid "View Dashcam Footage"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/footage.html
+msgid "View Footage"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/software.py
@@ -2614,6 +2684,10 @@ msgstr ""
 msgid "branch"
 msgstr ""
 
+#: openpilot/system/fleetmanager/fleet_manager.py
+msgid "busy with other videos, try again"
+msgstr ""
+
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "cabin camera data"
 msgstr ""
@@ -2713,6 +2787,14 @@ msgstr ""
 msgid "connecting..."
 msgstr ""
 
+#: openpilot/system/fleetmanager/templates/route.html
+msgid "current segment:"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/route.html
+msgid "current view:"
+msgstr ""
+
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid ""
 "decline &\n"
@@ -2763,6 +2845,14 @@ msgstr ""
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "down"
 msgstr "下"
+
+#: openpilot/system/fleetmanager/templates/route.html
+msgid "download full route rlog (.zip)"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/route.html
+msgid "download full route {}"
+msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/software.py
 msgid "download update"
@@ -2879,6 +2969,10 @@ msgstr ""
 msgid "error log"
 msgstr ""
 
+#: openpilot/system/fleetmanager/fleet_manager.py
+msgid "error log not found"
+msgstr ""
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/__init__.py
 msgid "esim"
 msgstr ""
@@ -2982,6 +3076,14 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
 msgid "installing profile"
+msgstr ""
+
+#: openpilot/system/fleetmanager/fleet_manager.py
+msgid "internal error, see the device's log"
+msgstr ""
+
+#: openpilot/system/fleetmanager/fleet_manager.py
+msgid "invalid segment"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
@@ -3180,8 +3282,24 @@ msgstr ""
 msgid "no error log"
 msgstr ""
 
+#: openpilot/system/fleetmanager/fleet_manager.py
+msgid "no error logs found at: {}"
+msgstr ""
+
+#: openpilot/system/fleetmanager/fleet_manager.py
+msgid "no finished rlogs in route: {}"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/footage.html
+msgid "no preview"
+msgstr ""
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/__init__.py
 msgid "no sim"
+msgstr ""
+
+#: openpilot/system/fleetmanager/fleet_manager.py
+msgid "no {} footage in route: {}"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
@@ -3464,8 +3582,16 @@ msgstr ""
 msgid "right"
 msgstr "右"
 
+#: openpilot/system/fleetmanager/fleet_manager.py
+msgid "rlog not found (or still recording): {}"
+msgstr ""
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "road edge detection"
+msgstr ""
+
+#: openpilot/system/fleetmanager/fleet_manager.py
+msgid "route not found"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
@@ -3714,6 +3840,14 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/software.py
 msgid "uninstall openpilot"
+msgstr ""
+
+#: openpilot/system/fleetmanager/fleet_manager.py
+msgid "unknown camera: {}"
+msgstr ""
+
+#: openpilot/system/fleetmanager/fleet_manager.py
+msgid "unknown time"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/network_layout.py

@@ -14,6 +14,7 @@ msgstr ""
 msgid "Cancel"
 msgstr ""
 
+#: openpilot/system/fleetmanager/templates/error.html
 #: openpilot/system/ui/widgets/list_view.py
 msgid "Error"
 msgstr ""
@@ -1575,6 +1576,7 @@ msgid "Keep openpilot offroad while the car is on, e.g. to change settings or up
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/software.py
+#: openpilot/system/fleetmanager/templates/error_log.html
 msgid "Error Log"
 msgstr ""
 
@@ -3476,6 +3478,50 @@ msgstr ""
 msgid "Upload data from the driver facing camera and help improve the driver monitoring algorithm."
 msgstr ""
 
+#: openpilot/system/fleetmanager/fleet_manager.py
+msgid "unknown time"
+msgstr ""
+
+#: openpilot/system/fleetmanager/fleet_manager.py
+msgid "busy with other videos, try again"
+msgstr ""
+
+#: openpilot/system/fleetmanager/fleet_manager.py
+msgid "internal error, see the device's log"
+msgstr ""
+
+#: openpilot/system/fleetmanager/fleet_manager.py
+msgid "invalid segment"
+msgstr ""
+
+#: openpilot/system/fleetmanager/fleet_manager.py
+msgid "route not found"
+msgstr ""
+
+#: openpilot/system/fleetmanager/fleet_manager.py
+msgid "error log not found"
+msgstr ""
+
+#: openpilot/system/fleetmanager/fleet_manager.py
+msgid "no {} footage in route: {}"
+msgstr ""
+
+#: openpilot/system/fleetmanager/fleet_manager.py
+msgid "rlog not found (or still recording): {}"
+msgstr ""
+
+#: openpilot/system/fleetmanager/fleet_manager.py
+msgid "no finished rlogs in route: {}"
+msgstr ""
+
+#: openpilot/system/fleetmanager/fleet_manager.py
+msgid "no error logs found at: {}"
+msgstr ""
+
+#: openpilot/system/fleetmanager/fleet_manager.py
+msgid "unknown camera: {}"
+msgstr ""
+
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "Device overheated. The system is cooling down before starting. Current internal component temperature: %1."
 msgstr ""
@@ -3817,5 +3863,93 @@ msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Reverse"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/about.html
+msgid "About"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/about.html
+msgid "Special thanks to:"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/error.html
+msgid "Oops"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/error_log.html
+msgid "Error Log of"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/error_logs.html
+#: openpilot/system/fleetmanager/templates/layout.html
+msgid "Error Logs"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/footage.html
+#: openpilot/system/fleetmanager/templates/layout.html
+msgid "Dashcam Routes"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/footage.html
+#: openpilot/system/fleetmanager/templates/index.html
+#: openpilot/system/fleetmanager/templates/layout.html
+msgid "Navigation"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/footage.html
+msgid "no preview"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/footage.html
+msgid "View Footage"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/index.html
+msgid "Home"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/index.html
+msgid "Fleet Manager"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/index.html
+msgid "View Dashcam Footage"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/index.html
+msgid "Access Error Logs"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/index.html
+msgid "About Fleet Manager"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/layout.html
+msgid "Toggle Dark Mode"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/route.html
+msgid "Dashcam Segments"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/route.html
+msgid "Dashcam Segments (one per minute)"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/route.html
+msgid "current segment:"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/route.html
+msgid "current view:"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/route.html
+msgid "download full route {}"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/route.html
+msgid "download full route rlog (.zip)"
 msgstr ""
 
