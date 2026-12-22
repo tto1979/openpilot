@@ -11,6 +11,7 @@ import numpy as np
 import raylib_nb as rl
 
 from msgq.visionipc import VisionIpcClient
+from openpilot.common.swaglog import cloudlog
 from openpilot.cereal.visionipc import VisionStreamType
 from openpilot.selfdrive.navigation.helpers import latest_gps_source
 from openpilot.selfdrive.navigation.renderer import SIZE
@@ -32,7 +33,7 @@ FOOTER_HEIGHT = 90
 ARROW_SCALE = 3.4
 ROAD_SIZE = 46
 LABEL_SIZE = display_map.LABEL_FONT_SIZE  # as navmapd spaces them
-LABEL_HALO = 3.0
+LABEL_HALO = LABEL_SIZE * 3.0 / 34  # 3 px at the 34 they were
 LABEL_COLOR = rl.Color(60, 64, 67, 255)
 HAZE = rl.Color(int(display_map.HAZE[0]), int(display_map.HAZE[1]), int(display_map.HAZE[2]), 255)
 HAZE_CLEAR = rl.Color(HAZE.r, HAZE.g, HAZE.b, 0)
@@ -108,6 +109,20 @@ def display_target(area: rl.Rectangle) -> tuple[rl.Rectangle, float]:
   return rl.Rectangle(area.x + (area.width - width) / 2, area.y + area.height - height, width, height), scale
 
 
+def screen_rect(target: rl.Rectangle, k: int) -> tuple[int, int, int, int, int]:
+  """the target in the screen's pixels (k of them a UI pixel), and k"""
+  return round(target.x * k), round(target.y * k), round(target.width * k), round(target.height * k), k
+
+
+def screen_region(screen: np.ndarray, rect: tuple[int, int, int, int, int]) -> np.ndarray | None:
+  """a copy of that part of rcpu's screen (premultiplied RGBA, rows bottom up), top down as blit takes it; none off it"""
+  x, y, w, h, _ = rect
+  rows, cols = screen.shape[:2]
+  if w <= 0 or h <= 0 or x < 0 or y < 0 or x + w > cols or y + h > rows:
+    return None
+  return np.ascontiguousarray(screen[rows - y - h:rows - y, x:x + w][::-1])
+
+
 def label_font_key(labels: list[tuple[float, float, str]]) -> str:
   """the characters of all labels: one runtime font for them"""
   return ''.join(sorted({c for _, _, text in labels for c in text}))
@@ -131,6 +146,11 @@ class TopNavigationPanel(Widget):
     # the name's characters, as mapd's road name (top_hud.py)
     self._road_font = RuntimeFont("OpFont-SemiBold.otf")
     self._remaining_label = UnifiedLabel('', 44, FontWeight.BOLD, rl.WHITE, scroll=True)
+    # TOP: the map, its haze and road names as drawn, kept until navmapd's next frame (5 a second, the UI draws 20):
+    # the UI draws in software, and drawing them each frame (the frame scaled up, each name 9 times for its halo) kept
+    # its core busy (20 fps fell to 15 while driving, C3X)
+    self._map_copy: tuple[tuple, np.ndarray] | None = None
+    self._map_copy_failed = False
 
   def _update_state(self):
     self._update_display()
@@ -157,6 +177,7 @@ class TopNavigationPanel(Widget):
     rl.update_texture(self._display_texture, data[:display_map.FRAME_BYTES])
     self._labels, self._haze = display_map.unpack_labels(data[display_map.FRAME_BYTES:display_map.FRAME_BYTES + display_map.LABEL_BYTES])
     self._display_time = rl.get_time()
+    self._map_copy = None
 
   def _update_model_map(self):
     if not self._client.is_connected():
@@ -262,10 +283,12 @@ class TopNavigationPanel(Widget):
     rl.draw_rectangle_rec(area, rl.BLACK)
     if self.display_ready and self._display_texture is not None:
       target, scale = display_target(area)
-      rl.draw_texture_pro(self._display_texture, rl.Rectangle(0, 0, display_map.FRAME_WIDTH, display_map.FRAME_HEIGHT), target,
-                          rl.Vector2(0, 0), 0, rl.WHITE)
-      self._draw_haze(target, scale)
-      self._draw_labels(target, scale)
+      if not self._draw_map_copy(target):
+        rl.draw_texture_pro(self._display_texture, rl.Rectangle(0, 0, display_map.FRAME_WIDTH, display_map.FRAME_HEIGHT), target,
+                            rl.Vector2(0, 0), 0, rl.WHITE)
+        self._draw_haze(target, scale)
+        self._draw_labels(target, scale)
+        self._keep_map_copy(target)
       if estimate_shown(latest_gps_source(ui_state.sm)):
         self._draw_estimate_note(area)
     elif self._texture is not None and self.map_ready:
@@ -283,7 +306,44 @@ class TopNavigationPanel(Widget):
       rl.unload_texture(self._texture)
       self._texture = None
 
+  def _keep_map_copy(self, target: rl.Rectangle):
+    """what was just drawn of navmapd's frame, read back from rcpu's screen (as hud_renderer's text shadows), for the
+    frames until its next. Not readable (no software renderer): drawn each frame, as before"""
+    self._map_copy = None
+    if self._map_copy_failed:
+      return
+    try:
+      rl.cpu.target_raylib()  # what raylib drew so far is on the screen
+      screen = rl.cpu.screen()
+      key = screen_rect(target, screen.shape[1] // gui_app.width)
+      region = screen_region(screen, key)
+    except (AttributeError, RuntimeError, TypeError, ValueError) as e:
+      self._map_copy_failed = True
+      cloudlog.warning(f"navigation panel: map not kept between navmapd's frames ({type(e).__name__})")
+      return
+    if region is not None:
+      self._map_copy = (key, region)
+
+  def _draw_map_copy(self, target: rl.Rectangle) -> bool:
+    """the map, haze and names as drawn for navmapd's frame, if kept for this place"""
+    if self._map_copy is None:
+      return False
+    key, region = self._map_copy
+    x, y, w, h, k = key
+    if key != screen_rect(target, k):
+      return False
+    try:
+      rl.cpu.target_raylib()
+      rl.cpu.blit(region, w, h, w * 4, False, rl.Rectangle(0, 0, w, h), rl.Rectangle(x / k, y / k, w / k, h / k), rl.Vector2(0, 0),
+                  0.0, rl.WHITE, False)
+    except (AttributeError, RuntimeError, TypeError, ValueError) as e:
+      self._map_copy, self._map_copy_failed = None, True
+      cloudlog.warning(f"navigation panel: map not kept between navmapd's frames ({type(e).__name__})")
+      return False
+    return True
+
   def _unload_display_texture(self):
+    self._map_copy = None
     if self._display_texture:
       rl.unload_texture(self._display_texture)
       self._display_texture = None

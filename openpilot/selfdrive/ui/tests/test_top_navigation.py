@@ -139,6 +139,61 @@ class TestTopNavigation(OpenpilotTestCase):
       tn.TopNavigationPanel._update_display(panel)
       assert not raylib.update_texture.called
 
+  def test_screen_region(self):
+    # rcpu's screen: premultiplied RGBA, rows bottom up; the copy top down, as blit takes it
+    screen = np.arange(6 * 8 * 4, dtype=np.uint32).astype(np.uint8).reshape(6, 8, 4)
+    region = tn.screen_region(screen, tn.screen_rect(rl.Rectangle(2, 1, 3, 2), 1))
+    assert region is not None and region.flags.c_contiguous
+    assert (region == screen[3:5, 2:5][::-1]).all()  # rows 1-2 from the top are 4 and 3 from the bottom
+    assert tn.screen_rect(rl.Rectangle(2, 1, 3, 2), 2) == (4, 2, 6, 4, 2)
+    assert tn.screen_region(screen, (6, 0, 3, 2, 1)) is None  # off the screen
+    assert tn.screen_region(screen, (0, 5, 3, 2, 1)) is None
+
+  def test_map_kept_until_navmapds_next_frame(self):
+    # the UI draws in software: the map, its haze and names drawn once per navmapd frame (5/s), copied the other frames
+    target = rl.Rectangle(24, 230, display_map.WIDTH, display_map.HEIGHT)
+    screen = np.zeros((1080, 2160, 4), dtype=np.uint8)
+    screen[1080 - 230 - display_map.HEIGHT:1080 - 230, 24:24 + display_map.WIDTH] = 7
+    panel = cast(tn.TopNavigationPanel, SimpleNamespace(_map_copy=None, _map_copy_failed=False))
+    with mock.patch.object(tn.rl, "cpu") as cpu, mock.patch.object(tn.gui_app, "_width", 2160):
+      cpu.screen.return_value = screen
+      assert not tn.TopNavigationPanel._draw_map_copy(panel, target)  # none kept yet: drawn
+      tn.TopNavigationPanel._keep_map_copy(panel, target)
+      assert panel._map_copy is not None
+      key, region = panel._map_copy
+      assert key == (24, 230, display_map.WIDTH, display_map.HEIGHT, 1) and region.shape == (display_map.HEIGHT, display_map.WIDTH, 4)
+      assert (region == 7).all()
+      assert tn.TopNavigationPanel._draw_map_copy(panel, target)
+      args = cpu.blit.call_args.args
+      assert args[0] is region and args[1:5] == (display_map.WIDTH, display_map.HEIGHT, display_map.WIDTH * 4, False)
+      assert rect(args[6]) == rect(target) and args[-1] is False  # 1:1, not filtered
+      cpu.blit.reset_mock()
+      assert not tn.TopNavigationPanel._draw_map_copy(panel, rl.Rectangle(0, 230, display_map.WIDTH, display_map.HEIGHT))  # moved
+      assert not cpu.blit.called
+      cpu.blit.side_effect = ValueError  # can't be copied: drawn, and not kept again
+      with mock.patch.object(tn, "cloudlog"):
+        assert not tn.TopNavigationPanel._draw_map_copy(panel, target)
+      assert panel._map_copy is None and panel._map_copy_failed
+      panel._map_copy_failed = False
+      cpu.screen.side_effect = RuntimeError  # no software renderer: nothing to read back, drawn each frame
+      with mock.patch.object(tn, "cloudlog") as log:
+        tn.TopNavigationPanel._keep_map_copy(panel, target)
+        tn.TopNavigationPanel._keep_map_copy(panel, target)
+      assert panel._map_copy is None and panel._map_copy_failed and log.warning.call_count == 1
+      assert not tn.TopNavigationPanel._draw_map_copy(panel, target)
+
+  def test_new_frame_drops_the_copy(self):
+    pixels = np.zeros(display_map.FRAME_BYTES, dtype=np.uint8)
+    frame = SimpleNamespace(data=np.concatenate([pixels, np.frombuffer(display_map.pack_labels([]), dtype=np.uint8)]))
+    client = mock.Mock(is_connected=lambda: True)
+    client.recv.return_value = frame
+    panel = cast(tn.TopNavigationPanel, SimpleNamespace(_display_client=client, _display_texture=object(), _labels=[], _display_time=0.0,
+                                                        _map_copy=((0, 0, 1, 1, 1), np.zeros((1, 1, 4), np.uint8))))
+    with mock.patch.object(tn, "rl") as raylib:
+      raylib.get_time.return_value = 50.0
+      tn.TopNavigationPanel._update_display(panel)
+    assert panel._map_copy is None
+
   def test_estimate_note(self):
     # TOP: no fix (a tunnel), navmapd's frames are its estimate by the car's speed: said on the map
     assert tn.estimate_shown(None) and not tn.estimate_shown("gpsLocationExternal")

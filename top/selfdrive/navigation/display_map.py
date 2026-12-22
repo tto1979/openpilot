@@ -114,9 +114,11 @@ STYLE_FILL = np.array([raster.pack(*st.fill) for st in LINE_STYLES], dtype=np.ui
 STYLE_EDGE = np.array([raster.pack(*(st.edge or st.fill)) for st in LINE_STYLES], dtype=np.uint32)
 STYLE_RANK = np.argsort(np.array(DRAW_ORDER))  # place in DRAW_ORDER of each style
 LABEL_LIMIT = 7
-LABEL_FONT_SIZE = 34  # the panel draws the labels this size (top_navigation.py)
-LABEL_CHAR = (34, 18)  # pixels per CJK / other character at that size (OpFont-SemiBold), for spacing labels apart
-LABEL_HEIGHT = 42
+LABEL_FONT_SIZE = 40  # the panel draws the labels this size (top_navigation.py); 34 was small to read at a glance
+# pixels per CJK / other character at that size (OpFont-SemiBold: a CJK one is the size, others ~0.53 of it), for
+# spacing labels apart, and a label's height
+LABEL_CHAR = (LABEL_FONT_SIZE, round(LABEL_FONT_SIZE * 0.53))
+LABEL_HEIGHT = round(LABEL_FONT_SIZE * 1.24)
 LABEL_SPOTS = (0.5, 0.3, 0.7, 0.15, 0.85)  # where along a road's piece on screen its label may go, in this order
 FRAME_BYTES = FRAME_WIDTH * FRAME_HEIGHT * 4  # RGBA
 LABEL_BYTES = 4096  # after the pixels: the length (uint32) and JSON of the labels and the haze
