@@ -156,6 +156,26 @@ def drive(bus: Bus, road) -> dict | None:
   return None
 
 
+def keep_driving(bus: Bus, road, seconds: float) -> dict:
+  """GPS on the road for a while; mapd's last mapdExtendedOut with a path then, or the last one"""
+  lat, lon, heading, _, _ = road
+  last: dict = {}
+  end = time.monotonic() + seconds
+  while time.monotonic() < end:
+    def gps(g):
+      g.latitude, g.longitude, g.bearingDeg, g.speed = lat, lon, heading, 15.
+      g.hasFix, g.flags, g.source = True, 1, "ublox"
+      g.unixTimestampMillis = int(time.time() * 1000)
+    bus.send("gpsLocationExternal", gps)
+    if (out := bus.latest("mapdExtendedOut")) is not None:
+      last = out
+      if out.get("path"):
+        return out
+    time.sleep(0.1)
+  print(f"mapdExtendedOut without a path: { {k: v for k, v in last.items() if k != 'settings'} }", flush=True)
+  return last
+
+
 def main() -> None:
   parser = argparse.ArgumentParser()
   parser.add_argument("--mapd", required=True)
@@ -187,18 +207,26 @@ def main() -> None:
     if not candidates:
       fail("no named road with a limit in the maps")
     random.Random(0).shuffle(candidates)
-    hits = 0
+    hits, last_ok = 0, None
     for road in candidates[:12]:
       out = drive(bus, road)
       got = out and {k: out.get(k) for k in ('roadName', 'speedLimit', 'wayId', 'tileLoaded')}
       print(f"{'OK ' if out else 'no '} {road} -> {got}", flush=True)
       hits += out is not None
+      if out is not None:
+        last_ok = road
       if hits >= 3:
         break
     if hits < 3:
       fail(f"mapd gave the road's limit and name on {hits} of the roads tried")
-    ext = wait_for("mapdExtendedOut's path", 5., lambda: (o := bus.latest("mapdExtendedOut")) and o.get("path") and o)
-    print(f"path points: {len(ext['path'])}, position {ext.get('position')}", flush=True)
+    # the path (M-TSC's curve speeds), while driving on the last road found: mapdExtendedOut is rebuilt once a second
+    ext = keep_driving(bus, last_ok, 8.)
+    path = ext.get("path", [])
+    speeds = [p["targetVelocity"] for p in path if p.get("targetVelocity", 0.) > 0.]
+    print(f"path points: {len(path)}, with a target velocity: {len(speeds)} (min {min(speeds, default=0):.1f} m/s), "
+          f"position {ext.get('position')}", flush=True)
+    if not path:
+      fail("mapdExtendedOut has no path")
     if mapd.poll() is not None:
       fail(f"mapd exited: {mapd.returncode}")
     print("PASS", flush=True)
