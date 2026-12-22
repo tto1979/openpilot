@@ -5,6 +5,7 @@
 - a GPS fix on a road of the maps it downloaded (found in them), and mapdOut must give that road's limit and name
 Exits non-zero on anything else."""
 import argparse
+import json
 import math
 import os
 import random
@@ -169,6 +170,31 @@ def drive(bus: Bus, road) -> dict | None:
   return None
 
 
+def lat_a(ext: dict) -> dict:
+  return {p: v.get("map_curve_target_lat_a") for p, v in json.loads(ext.get("settings") or "{}").get("personalities", {}).items()}
+
+
+def settings(bus: Bus, ext: dict) -> None:
+  """as TOP's mapd_manager: mapd saved its own settings (none were there), TOP's curve lateral acceleration written over
+  them (2.0 for every personality, the rest kept), mapd asked to read them again (mapdIn reloadSettings)"""
+  print(f"curve lateral acceleration mapd runs with: {lat_a(ext)}", flush=True)
+  path = Path("/data/params/d/MapdSettings")
+  saved = json.loads(path.read_text())  # mapd saves them all once it waited for them
+  for p in ("relaxed", "standard", "aggressive"):
+    saved.setdefault("personalities", {}).setdefault(p, {})["map_curve_target_lat_a"] = 2.0
+  tmp = path.with_suffix(".tmp")
+  tmp.write_text(json.dumps(saved))
+  tmp.replace(path)
+  def reload(field):
+    field.type = "reloadSettings"
+  bus.send("mapdIn", reload)
+  def applied():
+    out = bus.latest("mapdExtendedOut")
+    return out if out and lat_a(out) == {"relaxed": 2.0, "standard": 2.0, "aggressive": 2.0} else None
+  out = wait_for("mapd to run with TOP's curve settings", 10., applied)
+  print(f"after reloadSettings: {lat_a(out)}", flush=True)
+
+
 def keep_driving(bus: Bus, road, seconds: float) -> dict:
   """GPS on the road for a while; mapd's last mapdExtendedOut with a path then, or the last one"""
   lat, lon, heading, _, _ = road
@@ -180,6 +206,8 @@ def keep_driving(bus: Bus, road, seconds: float) -> dict:
       g.hasFix, g.flags, g.source = True, 1, "ublox"
       g.unixTimestampMillis = int(time.time() * 1000)
     bus.send("gpsLocationExternal", gps)
+    if (o := bus.latest("mapdOut")) is not None and o.get("mapCurveSpeed", 0.) > 0.:
+      print(f"  mapCurveSpeed {o['mapCurveSpeed']:.1f} m/s", flush=True)
     if (out := bus.latest("mapdExtendedOut")) is not None:
       last = out
       if out.get("path"):
@@ -240,6 +268,7 @@ def main() -> None:
           f"position {ext.get('position')}", flush=True)
     if not path:
       fail("mapdExtendedOut has no path")
+    settings(bus, ext)
     if mapd.poll() is not None:
       fail(f"mapd exited: {mapd.returncode}")
     print("PASS", flush=True)
