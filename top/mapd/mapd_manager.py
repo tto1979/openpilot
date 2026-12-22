@@ -100,17 +100,36 @@ def offline_folders() -> tuple:
     return ()
 
 
+# boxes of a group looked at, oldest first, for one that's a box (one broken or unreadable: the next)
+GROUP_BOXES_TRIED = 5
+
+
 def any_group_from_mapd_v1() -> bool:
+  try:
+    groups = sorted(g for g in Path(Paths.mapd_root(), "offline").glob("*/*") if g.is_dir())
+  except OSError:
+    return False
+  for group in groups:  # TOP: one group that can't be read doesn't stop the others being looked at
+    if group_from_mapd_v1(group):
+      cloudlog.warning(f"mapd: maps from mapd v1 ({group.parent.name}/{group.name}), to be downloaded again")
+      return True
+  return False
+
+
+def group_from_mapd_v1(group: Path) -> bool:
+  """the group's oldest box that is one (up to GROUP_BOXES_TRIED) is mapd v1's"""
   from openpilot.top.selfdrive.navigation.mapd_offline import box_from_mapd_v1
   try:
-    groups = [g for g in Path(Paths.mapd_root(), "offline").glob("*/*") if g.is_dir()]
-    for group in sorted(groups):
-      boxes = [(p.stat().st_mtime, p) for p in group.iterdir() if p.is_file()]
-      if boxes and box_from_mapd_v1(min(boxes)[1]) is True:
-        cloudlog.warning(f"mapd: maps from mapd v1 ({group.parent.name}/{group.name}), to be downloaded again")
-        return True
+    boxes = sorted((p.stat().st_mtime, p) for p in group.iterdir() if p.is_file())
   except OSError:
-    pass
+    return False
+  for _, path in boxes[:GROUP_BOXES_TRIED]:
+    try:
+      found = box_from_mapd_v1(path)
+    except OSError:
+      continue
+    if found is not None:
+      return found
   return False
 
 

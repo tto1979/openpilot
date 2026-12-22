@@ -356,6 +356,23 @@ class TestMapDownload(OpenpilotTestCase):
       box("30/120", "unreadable", b"map", 0.)
       self.store.values["OsmDownloadedDate"] = "1767000003.0"
       assert not mapd_manager.osm_update_required()
+      # its oldest broken, the next box v1's: found all the same (it was missed)
+      box("30/120", "31.000000_121.250000_31.250000_121.500000", sanchong_box(), 100.)
+      self.store.values["OsmDownloadedDate"] = "1767000004.0"
+      assert mapd_manager.osm_update_required()
+      (self.root / "offline" / "30" / "120" / "31.000000_121.250000_31.250000_121.500000").unlink()
+      # a group that can't be read (an OSError) doesn't stop the others being looked at
+      box("32/120", "33.000000_121.250000_33.250000_121.500000", sanchong_box(), 3000.)
+      from openpilot.top.selfdrive.navigation import mapd_offline
+      real = mapd_offline.box_from_mapd_v1
+
+      def unreadable_24(path):
+        if path.parent.parent.name == "24":
+          raise OSError("io")
+        return real(path)
+      with mock.patch.object(mapd_offline, "box_from_mapd_v1", side_effect=unreadable_24):
+        self.store.values["OsmDownloadedDate"] = "1767000005.0"
+        assert mapd_manager.osm_update_required()
 
   def test_done_whole(self):
     self._done(3, 3)
