@@ -316,6 +316,30 @@ class TestTiles(OpenpilotTestCase):
       tiles.get(15, *tile_of(25.06, 121.49))
     assert log.exception.call_count == 1  # read once, not every frame
 
+  def test_box_from_mapd_v1(self):
+    # mapd v1's Way (9 data words) or v2's (10): from the start of the file when the ways' tag is there, else all of it
+    for far in (False, True):
+      for words, pointers, v1 in ((WAY_WORDS, WAY_POINTERS, True), (V2_WAY_WORDS, V2_WAY_POINTERS, False)):
+        path = self.write(25.0, 121.25, sanchong_box(far, words, pointers))
+        assert mapd_offline.box_from_mapd_v1(path) is v1, (far, words)
+        assert mapd_offline.from_mapd_v1(path.read_bytes()) is v1
+        with mock.patch.object(mapd_offline, 'BOX_PREFIX_BYTES', 48):
+          if far:  # the ways in another segment: the whole box read
+            assert mapd_offline.box_from_mapd_v1(path) is v1, (far, words)
+          else:  # its start alone
+            with mock.patch.object(Path, 'read_bytes', side_effect=AssertionError("read whole")):
+              assert mapd_offline.box_from_mapd_v1(path) is v1, (far, words)
+    for data in (b'', b'map', b'\x00' * 100):
+      path = self.write(25.0, 121.25, data)
+      assert mapd_offline.box_from_mapd_v1(path) is None
+    # a start unpacked as far as it goes, whole words, wherever it's cut (in a zero run, raw words, a tagged word)
+    for packed in (sanchong_box(False), sanchong_box(True), pack(bytes(8) * 300 + bytes(range(1, 9)) * 40 + bytes([0, 5, 0, 0, 9, 0, 0, 1]))):
+      full = mapd_offline.unpack(packed)
+      for cut in range(len(packed) + 1):
+        start = mapd_offline.unpack(packed[:cut], partial=True)
+        assert len(start) % 8 == 0 and full.startswith(start), cut
+      assert mapd_offline.unpack(packed, partial=True) == full
+
   def test_box_too_big(self):
     self.write(25.0, 121.25, sanchong_box())
     tiles = MapdTiles(self.root)

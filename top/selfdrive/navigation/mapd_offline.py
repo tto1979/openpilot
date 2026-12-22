@@ -57,6 +57,9 @@ MEDIUM_SPEED = 50 / 3.6
 MAPD_V2_WAY_WORDS = 10
 
 
+BOX_PREFIX_BYTES = 64 * 1024  # of a box read first to tell its format: the ways list's tag is near its start
+
+
 def from_mapd_v1(data: bytes) -> bool | None:
   """whether a box is mapd v1's (its Way without id and highway class); None if it isn't a box with ways"""
   try:
@@ -64,6 +67,38 @@ def from_mapd_v1(data: bytes) -> bool | None:
   except (ValueError, IndexError):
     return None
   return area.data_words < MAPD_V2_WAY_WORDS if len(area.min_lat) else None
+
+
+def _ways_tag(message: 'Message') -> tuple[int, int] | None:
+  """(the ways' count, their data words) from the ways list's tag alone, None without ways"""
+  root = message.struct(0, 0)
+  if root is None or root[3] <= OFFLINE_WAYS:
+    return None
+  found = message.target(root[0], root[1] + root[2] + OFFLINE_WAYS)
+  if found is None:
+    return None
+  seg, start, p = found
+  if p & 3 != 1 or (p >> 32) & 7 != 7:
+    raise ValueError("not a list of structs")
+  tag = message.word(seg, start)
+  return (tag & 0xffffffff) >> 2, (tag >> 32) & 0xffff
+
+
+def box_from_mapd_v1(path: Path) -> bool | None:
+  """from_mapd_v1 for a box file: from its first BOX_PREFIX_BYTES when the ways list's tag is in them (a box's start,
+  in the first segment), else the whole box; None if it isn't a box with ways"""
+  with open(path, 'rb') as f:
+    head = f.read(BOX_PREFIX_BYTES)
+  whole = len(head) < BOX_PREFIX_BYTES
+  try:
+    ways = _ways_tag(Message(unpack(head, partial=not whole), partial=not whole))
+    return ways[1] < MAPD_V2_WAY_WORDS if ways is not None and ways[0] else None
+  except ValueError:
+    if whole:
+      return None
+  if path.stat().st_size > MAX_FILE_BYTES:
+    return None
+  return from_mapd_v1(path.read_bytes())
 
 
 def mapd_offline_root() -> Path:
@@ -96,10 +131,11 @@ for _tag in range(256):
   _RUNS.append((bytes(_lead), tuple(_runs), sum(_bits)))
 
 
-def unpack(data: bytes, limit: int | None = None) -> bytes:
+def unpack(data: bytes, limit: int | None = None, partial: bool = False) -> bytes:
   """Cap'n Proto's packing undone. A tag byte says which bytes of the word follow; 0x00 is followed by a count of zero
   words more, 0xff by its word and a count of raw words copied as they are (most of mapd's data: coordinates). Past
-  limit bytes unpacked (MAX_UNPACKED_BYTES), it isn't a message (ValueError)"""
+  limit bytes unpacked (MAX_UNPACKED_BYTES), it isn't a message (ValueError). partial: data is the start of a packed
+  message, unpacked as far as its whole words go"""
   limit = MAX_UNPACKED_BYTES if limit is None else limit
   out = bytearray()
   i, n = 0, len(data)
@@ -116,6 +152,8 @@ def unpack(data: bytes, limit: int | None = None) -> bytes:
         count = data[i + 9]
         end = i + 10 + 8 * count
         if end > n:
+          if partial:
+            break
           raise ValueError("truncated packed data")
         out += data[i + 1:i + 9]
         out += data[i + 10:end]
@@ -125,6 +163,8 @@ def unpack(data: bytes, limit: int | None = None) -> bytes:
       else:
         lead, runs, length = table[tag]
         if i + 1 + length > n:
+          if partial:
+            break
           raise ValueError("truncated packed data")
         out += lead
         j = i + 1
@@ -136,8 +176,9 @@ def unpack(data: bytes, limit: int | None = None) -> bytes:
         if len(out) > limit:
           raise ValueError("unpacked past the limit")
   except IndexError:
-    raise ValueError("truncated packed data") from None
-  return bytes(out)
+    if not partial:
+      raise ValueError("truncated packed data") from None
+  return bytes(out)  # whole words: each tag gives one or more
 
 
 def _signed30(value: int) -> int:
@@ -145,9 +186,10 @@ def _signed30(value: int) -> int:
 
 
 class Message:
-  """An unpacked message's segments (as 64-bit words) and its pointers"""
+  """An unpacked message's segments (as 64-bit words) and its pointers. partial: the start of one, its segments as far as
+  they go (a word past them is out of the message)"""
 
-  def __init__(self, data: bytes):
+  def __init__(self, data: bytes, partial: bool = False):
     if len(data) < 8:
       raise ValueError("no message")
     count = struct.unpack_from('<I', data, 0)[0] + 1
@@ -157,6 +199,8 @@ class Message:
     offset = (4 + 4 * count + 7) // 8 * 8
     self.segments: list[np.ndarray] = []
     for size in sizes:
+      if partial:
+        size = min(size, max(len(data) - offset, 0) // 8)
       if offset + 8 * size > len(data):
         raise ValueError("truncated message")
       self.segments.append(np.frombuffer(data, dtype='<u8', count=size, offset=offset))

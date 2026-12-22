@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import shutil
 import tempfile
 from dataclasses import replace
 from pathlib import Path
@@ -318,28 +319,42 @@ class TestMapDownload(OpenpilotTestCase):
 
   def test_maps_from_mapd_v1(self):
     # TOP: v1's boxes are read by v2 (the same schema and paths), with every way id 0: no next way predicted, no road
-    # known. The update alert until they're downloaded again (the oldest box looked at, when a download ended)
+    # known. The update alert until they're downloaded again or deleted: each group's oldest box looked at (a download
+    # writes a group whole), when a download ended or a group came or went
     from openpilot.top.selfdrive.navigation.tests.test_mapd_offline import V2_WAY_POINTERS, V2_WAY_WORDS, sanchong_box
-    group = self.root / "offline" / "24" / "120"
-    group.mkdir(parents=True)
-    v1_box = group / "25.000000_121.250000_25.250000_121.500000"
-    v1_box.write_bytes(sanchong_box())  # v1's
-    os.utime(v1_box, (1000., 1000.))
-    v2_box = group / "25.250000_121.250000_25.500000_121.500000"
-    v2_box.write_bytes(sanchong_box(way_words=V2_WAY_WORDS, way_pointers=V2_WAY_POINTERS))
-    os.utime(v2_box, (2000., 2000.))  # downloaded after
+    v2 = sanchong_box(way_words=V2_WAY_WORDS, way_pointers=V2_WAY_POINTERS)
+
+    def box(group: str, name: str, data: bytes, mtime: float) -> Path:
+      path = self.root / "offline" / group / name
+      path.parent.mkdir(parents=True, exist_ok=True)
+      path.write_bytes(data)
+      os.utime(path, (mtime, mtime))
+      return path
+    box("24/120", "25.000000_121.250000_25.250000_121.500000", v2, 1000.)  # the oldest box of all: v2's
+    box("24/120", "25.250000_121.250000_25.500000_121.500000", v2, 1100.)
+    old = box("26/120", "27.000000_121.250000_27.250000_121.500000", sanchong_box(), 2000.)  # another group: v1's, newer
     with mock.patch.object(mapd_manager, "maps_format", mapd_manager.MapsFormat()), \
          mock.patch.object(mapd_manager, "mapd_ok", return_value=True), mock.patch.object(mapd_manager, "maps_needed", return_value=False):
-      assert mapd_manager.osm_update_required()
-      with mock.patch.object(mapd_manager, "oldest_box_from_mapd_v1", side_effect=AssertionError("read again")):
+      assert mapd_manager.osm_update_required()  # the oldest box alone (v2's) missed it
+      with mock.patch.object(mapd_manager, "any_group_from_mapd_v1", side_effect=AssertionError("read again")):
         assert mapd_manager.osm_update_required()  # not read every second
-      (group / "25.000000_121.250000_25.250000_121.500000").write_bytes(v2_box.read_bytes())  # downloaded again
-      assert mapd_manager.osm_update_required()  # until a download ends
+      old.write_bytes(v2)  # downloaded again (written over: the folders as they were)
+      assert mapd_manager.osm_update_required()  # until the download ends
       self.store.values["OsmDownloadedDate"] = "1767000000.0"
       assert not mapd_manager.osm_update_required()
-      (group / "unreadable").write_text("map")  # not a box: no alert for it
-      os.utime(group / "unreadable", (0, 0))
-      self.store.values["OsmDownloadedDate"] = "1767000001.0"
+      shutil.rmtree(self.root / "offline" / "26")
+      box("28/122", "29.000000_122.250000_29.250000_122.500000", sanchong_box(), 3000.)  # v1's again, another group
+      assert mapd_manager.osm_update_required()
+      shutil.rmtree(self.root / "offline" / "28" / "122")  # deleted: the alert with it, no download
+      assert not mapd_manager.osm_update_required()
+      # a v1 box left in a group v2 wrote (one v2 has no box for): the group's oldest
+      box("24/120", "25.500000_121.250000_25.750000_121.500000", sanchong_box(), 500.)
+      self.store.values["OsmDownloadedDate"] = "1767000002.0"
+      assert mapd_manager.osm_update_required()
+      (self.root / "offline" / "24" / "120" / "25.500000_121.250000_25.750000_121.500000").unlink()
+      box("24/120", "unreadable", b"map", 0.)  # a group's oldest that isn't a box: no alert for it
+      box("30/120", "unreadable", b"map", 0.)
+      self.store.values["OsmDownloadedDate"] = "1767000003.0"
       assert not mapd_manager.osm_update_required()
 
   def test_done_whole(self):

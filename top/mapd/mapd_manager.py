@@ -77,35 +77,41 @@ def maps_needed() -> bool:
 class MapsFormat:
   """TOP: maps mapd v1 downloaded, kept in the same place and read by v2 (the same schema and paths), but its boxes have no
   way ids (top/selfdrive/navigation/mapd_offline.from_mapd_v1): v2 predicts no next way (curve speeds and limits ahead
-  across ways), and mapdOut's way is 0. The oldest box is looked at (a download writes over what it covers; another
-  country's v1 maps stay): when a download finished or the maps came or went, not every second"""
+  across ways), and mapdOut's way is 0. A download writes a 2-degree group whole (a tar each): each group's oldest box
+  is looked at (its first 64 KB), when a download ended or a group came or went (the folders' times), not every second"""
   def __init__(self):
     self.key: tuple | None = None
     self.old = False
 
   def old_maps(self) -> bool:
-    key = (params.get("OsmDownloadedDate"), offline_maps())
+    key = (params.get("OsmDownloadedDate"), offline_folders())
     if key != self.key:
       self.key = key
-      self.old = oldest_box_from_mapd_v1()
+      self.old = any_group_from_mapd_v1()
     return self.old
 
 
-def oldest_box_from_mapd_v1() -> bool:
-  from openpilot.top.selfdrive.navigation.mapd_offline import MAX_FILE_BYTES, from_mapd_v1
+def offline_folders() -> tuple:
+  """offline/ and its latitude folders' modification times: a group (offline/<lat>/<lon>) added or deleted changes them"""
+  root = Path(Paths.mapd_root(), "offline")
   try:
-    boxes = [(p.stat().st_mtime, p) for p in Path(Paths.mapd_root(), "offline").glob("*/*/*") if p.is_file()]
-    if not boxes:
-      return False
-    path = min(boxes)[1]
-    if path.stat().st_size > MAX_FILE_BYTES:
-      return False
-    old = from_mapd_v1(path.read_bytes()) is True
+    return (root.stat().st_mtime_ns, tuple(sorted((p.name, p.stat().st_mtime_ns) for p in root.iterdir() if p.is_dir())))
   except OSError:
-    return False
-  if old:
-    cloudlog.warning(f"mapd: maps from mapd v1 ({path.name}), to be downloaded again")
-  return old
+    return ()
+
+
+def any_group_from_mapd_v1() -> bool:
+  from openpilot.top.selfdrive.navigation.mapd_offline import box_from_mapd_v1
+  try:
+    groups = [g for g in Path(Paths.mapd_root(), "offline").glob("*/*") if g.is_dir()]
+    for group in sorted(groups):
+      boxes = [(p.stat().st_mtime, p) for p in group.iterdir() if p.is_file()]
+      if boxes and box_from_mapd_v1(min(boxes)[1]) is True:
+        cloudlog.warning(f"mapd: maps from mapd v1 ({group.parent.name}/{group.name}), to be downloaded again")
+        return True
+  except OSError:
+    pass
+  return False
 
 
 maps_format = MapsFormat()
