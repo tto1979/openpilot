@@ -57,6 +57,10 @@ class Drive:
 
 class TestCurveSpeedLearner(OpenpilotTestCase):
   def setup_method(self):
+    self._new()
+
+  def _new(self):
+    """a new learner and drive (OpenpilotTestCase moves setup_method away: it isn't there to call again)"""
     self.params: Any = FakeParams()
     self.learner = L.CurveSpeedLearner(self.params)
     self.drive = Drive()
@@ -101,7 +105,7 @@ class TestCurveSpeedLearner(OpenpilotTestCase):
       ("openpilot's speed", {"long_active": True}), ("a car ahead", {"lead": True}), ("a blinker", {"blinker": True}),
       ("slow", {"v": 4.5, "k": 1.5 / 4.5 ** 2}), ("no curve", {"k": 1.0 / 225}))
     for name, kw in cases:
-      self.setup_method()
+      self._new()
       self._run(10., **{**curve, **kw})
       assert self.learner.curve.revision == 0, name
 
@@ -113,7 +117,7 @@ class TestCurveSpeedLearner(OpenpilotTestCase):
     self._run(1.)
     assert self.learner.curve.revision > 0
     # V-TSC/M-TSC slowed the car down: that speed was theirs, not learned for TRAINING_QUIET_S after
-    self.setup_method()
+    self._new()
     self._run(3., controlling=True, long_active=True, **curve)
     self._run(0.5, controlling=False)  # it let go (the curve's end), then the driver drives
     self._run(L.TRAINING_QUIET_S - 0.7, long_active=False)
@@ -140,7 +144,7 @@ class TestCurveSpeedLearner(OpenpilotTestCase):
 
   def test_brake_or_disengage_in_the_curve(self):
     for kw in ({"brake": True, "long_active": False}, {"long_active": False}):
-      self.setup_method()
+      self._new()
       self._run(2., controlling=True, long_active=True, **self._curve(2.0, v=math.sqrt(2.0 / K)))
       self._run(0.05, controlling=False, **kw)
       assert self.learner.curve.revision == 1, kw
@@ -148,7 +152,7 @@ class TestCurveSpeedLearner(OpenpilotTestCase):
       self._run(1., **kw)
       assert self.learner.curve.revision == 1, kw  # once
     # not out of a curve
-    self.setup_method()
+    self._new()
     self._run(2., controlling=True, long_active=True, **self._curve(0.5))
     self._run(0.05, controlling=False, brake=True)
     assert self.learner.curve.revision == 0
@@ -204,7 +208,7 @@ class TestCurveSpeedLearner(OpenpilotTestCase):
     assert self.learner.curve.revision == 0
     self.drive.alive['controlsState'] = True
     for k in (math.nan, 0.5):  # not a number, a 2 m radius
-      self.setup_method()
+      self._new()
       self._run(5., v=15., k=k)
       assert self.learner.curve.revision == 0, k
 
