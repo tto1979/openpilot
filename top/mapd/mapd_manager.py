@@ -14,6 +14,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 
 import openpilot.cereal.messaging as messaging
 from openpilot.cereal import custom
@@ -73,11 +74,48 @@ def maps_needed() -> bool:
   return params.get_bool(DOWNLOAD_INCOMPLETE) or not offline_maps()
 
 
+class MapsFormat:
+  """TOP: maps mapd v1 downloaded, kept in the same place and read by v2 (the same schema and paths), but its boxes have no
+  way ids (top/selfdrive/navigation/mapd_offline.from_mapd_v1): v2 predicts no next way (curve speeds and limits ahead
+  across ways), and mapdOut's way is 0. The oldest box is looked at (a download writes over what it covers; another
+  country's v1 maps stay): when a download finished or the maps came or went, not every second"""
+  def __init__(self):
+    self.key: tuple | None = None
+    self.old = False
+
+  def old_maps(self) -> bool:
+    key = (params.get("OsmDownloadedDate"), offline_maps())
+    if key != self.key:
+      self.key = key
+      self.old = oldest_box_from_mapd_v1()
+    return self.old
+
+
+def oldest_box_from_mapd_v1() -> bool:
+  from openpilot.top.selfdrive.navigation.mapd_offline import MAX_FILE_BYTES, from_mapd_v1
+  try:
+    boxes = [(p.stat().st_mtime, p) for p in Path(Paths.mapd_root(), "offline").glob("*/*/*") if p.is_file()]
+    if not boxes:
+      return False
+    path = min(boxes)[1]
+    if path.stat().st_size > MAX_FILE_BYTES:
+      return False
+    old = from_mapd_v1(path.read_bytes()) is True
+  except OSError:
+    return False
+  if old:
+    cloudlog.warning(f"mapd: maps from mapd v1 ({path.name}), to be downloaded again")
+  return old
+
+
+maps_format = MapsFormat()
+
+
 def osm_update_required() -> bool:
   """For the offroad alert, every second: only the top level, not every file in it. TOP (B-32): and the binary as
   mapd_ok() takes it: there, runnable and the one TOP ships. One that wasn't passed isfile, with no alert, and the
-  settings page waited for its version forever. TOP (B-29): and maps_needed()"""
-  return bool(old_osm_data()) or not mapd_ok(MAPD_PATH) or maps_needed()
+  settings page waited for its version forever. TOP (B-29): and maps_needed(). TOP: and maps from mapd v1 (MapsFormat)"""
+  return bool(old_osm_data()) or not mapd_ok(MAPD_PATH) or maps_needed() or maps_format.old_maps()
 
 
 def get_files_for_cleanup() -> list[str]:

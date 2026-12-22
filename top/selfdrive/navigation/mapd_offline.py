@@ -51,6 +51,21 @@ MAJOR_SPEED = 70 / 3.6  # m/s
 MEDIUM_SPEED = 50 / 3.6
 
 
+# TOP: data words of mapd v2's Way: v1.12.0's 9, and its id (Int64) and highway class. Same schema id and file paths, so a
+# v1 box reads in v2, but with every way's id 0: mapd v2 looks the next way up by id (MatchingWays skips its own id, all
+# of them), mapdOut.wayId is 0 (roadKnown never), the highway class unknown
+MAPD_V2_WAY_WORDS = 10
+
+
+def from_mapd_v1(data: bytes) -> bool | None:
+  """whether a box is mapd v1's (its Way without id and highway class); None if it isn't a box with ways"""
+  try:
+    area = Area(data)
+  except (ValueError, IndexError):
+    return None
+  return area.data_words < MAPD_V2_WAY_WORDS if len(area.min_lat) else None
+
+
 def mapd_offline_root() -> Path:
   return Path(Paths.mapd_root()) / 'offline'
 

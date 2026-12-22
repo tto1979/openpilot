@@ -316,6 +316,32 @@ class TestMapDownload(OpenpilotTestCase):
     self._tick(7)
     assert "OSMDownloadLocations" not in self.mem.values and self.mapd.sent == ["nation.TW"]
 
+  def test_maps_from_mapd_v1(self):
+    # TOP: v1's boxes are read by v2 (the same schema and paths), with every way id 0: no next way predicted, no road
+    # known. The update alert until they're downloaded again (the oldest box looked at, when a download ended)
+    from openpilot.top.selfdrive.navigation.tests.test_mapd_offline import V2_WAY_POINTERS, V2_WAY_WORDS, sanchong_box
+    group = self.root / "offline" / "24" / "120"
+    group.mkdir(parents=True)
+    v1_box = group / "25.000000_121.250000_25.250000_121.500000"
+    v1_box.write_bytes(sanchong_box())  # v1's
+    os.utime(v1_box, (1000., 1000.))
+    v2_box = group / "25.250000_121.250000_25.500000_121.500000"
+    v2_box.write_bytes(sanchong_box(way_words=V2_WAY_WORDS, way_pointers=V2_WAY_POINTERS))
+    os.utime(v2_box, (2000., 2000.))  # downloaded after
+    with mock.patch.object(mapd_manager, "maps_format", mapd_manager.MapsFormat()), \
+         mock.patch.object(mapd_manager, "mapd_ok", return_value=True), mock.patch.object(mapd_manager, "maps_needed", return_value=False):
+      assert mapd_manager.osm_update_required()
+      with mock.patch.object(mapd_manager, "oldest_box_from_mapd_v1", side_effect=AssertionError("read again")):
+        assert mapd_manager.osm_update_required()  # not read every second
+      (group / "25.000000_121.250000_25.250000_121.500000").write_bytes(v2_box.read_bytes())  # downloaded again
+      assert mapd_manager.osm_update_required()  # until a download ends
+      self.store.values["OsmDownloadedDate"] = "1767000000.0"
+      assert not mapd_manager.osm_update_required()
+      (group / "unreadable").write_text("map")  # not a box: no alert for it
+      os.utime(group / "unreadable", (0, 0))
+      self.store.values["OsmDownloadedDate"] = "1767000001.0"
+      assert not mapd_manager.osm_update_required()
+
   def test_done_whole(self):
     self._done(3, 3)
     assert "OsmDownloadedDate" in self.store.values and self.store.values[mapd_manager.DOWNLOAD_INCOMPLETE] is False
