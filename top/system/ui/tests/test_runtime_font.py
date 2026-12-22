@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, cast
 from unittest import mock
 
 from fontTools.ttLib import TTFont
@@ -54,9 +55,10 @@ class TestRuntimeFont(unittest.TestCase):
       return SimpleNamespace(texture=SimpleNamespace(id=7))
 
     font = RuntimeFont(OPFONT)
+    fallback = cast(Any, object())  # the app's font, unused: both load
     with mock.patch.multiple(runtime_font.rl, load_font_ex=load, set_texture_filter=lambda *a: None, unload_font=lambda f: None):
-      font.get("石碇", fallback=None)
-      font.get("中山路", fallback=None)
+      font.get("石碇", fallback=fallback)
+      font.get("中山路", fallback=fallback)
     assert [name for name, _ in loaded] == [FALLBACK_FILE, OPFONT]
     assert 0x7887 in loaded[0][1] and ord("A") in loaded[0][1]
 

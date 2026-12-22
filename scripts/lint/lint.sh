@@ -47,8 +47,9 @@ function run_tests() {
   run "check_shell" python3 "$DIR/check_shell.py" "${SHELL_FILES[@]}"
   run "check_dependencies" python3 "$DIR/check_dependencies.py"
   run "check_indentation" "$DIR/check_indentation.py" "${PYTHON_FILES[@]}"
-  # TOP: TOP keeps some assets as regular blobs, the largest OpFont (~1.9 MB); anything bigger goes to LFS
-  run "check_added_large_files" "$DIR/check_added_large_files.py" --maxkb=2500 "${ALL_FILES[@]}"
+  # TOP: TOP keeps some assets as regular blobs (LFS is comma's, TOP can't push to it), the largest NotoSansTC-Bold.otf
+  # (~3.8 MB, road names' rarer hanzi)
+  run "check_added_large_files" "$DIR/check_added_large_files.py" --maxkb=4000 "${ALL_FILES[@]}"
   run "check_shebang_scripts_are_executable" "$DIR/check_shebang_scripts_are_executable.py" "${ALL_FILES[@]}"
   run "check_shebang_format" "$DIR/check_shebang_format.sh" "${ALL_FILES[@]}"
   run "check_nomerge_comments" "$DIR/check_nomerge_comments.sh" "${ALL_FILES[@]}"
