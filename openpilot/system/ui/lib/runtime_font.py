@@ -11,15 +11,18 @@ OpFont has 6316 hanzi: rarer ones in Taiwan's road and place names (碇 of 石�
 of those is drawn whole from NotoSansTC-Bold.otf (Noto Sans TC, 15383 hanzi; OpFont's hanzi come from Noto too).
 """
 import struct
+import time
 from functools import cache
 from importlib.resources import as_file
 
 import raylib_nb as rl
+from openpilot.common.swaglog import cloudlog
 from openpilot.system.ui.lib.application import FONT_DIR
 
 ASCII = range(32, 127)
 FALLBACK_FILE = "NotoSansTC-Bold.otf"
 MAX_CODEPOINTS = 1024  # a file's characters kept loaded: past them, it's loaded with the text's own again
+SLOW_LOAD_S = 0.016  # a load on the UI thread longer than a frame (60 fps) is logged: how long, on the device
 
 
 def _cmap_codepoints(data: bytes) -> frozenset[int]:
@@ -126,7 +129,11 @@ class RuntimeFont:
   def _load(self, font_file: str, codepoints: list[int]) -> rl.Font | None:
     with as_file(FONT_DIR.joinpath(font_file)) as path:
       if path.exists():
+        start = time.monotonic()
         font = rl.load_font_ex(path.as_posix(), self._size, codepoints, len(codepoints))
+        took = time.monotonic() - start
+        if took > SLOW_LOAD_S:
+          cloudlog.warning(f"runtime font: {font_file}, {len(codepoints)} characters loaded in {took * 1000:.0f} ms")
         if font.texture.id != 0:
           rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
           return font

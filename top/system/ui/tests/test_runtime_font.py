@@ -92,6 +92,18 @@ class TestRuntimeFont(unittest.TestCase):
       font._unload()
       assert len(unloaded) == 4  # both files' fonts unloaded with it
 
+  def test_slow_load_logged(self):
+    # how long a load takes on the device's UI thread, from its logs: one longer than a frame is logged
+    clock = iter([0., 0.005, 10., 10.050])
+    font = RuntimeFont(OPFONT)
+    with mock.patch.multiple(runtime_font.rl, load_font_ex=lambda *a: SimpleNamespace(texture=SimpleNamespace(id=1)),
+                             set_texture_filter=lambda *a: None, unload_font=lambda f: None), \
+         mock.patch.object(runtime_font.time, "monotonic", lambda: next(clock)), mock.patch.object(runtime_font, "cloudlog") as log:
+      font.get("中山路", cast(Any, None))  # 5 ms: not logged
+      assert log.warning.call_count == 0
+      font.get("民族路", cast(Any, None))  # 50 ms
+      assert log.warning.call_count == 1 and "50 ms" in log.warning.call_args[0][0]
+
   def test_missing_or_lfs_pointer(self):
     with tempfile.TemporaryDirectory() as d:
       Path(d, "Pointer.otf").write_bytes(b"version https://git-lfs.github.com/spec/v1\noid sha256:00\nsize 1\n")

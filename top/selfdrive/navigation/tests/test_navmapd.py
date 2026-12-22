@@ -238,6 +238,15 @@ class TestNavMapD(OpenpilotTestCase):
       assert math.isfinite(nav.scale)
     nav.close()
 
+  def test_slow_logged(self):
+    # how long a scene or a frame takes on the device, from its logs: past SLOW_S
+    clock = iter([0., 0.05, 10., 10.25])
+    with mock.patch.object(navmapd.time, 'monotonic', lambda: next(clock)), mock.patch.object(navmapd, 'cloudlog') as log:
+      navmapd.log_if_slow("scene", navmapd.time.monotonic(), 4)
+      assert log.warning.call_count == 0
+      navmapd.log_if_slow("frame", navmapd.time.monotonic(), 4)
+      assert log.warning.call_count == 1 and "frame of 4 tiles in 250 ms" in log.warning.call_args[0][0]
+
   def test_new_route_between_frames(self):
     # navd's new route arrives while navmapd isn't drawing: sm.updated is gone by the next frame, the route isn't
     archive = FakeArchive()

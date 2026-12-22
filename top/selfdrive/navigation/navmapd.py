@@ -56,6 +56,17 @@ def decoder(archive):
   return decode_protomaps  # PMTiles: the offline archive or comma's, Protomaps basemap tiles
 
 
+# TOP: s past which a scene rebuilt (new tiles) or a frame drawn is logged, with how long: what it takes on the device
+# (5 frames a second, 0.2 s each at most)
+SLOW_S = 0.1
+
+
+def log_if_slow(what: str, start: float, tiles: int) -> None:
+  took = time.monotonic() - start
+  if took > SLOW_S:
+    cloudlog.warning(f"navmapd: {what} of {tiles} tiles in {took * 1000:.0f} ms")
+
+
 def finite_or_zero(value) -> float:
   """TOP: a speed that isn't a number is none: max(NaN, 0) is NaN, and the smoothed zoom (and the estimate in a tunnel)
   stayed NaN for good"""
@@ -269,14 +280,18 @@ class NavMapD:
       return None
     keys = tuple(sorted(t for t, _ in ready))
     if keys != self.scene_tiles:
+      start = time.monotonic()
       self.map.set_scene(dm.Scene([part for _, part in ready if part is not None]))
       self.scene_tiles = keys
+      log_if_slow("scene", start, len(keys))
 
     if self.last_frame is not None and self.last is not None and self._same(lon, lat, bearing, self.scale, keys, id(self.route)):
       return self.last_frame, timestamp
     ahead = int(np.searchsorted(self.distance, progress, side='right'))
     rest = np.vstack([[[lon, lat]], self.route[ahead:]])
+    start = time.monotonic()
     frame = self.map.render(lon, lat, bearing, self.scale, rest, destination=(float(self.route[-1, 0]), float(self.route[-1, 1])))
+    log_if_slow("frame", start, len(keys))
     self.last, self.last_frame = (lon, lat, bearing, self.scale, keys, id(self.route)), frame
     return frame, timestamp
 
