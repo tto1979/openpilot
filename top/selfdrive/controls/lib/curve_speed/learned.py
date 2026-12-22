@@ -1,12 +1,15 @@
 """
 TOP: the lateral acceleration the driver takes curves at, learned by curvature. From StarPilot's LearnedCurve
 (openpilot/starpilot/curve_speed/learning.py, firestar5683 and StarPilot contributors, MIT: LICENSE here): 24 logarithmic
-curvature buckets (radius 50-2000 m), each a weighted average of what was seen, blended with a prior by its count and
-fitted to rise with curvature (a sharper curve isn't taken at less), between MIN_COMFORT and MAX_COMFORT.
+curvature buckets (radius 50-2000 m), each a weighted average of what was seen, blended with a prior by its count,
+between MIN_COMFORT and MAX_COMFORT.
 
 TOP's prior is 2.0 m/s^2 for every curvature, what V-TSC and M-TSC took curves at before: nothing changes until it has
-learned (StarPilot's rose from 1.5 to 2.9). A saved document that isn't one is refused whole, not partly read and later
-saved over.
+learned (StarPilot's rose from 1.5 to 2.9). TOP: what was learned only slows a curve it wasn't learned for, never takes it
+faster. StarPilot fitted the buckets to rise with curvature (a sharper curve not taken at less), so a gentle curve taken
+fast raised every sharper one, never driven that fast: the fit here only lowers a bucket (a gentler curve isn't taken at
+more than a sharper one the driver takes slower), and a sharper curve isn't taken faster than a gentler one. A saved
+document that isn't one is refused whole, not partly read and later saved over.
 """
 from bisect import bisect_left
 from dataclasses import dataclass
@@ -23,15 +26,16 @@ LOG_GRID = tuple(math.log(k) for k in GRID)
 
 PRIOR = 2.0  # m/s^2, TOP: V-TSC's _A_LAT_REG_MAX and M-TSC's (mapd at MAPD_CURVE_LAT_A)
 MIN_COMFORT = 1.2
-MAX_COMFORT = 3.2
+# TOP: 2.6, a curve up to 14 % faster than before (StarPilot: 3.2, 26 %): learned on a dry day, taken on a wet one too
+MAX_COMFORT = 2.6
+# samples are the learner's, one a second in a curve (learner.SAMPLE_INTERVAL_S): StarPilot's came 20 a second, the prior
+# weighed 5 s of curves and 5 s at 2.6 took every sharper curve 6 % faster
 HISTORY_WEIGHT = 600  # samples the history weighs at most against a new one: it keeps following the driver
-PRIOR_WEIGHT = 100  # samples the prior weighs against a bucket's
-# TOP: what an unlearned bucket weighs in the fit (StarPilot: PRIOR_WEIGHT). Its prior rose with curvature; TOP's is flat,
-# and a curve learned faster than 2.0 was pooled with the unlearned sharper ones at 2.0, 100 samples each: 100 samples
-# at 2.6 gave 2.13, not 2.29. Learned buckets set the fit, a sharper curve not taken slower (nor a gentler one faster)
+PRIOR_WEIGHT = 100  # samples the prior weighs against a bucket's: 100 s of curves of that curvature for half of it
+# TOP: what an unlearned bucket weighs in the fit (StarPilot: PRIOR_WEIGHT): learned buckets set it
 FIT_PRIOR_WEIGHT = 1
 CALIBRATION_SAMPLES = 200  # a bucket's samples for its share of progress
-NUDGE_WEIGHT = 20  # samples a feedback (gas or brake while slowing down for a curve) weighs
+NUDGE_WEIGHT = 5  # samples a feedback (gas or brake while slowing down for a curve) weighs (StarPilot: 20, a second)
 MAX_COUNT = 2**53 - 1
 DOCUMENT_VERSION = 1
 
@@ -130,8 +134,11 @@ class LearnedCurve:
     return interpolate(abs(curvature), CURVATURES, self._fit)
 
   def observe(self, curvature: float, lateral_acceleration: float) -> None:
-    """the driver took a curve of this curvature at this lateral acceleration"""
-    self._record(curvature, lateral_acceleration, 1)
+    """the driver took a curve of this curvature at this lateral acceleration (taken as MAX_COMFORT at most: a bucket's
+    average stays one a saved document can have)"""
+    if not finite_number(lateral_acceleration):
+      raise ValueError("sample must be finite")
+    self._record(curvature, min(lateral_acceleration, MAX_COMFORT), 1)
 
   def nudge(self, curvature: float, lateral_acceleration: float) -> None:
     """feedback: the driver wanted this one, weighs NUDGE_WEIGHT samples"""
@@ -157,4 +164,11 @@ class LearnedCurve:
       confidence = sample.count / (sample.count + PRIOR_WEIGHT)
       values.append(min(max(confidence * sample.average + (1 - confidence) * PRIOR, MIN_COMFORT), MAX_COMFORT))
       weights.append(sample.count + FIT_PRIOR_WEIGHT)
-    self._fit = monotone_fit(values, weights)
+    # TOP: the fit to rise with curvature only lowers a bucket (one over a sharper one the driver takes slower), never
+    # raises one over what it learned (a sharper curve under a gentler one taken fast: StarPilot's raised it, and every
+    # unlearned sharper one with it)
+    fit = [min(fitted, value) for fitted, value in zip(monotone_fit(values, weights), values, strict=True)]
+    # nor is a sharper curve taken faster than a gentler one: sqrt(a / k) doesn't rise with k
+    for i in range(1, BUCKET_COUNT):
+      fit[i] = min(fit[i], fit[i - 1] * CURVATURES[i] / CURVATURES[i - 1])
+    self._fit = tuple(fit)

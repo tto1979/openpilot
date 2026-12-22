@@ -6,7 +6,7 @@ from unittest import mock
 
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.top.selfdrive.controls.lib.curve_speed import learner as L
-from openpilot.top.selfdrive.controls.lib.curve_speed.learned import CURVATURES, PRIOR, LearnedCurve, bucket_index
+from openpilot.top.selfdrive.controls.lib.curve_speed.learned import CURVATURES, PRIOR, PRIOR_WEIGHT, LearnedCurve, bucket_index
 from openpilot.top.selfdrive.controls.lib.smart_cruise_control import map_controller
 
 K = CURVATURES[bucket_index(0.01)]  # a bucket's curvature: what it learns there is what it gives there
@@ -41,7 +41,7 @@ class Drive:
   def __init__(self):
     self.t = 100.
     self.v, self.k = 15., 0.
-    self.long_active, self.gas, self.brake, self.blinker, self.lead = False, False, False, False, False
+    self.long_active, self.gas, self.brake, self.blinker, self.lead, self.lead2 = False, False, False, False, False, False
     self.alive = dict.fromkeys(('carState', 'carControl', 'controlsState', 'radarState'), True)
 
   def sm(self) -> Any:
@@ -49,7 +49,7 @@ class Drive:
       'carState': SimpleNamespace(vEgo=self.v, gasPressed=self.gas, brakePressed=self.brake, leftBlinker=self.blinker, rightBlinker=False),
       'carControl': SimpleNamespace(longActive=self.long_active),
       'controlsState': SimpleNamespace(curvature=self.k),
-      'radarState': SimpleNamespace(leadOne=SimpleNamespace(present=self.lead)),
+      'radarState': SimpleNamespace(leadOne=SimpleNamespace(present=self.lead), leadTwo=SimpleNamespace(present=self.lead2)),
     })
     sm.alive, sm.valid, sm.logMonoTime = self.alive, dict.fromkeys(self.alive, True), {'modelV2': int(self.t * 1e9)}
     return sm
@@ -87,23 +87,28 @@ class TestCurveSpeedLearner(OpenpilotTestCase):
     assert self.learner.comfort(K) > PRIOR
 
   def test_learns_the_drivers_curves(self):
-    # the driver controls the speed (openpilot not): after the settling, every frame in the curve is a sample
+    # the driver controls the speed (openpilot not): after the settling, a sample a second in the curve (not 20: they're
+    # the same curve), 1/(1 + PRIOR_WEIGHT) of the way from the prior for the first
     lat = 2.6
-    self._run(L.TRAINING_SETTLE_S - 0.1, **self._curve(lat, v=math.sqrt(lat / K)))
+    self._run(L.LEAD_CLEAR_S + L.TRAINING_SETTLE_S - 0.1, **self._curve(lat, v=math.sqrt(lat / K)))
     assert self.learner.curve.revision == 0
-    self._run(10.)
-    assert self.learner.curve.revision > 150
-    assert PRIOR < self.learner.comfort(K) < lat
+    self._run(0.2)
+    assert self.learner.curve.revision == 1
+    self._run(9.9)
+    assert 9 <= self.learner.curve.revision <= 11
+    assert PRIOR < self.learner.comfort(K) <= PRIOR + (lat - PRIOR) * 11 / (11 + PRIOR_WEIGHT)
     # ALKA alone, the gas pressed: the driver's speed too
     before = self.learner.curve.revision
     self._run(5., long_active=True, gas=True)
-    assert self.learner.curve.revision > before
+    assert 4 <= self.learner.curve.revision - before <= 6
 
   def test_not_learned(self):
     curve = self._curve(2.6)
     cases: tuple[tuple[str, dict[str, Any]], ...] = (
       ("openpilot's speed", {"long_active": True}), ("a car ahead", {"lead": True}), ("a blinker", {"blinker": True}),
-      ("slow", {"v": 4.5, "k": 1.5 / 4.5 ** 2}), ("no curve", {"k": 1.0 / 225}))
+      ("slow", {"v": 4.5, "k": 1.5 / 4.5 ** 2}), ("no curve", {"k": 1.0 / 225}), ("a second car ahead", {"lead2": True}),
+      ("a junction's turn, sharper than the learned ones", {"v": 8., "k": 0.025}),
+      ("a curvature measured wrong (5 m/s^2)", {"v": 20., "k": 5. / 400}))
     for name, kw in cases:
       self._new()
       self._run(10., **{**curve, **kw})
@@ -159,7 +164,7 @@ class TestCurveSpeedLearner(OpenpilotTestCase):
 
   def test_saved(self):
     # every PERSIST_S while it learned something since
-    self._run(L.PERSIST_S + 1., **self._curve(2.6))
+    self._run(L.PERSIST_S + 3., **self._curve(2.6))
     assert len(self.params.puts) == 1
     saved, valid = LearnedCurve.load(self.params.values[L.PARAM_LEARNED])
     assert valid and saved.progress > 0
@@ -172,6 +177,14 @@ class TestCurveSpeedLearner(OpenpilotTestCase):
     self._run(4.)
     assert len(self.params.puts) == 3 and LearnedCurve.load(self.params.values[L.PARAM_LEARNED])[0].revision == 0
     assert not self.learner.curve.dirty
+
+  def test_save_fails(self):
+    # the disk: logged, plannerd goes on, tried again at the next save
+    with mock.patch.object(self.params, "put", side_effect=OSError("full")), mock.patch.object(L, "cloudlog") as log:
+      self._run(L.PERSIST_S + 3., **self._curve(2.6))
+    assert log.exception.call_count == 1 and self.learner.curve.dirty and self.params.puts == []
+    self._run(L.PERSIST_S, **self._curve(0.5))  # out of the curve: nothing learned after the save
+    assert len(self.params.puts) == 1 and not self.learner.curve.dirty
 
   def test_loaded(self):
     curve = LearnedCurve()

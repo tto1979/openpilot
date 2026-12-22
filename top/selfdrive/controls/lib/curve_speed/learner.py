@@ -5,14 +5,21 @@ driver takes curves at, and gives V-TSC and M-TSC theirs by curvature (comfort).
 
 - while the driver controls the speed (openpilot not, Lateral Controls Always On steering alone, or the gas or brake
   pressed), above CRUISING_SPEED, with no lead car for LEAD_CLEAR_S and no blinker, TRAINING_SETTLE_S into it, and in a
-  curve (IN_CURVE_ACCEL): what the car does (controlsd's curvature from the steering angle, at vEgo) is a sample.
-  Not for TRAINING_QUIET_S after V-TSC or M-TSC slowed the car down: that speed was theirs
+  curve (IN_CURVE_ACCEL): what the car does (controlsd's curvature from the steering angle, at vEgo) is a sample, one
+  every SAMPLE_INTERVAL_S (a curve's frames are much the same one, not 20 a second). Not for TRAINING_QUIET_S after V-TSC
+  or M-TSC slowed the car down: that speed was theirs. TOP: nor a turn sharper than the learned ones (a junction's,
+  learned.MAX_CURVATURE), a second car ahead (radar's leadTwo), or past MAX_SAMPLE_ACCEL (a curvature that isn't one)
 - feedback while V-TSC or M-TSC leads the plan: the gas pressed is the driver wanting faster, the most lateral
   acceleration of the next OVERRIDE_WATCH_S (or NUDGE over what it was) taken; the brake pressed or openpilot's speed
   control dropped in a curve, NUDGE under it
 
 Off, or with a saved document that isn't one, it learns nothing and gives PRIOR (2.0 m/s^2, as before). The learned
-curve is saved every PERSIST_S while it changed (CurveSpeedLearned), and reset from the settings offroad only.
+curve is saved every PERSIST_S while it changed (CurveSpeedLearned; a failed write is tried again then, plannerd goes on),
+and reset from the settings offroad only (plannerd runs onroad: it reads the reset at the next drive).
+
+Only curves with IN_CURVE_ACCEL or more are samples, so a bucket's average is of the faster ones, over what the driver
+does: for one who takes a curvature at 1.5 +- 0.4 m/s^2 it's 1.70, at 1.8 1.88, at 2.0 2.04, at 2.2 2.21. By tenths
+well under the prior (slower than before all the same), by a few hundredths from it up.
 """
 import math
 
@@ -20,13 +27,16 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.swaglog import cloudlog
 from openpilot.top import PARAMS_UPDATE_PERIOD
-from openpilot.top.selfdrive.controls.lib.curve_speed.learned import PRIOR, LearnedCurve, finite_number
+from openpilot.top.selfdrive.controls.lib.curve_speed.learned import MAX_CURVATURE as LEARNED_MAX_CURVATURE, PRIOR, \
+  LearnedCurve, finite_number
 
 PARAM_ENABLED = "CurveSpeedLearning"
 PARAM_LEARNED = "CurveSpeedLearned"
 
 CRUISING_SPEED = 5.  # m/s
 IN_CURVE_ACCEL = 1.3  # m/s^2: a curve, not a lane's drift or a bend taken gently
+MAX_SAMPLE_ACCEL = 4.  # m/s^2: past it, a curvature measured wrong (a car on a road doesn't), not a sample
+SAMPLE_INTERVAL_S = 1.
 LEAD_CLEAR_S = 1.
 TRAINING_SETTLE_S = 2.
 TRAINING_QUIET_S = 5.
@@ -67,6 +77,7 @@ class CurveSpeedLearner:
     self.last_save_t: float | None = None
     self.last_lead_t: float | None = None
     self.train_since: float | None = None
+    self.last_sample_t: float | None = None
     self.quiet_until = 0.
     self.watch_until = 0.
     self.watch_curvature = 0.
@@ -93,9 +104,14 @@ class CurveSpeedLearner:
       self.enabled = enabled
 
   def save(self) -> None:
+    """what was learned, if it changed; a failed write (the disk) is logged and tried again at the next save"""
     if self.valid and self.curve.dirty:
       revision = self.curve.revision
-      self.params.put(PARAM_LEARNED, self.curve.document())
+      try:
+        self.params.put(PARAM_LEARNED, self.curve.document())
+      except Exception:
+        cloudlog.exception("curve speed: couldn't save what was learned")
+        return
       self.curve.saved_revision = revision
 
   def update(self, sm, controlling: bool) -> None:
@@ -127,7 +143,8 @@ class CurveSpeedLearner:
     gas, brake = bool(cs.gasPressed), bool(cs.brakePressed)
     long_active = bool(sm['carControl'].longActive)
     blinker = bool(cs.leftBlinker or cs.rightBlinker)
-    if sm['radarState'].leadOne.present or self.last_lead_t is None:
+    radar = sm['radarState']
+    if radar.leadOne.present or radar.leadTwo.present or self.last_lead_t is None:
       self.last_lead_t = now
 
     self._feedback(now, curvature, lat_accel, in_curve, gas, brake, long_active)
@@ -136,12 +153,15 @@ class CurveSpeedLearner:
 
     manual = not long_active or gas or brake
     trainable = (manual and v > CRUISING_SPEED and now - self.last_lead_t >= LEAD_CLEAR_S and not blinker and
-                 now >= self.quiet_until and not controlling)
+                 now >= self.quiet_until and not controlling and curvature <= LEARNED_MAX_CURVATURE and
+                 lat_accel <= MAX_SAMPLE_ACCEL)
     if trainable:
       if self.train_since is None:
         self.train_since = now
-      if now - self.train_since >= TRAINING_SETTLE_S and in_curve:
+      if now - self.train_since >= TRAINING_SETTLE_S and in_curve and \
+         (self.last_sample_t is None or now - self.last_sample_t >= SAMPLE_INTERVAL_S):
         self.curve.observe(curvature, lat_accel)
+        self.last_sample_t = now
     else:
       self.train_since = None
 
