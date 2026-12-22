@@ -57,14 +57,25 @@ def decoder(archive):
 
 
 # TOP: s past which a scene rebuilt (new tiles) or a frame drawn is logged, with how long: what it takes on the device
-# (5 frames a second, 0.2 s each at most)
+# (5 frames a second, 0.2 s each at most). Once SLOW_LOG_S at most for each: the slowest since, and how many
 SLOW_S = 0.1
+SLOW_LOG_S = 10.
+_slow: dict[str, list] = {}  # what: [logged at, slow ones since, the slowest since]
 
 
 def log_if_slow(what: str, start: float, tiles: int) -> None:
-  took = time.monotonic() - start
-  if took > SLOW_S:
-    cloudlog.warning(f"navmapd: {what} of {tiles} tiles in {took * 1000:.0f} ms")
+  now = time.monotonic()
+  took = now - start
+  if took <= SLOW_S:
+    return
+  logged_at, count, slowest = _slow.get(what, [None, 0, 0.])
+  count, slowest = count + 1, max(slowest, took)
+  if logged_at is None or now - logged_at >= SLOW_LOG_S:
+    cloudlog.warning(f"navmapd: {what} of {tiles} tiles in {took * 1000:.0f} ms ({count} past {SLOW_S * 1000:.0f} ms, " +
+                     f"the slowest {slowest * 1000:.0f} ms)")
+    _slow[what] = [now, 0, 0.]
+  else:
+    _slow[what] = [logged_at, count, slowest]
 
 
 def finite_or_zero(value) -> float:

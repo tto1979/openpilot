@@ -23,6 +23,7 @@ ASCII = range(32, 127)
 FALLBACK_FILE = "NotoSansTC-Bold.otf"
 MAX_CODEPOINTS = 1024  # a file's characters kept loaded: past them, it's loaded with the text's own again
 SLOW_LOAD_S = 0.016  # a load on the UI thread longer than a frame (60 fps) is logged: how long, on the device
+SLOW_LOG_S = 10.  # once this often at most (a road name a few frames each, every one new)
 
 
 def _cmap_codepoints(data: bytes) -> frozenset[int]:
@@ -94,6 +95,8 @@ class RuntimeFont:
     self._text: str | None = None
     self._file: str | None = None  # the text's file
     self._fonts: dict[str, tuple[rl.Font | None, frozenset[int]]] = {}  # file: (its font, the characters it has)
+    self._slow_logged_at: float | None = None
+    self._slow_since = 0  # slow loads not logged since
 
   def font_file_for(self, text: str) -> str:
     """The font file `text` is drawn from: the first one with all its characters (ASCII aside), else the one with the
@@ -131,9 +134,14 @@ class RuntimeFont:
       if path.exists():
         start = time.monotonic()
         font = rl.load_font_ex(path.as_posix(), self._size, codepoints, len(codepoints))
-        took = time.monotonic() - start
+        now = time.monotonic()
+        took = now - start
         if took > SLOW_LOAD_S:
-          cloudlog.warning(f"runtime font: {font_file}, {len(codepoints)} characters loaded in {took * 1000:.0f} ms")
+          self._slow_since += 1
+          if self._slow_logged_at is None or now - self._slow_logged_at >= SLOW_LOG_S:
+            cloudlog.warning(f"runtime font: {font_file}, {len(codepoints)} characters loaded in {took * 1000:.0f} ms " +
+                             f"({self._slow_since} past {SLOW_LOAD_S * 1000:.0f} ms)")
+            self._slow_logged_at, self._slow_since = now, 0
         if font.texture.id != 0:
           rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
           return font

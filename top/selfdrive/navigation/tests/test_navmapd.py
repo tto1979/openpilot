@@ -240,12 +240,22 @@ class TestNavMapD(OpenpilotTestCase):
 
   def test_slow_logged(self):
     # how long a scene or a frame takes on the device, from its logs: past SLOW_S
-    clock = iter([0., 0.05, 10., 10.25])
-    with mock.patch.object(navmapd.time, 'monotonic', lambda: next(clock)), mock.patch.object(navmapd, 'cloudlog') as log:
-      navmapd.log_if_slow("scene", navmapd.time.monotonic(), 4)
+    # once SLOW_LOG_S at most (each frame past it was a warning), with how many and the slowest since
+    with mock.patch.object(navmapd, '_slow', {}), mock.patch.object(navmapd, 'cloudlog') as log:
+      def slow(what, start, took):
+        with mock.patch.object(navmapd.time, 'monotonic', lambda: start + took):
+          navmapd.log_if_slow(what, start, 4)
+      slow("scene", 0., 0.05)
       assert log.warning.call_count == 0
-      navmapd.log_if_slow("frame", navmapd.time.monotonic(), 4)
+      slow("frame", 10., 0.25)
       assert log.warning.call_count == 1 and "frame of 4 tiles in 250 ms" in log.warning.call_args[0][0]
+      for n in range(40):  # every frame slow for 8 s
+        slow("frame", 10.5 + 0.2 * n, 0.15 + (0.2 if n == 7 else 0.))
+      assert log.warning.call_count == 1
+      slow("scene", 19., 0.3)  # another kind: its own
+      assert log.warning.call_count == 2
+      slow("frame", 20.3, 0.12)
+      assert log.warning.call_count == 3 and "(41 past 100 ms, the slowest 350 ms)" in log.warning.call_args[0][0]
 
   def test_new_route_between_frames(self):
     # navd's new route arrives while navmapd isn't drawing: sm.updated is gone by the next frame, the route isn't
