@@ -296,12 +296,21 @@ class TestFleetManager(unittest.TestCase):
     from openpilot.common.params import Params
     from openpilot.top.system.opview_api.nav import NavAPI
     from openpilot.top.system.tests.test_opview_nav import FakeParams, FakeSession
-    params = FakeParams()
+    params = FakeParams(OpviewPairingCode="123456")
     with mock.patch.object(fm, "_nav", NavAPI(cast(Params, params), FakeSession())):
       page = self.client.get("/nav")
       assert page.status_code == 200 and page.mimetype == "text/html" and page.headers["Cache-Control"] == "no-store"
       assert b'<body data-home="/">' in page.data and b"/api/nav" in page.data
-      assert self.client.get("/api/nav").get_json()["destination"] is None
+      assert self.client.get("/api/nav").get_json()["destination"] is None  # read without the pairing code
+      # a change needs it (the page's header, or ?token=): no code, a wrong one, and nothing changed
+      for headers in ({}, {"X-Opview-Token": "654321"}, {"X-Opview-Token": ""}):
+        refused = self.client.post("/api/nav/enabled", json={"enabled": True}, headers=headers)
+        assert refused.status_code == 401 and refused.get_json()["code"] == "unpaired", headers
+      assert self.client.post("/api/nav/unknown", json={}).status_code == 401  # nor which actions there are
+      assert self.client.post("/api/nav/token", json={"token": "pk.x"}, query_string={"token": "1234567"}).status_code == 401
+      assert "NavigationEnabled" not in params.values and "NavMapboxToken" not in params.values
+      assert self.client.post("/api/nav/destination/clear", json={}, query_string={"token": "123456"}).status_code == 200
+      self.client.environ_base["HTTP_X_OPVIEW_TOKEN"] = "123456"
       found = self.client.post("/api/nav/search", json={"query": "25.0330, 121.5654"})
       assert found.status_code == 200
       place = found.get_json()["results"][0]

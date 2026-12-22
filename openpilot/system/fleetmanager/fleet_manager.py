@@ -21,6 +21,7 @@
 # LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 # THE SOFTWARE.
+import hmac
 import os
 import re
 import secrets
@@ -67,10 +68,13 @@ _rlog_turns = Turns(RLOG_JOBS)
 SOCKET_TIMEOUT = 120.
 # TOP (B-58): connections served at once (a thread each): past it, 503 at once. A browser opens up to 6
 MAX_CONNECTIONS = 16
-# TOP: navigation from the phone, the opview /nav page and its API (top/system/opview_api/nav.py), here without opview's
-# pairing code, as the rest of the fleet manager (by the device's address or name only, local_only)
+# TOP: navigation from the phone, the opview /nav page and its API (top/system/opview_api/nav.py). Read without opview's
+# pairing code, as the rest of the fleet manager (by the device's address or name only, local_only); changed with it
+# (NAV_TOKEN_HEADER or ?token=, as on the opview server): anyone on the network could set the destination N-TSC slows
+# down for, the Mapbox token, or turn navigation (and opview with it) on
 NAV_HTML = os.path.join(BASEDIR, "top", "system", "opview_api", "nav.html")
 NAV_MAX_BODY = 64 * 1024
+NAV_TOKEN_HEADER = "X-Opview-Token"
 _nav = None
 _nav_lock = threading.Lock()
 
@@ -259,9 +263,17 @@ def nav_api():
     return _nav
 
 
+def nav_paired(api) -> bool:
+  """the request has opview's pairing code (the page sends the one it was given)"""
+  from openpilot.top.system.opview_api.pairing import pairing_code
+  token = request.headers.get(NAV_TOKEN_HEADER) or request.args.get("token") or ""
+  return hmac.compare_digest(token.encode(), pairing_code(api.params).encode())
+
+
 @app.route("/nav")
 def nav_page():
-  """TOP: the opview /nav page, with a link back here (it asks for no pairing code: nothing here answers 401)"""
+  """TOP: the opview /nav page, with a link back here (data-home: it reads without the pairing code, and asks for it
+  when a change answers 401)"""
   with open(NAV_HTML, encoding="utf-8") as f:
     page = f.read().replace("<body>", '<body data-home="/">', 1)
   return Response(page, mimetype="text/html", headers={"Cache-Control": "no-store"})
@@ -276,6 +288,8 @@ def nav_status():
 def nav_action(action):
   from openpilot.top.system.opview_api.nav import NavError
   api = nav_api()
+  if not nav_paired(api):
+    return {"error": "pairing code required", "code": "unpaired"}, 401
   handler = api.actions().get(action)
   if handler is None:
     return {"error": "not found"}, 404

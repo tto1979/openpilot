@@ -147,7 +147,8 @@ class TestNavigationSettings(OpenpilotTestCase):
       # then its options for driving, as on the comma 3/3X
       assert added[1:3] == cards[1:3] == page._nav_driving
       assert [c.param for c in cards[1:3]] == ["SmartCruiseControlNav", "NavTurnDesire"]
-      assert page._navigation.title == "navigation" and page._navigation.param == "NavigationEnabled"
+      assert page._navigation.title == "navigation (alpha)" and page._navigation.param == "NavigationEnabled"
+      assert all(c.title.endswith(" (alpha)") for c in cards[1:3])  # no descriptions on the cards: alpha in the titles
       page._navigation.callback(True)
       assert params.values["NavigationEnabled"] and params.values["dp_dev_opview"] and state.navigation_enabled
       params.values["NavigationEnabled"] = False  # turned off from the phone

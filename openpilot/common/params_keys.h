@@ -154,7 +154,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"PandaFlashResult", {CLEAR_ON_MANAGER_START, STRING}},  // pandad.py's answer: "ok" or what failed
     {"OpviewPairingCode", {PERSISTENT | DONT_LOG, STRING}},  // opview app API (top/system/opview_api)
     {"NavMapboxToken", {PERSISTENT | DONT_LOG, STRING}},  // navigation without comma prime: the user's Mapbox public token (top/selfdrive/navigation)
-    {"NavPlaces", {PERSISTENT, JSON}},  // navigation: recent and favorite destinations (opview /nav)
+    {"NavPlaces", {PERSISTENT | DONT_LOG, JSON}},  // navigation: recent and favorite destinations (opview /nav), not in the logs
     {"AccelPersonality", {PERSISTENT, INT}},
     {"AleSato_AutomaticBrakeHold", {PERSISTENT, BOOL}},
     {"Dynamic_Follow", {PERSISTENT, BOOL}},
@@ -220,8 +220,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     // Smart Cruise Control
     {"SmartCruiseControlMap", {PERSISTENT, BOOL, "0"}},
     {"SmartCruiseControlVision", {PERSISTENT, BOOL, "1"}},
-    {"SmartCruiseControlNav", {PERSISTENT, BOOL, "0"}},
+    {"SmartCruiseControlNav", {PERSISTENT, BOOL, "0"}},  // TOP: N-TSC, slow down for the navigation route's turns
     {"CurveSpeedLearning", {PERSISTENT, BOOL, "0"}},  // TOP: learned turn speeds for V-TSC and M-TSC
-    {"CurveSpeedLearned", {PERSISTENT, JSON}},  // TOP: what CurveSpeedLearning learned (curve_speed/learned.py)  // TOP: N-TSC, slow down for the navigation route's turns
+    {"CurveSpeedLearned", {PERSISTENT, JSON}},  // TOP: what CurveSpeedLearning learned (curve_speed/learned.py)
     {"NavTurnDesire", {PERSISTENT, BOOL, "0"}},  // TOP: at a turn of the route, the matching blinker asks the model to turn
 };

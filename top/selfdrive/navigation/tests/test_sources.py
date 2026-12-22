@@ -187,7 +187,8 @@ class FakeSession:
     self.responses = responses  # (z, x, y) -> status, content or an exception
     self.calls = []
 
-  def get(self, url, params=None, timeout=None):
+  def get(self, url, params=None, timeout=None, stream=False):
+    assert stream, "a tile is read up to MAX_TILE_BYTES, not whole"
     self.calls.append((url, params))
     tile = re.search(r'/(\d+)/(\d+)/(\d+)\.vector\.pbf$', url)
     assert tile is not None, url
@@ -195,10 +196,23 @@ class FakeSession:
     result = self.responses.get((z, x, y), (404, b''))
     if isinstance(result, Exception):
       raise result
-    return SimpleNamespace(status_code=result[0], content=result[1])
+    return FakeResponse(*result)
 
   def close(self):
     pass
+
+
+class FakeResponse:
+  def __init__(self, status_code, content):
+    self.status_code, self.content, self.read, self.closed = status_code, content, 0, False
+
+  def iter_content(self, chunk_size):
+    for i in range(0, len(self.content), chunk_size):
+      self.read += chunk_size
+      yield self.content[i:i + chunk_size]
+
+  def close(self):
+    self.closed = True
 
 
 class TestMapboxTiles(OpenpilotTestCase):
@@ -229,6 +243,18 @@ class TestMapboxTiles(OpenpilotTestCase):
       archive.get(15, 0, 2)
     assert TOKEN not in str(e.exception) and 'ConnectionError' in str(e.exception)
     assert not list((self.dir / 'mapbox').glob('*.pbf'))  # nothing cached from a failure
+
+  def test_too_big(self):
+    big = bytes(sources.MAX_TILE_BYTES + 1)
+    archive, session = self.tiles({(15, 0, 0): (200, big), (15, 0, 1): (200, big[:-1])})
+    response = FakeResponse(200, big)
+    session.get = lambda *args, **kwargs: response
+    with self.assertRaisesRegex(OSError, 'past'):
+      archive.get(15, 0, 0)
+    assert response.closed and response.read <= sources.MAX_TILE_BYTES + sources.TILE_CHUNK  # read no further
+    assert not list((self.dir / 'mapbox').glob('*.pbf'))
+    del session.get
+    assert archive.get(15, 0, 1) == big[:-1]  # up to it is a tile
 
   def test_prefetch_and_trim(self):
     tile = mapbox_tile([({'class': 'primary'}, LINE, 2)])

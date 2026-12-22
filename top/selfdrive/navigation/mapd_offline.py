@@ -32,7 +32,11 @@ from openpilot.selfdrive.navigation.vector_tile import Road
 AREA_DEGREES = 0.25
 GROUP_DEGREES = 2
 AREA_CACHE = 4  # boxes kept read: a view at a box corner needs 4; a busy city's box is ~10 MB unpacked
-MAX_FILE_BYTES = 256 << 20
+# a box unpacked past it isn't one of mapd's (a zero run of 2 bytes unpacks to 2 KB: a broken file could ask for GBs), nor
+# one packed past it. The boxes kept read take AREA_CACHE_BYTES at most (the last one read is always kept)
+MAX_UNPACKED_BYTES = 128 << 20
+MAX_FILE_BYTES = MAX_UNPACKED_BYTES
+AREA_CACHE_BYTES = 256 << 20
 MAX_SEGMENTS = 1 << 16
 
 # offline.capnp's layouts: data words (Float64), byte / bit offsets, pointer indexes
@@ -77,9 +81,11 @@ for _tag in range(256):
   _RUNS.append((bytes(_lead), tuple(_runs), sum(_bits)))
 
 
-def unpack(data: bytes) -> bytes:
+def unpack(data: bytes, limit: int | None = None) -> bytes:
   """Cap'n Proto's packing undone. A tag byte says which bytes of the word follow; 0x00 is followed by a count of zero
-  words more, 0xff by its word and a count of raw words copied as they are (most of mapd's data: coordinates)."""
+  words more, 0xff by its word and a count of raw words copied as they are (most of mapd's data: coordinates). Past
+  limit bytes unpacked (MAX_UNPACKED_BYTES), it isn't a message (ValueError)"""
+  limit = MAX_UNPACKED_BYTES if limit is None else limit
   out = bytearray()
   i, n = 0, len(data)
   table = _RUNS
@@ -89,6 +95,8 @@ def unpack(data: bytes) -> bytes:
       if tag == 0:
         out += bytes(8 * (data[i + 1] + 1))
         i += 2
+        if len(out) > limit:
+          raise ValueError("unpacked past the limit")
       elif tag == 0xff:
         count = data[i + 9]
         end = i + 10 + 8 * count
@@ -97,6 +105,8 @@ def unpack(data: bytes) -> bytes:
         out += data[i + 1:i + 9]
         out += data[i + 10:end]
         i = end
+        if len(out) > limit:
+          raise ValueError("unpacked past the limit")
       else:
         lead, runs, length = table[tag]
         if i + 1 + length > n:
@@ -108,6 +118,8 @@ def unpack(data: bytes) -> bytes:
           out += zeros
           j += count
         i = j
+        if len(out) > limit:
+          raise ValueError("unpacked past the limit")
   except IndexError:
     raise ValueError("truncated packed data") from None
   return bytes(out)
@@ -218,7 +230,9 @@ class Area:
   """One of mapd's boxes: the ways' bounds and styles up front, their nodes read when a tile needs them"""
 
   def __init__(self, data: bytes):
-    self.message = Message(unpack(data))
+    unpacked = unpack(data)
+    self.size = len(unpacked)  # bytes it keeps (AREA_CACHE_BYTES)
+    self.message = Message(unpacked)
     self.node_cache: dict[int, np.ndarray] = {}
     root = self.message.struct(0, 0)
     ways = None
@@ -349,9 +363,12 @@ class MapdTiles:
     with self.lock:
       self.areas[path] = area
       self.areas.move_to_end(path)
-      while len(self.areas) > AREA_CACHE:
+      while len(self.areas) > AREA_CACHE or (len(self.areas) > 1 and self._cached_bytes() > AREA_CACHE_BYTES):
         self.areas.popitem(last=False)
     return area
+
+  def _cached_bytes(self) -> int:
+    return sum(area.size for area in self.areas.values() if area is not None)
 
   def prefetch(self, tiles) -> None:
     """boxes are read as the car reaches them (a few tenths of a second each, every 25 km or so)"""

@@ -202,7 +202,7 @@ async function api(path, body) {
   let data = {};
   try { data = await response.json(); } catch (e) { /* not JSON */ }
   if (response.status === 401) {
-    showPairing();
+    showPairing(pairingCode ? S.errors.unpaired : "");  // a code it was given isn't the device's
     throw {code: "unpaired"};
   }
   if (!response.ok) throw data;
@@ -349,7 +349,8 @@ function init() {
     try { await api("/api/nav/token", {token: ""}); await load(); say($("tokenError"), S.tokenRemoved, true); } catch (e) { say($("tokenError"), errorText(e)); }
   });
 
-  if (!pairingCode) return showPairing();
+  // the fleet manager's (data-home) reads without the code: asked for when a change answers 401
+  if (!pairingCode && !document.body.dataset.home) return showPairing();
   load().catch((e) => showPairing(errorText(e)));
 }
 init();

@@ -109,6 +109,17 @@ class TestParsing(OpenpilotTestCase):
     assert e.exception.code == "link_failed"
 
 
+class TestNotLogged(OpenpilotTestCase):
+  def test_params_not_logged(self):
+    """the places (where the user goes), the Mapbox token and the pairing code aren't in the logs' params (initData)"""
+    from openpilot.common.basedir import BASEDIR
+    with open(os.path.join(BASEDIR, "openpilot", "common", "params_keys.h"), encoding="utf-8") as f:
+      keys = f.read()
+    for key in ("NavPlaces", "NavMapboxToken", "OpviewPairingCode"):
+      flags = re.search(r'\{"' + key + r'", \{([^}]*)\}', keys)
+      assert flags is not None and "DONT_LOG" in flags.group(1), key
+
+
 class TestNavAPI(OpenpilotTestCase):
   def api(self, session=None, **values):
     params = FakeParams(**values)

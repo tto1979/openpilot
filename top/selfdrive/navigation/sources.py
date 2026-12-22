@@ -40,6 +40,10 @@ MAPBOX_LANGUAGES = {"zh-CHT": "zh-TW", "zh-CHS": "zh-CN"}
 TILE_URL = MAPBOX_HOST + "/v4/mapbox.mapbox-streets-v8/{z}/{x}/{y}.vector.pbf"
 TILE_MAX_ZOOM = 16
 TILE_TIMEOUT = 10
+# bytes a tile may have: Mapbox Streets' are tens to hundreds of KB. Past it the answer isn't one (read no further: the
+# prefetch reads PREFETCH_JOBS at once)
+MAX_TILE_BYTES = 4 << 20
+TILE_CHUNK = 64 * 1024
 TILE_CACHE_LIMIT = 64 * 1024 * 1024
 PREFETCH_JOBS = 4
 
@@ -142,6 +146,19 @@ MAPBOX_CLASSES = {
 SERVICE_TYPES = {'service:driveway': 'driveway', 'service:parking_aisle': 'parking_aisle', 'service:alley': 'alley'}
 
 
+def read_limited(response, limit: int) -> bytes:
+  """a streamed answer's body, OSError past limit bytes (read no further)"""
+  data = bytearray()
+  try:
+    for chunk in response.iter_content(TILE_CHUNK):
+      data += chunk
+      if len(data) > limit:
+        raise OSError(f"Mapbox tile past {limit} bytes")
+  except requests.RequestException as e:
+    raise OSError(f"Mapbox tile request failed ({type(e).__name__})") from None
+  return bytes(data)
+
+
 def decode_mapbox_roads(data: bytes) -> list[Road]:
   """The drivable roads of a Mapbox Streets v8 tile ('road' layer), as the renderer's Protomaps roads"""
   roads = []
@@ -218,16 +235,20 @@ class MapboxTiles:
 
   def _fetch(self, z: int, x: int, y: int) -> bytes:
     try:
-      response = self.session.get(TILE_URL.format(z=z, x=x, y=y), params={'access_token': self.token}, timeout=TILE_TIMEOUT)
+      response = self.session.get(TILE_URL.format(z=z, x=x, y=y), params={'access_token': self.token}, timeout=TILE_TIMEOUT,
+                                  stream=True)
     except requests.RequestException as e:
       raise OSError(f"Mapbox tile request failed ({type(e).__name__})") from None  # the URL has the token
-    if response.status_code == 404:
-      return b''
-    if response.status_code in REFUSED:
-      raise MapboxRefused(f"Mapbox refused the token ({response.status_code})")
-    if response.status_code != 200:
-      raise OSError(f"Mapbox tile request failed ({response.status_code})")
-    return response.content
+    try:
+      if response.status_code == 404:
+        return b''
+      if response.status_code in REFUSED:
+        raise MapboxRefused(f"Mapbox refused the token ({response.status_code})")
+      if response.status_code != 200:
+        raise OSError(f"Mapbox tile request failed ({response.status_code})")
+      return read_limited(response, MAX_TILE_BYTES)
+    finally:
+      response.close()
 
   def get(self, z: int, x: int, y: int) -> bytes | None:
     if not self.min_zoom <= z <= self.max_zoom:

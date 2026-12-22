@@ -179,6 +179,17 @@ class TestCapnp(OpenpilotTestCase):
     for cut in (1, 5, 11):
       with self.assertRaises(ValueError):
         unpack(pack(data)[:-cut])
+    # past the limit it isn't a message, however it grows: zero runs (2 bytes -> 2 KB), raw words, other words
+    assert len(unpack(b'\x00\xff' * 4, limit=8 * 1024)) == 8 * 1024
+    for packed, limit in ((b'\x00\xff' * 5, 8 * 1024),
+                          (b'\xff' + bytes(8) + b'\x02' + bytes(16), 16), (b'\x01\x07' * 3, 16)):
+      with self.assertRaises(ValueError):
+        unpack(packed, limit=limit)
+    assert unpack(pack(data), limit=len(data)) == data
+    with mock.patch.object(mapd_offline, 'MAX_UNPACKED_BYTES', 8 * 1024):  # the limit when none is given
+      assert len(unpack(b'\x00\xff' * 4)) == 8 * 1024
+      with self.assertRaises(ValueError):
+        unpack(b'\x00\xff' * 5)
 
   def test_pointers(self):
     message = Message(unpack(sanchong_box()))
@@ -304,6 +315,30 @@ class TestTiles(OpenpilotTestCase):
       assert tiles.get(15, *tile_of(25.06, 121.49)) == []
       tiles.get(15, *tile_of(25.06, 121.49))
     assert log.exception.call_count == 1  # read once, not every frame
+
+  def test_box_too_big(self):
+    self.write(25.0, 121.25, sanchong_box())
+    tiles = MapdTiles(self.root)
+    with mock.patch.object(mapd_offline, 'MAX_UNPACKED_BYTES', 64), mock.patch.object(mapd_offline, 'cloudlog') as log:
+      assert tiles.get(15, *tile_of(25.06, 121.49)) == []  # unpacked past it: not read
+    assert log.exception.call_count == 1
+    tiles = MapdTiles(self.root)
+    with mock.patch.object(mapd_offline, 'MAX_FILE_BYTES', 64), mock.patch.object(mapd_offline, 'cloudlog') as log:
+      assert tiles.get(15, *tile_of(25.06, 121.49)) == []  # packed past it: not read either
+    assert log.exception.call_count == 1
+
+  def test_cache_bytes(self):
+    for i in range(3):
+      self.write(25.0, 121.25 + 0.25 * i, sanchong_box())
+    tiles = MapdTiles(self.root)
+    size = Area(sanchong_box()).size
+    with mock.patch.object(mapd_offline, 'AREA_CACHE_BYTES', 2 * size):
+      for i in range(3):
+        tiles.get(15, *tile_of(25.1, 121.3 + 0.25 * i))
+      assert len(tiles.areas) == 2  # two fit, the third dropped the first
+    with mock.patch.object(mapd_offline, 'AREA_CACHE_BYTES', size // 2):
+      tiles.get(15, *tile_of(25.1, 121.3))
+      assert len(tiles.areas) == 1  # the one just read is kept even past it
 
   def test_cache(self):
     for i in range(AREA_CACHE + 2):

@@ -9,7 +9,7 @@ from collections.abc import Callable
 import raylib_nb as rl
 
 from openpilot.common.swaglog import cloudlog
-from openpilot.selfdrive.ui.layouts.settings.osm_common import NATIONS_URL, US_STATES_URL, NONE_LOCATION, ALL_STATES, OsmState, \
+from openpilot.selfdrive.ui.layouts.settings.osm_common import NATIONS_MENU, US_STATES_MENU, NONE_LOCATION, ALL_STATES, OsmState, \
   fetch_locations, format_size
 from openpilot.selfdrive.ui.layouts.settings.speed_limit import SpeedLimitOffsetType
 from openpilot.selfdrive.ui.layouts.settings.top_common import NAVIGATION_TOGGLE, apply_toggle
@@ -42,11 +42,12 @@ class OsmLayoutMici(NavScroller):
     self._busy = ""
     self._pending: tuple[str, list[tuple[str, str]]] | None = None  # (kind, locations) after a background fetch
 
-    # TOP: navigation, first as on the comma 3/3X; it turns opview on (apply_toggle) and the TOP page keeps that on
-    self._navigation = BigParamControl("navigation", NAVIGATION_TOGGLE[0], toggle_callback=self._navigation_callback)
+    # TOP: navigation, first as on the comma 3/3X; it turns opview on (apply_toggle) and the TOP page keeps that on. The
+    # cards have no description (the comma 3/3X's have the warnings): "(alpha)" on all three, as navigation's title there
+    self._navigation = BigParamControl("navigation (alpha)", NAVIGATION_TOGGLE[0], toggle_callback=self._navigation_callback)
     # TOP: navigation's options for driving, right after it (top_common.NAV_DRIVING_TOGGLES)
-    self._nav_driving = [BigParamControl("navigation turn control", "SmartCruiseControlNav"),
-                         BigParamControl("navigation turns", "NavTurnDesire")]
+    self._nav_driving = [BigParamControl("navigation turn control (alpha)", "SmartCruiseControlNav"),
+                         BigParamControl("navigation turns (alpha)", "NavTurnDesire")]
 
     # BigButton sizes the title once in __init__: give every card a value now so titles leave room for it
     self._update_icon = gui_app.texture("icons_mici/settings/device/update.png", 64, 75)
@@ -171,7 +172,7 @@ class OsmLayoutMici(NavScroller):
   def _select_location(self, kind: str):
     def fetch():
       try:
-        locations = fetch_locations(NATIONS_URL, NONE_LOCATION) if kind == "country" else fetch_locations(US_STATES_URL, ALL_STATES)
+        locations = fetch_locations(NATIONS_MENU, NONE_LOCATION) if kind == "country" else fetch_locations(US_STATES_MENU, ALL_STATES)
       except Exception:
         cloudlog.exception("osm: failed to fetch locations")
         locations = []

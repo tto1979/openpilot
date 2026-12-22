@@ -17,7 +17,7 @@ import requests
 import openpilot.cereal.messaging as messaging
 from openpilot.common.prefix import OpenpilotPrefix
 from openpilot.selfdrive.navigation.mapsd import MapsD
-from openpilot.selfdrive.navigation.navd import REROUTE_COUNTER_MIN, ROUTE_RESEND_PERIOD, RouteEngine, set_banner
+from openpilot.selfdrive.navigation.navd import OFF_ROUTE_COUNT, REROUTE_COUNTER_MIN, ROUTE_RESEND_PERIOD, RouteEngine, set_banner
 from openpilot.selfdrive.navigation.pmtiles import PMTiles, decode_directory, tile_id
 from openpilot.selfdrive.navigation.renderer import MAJOR, MEDIUM, MINOR, SIZE, STREET, TRACK, MapRenderer, draw_segments, mercator, project, stroke_widths
 from openpilot.selfdrive.navigation.route import RouteTracker
@@ -309,6 +309,28 @@ class TestRouteEngine(unittest.TestCase):
       instruction = messaging.new_message('navInstruction').navInstruction
       set_banner(instruction, banners, distance)
       self.assertEqual((instruction.maneuverPrimaryText, instruction.maneuverSecondaryText, instruction.showFull), expected)
+
+  def test_off_route_instruction_invalid(self):
+    # TOP: off the route until the reroute, the old maneuver isn't this road's: N-TSC and NavTurnDesire take valid ones
+    self.load_route()
+    self.engine.last_position = (0, 0.001)  # 111 m off route
+    for n in range(OFF_ROUTE_COUNT + 1):
+      self.engine.send_instruction()
+      self.assertEqual(self.last_message('navInstruction').valid, n < OFF_ROUTE_COUNT, n)
+      self.engine.should_recompute()
+    self.engine.send_instruction()
+    self.assertFalse(self.last_message('navInstruction').valid)
+    self.engine.last_position = (0.0005, 0)  # back on it
+    self.engine.should_recompute()
+    self.engine.send_instruction()
+    self.assertTrue(self.last_message('navInstruction').valid)
+    self.engine.last_position = (0, 0.001)
+    self.engine.reroute_counter = REROUTE_COUNTER_MIN  # off it long enough to reroute
+    with patch('requests.get', return_value=self.response) as get:
+      self.engine.recompute_route(gps_ok=True)  # rerouted
+    self.assertEqual(get.call_count, 1)
+    self.engine.send_instruction()
+    self.assertTrue(self.last_message('navInstruction').valid)
 
   def test_route_sent_on_change_and_periodically(self):
     sent = lambda: sum(call.args[0] == 'navRoute' for call in self.pm.send.call_args_list)  # noqa: E731

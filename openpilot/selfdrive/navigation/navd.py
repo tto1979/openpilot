@@ -18,6 +18,10 @@ from openpilot.top.selfdrive.navigation.sources import RouteSource, mapbox_langu
 REROUTE_DISTANCE = 25
 MANEUVER_TRANSITION_THRESHOLD = 10
 REROUTE_COUNTER_MIN = 3
+# TOP: updates off the route (REROUTE_DISTANCE from it) after which the instruction is sent invalid until it's back on it
+# or rerouted: the old maneuver isn't this road's. N-TSC slowed down for it and NavTurnDesire turned for it (they take
+# valid instructions only); the screen shows none meanwhile, not a wrong one
+OFF_ROUTE_COUNT = 2
 ROUTE_RESEND_PERIOD = 10  # updates (seconds); a restarted mapsd gets the route within this
 RECOMPUTE_HOLD = 10  # updates (seconds) between route requests
 
@@ -189,6 +193,8 @@ class RouteEngine:
     future = self.route[self.step_idx + 1:]
     msg.navInstruction.distanceRemaining = step['distance'] * remaining + sum(s['distance'] for s in future)
     msg.navInstruction.timeRemaining = step['duration'] * remaining + sum(s['duration'] for s in future)
+    if self.reroute_counter >= OFF_ROUTE_COUNT:
+      msg.valid = False
 
     self.pm.send('navInstruction', msg)
 
