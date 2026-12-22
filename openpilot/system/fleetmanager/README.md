@@ -10,6 +10,7 @@ The network can be set up by Wi-Fi, mobile hotspot, or tethering on the comma de
 coordinates or a name, favorites and recent places, the Mapbox token, navigation on or off), with its API at `/api/nav`
 and `/api/nav/<action>` (`NavAPI.actions()` in `top/system/opview_api/nav.py`, the same as on the opview server). Linked
 from every page's menu and from the home page the device's QR code opens (Device > Navigation & DashCam; navigation & dashcam on the
-comma four). Like the rest of the fleet manager it shows the navigation without a pairing code; a change (the destination,
-favorites, the token, navigation on or off) needs opview's pairing code (TOP settings, under "Enable opview"; the page
-asks for it once and keeps it), as on opview's `/nav` on port 5001. Requests from other sites' pages are refused (F-27).
+comma four). Unlike the rest of the fleet manager it needs opview's pairing code, to read it (where the car goes: the
+destination, recent and favorite places) and to change it (the destination, favorites, the token, navigation on or off),
+as opview's `/nav` on port 5001: the page asks for it once and keeps it. The code is under Navigation on the comma 3/3X
+(Settings > OSM) and on the comma four's maps page (pairing code). Requests from other sites' pages are refused (F-27).

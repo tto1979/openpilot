@@ -12,12 +12,14 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.layouts.settings.osm_common import NATIONS_MENU, US_STATES_MENU, NONE_LOCATION, ALL_STATES, OsmState, \
   fetch_locations, format_size
 from openpilot.selfdrive.ui.layouts.settings.speed_limit import SpeedLimitOffsetType
-from openpilot.selfdrive.ui.layouts.settings.top_common import NAVIGATION_TOGGLE, apply_toggle
+from openpilot.selfdrive.ui.layouts.settings.top_common import NAV_DRIVING_TOGGLES, NAVIGATION_TOGGLE, apply_toggle
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigMultiParamToggle, BigParamControl
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigConfirmationDialog
 from openpilot.selfdrive.ui.mici.widgets.top_dialogs import BigMultiOptionDialog, CompactOptionDialog, elide_value
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
+from openpilot.system.ui.lib.multilang import tr
+from openpilot.top.system.opview_api.pairing import pairing_code
 from openpilot.system.ui.widgets.scroller import NavScroller
 
 REFRESH_FAST = 1.0  # s, while downloading
@@ -42,12 +44,18 @@ class OsmLayoutMici(NavScroller):
     self._busy = ""
     self._pending: tuple[str, list[tuple[str, str]]] | None = None  # (kind, locations) after a background fetch
 
-    # TOP: navigation, first as on the comma 3/3X; it turns opview on (apply_toggle) and the TOP page keeps that on. The
-    # cards have no description (the comma 3/3X's have the warnings): "(alpha)" on all three, as navigation's title there
-    self._navigation = BigParamControl("navigation (alpha)", NAVIGATION_TOGGLE[0], toggle_callback=self._navigation_callback)
+    # TOP: navigation, first as on the comma 3/3X; it turns opview on (apply_toggle) and the TOP page keeps that on.
+    # "(alpha)" on all three, and the comma 3/3X's descriptions on a long press (that opview goes on, N-TSC's speeds, the
+    # turns' warnings): the cards show none
+    self._navigation = BigParamControl("navigation (alpha)", NAVIGATION_TOGGLE[0], toggle_callback=self._navigation_callback,
+                                       description=tr(NAVIGATION_TOGGLE[2]))
     # TOP: navigation's options for driving, right after it (top_common.NAV_DRIVING_TOGGLES)
-    self._nav_driving = [BigParamControl("navigation turn control (alpha)", "SmartCruiseControlNav"),
-                         BigParamControl("navigation turns (alpha)", "NavTurnDesire")]
+    titles = {"SmartCruiseControlNav": "navigation turn control (alpha)", "NavTurnDesire": "navigation turns (alpha)"}
+    self._nav_driving = [BigParamControl(titles[param], param, description=tr(desc)) for param, _title, desc, _icon in NAV_DRIVING_TOGGLES]
+    # TOP: the pairing code the navigation page (fleet manager :8082/nav, opview /nav) and the topview app ask for, here
+    # with navigation: the TOP page shows it only while opview is on, off before navigation is first turned on
+    self._pairing_btn = BigButton("pairing code", "-")
+    self._pairing_btn.set_enabled(False)
 
     # BigButton sizes the title once in __init__: give every card a value now so titles leave room for it
     self._update_icon = gui_app.texture("icons_mici/settings/device/update.png", 64, 75)
@@ -75,7 +83,8 @@ class OsmLayoutMici(NavScroller):
     self._version_btn = BigButton("mapd version", "-")
     self._version_btn.set_enabled(False)
 
-    self._scroller.add_widgets([self._navigation, *self._nav_driving, self._update_btn, self._country_btn, self._state_btn, self._delete_btn, self._mode_toggle,
+    self._scroller.add_widgets([self._navigation, *self._nav_driving, self._pairing_btn,
+                                self._update_btn, self._country_btn, self._state_btn, self._delete_btn, self._mode_toggle,
                                 self._source_btn, self._offset_type_toggle, self._offset_btn, self._version_btn])
 
   def show_event(self):
@@ -84,6 +93,7 @@ class OsmLayoutMici(NavScroller):
     self._navigation.refresh()  # or turned on/off from the phone
     for control in self._nav_driving:
       control.refresh()
+    self._pairing_btn.set_value(pairing_code(self._params))  # made on first use; a reset on the TOP page shows here
     self._mode_toggle._load_value()
     self._offset_type_toggle._load_value()
 

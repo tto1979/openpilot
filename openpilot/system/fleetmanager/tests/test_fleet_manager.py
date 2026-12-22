@@ -300,8 +300,16 @@ class TestFleetManager(unittest.TestCase):
     with mock.patch.object(fm, "_nav", NavAPI(cast(Params, params), FakeSession())):
       page = self.client.get("/nav")
       assert page.status_code == 200 and page.mimetype == "text/html" and page.headers["Cache-Control"] == "no-store"
-      assert b'<body data-home="/">' in page.data and b"/api/nav" in page.data
-      assert self.client.get("/api/nav").get_json()["destination"] is None  # read without the pairing code
+      assert b'<body data-home="/">' in page.data and b"/api/nav" in page.data  # the page itself: no data in it
+      # reading needs the pairing code too (where the car goes: the destination, recent and favorite places), and the
+      # refusal has none of it
+      params.values["NavDestination"] = {"latitude": 25.033, "longitude": 121.565, "name": "home"}
+      for headers in ({}, {"X-Opview-Token": "654321"}):
+        refused = self.client.get("/api/nav", headers=headers)
+        assert refused.status_code == 401 and refused.get_json() == {"error": "pairing code required", "code": "unpaired"}
+      status = self.client.get("/api/nav", query_string={"token": "123456"}).get_json()
+      assert status["destination"]["latitude"] == 25.033 and "position" not in status  # nor the car's position
+      del params.values["NavDestination"]
       # a change needs it (the page's header, or ?token=): no code, a wrong one, and nothing changed
       for headers in ({}, {"X-Opview-Token": "654321"}, {"X-Opview-Token": ""}):
         refused = self.client.post("/api/nav/enabled", json={"enabled": True}, headers=headers)

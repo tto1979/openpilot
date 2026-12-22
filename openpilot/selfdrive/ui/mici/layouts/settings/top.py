@@ -20,6 +20,7 @@ from openpilot.system.ui.widgets.scroller import NavScroller
 from openpilot.top.system.opview_api.pairing import pairing_code
 
 # short card titles in the mici style, same order as TOP_TOGGLES
+DESCRIBED_TOGGLES = ("CurveSpeedLearning",)
 MICI_TITLES = {
   "QuietDrive": "quiet drive",
   "OnroadScreenOff": "driving screen off",
@@ -90,9 +91,11 @@ class TopLayoutMici(NavScroller):
     self._model_btn.set_enabled(lambda: not steering())
 
     self._toggles: dict[str, BigParamControl] = {}
-    for param, title, _desc, _icon in TOP_TOGGLES:
+    for param, title, desc, _icon in TOP_TOGGLES:
+      # TOP: Learn Turn Speeds' description on a long press (what it learns from, the 14 % at most, rain): its card has none
       toggle = BigParamControl(MICI_TITLES.get(param, title.lower()), param,
-                               toggle_callback=lambda checked, p=param: self._toggle_callback(p, checked))
+                               toggle_callback=lambda checked, p=param: self._toggle_callback(p, checked),
+                               description=tr(desc) if param in DESCRIBED_TOGGLES else "")
       if param in DISENGAGED_ONLY:
         toggle.set_enabled(lambda: not steering())
       self._toggles[param] = toggle

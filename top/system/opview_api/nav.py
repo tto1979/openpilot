@@ -186,13 +186,12 @@ class NavAPI:
     except OSError:
       offline = {"present": False, "size": 0}
     offline["mapd"] = mapd_maps_present()  # the maps picked under Offline maps: the map without an archive
-    position = coordinate_from_param("LastGPSPositionLLK", self.params)
+    # TOP: not the car's position (LastGPSPositionLLK): neither the page nor the app shows it (search uses it here)
     return {
       "enabled": self.params.get_bool(ENABLED_PARAM),
       "destination": self.destination(),
       "token": mask_token(token),
       "offline_map": offline,
-      "position": {"latitude": position.latitude, "longitude": position.longitude} if position else None,
       **self.places(),
     }
 

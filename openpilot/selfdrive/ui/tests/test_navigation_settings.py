@@ -126,19 +126,24 @@ class TestNavigationSettings(OpenpilotTestCase):
   def test_comma_four_maps_page(self):
     # navigation first on the comma four's maps page too (it was on its TOP page), turning opview on
     from openpilot.selfdrive.ui.mici.layouts.settings import osm as mici_osm
-    params = FakeParams(OsmLocationName="TW")
+    params = FakeParams(OsmLocationName="TW", OpviewPairingCode="123456")
     cards = []
+    buttons: dict = {}
 
-    def control(title, param, toggle_callback=None, **kw):
-      card = mock.MagicMock(title=title, param=param, callback=toggle_callback)
+    def control(title, param, toggle_callback=None, description=""):
+      card = mock.MagicMock(title=title, param=param, callback=toggle_callback, description=description)
       card.refresh.side_effect = lambda: setattr(card, "checked", params.get_bool(param))
       cards.append(card)
       return card
 
+    def button(title, *a, **kw):
+      buttons[title] = mock.MagicMock(title=title)
+      return buttons[title]
+
     added = []
     state = SimpleNamespace(navigation_enabled=False, is_metric=True)
     with mock.patch.object(mici_osm, "OsmState", lambda: mock.MagicMock(params=params)), \
-         mock.patch.object(mici_osm, "BigParamControl", control), mock.patch.object(mici_osm, "BigButton", mock.MagicMock()), \
+         mock.patch.object(mici_osm, "BigParamControl", control), mock.patch.object(mici_osm, "BigButton", button), \
          mock.patch.object(mici_osm, "DefaultParamToggle", mock.MagicMock()), mock.patch.object(mici_osm, "gui_app", mock.MagicMock()), \
          mock.patch.object(mici_osm, "ui_state", state), \
          mock.patch.object(mici_osm.NavScroller, "__init__", lambda self: setattr(self, "_scroller", SimpleNamespace(add_widgets=added.extend))):
@@ -148,13 +153,18 @@ class TestNavigationSettings(OpenpilotTestCase):
       assert added[1:3] == cards[1:3] == page._nav_driving
       assert [c.param for c in cards[1:3]] == ["SmartCruiseControlNav", "NavTurnDesire"]
       assert page._navigation.title == "navigation (alpha)" and page._navigation.param == "NavigationEnabled"
-      assert all(c.title.endswith(" (alpha)") for c in cards[1:3])  # no descriptions on the cards: alpha in the titles
+      assert all(c.title.endswith(" (alpha)") for c in cards[1:3])
+      # the comma 3/3X's descriptions on a long press: opview goes on with navigation, N-TSC's speeds, the turns' warning
+      assert "Turns opview on" in cards[0].description and "23 km/h" in cards[1].description and "hands on" in cards[2].description
+      # the pairing code the navigation page asks for, right after navigation's cards (the TOP page's only while opview is on)
+      assert added[3] is buttons["pairing code"]
       page._navigation.callback(True)
       assert params.values["NavigationEnabled"] and params.values["dp_dev_opview"] and state.navigation_enabled
       params.values["NavigationEnabled"] = False  # turned off from the phone
       with mock.patch.object(mici_osm.NavScroller, "show_event", lambda self: None):
         page.show_event()
       assert page._navigation.checked is False
+      buttons["pairing code"].set_value.assert_called_with("123456")
 
   def test_comma_four_opview_locked_on(self):
     from openpilot.selfdrive.ui.mici.layouts.settings import top as mici_top
@@ -162,8 +172,8 @@ class TestNavigationSettings(OpenpilotTestCase):
     params = FakeParams(NavigationEnabled=True, dp_dev_opview=False)
     toggles = {}
 
-    def control(title, param, toggle_callback=None, **kw):
-      card = mock.MagicMock(title=title, param=param, checked=False, enabled=True)
+    def control(title, param, toggle_callback=None, description=""):
+      card = mock.MagicMock(title=title, param=param, checked=False, enabled=True, description=description)
       card.set_checked.side_effect = lambda c: setattr(card, "checked", c)
       card.set_enabled.side_effect = lambda e: setattr(card, "enabled", e)
       card.refresh.side_effect = lambda: setattr(card, "checked", params.get_bool(param))
@@ -176,6 +186,8 @@ class TestNavigationSettings(OpenpilotTestCase):
          mock.patch.object(mici_top.NavScroller, "__init__", lambda self: setattr(self, "_scroller", mock.MagicMock())), \
          mock.patch.object(mici_top.NavScroller, "show_event", lambda self: None):
       page = mici_top.TopLayoutMici()
+      # Learn Turn Speeds' card has a description on a long press (the cap, the rain), the others as before
+      assert "14%" in toggles["CurveSpeedLearning"].description and toggles["dp_dev_opview"].description == ""
       enabled = toggles["dp_dev_opview"].enabled
       assert callable(enabled) and not enabled()  # locked while navigation is on
       page.show_event()

@@ -68,10 +68,10 @@ _rlog_turns = Turns(RLOG_JOBS)
 SOCKET_TIMEOUT = 120.
 # TOP (B-58): connections served at once (a thread each): past it, 503 at once. A browser opens up to 6
 MAX_CONNECTIONS = 16
-# TOP: navigation from the phone, the opview /nav page and its API (top/system/opview_api/nav.py). Read without opview's
-# pairing code, as the rest of the fleet manager (by the device's address or name only, local_only); changed with it
-# (NAV_TOKEN_HEADER or ?token=, as on the opview server): anyone on the network could set the destination N-TSC slows
-# down for, the Mapbox token, or turn navigation (and opview with it) on
+# TOP: navigation from the phone, the opview /nav page and its API (top/system/opview_api/nav.py), with opview's pairing
+# code (NAV_TOKEN_HEADER or ?token=, as on the opview server), unlike the rest of the fleet manager: anyone on the network
+# could read where the car goes (the destination, recent and favorite places), set the destination N-TSC slows down
+# for, the Mapbox token, or turn navigation (and opview with it) on
 NAV_HTML = os.path.join(BASEDIR, "top", "system", "opview_api", "nav.html")
 NAV_MAX_BODY = 64 * 1024
 NAV_TOKEN_HEADER = "X-Opview-Token"
@@ -272,8 +272,7 @@ def nav_paired(api) -> bool:
 
 @app.route("/nav")
 def nav_page():
-  """TOP: the opview /nav page, with a link back here (data-home: it reads without the pairing code, and asks for it
-  when a change answers 401)"""
+  """TOP: the opview /nav page, with a link back here (data-home); it asks for the pairing code first, as on opview"""
   with open(NAV_HTML, encoding="utf-8") as f:
     page = f.read().replace("<body>", '<body data-home="/">', 1)
   return Response(page, mimetype="text/html", headers={"Cache-Control": "no-store"})
@@ -281,7 +280,10 @@ def nav_page():
 
 @app.route("/api/nav")
 def nav_status():
-  return nav_api().status()
+  api = nav_api()
+  if not nav_paired(api):
+    return {"error": "pairing code required", "code": "unpaired"}, 401
+  return api.status()
 
 
 @app.route("/api/nav/<path:action>", methods=["POST"])
