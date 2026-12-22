@@ -1,5 +1,6 @@
 """TOP: the V-TSC / M-TSC badges right of the current speed, clear of the speed limit sign, the speed and the top-right
 button, with or without the navigation panel (it narrows the camera's part: left of the speed they ran into the sign)"""
+import math
 import unittest
 
 import raylib_nb as rl
@@ -36,10 +37,10 @@ class TestSccBadges(unittest.TestCase):
           assert badge.x + badge.width < button_x  # left of the top-right button
           assert badge.y > road_name_bottom  # under the road name
         assert not overlap(*badges)
-    # the same spot beside the speed with and without the panel
+    # the same spot beside the speed with and without the panel (raylib's floats are 32 bits: not exactly)
     a = scc_badge_rect(rl.Rectangle(0, 0, 2000, 1000), SPEED_HALF, -70, BADGE_HEIGHT)
     b = scc_badge_rect(rl.Rectangle(0, 0, 1400, 1000), SPEED_HALF, -70, BADGE_HEIGHT)
-    assert a.x - 1000 == b.x - 700 and a.y == b.y
+    assert math.isclose(a.x - 1000, b.x - 700, abs_tol=0.01) and math.isclose(a.y, b.y, abs_tol=0.01)
 
 
 if __name__ == "__main__":
