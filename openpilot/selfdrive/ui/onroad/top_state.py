@@ -60,8 +60,11 @@ class TopOnroadState:
     self.scc_vision_active = False
     self.scc_map_enabled = False
     self.scc_map_active = False
+    self.scc_nav_enabled = False  # TOP: N-TSC
+    self.scc_nav_active = False
     self._scc_vision_frame = 0
     self._scc_map_frame = 0
+    self._scc_nav_frame = 0
 
     # turn signals / blind spot
     self.turn_signal_left = False
@@ -77,6 +80,7 @@ class TopOnroadState:
     self.speed_limit_assist_state = AssistState.disabled
     self.speed_limit_assist_active = False
     self.scc_vision_enabled = self.scc_vision_active = self.scc_map_enabled = self.scc_map_active = False
+    self.scc_nav_enabled = self.scc_nav_active = False
 
   def _update_top_state(self) -> None:
     sm = ui_state.sm
@@ -131,6 +135,8 @@ class TopOnroadState:
       self.scc_vision_active = scc.vision.active
       self.scc_map_enabled = scc.map.enabled
       self.scc_map_active = scc.map.active
+      self.scc_nav_enabled = scc.nav.enabled
+      self.scc_nav_active = scc.nav.active
     else:
       self._reset_top_plan()
 

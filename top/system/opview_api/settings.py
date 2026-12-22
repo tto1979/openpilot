@@ -21,7 +21,8 @@ from typing import Any
 
 from opendbc.car.structs import car
 from openpilot.common.params import Params
-from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, NAVIGATION_TOGGLE, NOT_SELECTED, CAR_MODEL_DESC, \
+from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, NAVIGATION_TOGGLE, NAV_DRIVING_TOGGLES, \
+  NOT_SELECTED, CAR_MODEL_DESC, \
   apply_toggle, lag_learning_locked, load_car_list
 from openpilot.system.ui.lib.multilang import tr_noop
 from openpilot.top.system.opview_api import osm
@@ -187,7 +188,8 @@ class SettingsAPI:
       osm.STATE: Setting(osm.STATE, "select_item", tr_noop("State")),
     }
     param, title, desc, icon = NAVIGATION_TOGGLE
-    return [Setting(param, "toggle_item", title, desc, icon)] + [items[key] for key in self.osm.keys()]
+    driving = [Setting(p, "toggle_item", t, d, i) for p, t, d, i in NAV_DRIVING_TOGGLES]  # TOP: right after navigation
+    return [Setting(param, "toggle_item", title, desc, icon), *driving] + [items[key] for key in self.osm.keys()]
 
   def _settings(self) -> dict[str, Setting]:
     return {s.key: s for _, items in self.sections() for s in items}

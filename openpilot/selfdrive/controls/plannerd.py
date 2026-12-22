@@ -24,7 +24,8 @@ def main():
   # as sunnypilot: run on modelV2, cruise button releases come from selfdriveStateTOP as a bitmask
   # TOP (B-27): both GPS services, the controllers read the one coming (helpers.gps_service): UbloxAvailable read here at
   # start could differ from the controllers' reads, or flip after (manager writes it)
-  top_services = ['liveMapDataTOP', 'carStateTOP', 'selfdriveStateTOP', *GPS_SERVICES, 'topControlsState']
+  # TOP: navInstruction for N-TSC (nav_controller.py)
+  top_services = ['liveMapDataTOP', 'carStateTOP', 'selfdriveStateTOP', *GPS_SERVICES, 'topControlsState', 'navInstruction']
   sm = messaging.SubMaster(['carControl', 'carState', 'controlsState', 'vehicleParameters', 'radarState', 'modelV2', 'selfdriveState'] +
                            top_services, ignore_alive=top_services, ignore_avg_freq=top_services, ignore_valid=top_services,
                            poll='modelV2')

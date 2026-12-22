@@ -57,6 +57,13 @@ class TestNavigationSettings(OpenpilotTestCase):
       page = tici_osm.OsmLayout()
       scroller = cast(SimpleNamespace, page._scroller)  # the stand-in, with its items
       assert scroller.items[0] is page._navigation  # first on the panel
+      # TOP: then its options for driving, N-TSC and navigation turns, plain toggles of their params
+      assert scroller.items[1:3] == list(page._nav_driving.values())
+      assert [m.title() for m in made[1:3]] == ["Navigation Based Turn Control", "Navigation Turns"]
+      assert "N-TSC" in made[1].desc() and "blinker" in made[2].desc()
+      made[1].callback(True)
+      made[2].callback(True)
+      assert params.values["SmartCruiseControlNav"] and params.values["NavTurnDesire"]
       item = made[0]
       assert item.title() == "Navigation (alpha)" and "8082/nav" in item.desc() and "123456" in item.desc()  # the pairing code
       item.callback(True)
@@ -136,7 +143,10 @@ class TestNavigationSettings(OpenpilotTestCase):
          mock.patch.object(mici_osm, "ui_state", state), \
          mock.patch.object(mici_osm.NavScroller, "__init__", lambda self: setattr(self, "_scroller", SimpleNamespace(add_widgets=added.extend))):
       page = mici_osm.OsmLayoutMici()
-      assert added[0] is page._navigation and cards == [page._navigation]  # first on the page
+      assert added[0] is page._navigation and cards[0] is page._navigation  # first on the page
+      # then its options for driving, as on the comma 3/3X
+      assert added[1:3] == cards[1:3] == page._nav_driving
+      assert [c.param for c in cards[1:3]] == ["SmartCruiseControlNav", "NavTurnDesire"]
       assert page._navigation.title == "navigation" and page._navigation.param == "NavigationEnabled"
       page._navigation.callback(True)
       assert params.values["NavigationEnabled"] and params.values["dp_dev_opview"] and state.navigation_enabled

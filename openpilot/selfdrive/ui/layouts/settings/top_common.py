@@ -131,8 +131,25 @@ NAVIGATION_TOGGLE = (
   tr_noop("Turn-by-turn directions and a route map on the driving screen. Set the destination on the phone at " +
           "http://[device IP]:8082/nav (same Wi-Fi), from the topview app (share a place from Google Maps to it), or from comma " +
           "connect. Without comma prime, enter your own Mapbox token on that page. Turns opview on, and keeps it on. " +
-          "Display only: openpilot doesn't steer or brake by it."),
+          "Display only, unless the navigation turn options below are on."),
   "road.png")
+
+# TOP: navigation for driving (top/selfdrive/navigation/nav_control.py, as StarPilot's), right after navigation on the maps
+# panels: N-TSC lowers the cruise speed for the route's turns (plannerd), navigation turns ask the model to turn (modeld)
+NAV_DRIVING_TOGGLES = (
+  ("SmartCruiseControlNav", tr_noop("Navigation Based Turn Control"),
+   tr_noop("Slow down for the navigation route's turns ahead: 23 km/h for a left or right turn, 16 km/h for a sharp one, 8 km/h " +
+           "for a U-turn and 19 km/h for a roundabout, braking gently from far enough before. Needs navigation with a destination, " +
+           "a GPS fix (not in a tunnel) and openpilot controlling the speed; the gas pedal overrides it. Shows N-TSC on the " +
+           "driving screen."),
+   "road.png"),
+  ("NavTurnDesire", tr_noop("Navigation Turns"),
+   tr_noop("Shortly before a left or right turn of the navigation route, below 50 km/h, turning on the matching blinker asks the " +
+           "driving model to make the turn. Not with a car in the blind spot on that side, nor while the car stops first (a red " +
+           "light): once it moves off again. Needs a GPS fix. How well it turns depends on the driving model: keep your hands on " +
+           "the wheel and try it slowly first."),
+   "road.png"),
+)
 
 # can't be changed while openpilot steers (restart_locked): flipping these restarts openpilot. NNFF swaps the lateral controller; the others are
 # read once when openpilot starts (card, controlsd, plannerd, modeld, radard), so without a restart a change onroad did

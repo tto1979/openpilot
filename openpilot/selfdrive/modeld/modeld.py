@@ -40,6 +40,7 @@ from openpilot.common.transformations.camera import DEVICE_CAMERAS
 from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
 from openpilot.common.transformations.model import get_warp_matrix
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
+from openpilot.top.selfdrive.navigation.nav_control import NavTurnDesire
 from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, should_stop, smooth_value, get_curvature_from_plan
 from openpilot.selfdrive.modeld.parse_model_outputs import Parser
 from openpilot.selfdrive.modeld.fill_model_msg import fill_model_msg, fill_driving_model_data, fill_pose_msg, PublishState
@@ -386,8 +387,11 @@ def main(demo=False):
   # messaging
   pub_socks = ["modelV2", "drivingModelData", "cameraOdometry", "modelExt"] + (["chestnutGpuState"] if CHESTNUT else [])
   pm = PubMaster(pub_socks)
+  # TOP: navigation turns (NavTurnDesire): optional inputs, out of any health check
+  nav_services = ["navInstruction", "gpsLocation", "gpsLocationExternal", "longitudinalPlan"]
   sm = SubMaster(["deviceState", "carState", "narrowRoadCameraState", "extrinsicsCalibration", "driverMonitoringState",
-                  "carControl", "controlsState", "lateralDelay"])
+                  "carControl", "controlsState", "lateralDelay", *nav_services],
+                 ignore_alive=nav_services, ignore_avg_freq=nav_services, ignore_valid=nav_services)
 
   publish_state = PublishState()
   params = Params()
@@ -419,6 +423,8 @@ def main(demo=False):
   prev_action = log.ModelDataV2.Action()
 
   DH = DesireHelper(CP)
+  nav_turn = NavTurnDesire()  # TOP: at a turn of the navigation route, the matching blinker asks for the turn
+  nav_turn_enabled = params.get_bool("NavTurnDesire")
   # TOP: road edges count as a blindspot for lane changes
   RED = RoadEdgeDetector(params.get_bool("road_edge_detection"))
 
@@ -457,6 +463,10 @@ def main(demo=False):
 
     sm.update(0)
     desire = DH.desire
+    # TOP: NavTurnDesire, read once a second
+    if sm.frame % int(1. / DT_MDL) == 0:
+      nav_turn_enabled = params.get_bool("NavTurnDesire")
+    desire = nav_turn.update(sm, desire, nav_turn_enabled)
     is_rhd = sm["driverMonitoringState"].isRHD
     frame_id = sm["narrowRoadCameraState"].frameId
     v_ego = max(sm["carState"].vEgo, 0.)

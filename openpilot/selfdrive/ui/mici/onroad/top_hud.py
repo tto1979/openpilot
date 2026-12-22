@@ -2,7 +2,7 @@
 
 - speed limit sign top right (round sign in metric, US style in imperial) with the offset bubble,
   red when over the limit in warning mode, the upcoming limit below it and the speed limit assist arrow
-- V-TSC / M-TSC chips next to the sign, blinking while they slow the car down
+- V-TSC / M-TSC / N-TSC chips next to the sign, blinking while they slow the car down
 - blinker (green) / blind spot (yellow) strips on the left and right edge
 - steering wheel icon in teal while lateral only (ALKA) is active, upstream dims it when disengaged
 
@@ -195,7 +195,8 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
       right = sign_rect.x - (44 if self.speed_limit_assist_state == AssistState.preActive else 22)
     y = rect.y + MARGIN
     chips = (("V-TSC", self.scc_vision_enabled, self.scc_vision_active, "_scc_vision_frame"),
-             ("M-TSC", self.scc_map_enabled, self.scc_map_active, "_scc_map_frame"))
+             ("M-TSC", self.scc_map_enabled, self.scc_map_active, "_scc_map_frame"),
+             ("N-TSC", self.scc_nav_enabled, self.scc_nav_active, "_scc_nav_frame"))  # TOP: the navigation route's turns
     for text, enabled, active, frame_attr in chips:
       frame = getattr(self, frame_attr)
       setattr(self, frame_attr, frame + 1 if active else 0)

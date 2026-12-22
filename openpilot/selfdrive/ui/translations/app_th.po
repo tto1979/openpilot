@@ -1081,7 +1081,23 @@ msgid "Navigation (alpha)"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "Turn-by-turn directions and a route map on the driving screen. Set the destination on the phone at http://[device IP]:8082/nav (same Wi-Fi), from the topview app (share a place from Google Maps to it), or from comma connect. Without comma prime, enter your own Mapbox token on that page. Turns opview on, and keeps it on. Display only: openpilot doesn't steer or brake by it."
+msgid "Turn-by-turn directions and a route map on the driving screen. Set the destination on the phone at http://[device IP]:8082/nav (same Wi-Fi), from the topview app (share a place from Google Maps to it), or from comma connect. Without comma prime, enter your own Mapbox token on that page. Turns opview on, and keeps it on. Display only, unless the navigation turn options below are on."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Navigation Based Turn Control"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Slow down for the navigation route's turns ahead: 23 km/h for a left or right turn, 16 km/h for a sharp one, 8 km/h for a U-turn and 19 km/h for a roundabout, braking gently from far enough before. Needs navigation with a destination, a GPS fix (not in a tunnel) and openpilot controlling the speed; the gas pedal overrides it. Shows N-TSC on the driving screen."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Navigation Turns"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Shortly before a left or right turn of the navigation route, below 50 km/h, turning on the matching blinker asks the driving model to make the turn. Not with a car in the blind spot on that side, nor while the car stops first (a red light): once it moves off again. Needs a GPS fix. How well it turns depends on the driving model: keep your hands on the wheel and try it slowly first."
 msgstr ""
 
 #: openpilot/selfdrive/ui/onroad/top_navigation.py

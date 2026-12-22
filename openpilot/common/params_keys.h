@@ -225,4 +225,6 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"MapTargetVelocities", {CLEAR_ON_ONROAD_TRANSITION, STRING}},
     {"SmartCruiseControlMap", {PERSISTENT, BOOL, "0"}},
     {"SmartCruiseControlVision", {PERSISTENT, BOOL, "1"}},
+    {"SmartCruiseControlNav", {PERSISTENT, BOOL, "0"}},  // TOP: N-TSC, slow down for the navigation route's turns
+    {"NavTurnDesire", {PERSISTENT, BOOL, "0"}},  // TOP: at a turn of the route, the matching blinker asks the model to turn
 };

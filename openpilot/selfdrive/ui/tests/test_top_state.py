@@ -14,7 +14,7 @@ def plan():
   assist = SimpleNamespace(state=SimpleNamespace(raw=AssistState.active), active=True)
   on = SimpleNamespace(enabled=True, active=True)
   return SimpleNamespace(speedLimit=SimpleNamespace(resolver=resolver, assist=assist),
-                         smartCruiseControl=SimpleNamespace(vision=on, map=on))
+                         smartCruiseControl=SimpleNamespace(vision=on, map=on, nav=on))
 
 
 class FakeSM(dict):
@@ -66,10 +66,12 @@ class TestTopState(OpenpilotTestCase):
     assert not (hud.speed_limit_valid or hud.speed_limit_last_valid or hud.speed_limit_assist_active)
     assert hud.speed_limit_assist_state == AssistState.disabled and hud.speed_limit_source == SpeedLimitSource.none
     assert not (hud.scc_vision_enabled or hud.scc_vision_active or hud.scc_map_enabled or hud.scc_map_active)
+    assert not (hud.scc_nav_enabled or hud.scc_nav_active)  # TOP: N-TSC's too
     assert not hud.speed_limit_ahead_valid and hud.road_name == ""
     # back
     self._update(hud, FakeSM())
     assert hud.speed_limit_valid and hud.scc_map_active and hud.speed_limit_ahead_valid
+    assert hud.scc_nav_enabled and hud.scc_nav_active
 
   def _car(self, hud):
     return (hud.brake_lights, hud.turn_signal_left, hud.turn_signal_right, hud.blind_spot_left, hud.blind_spot_right,

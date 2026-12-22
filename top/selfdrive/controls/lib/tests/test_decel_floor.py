@@ -5,12 +5,14 @@ from opendbc.car.honda.interface import CarInterface as HondaInterface
 from opendbc.car.honda.values import CAR as HONDA
 from opendbc.car.toyota.interface import CarInterface
 from opendbc.car.toyota.values import CAR
+from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.controls.lib.longitudinal_planner import A_CRUISE_MIN, A_TOP_TARGET_MIN, get_cruise_accel
 from openpilot.top.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerTOP
 from openpilot.top.selfdrive.controls.lib.speed_limit import LIMIT_ADAPT_ACC
 from openpilot.top.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist, SpeedLimitAssistState
+from openpilot.top.selfdrive.navigation.nav_control import Maneuver, turn_speed
 
 CP = CarInterface.get_non_essential_params(CAR.TOYOTA_PRIUS_V)
 
@@ -68,6 +70,9 @@ class TestDecelFloor(OpenpilotTestCase):
     assert p._decel_floor() == -0.8
     p.scc.map.is_active = True
     assert p._decel_floor() == -1.2
+    p.scc.map.is_active = False
+    p.scc.nav.is_active, p.scc.nav.output_a_target = True, -1.0  # TOP: N-TSC's
+    assert p._decel_floor() == -1.0
 
 
 class TestDecelFloorClosedLoop(OpenpilotTestCase):
@@ -79,6 +84,19 @@ class TestDecelFloorClosedLoop(OpenpilotTestCase):
     new = drive(v0, limit, distance, lambda v, left, a_prev: (limit ** 2 - v ** 2) / (2 * max(left, 1.)))
     assert old > limit + 5.
     assert new < limit + 1., new
+
+  def test_n_tsc_gets_to_the_turn(self):
+    # TOP: N-TSC: 15 m/s with a left turn 150 m ahead, its speed on its braking curve as the cruise speed, its -1.0 the
+    # floor: at the turn's 23 km/h by the turn's settling 20 m before it
+    v, a_cruise, s = 15., 0., 0.
+    target = 23 * CV.KPH_TO_MS
+    while s < 130.:
+      v_cruise = min(25., turn_speed(Maneuver('turn', 'left', 150. - s)) or 25.)
+      a_cruise = get_cruise_accel(False, v_cruise, v, a_cruise, 0., CP, DT_MDL, 0., True, max_accel_cruise=1.0,
+                                  min_accel_cruise=min_accel(-1.0), a_target_prev=a_cruise, v_pred=v)
+      v += a_cruise * DT_MDL
+      s += v * DT_MDL
+    assert v < target + 1.0, v
 
   def test_a_curve_under_a_lower_set_speed(self):
     # B-03: 30 m/s, a curve's 22 m/s target ~214 m ahead (Vision asks for its most, -1.0), the set speed 20 m/s leads

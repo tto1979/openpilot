@@ -92,6 +92,7 @@ class LongitudinalPlannerTOP:
       LongitudinalPlanSource.cruise: (v_cruise, a_ego),
       LongitudinalPlanSource.sccVision: (self.scc.vision.output_v_target, self.scc.vision.output_a_target),
       LongitudinalPlanSource.sccMap: (self.scc.map.output_v_target, self.scc.map.output_a_target),
+      LongitudinalPlanSource.sccNav: (self.scc.nav.output_v_target, self.scc.nav.output_a_target),  # TOP: N-TSC
       LongitudinalPlanSource.speedLimitAssist: (self.sla.output_v_target, self.sla.output_a_target),
     }
 
@@ -113,6 +114,8 @@ class LongitudinalPlannerTOP:
       requests.append(float(self.scc.vision.output_a_target))
     if self.scc.map.is_active:
       requests.append(float(self.scc.map.output_a_target))
+    if self.scc.nav.is_active:
+      requests.append(float(self.scc.nav.output_a_target))
     if self.sla.output_a_request is not None:
       requests.append(self.sla.output_a_request)
     return min(requests) if requests else None
@@ -149,6 +152,13 @@ class LongitudinalPlannerTOP:
     sccMap.aTarget = float(self.scc.map.output_a_target)
     sccMap.enabled = self.scc.map.is_enabled
     sccMap.active = self.scc.map.is_active
+    # TOP: N-TSC
+    sccNav = smartCruiseControl.nav
+    sccNav.state = self.scc.nav.state
+    sccNav.vTarget = float(self.scc.nav.output_v_target)
+    sccNav.aTarget = float(self.scc.nav.output_a_target)
+    sccNav.enabled = self.scc.nav.is_enabled
+    sccNav.active = self.scc.nav.is_active
 
     # Speed Limit
     speedLimit = longitudinalPlanTOP.speedLimit

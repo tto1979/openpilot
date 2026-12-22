@@ -1,11 +1,14 @@
 """TOP: the V-TSC / M-TSC badges right of the current speed, clear of the speed limit sign, the speed and the top-right
 button, with or without the navigation panel (it narrows the camera's part: left of the speed they ran into the sign)"""
 import math
+from types import SimpleNamespace
+from typing import cast
 import unittest
 
 import raylib_nb as rl
 from openpilot.selfdrive.ui.onroad.hud_renderer import UI_CONFIG
-from openpilot.selfdrive.ui.onroad.top_hud import SCC_BADGE_WIDTH, scc_badge_rect
+from openpilot.selfdrive.ui.onroad import top_hud
+from openpilot.selfdrive.ui.onroad.top_hud import SCC_BADGE_ORDERS, SCC_BADGE_WIDTH, scc_badge_rect
 from openpilot.selfdrive.ui.onroad.top_navigation import split_rect
 
 SCREEN = rl.Rectangle(0, 0, 2160, 1080)  # comma 3/3X
@@ -29,18 +32,43 @@ class TestSccBadges(unittest.TestCase):
         sign = rl.Rectangle(hud.x + (280 if metric else 272), hud.y + 45, 200 if metric else 172, 204)
         button_x = hud.x + hud.width - UI_CONFIG.border_size - UI_CONFIG.button_size
         road_name_bottom = hud.y - 4 + 60
-        badges = [scc_badge_rect(hud, SPEED_HALF, y, BADGE_HEIGHT) for y in (-70, -150)]
+        badges = [scc_badge_rect(hud, SPEED_HALF, y, BADGE_HEIGHT) for y in SCC_BADGE_ORDERS]  # V-, M-, N-TSC
         for badge in badges:
           assert badge.width == SCC_BADGE_WIDTH
           assert not overlap(badge, sign), (shown, metric)
           assert badge.x > center + SPEED_HALF  # right of three digits of speed
           assert badge.x + badge.width < button_x  # left of the top-right button
           assert badge.y > road_name_bottom  # under the road name
-        assert not overlap(*badges)
+        assert all(not overlap(a, b) for i, a in enumerate(badges) for b in badges[i + 1:])
+        unit = rl.Rectangle(center - 90, 290 - 40, 180, 80)  # the speed's unit under its digits (hud_renderer)
+        assert not any(overlap(b, unit) for b in badges)
+        assert badges[2].y + badges[2].height < hud.y + 350  # above the turn signals
     # the same spot beside the speed with and without the panel (raylib's floats are 32 bits: not exactly)
     a = scc_badge_rect(rl.Rectangle(0, 0, 2000, 1000), SPEED_HALF, -70, BADGE_HEIGHT)
     b = scc_badge_rect(rl.Rectangle(0, 0, 1400, 1000), SPEED_HALF, -70, BADGE_HEIGHT)
     assert math.isclose(a.x - 1000, b.x - 700, abs_tol=0.01) and math.isclose(a.y, b.y, abs_tol=0.01)
+
+
+  def test_which_badges(self):
+    # TOP: N-TSC with V-TSC and M-TSC, each in the next spot when shown; blinking while it slows down
+    drawn = []
+    hud = SimpleNamespace(_scc_vision_frame=0, _scc_map_frame=0, _scc_nav_frame=0, _pulse=lambda frame: frame % 2 == 0,
+                          _draw_scc_badge=lambda rect, y, text: drawn.append((text, y)))
+    vars(hud).update(scc_vision_enabled=False, scc_vision_active=False, scc_map_enabled=False, scc_map_active=False,
+                     scc_nav_enabled=True, scc_nav_active=False)
+    top_hud.TopHudRenderer._draw_scc_badges(cast(top_hud.TopHudRenderer, hud), SCREEN)
+    assert drawn == [("N-TSC", SCC_BADGE_ORDERS[0])]  # alone: the first spot
+    drawn.clear()
+    vars(hud).update(scc_vision_enabled=True, scc_map_enabled=True)
+    top_hud.TopHudRenderer._draw_scc_badges(cast(top_hud.TopHudRenderer, hud), SCREEN)
+    assert drawn == [("V-TSC", SCC_BADGE_ORDERS[0]), ("M-TSC", SCC_BADGE_ORDERS[1]), ("N-TSC", SCC_BADGE_ORDERS[2])]
+    hud.scc_nav_active = True
+    shown = []
+    for _ in range(4):
+      drawn.clear()
+      top_hud.TopHudRenderer._draw_scc_badges(cast(top_hud.TopHudRenderer, hud), SCREEN)
+      shown.append(any(text == "N-TSC" for text, _ in drawn))
+    assert shown == [True, False, True, False]  # blinking
 
 
 if __name__ == "__main__":

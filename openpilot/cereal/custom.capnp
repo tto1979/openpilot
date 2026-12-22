@@ -45,6 +45,7 @@ struct LongitudinalPlanTOP @0xaedffd8f31e7b55d {
   struct SmartCruiseControl {
     vision @0 :Vision;
     map @1 :Map;
+    nav @2 :Nav;  # TOP: N-TSC, the navigation route's next turn (nav_controller.py)
 
     struct Vision {
       state @0 :VisionState;
@@ -57,6 +58,14 @@ struct LongitudinalPlanTOP @0xaedffd8f31e7b55d {
     }
 
     struct Map {
+      state @0 :MapState;
+      vTarget @1 :Float32;
+      aTarget @2 :Float32;
+      enabled @3 :Bool;
+      active @4 :Bool;
+    }
+
+    struct Nav {
       state @0 :MapState;
       vTarget @1 :Float32;
       aTarget @2 :Float32;
@@ -126,6 +135,7 @@ struct LongitudinalPlanTOP @0xaedffd8f31e7b55d {
     sccVision @1;
     sccMap @2;
     speedLimitAssist @3;
+    sccNav @4;  # TOP: N-TSC
   }
 }
 

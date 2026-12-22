@@ -44,6 +44,9 @@ class OsmLayoutMici(NavScroller):
 
     # TOP: navigation, first as on the comma 3/3X; it turns opview on (apply_toggle) and the TOP page keeps that on
     self._navigation = BigParamControl("navigation", NAVIGATION_TOGGLE[0], toggle_callback=self._navigation_callback)
+    # TOP: navigation's options for driving, right after it (top_common.NAV_DRIVING_TOGGLES)
+    self._nav_driving = [BigParamControl("navigation turn control", "SmartCruiseControlNav"),
+                         BigParamControl("navigation turns", "NavTurnDesire")]
 
     # BigButton sizes the title once in __init__: give every card a value now so titles leave room for it
     self._update_icon = gui_app.texture("icons_mici/settings/device/update.png", 64, 75)
@@ -71,13 +74,15 @@ class OsmLayoutMici(NavScroller):
     self._version_btn = BigButton("mapd version", "-")
     self._version_btn.set_enabled(False)
 
-    self._scroller.add_widgets([self._navigation, self._update_btn, self._country_btn, self._state_btn, self._delete_btn, self._mode_toggle,
+    self._scroller.add_widgets([self._navigation, *self._nav_driving, self._update_btn, self._country_btn, self._state_btn, self._delete_btn, self._mode_toggle,
                                 self._source_btn, self._offset_type_toggle, self._offset_btn, self._version_btn])
 
   def show_event(self):
     super().show_event()
     self._last_refresh = 0.0
     self._navigation.refresh()  # or turned on/off from the phone
+    for control in self._nav_driving:
+      control.refresh()
     self._mode_toggle._load_value()
     self._offset_type_toggle._load_value()
 

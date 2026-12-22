@@ -11,7 +11,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.layouts.settings.osm_common import NATIONS_URL, US_STATES_URL, NONE_LOCATION, ALL_STATES, OsmState, \
   fetch_locations, format_size
 from openpilot.selfdrive.ui.layouts.settings.speed_limit import SpeedLimitLayout
-from openpilot.selfdrive.ui.layouts.settings.top_common import NAVIGATION_TOGGLE, apply_toggle, opview_description
+from openpilot.selfdrive.ui.layouts.settings.top_common import NAVIGATION_TOGGLE, NAV_DRIVING_TOGGLES, apply_toggle, opview_description
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr
@@ -47,6 +47,10 @@ class OsmLayout(Widget):
     navigation_desc = opview_description(self._params, desc)
     self._navigation = toggle_item(lambda: tr(title), lambda: navigation_desc().replace("\n", "<br>"), self._params.get_bool(param),
                                    callback=self._navigation_callback, icon=icon)
+    # TOP: navigation's options for driving (N-TSC, navigation turns), right after it
+    self._nav_driving = {p: toggle_item(lambda t=t: tr(t), lambda d=d: tr(d), self._params.get_bool(p),
+                                        callback=lambda state, p=p: self._params.put_bool(p, state), icon=i)
+                         for p, t, d, i in NAV_DRIVING_TOGGLES}
     self._version = text_item(lambda: tr("Mapd Version"), lambda: self._params.get("MapdVersion") or tr("Loading..."))
     self._delete_btn = button_item(lambda: tr("Downloaded Maps"), lambda: tr("DELETE"), callback=self._delete_maps_prompt,
                                    enabled=self._delete_enabled)
@@ -71,7 +75,7 @@ class OsmLayout(Widget):
                                         lambda: tr("Configure speed limit settings including source policy, mode, and offset options."),
                                         callback=lambda: self._show_speed_limit(True))
 
-    self._scroller = Scroller([self._navigation, self._version, self._delete_btn, self._eta, self._elapsed, self._update_btn,
+    self._scroller = Scroller([self._navigation, *self._nav_driving.values(), self._version, self._delete_btn, self._eta, self._elapsed, self._update_btn,
                                self._country_btn, self._state_btn, self._speed_limit_btn], line_separator=True, spacing=0)
 
   # *** state ***
@@ -229,6 +233,8 @@ class OsmLayout(Widget):
     self._showing_speed_limit = False
     self._last_refresh = 0.0
     self._navigation.action_item.set_state(self._params.get_bool(NAVIGATION_TOGGLE[0]))  # changed from the phone, maybe
+    for param, item in self._nav_driving.items():
+      item.action_item.set_state(self._params.get_bool(param))
     self._scroller.show_event()
 
   def _render(self, rect: rl.Rectangle):

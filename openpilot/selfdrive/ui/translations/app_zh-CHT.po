@@ -1092,8 +1092,24 @@ msgid "Navigation (alpha)"
 msgstr "導航（alpha）"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "Turn-by-turn directions and a route map on the driving screen. Set the destination on the phone at http://[device IP]:8082/nav (same Wi-Fi), from the topview app (share a place from Google Maps to it), or from comma connect. Without comma prime, enter your own Mapbox token on that page. Turns opview on, and keeps it on. Display only: openpilot doesn't steer or brake by it."
-msgstr "在行駛畫面顯示轉彎指示和路線地圖。目的地在手機上設定：與裝置連同一個 Wi-Fi，打開 http://[裝置 IP]:8082/nav；或用 topview App（在 Google 地圖把地點分享給它）；也可以從 comma connect 設定。沒有 comma prime 時，在該網頁填入自己的 Mapbox 金鑰。開啟後也會開啟 opview，並保持開啟。只做顯示，openpilot 不會依導航轉向或煞車。"
+msgid "Turn-by-turn directions and a route map on the driving screen. Set the destination on the phone at http://[device IP]:8082/nav (same Wi-Fi), from the topview app (share a place from Google Maps to it), or from comma connect. Without comma prime, enter your own Mapbox token on that page. Turns opview on, and keeps it on. Display only, unless the navigation turn options below are on."
+msgstr "在行駛畫面顯示轉彎指示和路線地圖。目的地在手機上設定：與裝置連同一個 Wi-Fi，打開 http://[裝置 IP]:8082/nav；或用 topview App（在 Google 地圖把地點分享給它）；也可以從 comma connect 設定。沒有 comma prime 時，在該網頁填入自己的 Mapbox 金鑰。開啟後也會開啟 opview，並保持開啟。只做顯示；下方的導航轉彎選項開啟時，才會依導航減速或轉彎。"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Navigation Based Turn Control"
+msgstr "導航轉彎減速"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Slow down for the navigation route's turns ahead: 23 km/h for a left or right turn, 16 km/h for a sharp one, 8 km/h for a U-turn and 19 km/h for a roundabout, braking gently from far enough before. Needs navigation with a destination, a GPS fix (not in a tunnel) and openpilot controlling the speed; the gas pedal overrides it. Shows N-TSC on the driving screen."
+msgstr "依導航路線前方的轉彎減速：左右轉 23 km/h、急轉彎 16 km/h、迴轉 8 km/h、圓環 19 km/h，提早緩和減速。需要導航設定目的地、有 GPS 定位（隧道內不作用），並由 openpilot 控制車速；踩油門即可蓋過。行駛畫面會顯示 N-TSC。"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Navigation Turns"
+msgstr "導航轉彎"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Shortly before a left or right turn of the navigation route, below 50 km/h, turning on the matching blinker asks the driving model to make the turn. Not with a car in the blind spot on that side, nor while the car stops first (a red light): once it moves off again. Needs a GPS fix. How well it turns depends on the driving model: keep your hands on the wheel and try it slowly first."
+msgstr "接近導航路線的左轉或右轉、車速低於 50 km/h 時，打同方向的方向燈，會請駕駛模型轉彎。該側盲點有車時不會；車子要先停下（例如紅燈）時，等重新起步後才會。需要 GPS 定位。轉彎效果視駕駛模型而定：請手握方向盤，先慢速試用。"
 
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "Waiting for route"

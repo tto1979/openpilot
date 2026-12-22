@@ -3,7 +3,7 @@
 - brake light tint on the header, road name (mapd)
 - speed limit sign (Vienna style in metric, MUTCD style in imperial) with offset bubble,
   upcoming speed limit box and the speed limit assist +/- arrows
-- Smart Cruise Control V-TSC / M-TSC badges, right of the current speed
+- Smart Cruise Control V-TSC / M-TSC / N-TSC badges, right of the current speed
 - set speed colors for speed limit assist
 - driving personality icon (DrivingPersonalitiesUIWheel)
 - turn signal / blind spot animation (TimSignals)
@@ -32,6 +32,7 @@ PERSONALITY_FADE_DURATION = 1.0
 TURN_SIGNAL_SIZE = 142
 
 SCC_BADGE_WIDTH = 160
+SCC_BADGE_ORDERS = (-70, -150, 10)  # y offsets of the badges shown, in turn: beside the speed's digits, then by its unit
 SCC_BADGE_GAP = 24  # from the widest current speed, three digits
 TURN_SIGNAL_FRAME_TIME = 0.4  # s per animation frame
 
@@ -179,22 +180,17 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
   # ---------- smart cruise control ----------
 
   def _draw_scc_badges(self, rect: rl.Rectangle) -> None:
-    orders = [-70, -150]
-    y_v = y_m = 0
-    i = 0
-    if self.scc_vision_enabled:
-      y_v = orders[i]
-      i += 1
-    if self.scc_map_enabled:
-      y_m = orders[i]
-
-    if (self.scc_vision_enabled and not self.scc_vision_active) or (self.scc_vision_active and self._pulse(self._scc_vision_frame)):
-      self._draw_scc_badge(rect, y_v, "V-TSC")
-    self._scc_vision_frame = self._scc_vision_frame + 1 if self.scc_vision_active else 0
-
-    if (self.scc_map_enabled and not self.scc_map_active) or (self.scc_map_active and self._pulse(self._scc_map_frame)):
-      self._draw_scc_badge(rect, y_m, "M-TSC")
-    self._scc_map_frame = self._scc_map_frame + 1 if self.scc_map_active else 0
+    badges = (("V-TSC", self.scc_vision_enabled, self.scc_vision_active, "_scc_vision_frame"),
+              ("M-TSC", self.scc_map_enabled, self.scc_map_active, "_scc_map_frame"),
+              ("N-TSC", self.scc_nav_enabled, self.scc_nav_active, "_scc_nav_frame"))  # TOP: the navigation route's turns
+    shown = 0
+    for text, enabled, active, frame_attr in badges:
+      frame = getattr(self, frame_attr)
+      if enabled:
+        if not active or self._pulse(frame):  # blinking while it slows the car down
+          self._draw_scc_badge(rect, SCC_BADGE_ORDERS[shown], text)
+        shown += 1
+      setattr(self, frame_attr, frame + 1 if active else 0)
 
   def _draw_scc_badge(self, rect: rl.Rectangle, y_offset: int, text: str) -> None:
     size = 42

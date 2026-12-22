@@ -7,7 +7,8 @@ import importlib.util
 import math
 import time
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
+from unittest.mock import MagicMock
 
 from opendbc.car.honda.interface import CarInterface
 from opendbc.car.honda.values import CAR
@@ -149,6 +150,24 @@ class TestSetSpeedsThatArentOnes(OpenpilotTestCase):
     planner.sla.update = sla_with_a_target  # type: ignore[method-assign]
     v_target, _ = planner.update_targets(sm, 20., 0., math.nan)
     assert planner.source == LongitudinalPlanSource.speedLimitAssist and v_target == 15.
+
+  def test_n_tsc_leads_when_lowest(self):
+    # TOP: N-TSC's target with the others: the lowest leads, and its braking floors the cruise accel
+    planner = LongitudinalPlannerTOP(CarInterface.get_non_essential_params(CAR.HONDA_CIVIC))
+    sm: Any = messages(enabled=True)
+    nav_update = planner.scc.nav.update
+
+    def nav_with_a_turn(*args, **kwargs):
+      nav_update(*args, **kwargs)
+      planner.scc.nav.is_active, planner.scc.nav.output_v_target, planner.scc.nav.output_a_target = True, 9., -1.0
+
+    planner.scc.nav.update = nav_with_a_turn  # type: ignore[method-assign]
+    v_target, _ = planner.update_targets(sm, 20., 0., 30.)
+    assert planner.source == LongitudinalPlanSource.sccNav and v_target == 9. and planner.a_target_floor == -1.0
+    pm = MagicMock()
+    planner.publish_longitudinal_plan_top(cast(Any, SimpleNamespace(all_checks=lambda service_list: True)), pm)
+    nav = pm.send.call_args.args[1].longitudinalPlanTOP.smartCruiseControl.nav
+    assert nav.active and nav.vTarget == 9. and nav.aTarget == -1.0
 
   def test_a_nan_target_never_leads(self):
     planner = LongitudinalPlannerTOP(CarInterface.get_non_essential_params(CAR.HONDA_CIVIC))

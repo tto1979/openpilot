@@ -306,9 +306,11 @@ class TestOpviewAPI(OpenpilotTestCase):
     assert status == 200
     sections = {section["title"]: [s["key"] for s in section["settings"]] for section in data["settings"]}
     assert sections["OSM"][0] == "NavigationEnabled" and "NavigationEnabled" not in sections["TOP"]
+    assert sections["OSM"][1:3] == ["SmartCruiseControlNav", "NavTurnDesire"]  # TOP: then its options for driving
     status, data = self.json("GET", "/api/settings", params={"lang": "zh-CHT"})
     zh = {section["title"]: section["settings"] for section in data["settings"]}
     assert zh["導航地圖"][0]["title"] == "導航（alpha）" and "8082/nav" in zh["導航地圖"][0]["description"]
+    assert [s["title"] for s in zh["導航地圖"][1:3]] == ["導航轉彎減速", "導航轉彎"]
     self.params.put_bool("dp_dev_opview", False, block=True)
     with mock.patch("openpilot.system.webrtc.webrtcd.lan_client", return_value=False):
       assert self.put("NavigationEnabled", True)[0] == 200
