@@ -44,7 +44,8 @@ def template_texts() -> list[tuple[str, str]]:
   for name in sorted(os.listdir(os.path.join(BASEDIR, templates))):
     if name.endswith(".html"):
       with open(os.path.join(BASEDIR, templates, name), encoding="utf-8") as f:
-        texts += [(text.encode().decode("unicode_escape"), os.path.join(templates, name)) for text in TEMPLATE_TR_RE.findall(f.read())]
+        # the string literal's escapes, without turning UTF-8 text into Latin-1 (unicode_escape would)
+        texts += [(ast.literal_eval(f'"{text}"'), os.path.join(templates, name)) for text in TEMPLATE_TR_RE.findall(f.read())]
   return texts
 
 

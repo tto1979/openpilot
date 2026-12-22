@@ -25,3 +25,10 @@ class TestWrapCjk(OpenpilotTestCase):
     tokens = _tokens(["USB-C充電器"])
     assert tokens == [("USB-C", True), ("充", False), ("電", False), ("器", False)]
     assert _join(tokens) == "USB-C充電器"
+
+  def test_description_cards_by_sentence(self):
+    # C4's setting descriptions: a card per sentence, Chinese ones too, a closing quote kept with its sentence
+    from openpilot.selfdrive.ui.mici.widgets.dialog import _paragraphs
+    assert _paragraphs("One sentence. Another one! Last?") == ["One sentence.", "Another one!", "Last?"]
+    assert _paragraphs("第一句。第二句「引號。」第三句！") == ["第一句。", "第二句「引號。」", "第三句！"]
+    assert _paragraphs("authored\ncards") == ["authored", "cards"]

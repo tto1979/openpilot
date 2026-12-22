@@ -31,13 +31,13 @@ def resolve_language(query_lang: str | None, accept_language: str | None) -> str
     tag = part.split(";")[0].strip().lower()
     if not tag:
       continue
-    if tag in _ACCEPT_LANGUAGE:
-      return _ACCEPT_LANGUAGE[tag]
-    base = tag.split("-")[0]
-    if base in _ACCEPT_LANGUAGE:
-      return _ACCEPT_LANGUAGE[base]
-    if base in codes:
-      return base
+    # the longest prefix first: zh-Hans-CN is zh-hans (Simplified), not zh (Traditional)
+    subtags = tag.split("-")
+    for prefix in ("-".join(subtags[:n]) for n in range(len(subtags), 0, -1)):
+      if prefix in _ACCEPT_LANGUAGE:
+        return _ACCEPT_LANGUAGE[prefix]
+    if subtags[0] in codes:
+      return subtags[0]
   device = str(Params().get("LanguageSetting") or "en").removeprefix("main_")
   return device if device in codes else "en"
 
