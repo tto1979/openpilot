@@ -708,7 +708,8 @@ class GuiApplication:
     weight = self._opfont_weight_by_texture.get(font.texture.id, "Regular") if font is not None else "Regular"
     key = (language, weight)
     if key not in self._fallback_fonts:
-      chars = set(map(chr, range(32, 127))) | set(EXTRA_FONT_CHARS) | top_text_chars()
+      # and the language names: C4's language button shows the current one
+      chars = set(map(chr, range(32, 127))) | set(EXTRA_FONT_CHARS) | top_text_chars() | set("".join(multilang.languages))
       po_file = TRANSLATIONS_DIR.joinpath(f"app_{language}.po")
       if po_file.is_file():
         chars.update(po_file.read_text(encoding="utf-8"))

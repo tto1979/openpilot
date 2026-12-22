@@ -35,6 +35,11 @@ TURN_SIGNAL_BLINK_PERIOD = 1 / (80 / 60)  # Mazda heartbeat turn signal BPM
 DEBUG = False
 
 
+def _text_len(text: str) -> int:
+  """TOP: length in Latin letters, a CJK character is about two wide"""
+  return sum(2 if ord(c) >= 0x2E80 else 1 for c in text)
+
+
 class IconSide(StrEnum):
   left = 'left'
   right = 'right'
@@ -238,11 +243,12 @@ class AlertRenderer(Widget):
     icon_side = alert_layout.icon.side if alert_layout.icon is not None else None
 
     # TODO: hack
-    alert_text1 = alert.text1.lower().replace('calibrating: ', 'calibrating:\n')
+    # TOP: translated (Chinese) titles keep their case (AEB, LKAS, Set)
+    alert_text1 = alert.text1.lower().replace('calibrating: ', 'calibrating:\n') if alert.text1.isascii() else alert.text1
     # TODO: there should be a common way to determine font size based on text length to maximize rect
-    if len(alert_text1) <= 12:
+    if _text_len(alert_text1) <= 12:
       font_size = 92 - 10
-    elif len(alert_text1) <= 16:
+    elif _text_len(alert_text1) <= 16:
       font_size = 70
     else:
       font_size = 64 - 10
@@ -260,7 +266,8 @@ class AlertRenderer(Widget):
 
     color = rl.Color(255, 255, 255, int(255 * 0.9 * self._alpha_filter.x))
 
-    text1_y_offset = 11 if font_size >= 70 else 4
+    # Inter has room above its capitals, CJK glyphs fill the whole height: theirs would be cut at the top (TOP)
+    text1_y_offset = 0 if not alert_text1.isascii() else 11 if font_size >= 70 else 4
     text_rect1 = rl.Rectangle(
       alert_layout.text_rect.x,
       alert_layout.text_rect.y - text1_y_offset,
@@ -273,7 +280,7 @@ class AlertRenderer(Widget):
     self._alert_text1_label.set_alignment(TextAlignment.LEFT if icon_side != 'left' else TextAlignment.RIGHT)
     self._alert_text1_label.render(text_rect1)
 
-    alert_text2 = alert.text2.lower()
+    alert_text2 = alert.text2.lower() if alert.text2.isascii() else alert.text2
 
     # randomize chars and length for testing
     if DEBUG:
@@ -285,9 +292,9 @@ class AlertRenderer(Widget):
     if alert_text2:
       last_line_h = self._alert_text1_label.rect.y + self._alert_text1_label.get_content_height(int(alert_layout.text_rect.width))
       last_line_h -= 4
-      if len(alert_text2) > 24:
+      if _text_len(alert_text2) > 24:
         small_font_size = 32
-      elif len(alert_text2) > 18:
+      elif _text_len(alert_text2) > 18:
         small_font_size = 36
       else:
         small_font_size = 40

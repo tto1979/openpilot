@@ -20,7 +20,9 @@
 - C4（mici）的多國語言：官方 mici 的字串沒有包 `tr()`，TOP 全部包起來（`openpilot/selfdrive/ui/mici/`），裝置設定加「語言」選單（`device_layout.py` 的 `_show_language_dialog()`、`top_dialogs.py` 的 `LanguageDialog`）。mici 的元件建立時就取文字，所以換語言是重啟 UI（`gui_app.request_close()`）。合併時官方新加的 mici 字串要包 `tr()`，比對用的值（`software.py` 的更新狀態、`network_layout.py` 的 metered 選項）兩邊都要用 `tr()`。其他改到的官方檔案：
   - `openpilot/selfdrive/ui/translations/update_translations.py`：也掃 `mici/`（跳過 `tests`），並加入 `alerts_offroad.json` 的離線警示文字和 `events.py` 裡 `*Alert(...)` 的固定 text1/text2（`alert_texts()`；已是中文的 TOP 文字不收）。
   - `openpilot/selfdrive/ui/onroad/alert_renderer.py` 的 `get_alert()`：text1/text2 經過 `tr()`（C3、C4 都用它）；`openpilot/selfdrive/ui/widgets/offroad_alerts.py` 和 mici 的 `offroad_alerts.py`：警示文字經過 `tr()`。
-  - `openpilot/selfdrive/ui/mici/widgets/dialog.py` 的 `SettingDescriptionDialog`：中日韓文字逐字分卡（`_tokens()`），句子也在「。！？」後分開。`mici/onroad/alert_renderer.py`：沒有空白的中文標題也縮小字型放進一行。
+  - `openpilot/selfdrive/ui/mici/widgets/dialog.py` 的 `SettingDescriptionDialog`：中日韓文字逐字分卡（`_tokens()`），句子也在「。！？」後分開。`mici/onroad/alert_renderer.py`：中文標題不轉小寫（AEB、Set）、不往上提（CJK 字形頂到字框，會被切掉）、長度以一個中文字算兩個字母（`_text_len()`），沒有空白也縮小字型放進一行。
+  - `openpilot/system/ui/lib/wrap_text.py`：中日韓文字可在任兩個字之間換行（`_tokens()`），結尾標點跟著前一個字、開頭標點跟著後一個字；沒有中日韓文字的照舊（`top/system/ui/tests/test_wrap_cjk.py`）。C3、C4 都用它。
+  - `openpilot/system/ui/lib/application.py` 的 `fallback_font()`：字型也收語言名稱，C4 的「語言」按鈕顯示目前語言（中文（繁體））。
   - `openpilot/selfdrive/ui/tests/test_ui/top_mici_screenshots.py`、`top_mici_onroad_screenshots.py`：`TOP_UI_LANGUAGE=zh-CHT` 拍中文版（CI 的 UI report 在 `top_zh-CHT`）。
 - `openpilot/system/hardware/power_monitoring.py`：`busy_offroad()`：模型下載/編譯中或更新中，offroad 開機時間從 `MAX_TIME_OFFROAD_S` 延到 `MAX_TIME_OFFROAD_BUSY_S`。`DrivingModelStatus` 要帶 `t`（model_manager 忙碌時每 30 秒重寫），超過 `BUSY_MODEL_STALE_S` 就不算忙，死掉的 model_manager 留下的狀態不會每次都讓裝置多開一小時（B-76；`test_power_monitoring.py`）。
 - `openpilot/selfdrive/modeld/modeld.py`：自選模型（F-09、B-07；`test_driving_models.py`、`test_model_checks.py`）：
