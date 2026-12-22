@@ -110,10 +110,14 @@ def roads(offline_schema) -> list[tuple[float, float, float, float, str]]:
   tiles = sorted(p for p in (OSM / "offline").rglob("*") if p.is_file() and not p.name.endswith(".part"))
   if not tiles:
     fail(f"no map tiles in {OSM / 'offline'}")
-  print(f"{len(tiles)} tile files", flush=True)
-  for tile in tiles[:40]:
+  print(f"{len(tiles)} tile files, {sum(t.stat().st_size for t in tiles) / 1e6:.1f} MB", flush=True)
+  stats = {"ways": 0, "limit": 0, "named": 0}
+  for tile in sorted(tiles, key=lambda t: t.stat().st_size, reverse=True)[:20]:
     data = offline_schema.Offline.from_bytes_packed(tile.read_bytes(), traversal_limit_in_words=2**63)
     for way in data.ways:
+      stats["ways"] += 1
+      stats["limit"] += way.maxSpeed > 0
+      stats["named"] += bool(way.name)
       if (way.maxSpeed <= 0 or not way.name or way.maxSpeedForward or way.maxSpeedBackward or len(way.nodes) < 2
           or way.maxSpeedConditional or way.maxSpeedForwardConditional or way.maxSpeedBackwardConditional):
         continue
@@ -123,6 +127,7 @@ def roads(offline_schema) -> list[tuple[float, float, float, float, str]]:
         if math.hypot(dx, dy) > 150:
           found.append(((a.latitude + b.latitude) / 2, (a.longitude + b.longitude) / 2, bearing(a, b), way.maxSpeed, way.name))
           break
+  print(f"in the 20 largest tiles: {stats}, {len(found)} road segments to try", flush=True)
   return found
 
 
