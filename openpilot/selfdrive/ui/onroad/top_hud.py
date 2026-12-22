@@ -3,7 +3,7 @@
 - brake light tint on the header, road name (mapd)
 - speed limit sign (Vienna style in metric, MUTCD style in imperial) with offset bubble,
   upcoming speed limit box and the speed limit assist +/- arrows
-- Smart Cruise Control V-TSC / M-TSC badges
+- Smart Cruise Control V-TSC / M-TSC badges, right of the current speed
 - set speed colors for speed limit assist
 - driving personality icon (DrivingPersonalitiesUIWheel)
 - turn signal / blind spot animation (TimSignals)
@@ -30,6 +30,9 @@ PERSONALITY_TEXT_DURATION = 3.0
 PERSONALITY_FADE_DURATION = 1.0
 
 TURN_SIGNAL_SIZE = 142
+
+SCC_BADGE_WIDTH = 160
+SCC_BADGE_GAP = 24  # from the widest current speed, three digits
 TURN_SIGNAL_FRAME_TIME = 0.4  # s per animation frame
 
 GREEN = rl.Color(0, 255, 0, 255)
@@ -40,6 +43,14 @@ OFFSET_BORDER = rl.Color(77, 77, 77, 255)
 ROAD_NAME_COLOR = rl.Color(255, 215, 0, 255)
 BRAKE_GRADIENT_START = rl.Color(255, 122, 128, 114)
 
+
+
+def scc_badge_rect(rect: rl.Rectangle, speed_half_width: float, y_offset: float, height: float) -> rl.Rectangle:
+  """A V-TSC / M-TSC badge right of the current speed (the HUD's center), past three digits of it. Left of it (TOP's Qt
+  spot, center - 260) the badges ran into the speed limit sign when the navigation panel narrowed the camera's part"""
+  cx = rect.x + rect.width / 2 + speed_half_width + SCC_BADGE_GAP + SCC_BADGE_WIDTH / 2
+  cy = rect.y + rect.height / 4 + y_offset
+  return rl.Rectangle(cx - SCC_BADGE_WIDTH / 2, cy - height / 2, SCC_BADGE_WIDTH, height)
 
 class TopHudRenderer(TopOnroadState, HudRenderer):
   def __init__(self):
@@ -178,21 +189,19 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
       y_m = orders[i]
 
     if (self.scc_vision_enabled and not self.scc_vision_active) or (self.scc_vision_active and self._pulse(self._scc_vision_frame)):
-      self._draw_scc_badge(rect, -260, y_v, "V-TSC")
+      self._draw_scc_badge(rect, y_v, "V-TSC")
     self._scc_vision_frame = self._scc_vision_frame + 1 if self.scc_vision_active else 0
 
     if (self.scc_map_enabled and not self.scc_map_active) or (self.scc_map_active and self._pulse(self._scc_map_frame)):
-      self._draw_scc_badge(rect, -260, y_m, "M-TSC")
+      self._draw_scc_badge(rect, y_m, "M-TSC")
     self._scc_map_frame = self._scc_map_frame + 1 if self.scc_map_active else 0
 
-  def _draw_scc_badge(self, rect: rl.Rectangle, x_offset: int, y_offset: int, text: str) -> None:
+  def _draw_scc_badge(self, rect: rl.Rectangle, y_offset: int, text: str) -> None:
     size = 42
     text_size = measure_text_cached(self._font_bold, text, size)
-    box_w, box_h = 160, text_size.y + 10
-    cx = rect.x + rect.width / 2 + x_offset
-    cy = rect.y + rect.height / 4 + y_offset
-    r = rl.Rectangle(cx - box_w / 2, cy - box_h / 2, box_w, box_h)
-    rl.draw_rectangle_rounded(r, 20 / box_h, 10, OVERRIDE_GREY if self.long_override else GREEN)
+    speed_half_width = measure_text_cached(self._font_bold, "000", FONT_SIZES.current_speed).x / 2
+    r = scc_badge_rect(rect, speed_half_width, y_offset, text_size.y + 10)
+    rl.draw_rectangle_rounded(r, 20 / r.height, 10, OVERRIDE_GREY if self.long_override else GREEN)
     # the Qt version cut the text out of the box, dark text reads the same over the camera
     self._text_in_rect(self._font_bold, text, size, r, rl.Color(0, 0, 0, 200))
 
