@@ -136,6 +136,30 @@ class TestVisionPlanValues(OpenpilotTestCase):
     scc_v = self._calc([0.1] * 33, [20.] * 33, comfort=lambda k: seen.append(k) or 2.42)
     assert abs(scc_v.v_target - 22.) < 1e-9 and abs(seen[-1] - 0.005) < 1e-12
 
+  def test_learned_thresholds_and_tables(self):
+    # TOP: the states' thresholds and the decel tables go by the lateral accelerations over the learned one / 2.0: only
+    # v_target followed it, a driver learned slow still had the turning state speed up to 2.3 m/s^2
+    VS = custom.LongitudinalPlanTOP.SmartCruiseControl.VisionState
+    # 1.0 m/s^2 ahead at 20 m/s (0.05 rad/s): not a curve to enter at 2.0, one at 1.4 (learned slow)
+    for comfort, entering in ((None, False), (lambda k: 2.0, False), (lambda k: 1.4, True)):
+      scc_v = self._calc([0.05] * 33, [20.] * 33, comfort=comfort)
+      scc_v.enabled, scc_v.state = True, VS.enabled
+      scc_v._update_state_machine()
+      assert (scc_v.state == VS.entering) == entering, comfort
+    # turning at 1.8 m/s^2: speeding up at 2.0 (0.19), slowing down at 1.4 (learned slow), up more at 2.6
+    accels = {}
+    for value in (2.0, 1.4, 2.6):
+      scc_v = self._calc([0.09] * 33, [20.] * 33, comfort=lambda k, value=value: value)
+      scc_v.state = VS.turning
+      accels[value] = scc_v._update_solution()
+    assert abs(accels[2.0] - np.interp(1.8, [1.5, 2.3, 3.], [0.5, 0., -0.4])) < 1e-9
+    assert accels[1.4] < 0. < accels[2.0] < accels[2.6]
+    # bounded as what can be learned: 1.2 and 2.6
+    assert self._calc([0.1] * 33, [20.] * 33, comfort=lambda k: 0.1).lat_scale == 0.6
+    assert self._calc([0.1] * 33, [20.] * 33, comfort=lambda k: 9.).lat_scale == 1.3
+    assert self._calc([0.] * 33, [20.] * 33, comfort=lambda k: 2.6).lat_scale == 1.  # no curve: not asked, as before
+    assert self._calc([], [], comfort=lambda k: 2.6).lat_scale == 1.
+
   def test_straight_road_is_no_target(self):
     scc_v = self._calc([0.] * 33, [20.] * 33)
     assert scc_v.v_target == V_CRUISE_UNSET and scc_v.max_pred_lat_acc == 0.  # it was inf

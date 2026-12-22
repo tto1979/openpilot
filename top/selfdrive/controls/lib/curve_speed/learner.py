@@ -10,7 +10,8 @@ driver takes curves at, and gives V-TSC and M-TSC theirs by curvature (comfort).
   or M-TSC slowed the car down: that speed was theirs. TOP: nor a turn sharper than the learned ones (a junction's,
   learned.MAX_CURVATURE), a second car ahead (radar's leadTwo), or past MAX_SAMPLE_ACCEL (a curvature that isn't one)
 - feedback while V-TSC or M-TSC leads the plan: the gas pressed is the driver wanting faster, the most lateral
-  acceleration of the next OVERRIDE_WATCH_S (or NUDGE over what it was) taken; the brake pressed or openpilot's speed
+  acceleration of the next OVERRIDE_WATCH_S taken if it's over what was learned there (TOP: StarPilot took NUDGE over
+  what was learned without it, every gas press a step up whatever the car then did); the brake pressed or openpilot's speed
   control dropped in a curve, NUDGE under it. TOP: from frames a sample could be from only (no junction's turn, no car
   ahead or second car, no blinker), and none past MAX_COMFORT (a spike, 2.6-4 m/s^2, was taken as 2.6 at a feedback's
   5 samples; a curve the driver took that fast is learned from its samples, as 2.6)
@@ -188,8 +189,10 @@ class CurveSpeedLearner:
       if sample_ok and lat_accel > self.watch_peak:
         self.watch_peak, self.watch_curvature = lat_accel, curvature
       if not (now < self.watch_until and (gas or brake or in_curve)):
-        if self.watch_curvature > 0.:  # the most the driver took after the gas, or NUDGE over what it was
-          self.curve.nudge(self.watch_curvature, max(self.watch_peak, self.curve.comfort(self.watch_curvature) + NUDGE))
+        # the most the driver took after the gas, if it's over what was learned there: a press the curve wasn't taken
+        # faster after (keeping the speed, a gentle part) says nothing of it
+        if self.watch_curvature > 0. and self.watch_peak > self.curve.comfort(self.watch_curvature):
+          self.curve.nudge(self.watch_curvature, self.watch_peak)
         self.watch_until = 0.
     if self.was_controlling and not self.nudged:
       if gas and not self.was_gas:

@@ -24,12 +24,18 @@ ENABLED_STATES = (MapState.enabled, MapState.overriding, *ACTIVE_STATES)
 TARGET_ACCEL = -1.2  # m/s^2 should match up with the long planner limit
 
 
+# TOP: m/s, mapd's curve speeds under it aren't a road's curve (a 4.5 m radius at 2.0 m/s^2): mapd averages the curvature
+# of the way's points and has no bound for it, a junction's corner on the way it predicts (the car going straight on)
+# gave fractions of a m/s, and M-TSC braked to MIN_V (20 km/h) for them. A hairpin's (10 m: 4.5 m/s) is over it
+MIN_MAP_CURVE_SPEED = 3.
+
+
 def curve_speed(out) -> float:
   """TOP: the map's curve speed from mapd (v2), mapdOut.mapCurveSpeed: the lowest of the curve speeds ahead within the
   distance it takes to slow down to them, 0 for none. mapd measures it along the road (its way and the ways it takes next),
   20 times a second, by the car's speed between GPS fixes, and starts it by the personality (target_speed_accel, _jerk,
   curve_target_speed_time_offset, +15 m once taken). It counts curves up to 10 mph over the speed: one a little above it
-  holds the speed under it. What isn't a finite positive number is none.
+  holds the speed under it. What isn't a finite number of MIN_MAP_CURVE_SPEED or more is none.
 
   It was worked out here from mapd's curve points (MapTargetVelocities, then mapdExtendedOut.path), by the straight-line
   distance to each from the nearest one on: a loop ramp whose exit passes the road 40 m before it was skipped from there
@@ -38,7 +44,7 @@ def curve_speed(out) -> float:
   v = out.mapCurveSpeed
   if isinstance(v, bool) or not isinstance(v, (int, float)):
     return 0.
-  return float(v) if math.isfinite(v) and v > 0. else 0.
+  return float(v) if math.isfinite(v) and v >= MIN_MAP_CURVE_SPEED else 0.
 
 
 def learned_speed(mapd_speed: float, comfort: Callable[[float], float]) -> float:

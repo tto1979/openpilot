@@ -31,6 +31,7 @@ _LEAVING_LAT_ACC_TH = 1.3  # Lat Acc threshold to trigger leaving turn state.
 _FINISH_LAT_ACC_TH = 1.1  # Lat Acc threshold to trigger the end of the turn cycle.
 
 _A_LAT_REG_MAX = 2.  # Maximum lateral acceleration
+_LAT_SCALE_MIN, _LAT_SCALE_MAX = 0.6, 1.3  # TOP: lat_scale's bounds, the learned 1.2 and 2.6 (curve_speed/learned.py)
 # TOP (F-16): the most lateral acceleration a prediction counts for, about what tyres hold: a real curve stays under it
 # and still slows the car as before; a model output past it (garbage) slowed it as far as MIN_V
 _MAX_PRED_LAT_ACC = 10.  # m/s^2
@@ -75,6 +76,10 @@ class SmartCruiseControlVision:
   def __init__(self, comfort: Callable[[float], float] | None = None):
     self.params = Params()
     self.comfort = comfort or (lambda curvature: _A_LAT_REG_MAX)  # TOP: learned turn speeds (CurveSpeedLearner.comfort)
+    # TOP: the learned lateral acceleration for the curve ahead over _A_LAT_REG_MAX: the states' thresholds and the decel
+    # tables go by the lateral accelerations over it (1 until learned, as before). Only v_target followed what was
+    # learned: a driver learned slow still had the turning state speed up to 2.3 m/s^2, one learned fast slowed from 2.3
+    self.lat_scale = 1.
     self.frame = -1
     self.long_enabled = False
     self.long_override = False
@@ -116,6 +121,7 @@ class SmartCruiseControlVision:
       if n == 0:
         self.current_lat_acc = self.max_pred_lat_acc = 0.
         self.v_target = V_CRUISE_UNSET
+        self.lat_scale = 1.
         return
 
       current_yaw_rate = rate_plan[0]
@@ -137,7 +143,9 @@ class SmartCruiseControlVision:
 
       # Get the target velocity for the maximum curve. No curve ahead: no target (it was inf, published as it was)
       # TOP (CurveSpeedLearning): at the learned lateral acceleration for this curvature (_A_LAT_REG_MAX until learned)
-      self.v_target = (max(self.comfort(max_curve), 0.) / max_curve) ** 0.5 if max_curve > 0. else V_CRUISE_UNSET
+      comfort = max(self.comfort(max_curve), 0.) if max_curve > 0. else _A_LAT_REG_MAX
+      self.v_target = (comfort / max_curve) ** 0.5 if max_curve > 0. else V_CRUISE_UNSET
+      self.lat_scale = min(max(comfort / _A_LAT_REG_MAX, _LAT_SCALE_MIN), _LAT_SCALE_MAX)
 
   def _update_state_machine(self) -> tuple[bool, bool]:
     # ENABLED, ENTERING, TURNING, LEAVING, OVERRIDING
@@ -155,7 +163,7 @@ class SmartCruiseControlVision:
           if self.v_ego <= MIN_V:
             pass
           # If significant lateral acceleration is predicted ahead, then move to Entering turn state.
-          elif self.max_pred_lat_acc >= _ENTERING_PRED_LAT_ACC_TH:
+          elif self.max_pred_lat_acc / self.lat_scale >= _ENTERING_PRED_LAT_ACC_TH:
             self.state = VisionState.entering
 
         # OVERRIDING
@@ -166,25 +174,25 @@ class SmartCruiseControlVision:
         # ENTERING
         elif self.state == VisionState.entering:
           # Transition to Turning if current lateral acceleration is over the threshold.
-          if self.current_lat_acc >= _TURNING_LAT_ACC_TH:
+          if self.current_lat_acc / self.lat_scale >= _TURNING_LAT_ACC_TH:
             self.state = VisionState.turning
           # Abort if the predicted lateral acceleration drops
-          elif self.max_pred_lat_acc < _ABORT_ENTERING_PRED_LAT_ACC_TH:
+          elif self.max_pred_lat_acc / self.lat_scale < _ABORT_ENTERING_PRED_LAT_ACC_TH:
             self.state = VisionState.enabled
 
         # TURNING
         elif self.state == VisionState.turning:
           # Transition to Leaving if current lateral acceleration drops below a threshold.
-          if self.current_lat_acc <= _LEAVING_LAT_ACC_TH:
+          if self.current_lat_acc / self.lat_scale <= _LEAVING_LAT_ACC_TH:
             self.state = VisionState.leaving
 
         # LEAVING
         elif self.state == VisionState.leaving:
           # Transition back to Turning if current lateral acceleration goes back over the threshold.
-          if self.current_lat_acc >= _TURNING_LAT_ACC_TH:
+          if self.current_lat_acc / self.lat_scale >= _TURNING_LAT_ACC_TH:
             self.state = VisionState.turning
           # Finish if current lateral acceleration goes below a threshold.
-          elif self.current_lat_acc < _FINISH_LAT_ACC_TH:
+          elif self.current_lat_acc / self.lat_scale < _FINISH_LAT_ACC_TH:
             self.state = VisionState.enabled
 
     # DISABLED
@@ -209,11 +217,11 @@ class SmartCruiseControlVision:
     # ENTERING
     elif self.state == VisionState.entering:
       # when not overshooting, target a smooth deceleration in preparation for a sharp turn to come.
-      a_target = float(np.interp(self.max_pred_lat_acc, _ENTERING_SMOOTH_DECEL_BP, _ENTERING_SMOOTH_DECEL_V))
+      a_target = float(np.interp(self.max_pred_lat_acc / self.lat_scale, _ENTERING_SMOOTH_DECEL_BP, _ENTERING_SMOOTH_DECEL_V))
     # TURNING
     elif self.state == VisionState.turning:
       # When turning, we provide a target acceleration that is comfortable for the lateral acceleration felt.
-      a_target = float(np.interp(self.current_lat_acc, _TURNING_ACC_BP, _TURNING_ACC_V))
+      a_target = float(np.interp(self.current_lat_acc / self.lat_scale, _TURNING_ACC_BP, _TURNING_ACC_V))
     # LEAVING
     elif self.state == VisionState.leaving:
       # When leaving, we provide a comfortable acceleration to regain speed.

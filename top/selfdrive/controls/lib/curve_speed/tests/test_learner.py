@@ -131,21 +131,29 @@ class TestCurveSpeedLearner(OpenpilotTestCase):
     assert self.learner.curve.revision > 0
 
   def test_gas_while_turn_control_slows_down(self):
-    # wants faster: the most of the next OVERRIDE_WATCH_S, here 2.8 in the curve
+    # wants faster: the most of the next OVERRIDE_WATCH_S, here 2.5 in the curve
     self._run(2., controlling=True, long_active=True, **self._curve(2.0, v=math.sqrt(2.0 / K)))
     self._run(0.1, controlling=False, gas=True)
-    self._run(3., gas=False, **self._curve(2.8, v=math.sqrt(2.8 / K)))
+    self._run(3., gas=False, **self._curve(2.5, v=math.sqrt(2.5 / K)))
     assert self.learner.curve.revision == 0  # still watching
     self._run(L.OVERRIDE_WATCH_S, **self._curve(0.5))
     assert self.learner.curve.revision == 1 and self.learner.comfort(K) > PRIOR
 
-  def test_gas_only_a_little_faster(self):
-    # no more lateral acceleration after it: NUDGE over what it was
+  def test_gas_not_faster_no_feedback(self):
+    # TOP: the gas pressed and the curve not taken faster than what was learned (keeping the speed, a gentle part): no
+    # step up. Each press was NUDGE over what was learned, whatever the car did: a ratchet
+    for lat in (0.5, 1.9, 2.0):
+      self._new()
+      self._run(2., controlling=True, long_active=True, **self._curve(2.0, v=math.sqrt(2.0 / K)))
+      self._run(0.1, controlling=False, gas=True, **self._curve(lat, v=math.sqrt(lat / K)))
+      self._run(0.5, gas=False, **self._curve(0.5))
+      assert self.learner.curve.revision == 0, lat
+    # taken faster: that
+    self._new()
     self._run(2., controlling=True, long_active=True, **self._curve(2.0, v=math.sqrt(2.0 / K)))
-    self._run(0.1, controlling=False, gas=True, **self._curve(0.5))
-    self._run(0.5, gas=False)
-    assert self.learner.curve.revision == 1
-    assert self.learner.curve._buckets[bucket_index(0.5 / 225)].average == PRIOR + L.NUDGE
+    self._run(0.1, controlling=False, gas=True, **self._curve(2.3, v=math.sqrt(2.3 / K)))
+    self._run(0.5, gas=False, **self._curve(0.5))
+    assert self.learner.curve.revision == 1 and abs(self.learner.curve._buckets[bucket_index(K)].average - 2.3) < 1e-9
 
   def test_brake_or_disengage_in_the_curve(self):
     for kw in ({"brake": True, "long_active": False}, {"long_active": False}):

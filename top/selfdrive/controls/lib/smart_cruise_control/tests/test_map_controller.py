@@ -18,7 +18,8 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET
 from openpilot.top.selfdrive.controls.lib.smart_cruise_control import MIN_V
-from openpilot.top.selfdrive.controls.lib.smart_cruise_control.map_controller import TARGET_ACCEL, SmartCruiseControlMap, curve_speed
+from openpilot.top.selfdrive.controls.lib.smart_cruise_control.map_controller import MIN_MAP_CURVE_SPEED, TARGET_ACCEL, SmartCruiseControlMap, \
+  curve_speed
 from openpilot.common.test import OpenpilotTestCase
 
 MapState = VisionState = custom.LongitudinalPlanTOP.SmartCruiseControl.MapState
@@ -113,12 +114,14 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
     assert self.scc_m.state == MapState.turning
 
   def test_not_a_speed(self):
-    for value in (math.nan, math.inf, -math.inf, -5., 0., True, "15", None):
+    # TOP: nor under MIN_MAP_CURVE_SPEED (a junction's corner on mapd's predicted way: braked to 20 km/h)
+    for value in (math.nan, math.inf, -math.inf, -5., 0., True, "15", None, 0.3, MIN_MAP_CURVE_SPEED - 0.01):
       assert curve_speed(SimpleNamespace(mapCurveSpeed=value)) == 0., value
       self.out.mapCurveSpeed = value
       self._run()
       assert not self.scc_m.is_active and self.scc_m.output_v_target == V_CRUISE_UNSET, value
     assert curve_speed(SimpleNamespace(mapCurveSpeed=12)) == 12.
+    assert curve_speed(SimpleNamespace(mapCurveSpeed=MIN_MAP_CURVE_SPEED)) == MIN_MAP_CURVE_SPEED  # a hairpin's: 4.5
     out = log.Event.new_message().init('mapdOut')
     out.mapCurveSpeed = 13.5
     assert curve_speed(out) == 13.5
