@@ -163,9 +163,10 @@ def reset_curve_speed(params: Params) -> None:
 NAVIGATION_TOGGLE = (
   "NavigationEnabled", tr_noop("Navigation (alpha)"),
   tr_noop("Turn-by-turn directions and a route map on the driving screen. Set the destination on the phone at " +
-          "http://[device IP]:8082/nav (same Wi-Fi), from the topview app (share a place from Google Maps to it), or from comma " +
-          "connect. Without comma prime, enter your own Mapbox token on that page. Turns opview on, and keeps it on. " +
-          "Display only, unless the navigation turn options below are on."),
+          "http://[device IP]:8082/nav (same Wi-Fi; it asks for the pairing code below), from the topview app (share a place " +
+          "from Google Maps to it), or from comma connect. Without comma prime, enter your own Mapbox token on that page. " +
+          "Turns opview on and keeps it on while navigation is on; turning navigation off leaves opview on (turn it off in TOP " +
+          "settings). Display only, unless the navigation turn options below are on."),
   "road.png")
 
 # TOP: navigation for driving (top/selfdrive/navigation/nav_control.py, as StarPilot's), right after navigation on the maps

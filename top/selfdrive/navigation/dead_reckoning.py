@@ -48,6 +48,12 @@ class RouteDeadReckoning:
         segment = near[segment]
         tracker.progress = tracker.distance[segment] + along * (tracker.distance[segment + 1] - tracker.distance[segment])
     pose = tracker.pose(tracker.project(longitude, latitude))
+    if np.hypot(*local_meters([longitude, latitude], pose[:2])) > ON_ROUTE:
+      # TOP: not near where it was (the estimate past the window, the car behind it: the tracker only goes on): found
+      # on the whole route, as at the first fix. It stayed at the wrong spot, the fix off the route, and no estimate
+      # in the next tunnel
+      tracker.progress = -np.inf
+      pose = tracker.pose(tracker.project(longitude, latitude))
     self.on_route = bool(np.hypot(*local_meters([longitude, latitude], pose[:2])) <= ON_ROUTE)
     self.travelled, self.last_time, self.estimating = 0.0, t, False
     return pose
@@ -65,7 +71,8 @@ class RouteDeadReckoning:
       return None
     dt = min(max(t - self.last_time, 0.0), MAX_STEP)
     self.last_time = t
-    step = max(float(v_ego), 0.0) * dt
+    v = float(v_ego)
+    step = max(v, 0.0) * dt if np.isfinite(v) and np.isfinite(dt) else 0.0  # TOP: NaN stayed in the progress for good
     if self.travelled + step > self.max_distance:
       self.estimating = False
       return None

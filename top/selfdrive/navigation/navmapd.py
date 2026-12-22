@@ -56,6 +56,16 @@ def decoder(archive):
   return decode_protomaps  # PMTiles: the offline archive or comma's, Protomaps basemap tiles
 
 
+def finite_or_zero(value) -> float:
+  """TOP: a speed that isn't a number is none: max(NaN, 0) is NaN, and the smoothed zoom (and the estimate in a tunnel)
+  stayed NaN for good"""
+  try:
+    value = float(value)
+  except (TypeError, ValueError, OverflowError):
+    return 0.
+  return value if math.isfinite(value) else 0.
+
+
 def route_tiles(route: np.ndarray, distance: np.ndarray, start: float, end: float, zoom: int) -> set[tuple[int, int, int]]:
   """the tiles within PREFETCH_RADIUS of the route between two distances along it"""
   if len(route) < 2 or end <= start:
@@ -232,12 +242,12 @@ class NavMapD:
       if np.hypot(*local_meters([gps.longitude, gps.latitude], [lon, lat])) > OFF_ROUTE:
         lon, lat = gps.longitude, gps.latitude  # off the route: where the car is, headed where it goes
         bearing = gps.bearingDeg if gps.speed > 2.0 else self.bearing
-      speed, timestamp = gps.speed, sm.logMonoTime[source]
+      speed, timestamp = finite_or_zero(gps.speed), sm.logMonoTime[source]
     else:
       # no fix (a tunnel): on along the route by the car's speed, from the last fix on it
       if not self.dead_reckoning.can_estimate or not (sm.alive.get('carState') and sm.valid.get('carState')):
         return None
-      speed = sm['carState'].vEgo
+      speed = finite_or_zero(sm['carState'].vEgo)
       estimate = self.dead_reckoning.estimate(speed, time.monotonic())
       if estimate is None:
         return None

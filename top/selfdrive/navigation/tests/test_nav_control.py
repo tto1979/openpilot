@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 from openpilot.cereal import log
 from openpilot.common.constants import CV
+from openpilot.top.selfdrive.navigation import nav_control
 from openpilot.top.selfdrive.navigation.nav_control import INSTRUCTION_MAX_AGE, Maneuver, NavTurnDesire, current_maneuver, turn_speed, \
   within_turn_window
 
@@ -55,6 +56,10 @@ class TestManeuver(unittest.TestCase):
     assert v is not None and abs(v ** 2 - ((23 * CV.KPH_TO_MS) ** 2 + 2 * 0.75 * 100)) < 1e-6
     v = turn_speed(Maneuver('turn', 'uturn', 108.0))
     assert v is not None and abs(v ** 2 - ((8 * CV.KPH_TO_MS) ** 2 + 2 * 0.45 * 100)) < 1e-6
+    # past it: its speed until PASSED_DISTANCE past (navd moves on there), then none (it was held driving out of it)
+    assert abs(kph(Maneuver('turn', 'uturn', -nav_control.PASSED_DISTANCE)) - 8) < 1e-6
+    assert turn_speed(Maneuver('turn', 'uturn', -nav_control.PASSED_DISTANCE - 0.1)) is None
+    assert turn_speed(Maneuver('roundabout', 'right', -30.0)) is None
     # driven at speed: none
     for m in (Maneuver('turn', 'slight left', 50.0), Maneuver('turn', 'straight', 50.0), Maneuver('fork', 'left', 50.0),
               Maneuver('off ramp', 'right', 50.0), Maneuver('merge', 'left', 50.0), Maneuver('arrive', 'right', 50.0),

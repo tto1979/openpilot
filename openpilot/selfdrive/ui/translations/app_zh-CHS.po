@@ -1092,8 +1092,8 @@ msgid "Navigation (alpha)"
 msgstr "导航（alpha）"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "Turn-by-turn directions and a route map on the driving screen. Set the destination on the phone at http://[device IP]:8082/nav (same Wi-Fi), from the topview app (share a place from Google Maps to it), or from comma connect. Without comma prime, enter your own Mapbox token on that page. Turns opview on, and keeps it on. Display only, unless the navigation turn options below are on."
-msgstr "在行驶画面显示转弯指示和路线地图。目的地在手机上设置：与设备连同一个 Wi-Fi，打开 http://[设备 IP]:8082/nav；或用 topview App（在 Google 地图把地点分享给它）；也可以从 comma connect 设置。没有 comma prime 时，在该网页填入自己的 Mapbox 密钥。开启后也会开启 opview，并保持开启。只做显示；下方的导航转弯选项开启时，才会依导航减速或转弯。"
+msgid "Turn-by-turn directions and a route map on the driving screen. Set the destination on the phone at http://[device IP]:8082/nav (same Wi-Fi; it asks for the pairing code below), from the topview app (share a place from Google Maps to it), or from comma connect. Without comma prime, enter your own Mapbox token on that page. Turns opview on and keeps it on while navigation is on; turning navigation off leaves opview on (turn it off in TOP settings). Display only, unless the navigation turn options below are on."
+msgstr "在行驶画面显示转弯指示和路线地图。目的地在手机上设置：与设备连同一个 Wi-Fi，打开 http://[设备 IP]:8082/nav（会要求输入下方的配对码）；或用 topview App（在 Google 地图把地点分享给它）；也可以从 comma connect 设置。没有 comma prime 时，在该网页填入自己的 Mapbox 密钥。开启后也会开启 opview，导航开着时保持开启；关闭导航后 opview 仍维持开启，要关请到 TOP 设置。只做显示；下方的导航转弯选项开启时，才会依导航减速或转弯。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Navigation Based Turn Control"

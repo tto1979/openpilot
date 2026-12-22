@@ -107,8 +107,9 @@ class RouteEngine:
       return
     new_destination = (destination['longitude'], destination['latitude'])
 
-    # Don't recompute when GPS drifts in tunnels
-    if not gps_ok and self.step_idx is not None:
+    # Don't recompute when GPS drifts in tunnels. TOP: a new destination is routed all the same, from the estimate (or
+    # the last fix): it waited for the GPS, the old route's instructions on meanwhile
+    if not gps_ok and self.step_idx is not None and new_destination == self.nav_destination:
       return
 
     self.recompute_hold -= 1

@@ -310,6 +310,21 @@ class TestRouteEngine(unittest.TestCase):
       set_banner(instruction, banners, distance)
       self.assertEqual((instruction.maneuverPrimaryText, instruction.maneuverSecondaryText, instruction.showFull), expected)
 
+  def test_new_destination_in_a_tunnel(self):
+    # TOP: without a fix the route isn't recomputed for drifting, but a new destination is routed, from where it is now
+    self.load_route()
+    self.engine.last_position = (0.001, 0)
+    self.values["NavDestination"] = {"latitude": 0.0, "longitude": 0.003}
+    with patch('requests.get', return_value=self.response) as get:
+      self.engine.recompute_route(gps_ok=False)
+    assert get.call_count == 1 and self.engine.nav_destination == (0.003, 0.0)
+    assert get.call_args.args[0].endswith('/0.001,0;0.003,0.0')
+    with patch('requests.get', return_value=self.response) as get:
+      self.engine.recompute_hold = 0
+      self.engine.reroute_counter = REROUTE_COUNTER_MIN  # off the route by the drifting GPS: not recomputed
+      self.engine.recompute_route(gps_ok=False)
+    get.assert_not_called()
+
   def test_off_route_instruction_invalid(self):
     # TOP: off the route until the reroute, the old maneuver isn't this road's: N-TSC and NavTurnDesire take valid ones
     self.load_route()

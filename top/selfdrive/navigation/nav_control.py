@@ -25,6 +25,10 @@ ROUNDABOUT_TYPES = ('roundabout', 'rotary', 'roundabout turn')
 # braking to it: gentler for the slower ones, and at that speed this far before the maneuver
 ORDINARY_DECEL, ORDINARY_SETTLE = 0.75, 20.  # m/s^2, m
 SLOW_DECEL, SLOW_SETTLE = 0.45, 8.
+# TOP: m past the maneuver (its distance under 0) after which it's done: navd moves on to the next one this far past it
+# (MANEUVER_TRANSITION_THRESHOLD), its next instruction up to a second later and INSTRUCTION_MAX_AGE taking it as fresh.
+# The turn's speed (8 km/h for a U-turn) was held as the car drove out of it, up to 2.5 s
+PASSED_DISTANCE = 10.
 
 TURN_DESIRE_MAX_SPEED = 14.  # m/s (50 km/h): turns at an intersection, not lane changes
 TURN_WINDOW_MIN, TURN_WINDOW_MAX, TURN_WINDOW_TIME = 35., 90., 6.  # m, m, s: how far before the turn its desire comes
@@ -57,7 +61,9 @@ def current_maneuver(sm, v_ego: float, now: float | None = None) -> Maneuver | N
 
 def turn_speed(maneuver: Maneuver) -> float | None:
   """m/s: the speed on the braking curve to the maneuver's, None for a maneuver driven at speed (straight on, slight
-  turns, forks, ramps, merges, arriving)"""
+  turns, forks, ramps, merges, arriving) or done (PASSED_DISTANCE past it)"""
+  if maneuver.distance < -PASSED_DISTANCE:
+    return None
   if maneuver.modifier == 'uturn':
     target_kph = UTURN_KPH
   elif maneuver.type in TURN_TYPES:

@@ -64,3 +64,31 @@ class TestDeadReckoning(unittest.TestCase):
       pose = dr.fix(actual / EAST, 0.0, 26.0)
       assert pose is not None and abs(east_of(pose) - actual) < 0.01, (actual, east_of(pose))
       assert not dr.estimating and dr.travelled == 0.0
+
+  def test_speed_not_a_number(self):
+    # TOP: navd hands it carState's vEgo as it is: a NaN stayed in the progress for good
+    dr = RouteDeadReckoning()
+    dr.set_route(route_east(2000))
+    dr.fix(100 / EAST, 0.0, 0.0)
+    for v in (float("nan"), float("inf")):
+      pose = dr.estimate(v, 1.0)
+      assert pose is not None and abs(east_of(pose) - 100) < 0.01 and dr.travelled == 0.0, v
+    pose = dr.estimate(20.0, 2.0)
+    assert pose is not None and abs(east_of(pose) - 120) < 0.01
+
+  def test_back_on_the_gps_past_the_window(self):
+    # the estimate far ahead of the car (the speed off, a stop in the tunnel it didn't see): the car is found behind the
+    # window too, on the route, and the next tunnel is estimated from there. It stayed at the wrong spot, off the route
+    dr = RouteDeadReckoning()
+    dr.set_route(route_east(5000))
+    dr.fix(0.0, 0.0, 0.0)
+    for t in range(1, 101):
+      dr.estimate(30.0, float(t))  # 3000 m estimated: the window is 250 m
+    pose = dr.fix(1000 / EAST, 0.0, 101.0)
+    assert pose is not None and abs(east_of(pose) - 1000) < 0.01 and dr.on_route and dr.can_estimate
+    for t in range(102, 112):
+      pose = dr.estimate(20.0, float(t))
+    assert pose is not None and abs(east_of(pose) - 1200) < 0.01
+    # off the route for real (left it in the tunnel): no estimate from there
+    dr.fix(1500 / EAST, 0.01, 112.0)
+    assert not dr.on_route and dr.estimate(20.0, 113.0) is None

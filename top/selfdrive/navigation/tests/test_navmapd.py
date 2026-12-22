@@ -1,4 +1,5 @@
 """TOP: navmapd, the comma 3 / 3X navigation panel's map process (navmapd.py)"""
+import math
 import time
 from types import SimpleNamespace
 from typing import cast
@@ -221,6 +222,20 @@ class TestNavMapD(OpenpilotTestCase):
       assert result is not None and result[1] == 555  # carState's time: an estimate
       assert abs(nav.tracker.progress - start - 40.0) < 1e-6 and nav.dead_reckoning.estimating
       assert nav.scale is not None and abs(nav.scale - dm.zoom_for_speed(20.0)) < 0.05
+      # TOP: a speed that isn't a number is none: the zoom and the estimate stayed NaN for good
+      progress = nav.tracker.progress
+      sm['carState'].vEgo = math.nan
+      clock[0] += 1.0
+      nav.update(sm)
+      assert nav.tracker.progress == progress and math.isfinite(nav.scale) and math.isfinite(nav.dead_reckoning.travelled)
+      sm['carState'].vEgo = 20.0
+      clock[0] += 1.0
+      nav.update(sm)
+      assert abs(nav.tracker.progress - progress - 20.0) < 1e-6
+      sm.valid['gpsLocation'] = True  # out of it, a GPS speed that isn't one
+      sm['gpsLocation'].speed = math.inf
+      nav.update(sm)
+      assert math.isfinite(nav.scale)
     nav.close()
 
   def test_new_route_between_frames(self):
