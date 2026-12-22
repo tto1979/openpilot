@@ -254,8 +254,8 @@ class TestOsmMapData(OpenpilotTestCase):
     self._tick(data, 201., True, speed=0.5)
     self.out = mapd_out(25., "民族路")
     assert self._tick(data, 202., True, speed=0.5).liveMapDataTOP.speedLimit == 15.
-    for t, kw in ((203., {"speed": 10., "speed_valid": False}), (204., {})):
-      assert self._tick(data, t, True, **kw).liveMapDataTOP.speedLimit == 25., kw
+    assert self._tick(data, 203., True, speed=10., speed_valid=False).liveMapDataTOP.speedLimit == 25.
+    assert self._tick(data, 204., True).liveMapDataTOP.speedLimit == 25.
     assert self._tick(data, 205., True, speed=0.5).liveMapDataTOP.speedLimit == 15.  # held as before, 1 m crept
     # nor is what was crept reset: past HOLD_MAX_DISTANCE with it, released
     t = 205.
