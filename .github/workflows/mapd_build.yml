@@ -1,6 +1,8 @@
 # TOP: pfeiferj's mapd (MIT, github.com/pfeiferj/mapd) built from its source for the comma 3/3X/4 (linux-arm64,
 # static, as its Makefile's build target), on an arm64 runner. The binary and its manifest are committed back to this
 # branch; TOP's branches copy them into third_party/mapd_pfeiferj. Change MAPD_VERSION to build another release.
+# Before that, smoke_test.py runs it as TOP does, over msgq at TOP's commit (MSGQ_COMMIT): queue sizes, readers,
+# a map download and a road's limit. Nothing is committed if it fails.
 name: mapd build
 
 on:
@@ -37,6 +39,21 @@ jobs:
           file build/mapd
           file build/mapd | grep -q "ARM aarch64"
           file build/mapd | grep -q "statically linked"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: smoke test
+        run: |
+          msgq_commit="$(tr -d '[:space:]' < MSGQ_COMMIT)"
+          git init -q msgq-src && git -C msgq-src fetch -q --depth 1 https://github.com/commaai/msgq "$msgq_commit"
+          git -C msgq-src checkout -q FETCH_HEAD
+          python -m pip install -q pycapnp ./msgq-src
+          sudo mkdir -p /data/params/d /data/media/0 /data/openpilot/msgq_repo/msgq
+          sudo cp msgq-src/msgq/msgq.h /data/openpilot/msgq_repo/msgq/msgq.h
+          sudo chown -R "$(id -u):$(id -g)" /data
+          go_capnp="$(cd mapd-src && go list -m -f '{{.Dir}}' capnproto.org/go/capnp/v3)/std"
+          python smoke_test.py --mapd mapd-src/build/mapd --schema mapd-src/cereal --go-capnp "$go_capnp"
+          rm -rf msgq-src mapd.log
       - name: commit the binary
         run: |
           cp mapd-src/build/mapd mapd

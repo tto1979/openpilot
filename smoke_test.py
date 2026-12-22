@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""TOP: the mapd just built, run on the arm64 runner as TOP runs it, over msgq at TOP's commit:
+- queues of TOP's sizes (services.py) and readers (msgq.h, found where mapd looks for it), USE_MSGQ_PREFIX=true
+- a download asked as TOP asks it (mapdIn download "nation.TW"), followed on mapdExtendedOut.downloadProgress to the end
+- a GPS fix on a road of the maps it downloaded (found in them), and mapdOut must give that road's limit and name
+Exits non-zero on anything else."""
+import argparse
+import math
+import os
+import random
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import capnp
+import msgq
+
+SMALL, MEDIUM, BIG = 250 * 1024, 2 * 1024 * 1024, 10 * 1024 * 1024
+# TOP's openpilot/cereal/services.py, which mapd's table (settings/const.go) must match: msgq sizes a queue's file
+# to whoever opens it, and two sizes for one queue is a reader past its end
+SIZES = {"gpsLocationExternal": SMALL, "gpsLocation": SMALL, "carState": SMALL, "selfdriveState": SMALL,
+         "modelV2": BIG, "mapdIn": MEDIUM, "mapdOut": MEDIUM, "mapdExtendedOut": MEDIUM}
+LOCATION = "nation.TW"
+OSM = Path("/data/media/0/osm")
+
+
+def fail(msg: str) -> None:
+  print(f"FAIL: {msg}", flush=True)
+  sys.exit(1)
+
+
+class Bus:
+  def __init__(self, log):
+    self.log = log
+    self.pubs = {s: msgq.pub_sock(s, SIZES[s]) for s in ("gpsLocationExternal", "carState", "mapdIn")}
+    self.subs = {s: msgq.sub_sock(s, conflate=True, segment_size=SIZES[s]) for s in ("mapdOut", "mapdExtendedOut")}
+
+  def send(self, which: str, fill) -> None:
+    event = self.log.Event.new_message()
+    event.logMonoTime = time.monotonic_ns()
+    event.valid = True
+    fill(event.init(which))
+    self.pubs[which].send(event.to_bytes())
+
+  def latest(self, which: str):
+    data = self.subs[which].receive(non_blocking=True)
+    if data is None:
+      return None
+    with self.log.Event.from_bytes(data, traversal_limit_in_words=2**63) as event:
+      return getattr(event, which).to_dict()
+
+
+def wait_for(what: str, timeout: float, check, every=None) -> object:
+  end = time.monotonic() + timeout
+  while time.monotonic() < end:
+    if every is not None:
+      every()
+    if (result := check()) is not None:
+      return result
+    time.sleep(0.05)
+  fail(f"timed out waiting for {what}")
+
+
+def download(bus: Bus) -> dict:
+  def ask(field):
+    field.type = "download"
+    field.str = LOCATION
+  last_ask = [0.]
+  def ask_until_started():
+    if time.monotonic() - last_ask[0] > 5.:  # lost if mapd's mapdIn reader wasn't there yet: asked again
+      bus.send("mapdIn", ask)
+      last_ask[0] = time.monotonic()
+  def started():
+    out = bus.latest("mapdExtendedOut")
+    p = out and out.get("downloadProgress", {})
+    return p if p and p.get("locations") == [LOCATION] else None
+  progress = wait_for("the download to start", 60., started, ask_until_started)
+  print(f"download started: {progress}", flush=True)
+  seen = [progress]
+  def finished():
+    out = bus.latest("mapdExtendedOut")
+    if not out:
+      return None
+    p = out.get("downloadProgress", {})
+    if p != seen[-1]:
+      print(f"  {p.get('downloadedFiles', 0)}/{p.get('totalFiles', 0)} active={p.get('active', False)}", flush=True)
+      seen.append(p)
+    return p if not p.get("active", False) else None
+  progress = wait_for("the download to finish", 1500., finished)
+  total, done = progress.get("totalFiles", 0), progress.get("downloadedFiles", 0)
+  if progress.get("cancelled", False) or total == 0 or done != total:
+    fail(f"download didn't finish whole: {progress}")
+  return progress
+
+
+def bearing(a, b) -> float:
+  lat1, lat2 = math.radians(a.latitude), math.radians(b.latitude)
+  dlon = math.radians(b.longitude - a.longitude)
+  y = math.sin(dlon) * math.cos(lat2)
+  x = math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(dlon)
+  return (math.degrees(math.atan2(y, x)) + 360.) % 360.
+
+
+def roads(offline_schema) -> list[tuple[float, float, float, float, str]]:
+  """(lat, lon, bearing, limit m/s, name) at the middle of a long straight-ish segment of named ways with a limit, in
+  the maps mapd downloaded"""
+  found = []
+  tiles = sorted(p for p in (OSM / "offline").rglob("*") if p.is_file() and not p.name.endswith(".part"))
+  if not tiles:
+    fail(f"no map tiles in {OSM / 'offline'}")
+  print(f"{len(tiles)} tile files", flush=True)
+  for tile in tiles[:40]:
+    with offline_schema.Offline.from_bytes_packed(tile.read_bytes(), traversal_limit_in_words=2**63) as data:
+      for way in data.ways:
+        if (way.maxSpeed <= 0 or not way.name or way.maxSpeedForward or way.maxSpeedBackward or len(way.nodes) < 2
+            or way.maxSpeedConditional or way.maxSpeedForwardConditional or way.maxSpeedBackwardConditional):
+          continue
+        for a, b in zip(way.nodes, way.nodes[1:], strict=False):
+          dy = (b.latitude - a.latitude) * 111_000
+          dx = (b.longitude - a.longitude) * 111_000 * math.cos(math.radians(a.latitude))
+          if math.hypot(dx, dy) > 150:
+            found.append(((a.latitude + b.latitude) / 2, (a.longitude + b.longitude) / 2, bearing(a, b), way.maxSpeed, way.name))
+            break
+  return found
+
+
+def drive(bus: Bus, road) -> dict | None:
+  lat, lon, heading, limit, name = road
+  def gps(g):
+    g.latitude, g.longitude, g.bearingDeg, g.speed = lat, lon, heading, 15.
+    g.altitude, g.horizontalAccuracy, g.bearingAccuracyDeg, g.speedAccuracy = 10., 3., 2., 0.5
+    g.hasFix, g.flags, g.source = True, 1, "ublox"
+    g.unixTimestampMillis = int(time.time() * 1000)
+  def car(c):
+    c.vEgo, c.aEgo = 15., 0.
+  def tick():
+    bus.send("carState", car)
+    bus.send("gpsLocationExternal", gps)
+  def on_road():
+    out = bus.latest("mapdOut")
+    return out if out and out.get("roadName") == name and abs(out.get("speedLimit", 0.) - limit) < 0.01 else None
+  end = time.monotonic() + 8.
+  while time.monotonic() < end:
+    tick()
+    if (out := on_road()) is not None:
+      return out
+    time.sleep(0.1)
+  return None
+
+
+def main() -> None:
+  parser = argparse.ArgumentParser()
+  parser.add_argument("--mapd", required=True)
+  parser.add_argument("--schema", required=True, help="mapd's cereal folder")
+  parser.add_argument("--go-capnp", required=True, help="the folder of go.capnp")
+  args = parser.parse_args()
+
+  capnp.remove_import_hook()
+  log = capnp.load(os.path.join(args.schema, "log", "log.capnp"), imports=[args.go_capnp])
+  offline_schema = capnp.load(os.path.join(args.schema, "offline", "offline.capnp"), imports=[args.go_capnp])
+
+  env = dict(os.environ, USE_MSGQ_PREFIX="true")  # as TOP launches it (process_config)
+  with open("mapd.log", "w") as out:
+    mapd = subprocess.Popen([args.mapd], env=env, stdout=out, stderr=subprocess.STDOUT)
+  try:
+    bus = Bus(log)
+    first = wait_for("mapdOut", 30., lambda: bus.latest("mapdOut"))
+    print(f"mapdOut: {first}", flush=True)
+    time.sleep(1.)
+    progress = download(bus)
+    print(f"downloaded: {progress}", flush=True)
+
+    candidates = roads(offline_schema)
+    if not candidates:
+      fail("no named road with a limit in the maps")
+    random.Random(0).shuffle(candidates)
+    hits = 0
+    for road in candidates[:12]:
+      out = drive(bus, road)
+      got = out and {k: out.get(k) for k in ('roadName', 'speedLimit', 'wayId', 'tileLoaded')}
+      print(f"{'OK ' if out else 'no '} {road} -> {got}", flush=True)
+      hits += out is not None
+      if hits >= 3:
+        break
+    if hits < 3:
+      fail(f"mapd gave the road's limit and name on {hits} of the roads tried")
+    ext = wait_for("mapdExtendedOut's path", 5., lambda: (o := bus.latest("mapdExtendedOut")) and o.get("path") and o)
+    print(f"path points: {len(ext['path'])}, position {ext.get('position')}", flush=True)
+    if mapd.poll() is not None:
+      fail(f"mapd exited: {mapd.returncode}")
+    print("PASS", flush=True)
+  finally:
+    mapd.terminate()
+    try:
+      mapd.wait(5)
+    except subprocess.TimeoutExpired:
+      mapd.kill()
+    print(Path("mapd.log").read_text()[-4000:], flush=True)
+
+
+if __name__ == "__main__":
+  main()
