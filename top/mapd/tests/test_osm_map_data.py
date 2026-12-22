@@ -9,13 +9,14 @@ from openpilot.top.mapd.live_map_data import osm_map_data
 from openpilot.top.mapd.live_map_data.osm_map_data import OUTPUTS_SETTLE_S, POSITION_STALE_S, OsmMapData
 
 
-def location(valid: bool, lat: float = 25.03, lon: float = 121.56, gps_ok: bool | None = None, speed: float | None = None):
+def location(valid: bool, lat: float = 25.03, lon: float = 121.56, gps_ok: bool | None = None, speed: float | None = None,
+             speed_valid: bool = True):
   status = log.LiveLocationKalman.Status.valid if valid else log.LiveLocationKalman.Status.uninitialized
   llk = SimpleNamespace(status=status, gpsOK=valid if gps_ok is None else gps_ok,
                         positionGeodetic=SimpleNamespace(valid=valid, value=[lat, lon, 0.]),
                         calibratedOrientationNED=SimpleNamespace(valid=valid, value=[0., 0., 0.5]))
   if speed is not None:
-    llk.velocityDevice = SimpleNamespace(valid=True, value=[speed, 0., 0.])
+    llk.velocityDevice = SimpleNamespace(valid=speed_valid, value=[speed, 0., 0.])
   return llk
 
 
@@ -210,7 +211,8 @@ class TestOsmMapData(OpenpilotTestCase):
     self._ready(data, 100., speed=10.)
     self.out = mapd_out(25., "民族路", 0., 0.)  # stopped at the light: mapd took the road crossing
     msg = self._tick(data, 100.1, True, speed=0.3)
-    assert (msg.liveMapDataTOP.speedLimit, msg.liveMapDataTOP.roadName, msg.liveMapDataTOP.speedLimitAhead) == (15., "中豐路", 60 / 3.6)
+    assert (msg.liveMapDataTOP.speedLimit, msg.liveMapDataTOP.roadName) == (15., "中豐路")
+    assert abs(msg.liveMapDataTOP.speedLimitAhead - 60 / 3.6) < 1e-4  # a Float32 in the message
     for n in range(100):  # 10 s creeping at 0.3 m/s: 3 m
       msg = self._tick(data, 100.2 + 0.1 * n, True, speed=0.3)
     assert msg.liveMapDataTOP.speedLimit == 15.
@@ -231,6 +233,37 @@ class TestOsmMapData(OpenpilotTestCase):
     self._ready(data, 300., speed=10.)
     self.out = mapd_out(15., "中豐路")
     assert self._tick(data, 300.1, True).liveMapDataTOP.speedLimit == 15.
+
+  def test_held_at_mapd_managers_rate(self):
+    # mapd_manager ticks once a second: the creeping counted at that rate too (0 < dt < 1 skipped every tick: never
+    # released), a late tick as well
+    data = self._data()
+    self.out = mapd_out(15., "中豐路")
+    self._ready(data, 100., speed=10.)
+    self.out = mapd_out(25., "民族路")
+    t, msgs = 100., []
+    for _ in range(int(osm_map_data.HOLD_MAX_DISTANCE / 1.5) + 2):  # 1.5 m/s, a tick a second (one 1.6 s late)
+      t += 1.6 if not msgs else 1.0
+      msgs.append(self._tick(data, t, True, speed=1.5).liveMapDataTOP.speedLimit)
+    released = math.ceil((osm_map_data.HOLD_MAX_DISTANCE - 1.5 * 1.6) / 1.5)  # the tick the crept distance passes it
+    assert msgs.index(25.) == released and set(msgs[:released]) == {15.} and set(msgs[released:]) == {25.}
+    # a speed that isn't valid, or none: mapd's own meanwhile, what's held kept (not mapd's then) and the creeping too
+    data = self._data()
+    self.out = mapd_out(15., "中豐路")
+    self._ready(data, 200., speed=10.)
+    self._tick(data, 201., True, speed=0.5)
+    self.out = mapd_out(25., "民族路")
+    assert self._tick(data, 202., True, speed=0.5).liveMapDataTOP.speedLimit == 15.
+    for t, kw in ((203., {"speed": 10., "speed_valid": False}), (204., {})):
+      assert self._tick(data, t, True, **kw).liveMapDataTOP.speedLimit == 25., kw
+    assert self._tick(data, 205., True, speed=0.5).liveMapDataTOP.speedLimit == 15.  # held as before, 1 m crept
+    # nor is what was crept reset: past HOLD_MAX_DISTANCE with it, released
+    t = 205.
+    while data.slow_distance < osm_map_data.HOLD_MAX_DISTANCE - 1.:
+      t += 1.
+      assert self._tick(data, t, True, speed=1.5).liveMapDataTOP.speedLimit == 15.
+    self._tick(data, t + 1., True)
+    assert self._tick(data, t + 2., True, speed=1.5).liveMapDataTOP.speedLimit == 25.
 
   def test_road_known(self):
     # mapd has the car on a road, with a limit or without one (the resolver drops the map's last limit on another road)

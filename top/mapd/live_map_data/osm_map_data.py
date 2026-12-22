@@ -27,6 +27,8 @@ OUTPUTS_SETTLE_S = 1.
 # junction), mapd's own outputs as they come
 HOLD_BELOW_SPEED = 2.
 HOLD_MAX_DISTANCE = 20.  # m
+# s between ticks counted as driven: mapd_manager runs once a second (a tick ~1 s apart; a late one up to this)
+SPEED_MAX_DT = 2.5
 
 
 def valid_position(lat: float, lon: float) -> bool:
@@ -87,17 +89,20 @@ class OsmMapData(BaseMapData):
     self.position_fresh = self.last_valid_t is not None and now - self.last_valid_t < POSITION_STALE_S
     self.update_outputs_current(now, self.position_fresh and not was_fresh)
 
+    # the localizer's speed, None without a valid one: then mapd's outputs as they come, and what's held kept as it is
     velocity = getattr(location, "velocityDevice", None)
-    value = [finite_number(v) for v in (list(velocity.value) if velocity is not None else [])]
+    value = [finite_number(v) for v in (list(velocity.value) if velocity is not None and velocity.valid else [])]
     self.speed = math.hypot(*cast(list[float], value[:3])) if len(value) >= 3 and None not in value[:3] else None
-    if self.slow and self.speed_t is not None and 0. < now - self.speed_t < 1.:
-      self.slow_distance += cast(float, self.speed) * (now - self.speed_t)
-    elif not self.slow:
-      self.slow_distance = 0.
-    self.speed_t = now
+    if self.speed is not None:
+      # TOP: ticks 1 s apart are counted (0 < dt < 1 skipped every one of mapd_manager's: never released crept)
+      if self.slow and self.speed_t is not None and 0. < now - self.speed_t <= SPEED_MAX_DT:
+        self.slow_distance += self.speed * (now - self.speed_t)
+      elif not self.slow:
+        self.slow_distance = 0.
+      self.speed_t = now
     if not self.position_fresh:
       self.held = None  # another drive, or after a tunnel: not where the car is
-    elif not self.slow and self.outputs_current:
+    elif self.speed is not None and not self.slow and self.outputs_current:
       self.held = (self._speed_limit(), self._next_speed_limit_and_distance(), self._road_name(), self._road_known())
 
   @property
