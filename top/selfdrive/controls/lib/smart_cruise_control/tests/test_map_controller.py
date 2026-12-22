@@ -18,8 +18,8 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET
 from openpilot.top.selfdrive.controls.lib.smart_cruise_control import MIN_V
-from openpilot.top.selfdrive.controls.lib.smart_cruise_control.map_controller import MIN_MAP_CURVE_SPEED, TARGET_ACCEL, SmartCruiseControlMap, \
-  curve_speed
+from openpilot.top.selfdrive.controls.lib.smart_cruise_control.map_controller import MAX_MAP_CURVE_SPEED, MIN_MAP_CURVE_SPEED, RISE_HOLD_S, \
+  TARGET_ACCEL, SmartCruiseControlMap, curve_speed
 from openpilot.common.test import OpenpilotTestCase
 
 MapState = VisionState = custom.LongitudinalPlanTOP.SmartCruiseControl.MapState
@@ -80,10 +80,35 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
     self._run()
     assert self.scc_m.state == MapState.turning and self.scc_m.is_active
     assert self.scc_m.output_v_target == 15. and self.scc_m.output_a_target == TARGET_ACCEL
-    self.out.mapCurveSpeed = 0.  # past it
-    self._run()
+    self.out.mapCurveSpeed = 0.  # past it: once it's been so RISE_HOLD_S
+    self._run(int(RISE_HOLD_S / DT_MDL) - 1)
+    assert self.scc_m.state == MapState.turning and self.scc_m.output_v_target == 15.
+    self._run(2)
     assert self.scc_m.state == MapState.enabled and self.scc_m.output_v_target == V_CRUISE_UNSET
     assert self.scc_m.output_a_target == 0.
+
+  def test_lowest_of_the_last_second(self):
+    # TOP: mapd's speed going up and down around the set speed took turning on and off, the target with it: a lower one
+    # at once, a higher one (or none) once it's been so RISE_HOLD_S
+    self.out.mapCurveSpeed = 20.
+    self._run(v_cruise=25.)
+    hold = int(RISE_HOLD_S / DT_MDL)
+    for n in range(3 * hold):  # 20 and 26 by turns (over the set speed and under it)
+      self.out.mapCurveSpeed = 26. if n % 2 else 20.
+      self._run(1, v_cruise=25.)
+      assert self.scc_m.state == MapState.turning and self.scc_m.output_v_target == 20., n
+    self.out.mapCurveSpeed = 18.  # lower: at once
+    self._run(1, v_cruise=25.)
+    assert self.scc_m.output_v_target == 18.
+    self.out.mapCurveSpeed = 22.
+    self._run(hold - 1, v_cruise=25.)
+    assert self.scc_m.output_v_target == 18.
+    self._run(2, v_cruise=25.)
+    assert self.scc_m.output_v_target == 22.
+    # no data it can tell (mapd stopped): none at once, not held
+    self.sm.alive['mapdOut'] = False
+    self._run(1, v_cruise=25.)
+    assert self.scc_m.state == MapState.enabled and self.scc_m.output_v_target == V_CRUISE_UNSET
 
   def test_learned_turn_speeds(self):
     # TOP (CurveSpeedLearning): mapd's speed (at MAPD_CURVE_LAT_A) at the learned lateral acceleration for its curvature
@@ -100,7 +125,7 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
     self._run()
     assert self.scc_m.is_active and self.scc_m.output_v_target == MIN_V
     self.out.mapCurveSpeed = 31.
-    self._run(v_cruise=30.)
+    self._run(int(RISE_HOLD_S / DT_MDL) + 1, v_cruise=30.)  # higher: once it's been so RISE_HOLD_S
     assert not self.scc_m.is_active and self.scc_m.output_v_target == V_CRUISE_UNSET
     self.out.mapCurveSpeed = 27.
     self._run(v_ego=25., v_cruise=30.)
@@ -115,13 +140,15 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
 
   def test_not_a_speed(self):
     # TOP: nor under MIN_MAP_CURVE_SPEED (a junction's corner on mapd's predicted way: braked to 20 km/h)
-    for value in (math.nan, math.inf, -math.inf, -5., 0., True, "15", None, 0.3, MIN_MAP_CURVE_SPEED - 0.01):
+    for value in (math.nan, math.inf, -math.inf, -5., 0., True, "15", None, 0.3, MIN_MAP_CURVE_SPEED - 0.01,
+                  MAX_MAP_CURVE_SPEED + 0.01, 1e30):
       assert curve_speed(SimpleNamespace(mapCurveSpeed=value)) == 0., value
       self.out.mapCurveSpeed = value
       self._run()
       assert not self.scc_m.is_active and self.scc_m.output_v_target == V_CRUISE_UNSET, value
     assert curve_speed(SimpleNamespace(mapCurveSpeed=12)) == 12.
     assert curve_speed(SimpleNamespace(mapCurveSpeed=MIN_MAP_CURVE_SPEED)) == MIN_MAP_CURVE_SPEED  # a hairpin's: 4.5
+    assert curve_speed(SimpleNamespace(mapCurveSpeed=MAX_MAP_CURVE_SPEED)) == MAX_MAP_CURVE_SPEED
     out = log.Event.new_message().init('mapdOut')
     out.mapCurveSpeed = 13.5
     assert curve_speed(out) == 13.5

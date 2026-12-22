@@ -28,6 +28,13 @@ TARGET_ACCEL = -1.2  # m/s^2 should match up with the long planner limit
 # of the way's points and has no bound for it, a junction's corner on the way it predicts (the car going straight on)
 # gave fractions of a m/s, and M-TSC braked to MIN_V (20 km/h) for them. A hairpin's (10 m: 4.5 m/s) is over it
 MIN_MAP_CURVE_SPEED = 3.
+# and over it isn't a curve speed (252 km/h; mapd counts curves up to 10 mph over the car's speed): none, not a number
+# carried into learned_speed's curvature (MAPD_CURVE_LAT_A / v^2)
+MAX_MAP_CURVE_SPEED = 70.
+# TOP: s a higher curve speed from mapd (or none ahead) waits before it's taken; a lower one is taken at once. mapd's
+# speed going up and down around the set speed (a curve at the edge of its window, +15 m once taken) took turning on and
+# off, the target with it: now the lowest of the last second's
+RISE_HOLD_S = 1.
 
 
 def curve_speed(out) -> float:
@@ -35,7 +42,7 @@ def curve_speed(out) -> float:
   distance it takes to slow down to them, 0 for none. mapd measures it along the road (its way and the ways it takes next),
   20 times a second, by the car's speed between GPS fixes, and starts it by the personality (target_speed_accel, _jerk,
   curve_target_speed_time_offset, +15 m once taken). It counts curves up to 10 mph over the speed: one a little above it
-  holds the speed under it. What isn't a finite number of MIN_MAP_CURVE_SPEED or more is none.
+  holds the speed under it. What isn't a finite number from MIN_MAP_CURVE_SPEED to MAX_MAP_CURVE_SPEED is none.
 
   It was worked out here from mapd's curve points (MapTargetVelocities, then mapdExtendedOut.path), by the straight-line
   distance to each from the nearest one on: a loop ramp whose exit passes the road 40 m before it was skipped from there
@@ -44,7 +51,7 @@ def curve_speed(out) -> float:
   v = out.mapCurveSpeed
   if isinstance(v, bool) or not isinstance(v, (int, float)):
     return 0.
-  return float(v) if math.isfinite(v) and v >= MIN_MAP_CURVE_SPEED else 0.
+  return float(v) if math.isfinite(v) and MIN_MAP_CURVE_SPEED <= v <= MAX_MAP_CURVE_SPEED else 0.
 
 
 def learned_speed(mapd_speed: float, comfort: Callable[[float], float]) -> float:
@@ -81,6 +88,7 @@ class SmartCruiseControlMap:
     # mapdExtendedOut's logMonoTime when mapdOut last stopped: the settings read only from a later one (a mapd restarted
     # sends its own; the last one's, a second's worth of messages alive for 10 s, isn't its)
     self.settings_after = -1
+    self.rise_since: int | None = None  # the frame mapd's curve speed first went over v_target (RISE_HOLD_S)
 
     # as sunnypilot: the GPS from plannerd's subscription (whether it has a fix), not a /dev/shm param read every frame
     self.gps_location_service = get_gps_location_service(self.params)
@@ -140,9 +148,16 @@ class SmartCruiseControlMap:
     # TOP (F-08): nor while the map data isn't current and valid (mapd_manager: mapd stopped, or an old position)
     if out is None or not self._gps_current(sm) or not current(sm, 'liveMapDataTOP', valid=True) or \
        not self._mapd_settings_applied(sm):
-      self.v_target = 0.  # no curve ahead it can tell: back to enabled (_update_state_machine)
+      self.v_target = 0.  # no curve ahead it can tell: back to enabled (_update_state_machine), at once
       return
-    self.v_target = learned_speed(curve_speed(out), self.comfort)
+    target = learned_speed(curve_speed(out), self.comfort)
+    if self.v_target == 0. or (target != 0. and target <= self.v_target):
+      self.v_target, self.rise_since = target, None  # a curve, or a lower speed for it: at once
+    else:  # higher, or none ahead: once it's been so RISE_HOLD_S
+      if self.rise_since is None:
+        self.rise_since = self.frame
+      if (self.frame - self.rise_since) * DT_MDL >= RISE_HOLD_S - 1e-9:
+        self.v_target, self.rise_since = target, None
 
   def _update_state_machine(self) -> tuple[bool, bool]:
     # ENABLED, TURNING
