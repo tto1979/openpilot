@@ -45,6 +45,12 @@ class TestRuntimeFont(unittest.TestCase):
     assert font.font_file_for("石碇") == FALLBACK_FILE
     assert font.font_file_for("碇內街 2段") == FALLBACK_FILE
     assert font.font_file_for("\U00020000") == OPFONT  # in neither: the first, as before
+    # in neither whole: the one with more of them (it was the first, every rare hanzi lost for one OpFont-only character)
+    opfont, noto = font_codepoints(OPFONT), font_codepoints(FALLBACK_FILE)
+    assert opfont is not None and noto is not None
+    only_opfont = chr(min(c for c in opfont - noto if c in HANZI))
+    assert font.font_file_for("碇垵" + only_opfont) == FALLBACK_FILE  # 2 of 3 in Noto, 1 in OpFont
+    assert font.font_file_for("中" + only_opfont + "碇") == OPFONT  # 2 each: the first
     assert RuntimeFont(OPFONT, fallback_file=None).font_file_for("石碇") == OPFONT
 
   def test_loads_from_that_file(self):

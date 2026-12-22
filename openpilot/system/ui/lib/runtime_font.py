@@ -93,14 +93,21 @@ class RuntimeFont:
     self._fonts: dict[str, tuple[rl.Font | None, frozenset[int]]] = {}  # file: (its font, the characters it has)
 
   def font_file_for(self, text: str) -> str:
-    """The font file `text` is drawn from: the first one with all its characters (ASCII aside), else the first"""
+    """The font file `text` is drawn from: the first one with all its characters (ASCII aside), else the one with the
+    most of them (TOP: it was the first, whatever it lacked: a rare hanzi's road name with one OpFont-only character
+    lost every rare one), the first of those"""
     needed = {ord(c) for c in text} - set(ASCII)
     files = [self._font_file] + ([self._fallback_file] if self._fallback_file else [])
+    best, best_count = self._font_file, -1
     for name in files:
       have = font_codepoints(name)
-      if have is not None and needed <= have:
+      if have is None:
+        continue
+      if needed <= have:
         return name
-    return self._font_file
+      if len(needed & have) > best_count:
+        best, best_count = name, len(needed & have)
+    return best
 
   def get(self, text: str, fallback: rl.Font) -> rl.Font:
     """A font with all characters of `text` (plus ASCII), `fallback` if the font file can't be loaded."""
