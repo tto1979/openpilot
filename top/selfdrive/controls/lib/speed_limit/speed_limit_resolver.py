@@ -5,6 +5,7 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 import math
+import re
 import time
 
 import openpilot.cereal.messaging as messaging
@@ -16,7 +17,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.common.swaglog import cloudlog
 from openpilot.top import PARAMS_UPDATE_PERIOD
 from openpilot.top.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE, LIMIT_ADAPT_ACC, LIMIT_MIN_SPEED, \
-                                                             LIMIT_LAST_MAX_DISTANCE, MAX_SPEED_LIMIT
+                                                             LIMIT_LAST_MAX_DISTANCE, LIMIT_LAST_OTHER_ROAD_DISTANCE, MAX_SPEED_LIMIT
 from openpilot.top.selfdrive.controls.lib.speed_limit.common import Policy, OffsetType
 from openpilot.top.selfdrive.controls.lib.speed_limit.helpers import gps_service, message_age
 
@@ -40,6 +41,19 @@ def _enum(cls, value, default):
     return cls(value)
   except (ValueError, TypeError):
     return default
+
+
+# TOP: a road's section, part of its name in Taiwan ("中正路一段", "中豐路山頂段"): the same road for the map's last limit
+_SECTION = re.compile(r"^(.+?[路街道線])[^路街道線\s]{1,4}段$")
+
+
+def road_of(name) -> str:
+  """the road a way's name (mapd: its name, else its ref) is part of. Not a name (the tests' stand-ins): none"""
+  if not isinstance(name, str):
+    return ""
+  name = name.strip()
+  section = _SECTION.match(name)
+  return section.group(1) if section else name
 
 
 def usable_limit(speed_limit: float) -> float:
@@ -107,6 +121,10 @@ class SpeedLimitResolver:
     self.speed_limit_offset = 0.
     self.v_ego = 0.
     self.distance_without_limit = 0.  # m, since the last limit from any source (TOP, F-06)
+    # TOP: the road (road_of) the map's last limit was on; None if the last limit wasn't the map's
+    self.last_map_road: str | None = None
+    self.map_road: str | None = None  # this frame's road from the map, None without one (no map data, no road found)
+    self.other_road_distance = 0.  # m on another road than last_map_road, without a limit
 
   def update_speed_limit_states(self) -> None:
     self.speed_limit_final = self.speed_limit + self.speed_limit_offset
@@ -119,14 +137,21 @@ class SpeedLimitResolver:
       self.speed_limit_last = self.speed_limit
       self.speed_limit_final_last = self.speed_limit_final
       self.distance_without_limit = 0.
+      self.last_map_road = self.map_road if self.source == SpeedLimitSource.map else None
+      self.other_road_distance = 0.
     elif self.speed_limit_last > 0.:
       # TOP (F-06): the last limit used to stay for the rest of the drive, on any road after it. Distance, not time:
       # it stays while stopped (a red light) and goes sooner the faster the car goes. TOP (B-26): over the time that
       # passed, not a frame's: with modelV2 at 10 Hz it was kept for 1000 m
-      self.distance_without_limit += max(self.v_ego, 0.) * self.dt
-      if self.distance_without_limit > LIMIT_LAST_MAX_DISTANCE:
-        self.speed_limit_last = 0.
-        self.speed_limit_final_last = 0.
+      driven = max(self.v_ego, 0.) * self.dt
+      self.distance_without_limit += driven
+      # TOP: the map's last limit, on another road the map has the car on (another name: a turn, the exit) with no limit,
+      # isn't this road's: it went on for 500 m (an untagged street after a 70 road). Kept on the same road (a stretch
+      # missing from the map, its next section) and without the map's road (no data, none found), as before
+      on_another_road = self.last_map_road is not None and self.map_road is not None and self.map_road != self.last_map_road
+      self.other_road_distance = self.other_road_distance + driven if on_another_road else 0.
+      if self.distance_without_limit > LIMIT_LAST_MAX_DISTANCE or self.other_road_distance >= LIMIT_LAST_OTHER_ROAD_DISTANCE:
+        self.forget_last()
 
   def forget_last(self) -> None:
     """TOP (F-06): no limit kept from before openpilot engaged: the last one bridges a gap while engaged (a sign the
@@ -134,6 +159,8 @@ class SpeedLimitResolver:
     self.speed_limit_last = 0.
     self.speed_limit_final_last = 0.
     self.distance_without_limit = 0.
+    self.last_map_road = None
+    self.other_road_distance = 0.
 
   @property
   def speed_limit_valid(self) -> bool:
@@ -200,6 +227,7 @@ class SpeedLimitResolver:
 
   def _get_from_map_data(self, sm: messaging.SubMaster) -> None:
     self._reset_limit_sources(SpeedLimitSource.map)
+    self.map_road = None
     self._process_map_data(sm)
 
   def _process_map_data(self, sm: messaging.SubMaster) -> None:
@@ -213,6 +241,10 @@ class SpeedLimitResolver:
     # from a message older than MAP_DATA_MAX_MSG_AGE
     if not current(sm, 'liveMapDataTOP', valid=True) or message_age(sm, 'liveMapDataTOP') > MAP_DATA_MAX_MSG_AGE:
       return
+
+    # TOP: the road the map has the car on, with or without a limit (roadKnown: not one of the tests' stand-ins)
+    if getattr(map_data, "roadKnown", False) is True:
+      self.map_road = road_of(map_data.roadName)
 
     # TOP (B-24): the Valid flags said only that mapd has one, not that it's a number: one usable_limit takes
     speed_limit = usable_limit(map_data.speedLimit) if map_data.speedLimitValid else 0.

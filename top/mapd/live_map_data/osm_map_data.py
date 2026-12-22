@@ -80,6 +80,11 @@ class OsmMapData(BaseMapData):
   def get_current_road_name(self) -> str:
     return str(self.sm['mapdOut'].roadName or "")
 
+  def get_road_known(self) -> bool:
+    """mapd has the car on a road: its tile loaded, a way chosen (one with no limit too). Not while it found none"""
+    out = self.sm['mapdOut']
+    return bool(out.tileLoaded and out.wayId != 0 and str(out.waySelectionType) != "fail")
+
   def get_next_speed_limit_and_distance(self) -> tuple[float, float]:
     """(the limit ahead, m to where it starts), (0, 0) for none. mapd (v2) gives the distance along the road (v1 a
     place, the distance taken here in a straight line). TOP (F-44): none either without a distance that's a number

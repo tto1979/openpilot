@@ -18,7 +18,7 @@ def location(valid: bool, lat: float = 25.03, lon: float = 121.56, gps_ok: bool 
 
 def mapd_out(speed_limit: float = 13.9, road_name: str = "Zhongshan Rd", next_limit: float = 0., next_distance: float = 0.):
   return SimpleNamespace(speedLimit=speed_limit, roadName=road_name, nextSpeedLimit=next_limit,
-                         nextSpeedLimitDistance=next_distance)
+                         nextSpeedLimitDistance=next_distance, tileLoaded=True, wayId=123456, waySelectionType="current")
 
 
 class FakeSM(dict):
@@ -197,3 +197,17 @@ class TestOsmMapData(OpenpilotTestCase):
       self._ready(data, 100.)
     params.put.assert_not_called()
     assert not hasattr(data, "mem_params")
+
+  def test_road_known(self):
+    # mapd has the car on a road, with a limit or without one (the resolver drops the map's last limit on another road)
+    data = self._data()
+    assert self._ready(data, 100.).liveMapDataTOP.roadKnown
+    self.out.speedLimit = 0.
+    assert self._tick(data, 101., True).liveMapDataTOP.roadKnown
+    for field, value in (("tileLoaded", False), ("wayId", 0), ("waySelectionType", "fail")):
+      setattr(self.out, field, value)
+      assert not self._tick(data, 102., True).liveMapDataTOP.roadKnown, field
+      self.out = mapd_out(speed_limit=0.)
+    for kw in ({"out_alive": False}, {"out_valid": False}, {"mapd": False}):  # not current: none
+      assert not self._tick(data, 103., True, **kw).liveMapDataTOP.roadKnown, kw
+    assert not self._tick(data, 103. + POSITION_STALE_S + 0.1, False).liveMapDataTOP.roadKnown

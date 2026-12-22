@@ -7,12 +7,14 @@ See the LICENSE.md file in the root directory for more details.
 import random
 import time
 from types import SimpleNamespace
+from typing import Any
 
 from openpilot.common.parameterized import parameterized
 
 from openpilot.cereal import custom
 from openpilot.common.realtime import DT_MDL
-from openpilot.top.selfdrive.controls.lib.speed_limit import LIMIT_LAST_MAX_DISTANCE, LIMIT_MAX_MAP_DATA_AGE, LIMIT_MIN_SPEED
+from openpilot.top.selfdrive.controls.lib.speed_limit import LIMIT_LAST_MAX_DISTANCE, LIMIT_LAST_OTHER_ROAD_DISTANCE, LIMIT_MAX_MAP_DATA_AGE, \
+  LIMIT_MIN_SPEED
 
 from unittest import mock
 
@@ -468,3 +470,106 @@ class TestSpeedLimitResolverReview(OpenpilotTestCase):
       assert resolver.limit_solutions[SpeedLimitSource.map] == 25., (preferred, subscribed)
     assert helpers.gps_service(FakeSM({}, services=['gpsLocation', 'gpsLocationExternal']), 'gpsLocationExternal') == 'gpsLocationExternal'
     assert helpers.gps_service({}, 'gpsLocation') == 'gpsLocation'  # not a SubMaster: as asked
+
+
+class TestSpeedLimitResolverRoadChange(OpenpilotTestCase):
+  """TOP: the map's last limit went on for 500 m on any road after it: on an untagged street after a 70 road, the 70.
+  Dropped once the map has the car on another road without a limit (LIMIT_LAST_OTHER_ROAD_DISTANCE); kept on the same
+  road (a stretch missing from the map) and without the map's road, as before"""
+
+  def setup_method(self):
+    self._new()
+
+  def _new(self):
+    self.resolver = SpeedLimitResolver()
+    self.resolver.policy = Policy.map_data_only
+    self.t = 100.
+
+  def _drive(self, limit: float, road: str | None, distance: float, v_ego: float = 15., car_limit: float = 0.,
+             has_fix: bool = True) -> None:
+    """distance m at v_ego, the map giving limit (0: none) on road (None: no road found)"""
+    for _ in range(max(1, round(distance / (v_ego * 0.05))) if v_ego > 0. else 100):
+      self.t += 0.05
+      map_data = SimpleNamespace(speedLimit=limit, speedLimitValid=limit > 0., speedLimitAhead=0., speedLimitAheadValid=False,
+                                 speedLimitAheadDistance=0., roadName=road or "", roadKnown=road is not None)
+      fix = SimpleNamespace(unixTimestampMillis=gps_now() * 1e3, hasFix=has_fix)
+      sm: Any = FakeSM({'liveMapDataTOP': map_data, 'gpsLocation': fix, 'carStateTOP': SimpleNamespace(speedLimit=car_limit)},
+                       logMonoTime={'modelV2': int(self.t * 1e9), 'liveMapDataTOP': int(self.t * 1e9)})
+      self.resolver.update(v_ego, sm)
+
+  def test_same_road_bridged(self):
+    self._drive(50 / 3.6, "中豐路", 100.)
+    self._drive(0., "中豐路", LIMIT_LAST_MAX_DISTANCE - 50.)  # a stretch the map has no limit for
+    assert self.resolver.speed_limit_last == 50 / 3.6
+
+  def test_another_road_drops_it(self):
+    self._drive(70 / 3.6, "中豐路", 100.)
+    self._drive(0., "民族路", LIMIT_LAST_OTHER_ROAD_DISTANCE - 5.)
+    assert self.resolver.speed_limit_last == 70 / 3.6  # not at once
+    self._drive(0., "民族路", 10.)
+    assert not self.resolver.speed_limit_last_valid and self.resolver.speed_limit_final_last == 0.
+    assert self.resolver.last_map_road is None
+    self._drive(50 / 3.6, "民族路", 10.)  # its own limit later
+    assert self.resolver.speed_limit_last == 50 / 3.6 and self.resolver.last_map_road == "民族路"
+
+  def test_a_road_crossed_for_a_moment(self):
+    # at a junction mapd can take the road crossing for a moment: kept, and the distance on it starts again
+    self._drive(50 / 3.6, "中豐路", 100.)
+    for _ in range(3):
+      self._drive(0., "民族路", LIMIT_LAST_OTHER_ROAD_DISTANCE - 10.)
+      self._drive(0., "中豐路", 15.)
+    assert self.resolver.speed_limit_last == 50 / 3.6
+
+  def test_sections_are_one_road(self):
+    for before, after in (("中正路一段", "中正路二段"), ("中豐路山頂段", "中豐路"), ("台1線", "台1線")):
+      self._new()
+      self._drive(50 / 3.6, before, 100.)
+      self._drive(0., after, 200.)
+      assert self.resolver.speed_limit_last == 50 / 3.6, (before, after)
+    assert [speed_limit_resolver.road_of(n) for n in ("中正路一段", " 中豐路山頂段 ", "光復南路", "台1線", "Main St", "段", "")] == \
+      ["中正路", "中豐路", "光復南路", "台1線", "Main St", "段", ""]
+    assert speed_limit_resolver.road_of(None) == "" and speed_limit_resolver.road_of(mock.MagicMock()) == ""
+
+  def test_without_the_maps_road(self):
+    # no road found (no tile, none matched), or no map data: as before, bridged for LIMIT_LAST_MAX_DISTANCE
+    self._drive(50 / 3.6, "中豐路", 100.)
+    self._drive(0., None, LIMIT_LAST_MAX_DISTANCE - 50.)
+    assert self.resolver.speed_limit_last == 50 / 3.6
+    self._drive(0., None, 60.)
+    assert not self.resolver.speed_limit_last_valid
+
+  def test_map_data_lost_on_another_road(self):
+    # the road from the map only while its data is used: without a fix (a tunnel) the last road it had isn't this one
+    self._drive(50 / 3.6, "中豐路", 100.)
+    self._drive(0., "民族路", LIMIT_LAST_OTHER_ROAD_DISTANCE - 10.)
+    self._drive(0., "民族路", 200., has_fix=False)
+    assert self.resolver.speed_limit_last == 50 / 3.6 and self.resolver.map_road is None
+
+  def test_unnamed_roads(self):
+    # mapd's name is the way's name, else its ref: none for either, the same (unknown) road
+    self._drive(50 / 3.6, "", 100.)
+    self._drive(0., "", 200.)
+    assert self.resolver.speed_limit_last == 50 / 3.6
+    self._drive(0., "民族路", LIMIT_LAST_OTHER_ROAD_DISTANCE + 5.)
+    assert not self.resolver.speed_limit_last_valid
+
+  def test_stopped_on_another_road(self):
+    # by distance: at a red light just past the turn it stays until the car drives on
+    self._drive(50 / 3.6, "中豐路", 100.)
+    self._drive(0., "民族路", 10.)
+    self._drive(0., "民族路", 0., v_ego=0.)
+    assert self.resolver.speed_limit_last == 50 / 3.6
+    self._drive(0., "民族路", LIMIT_LAST_OTHER_ROAD_DISTANCE)
+    assert not self.resolver.speed_limit_last_valid
+
+  def test_the_cars_limit_kept(self):
+    # the car's last limit (its sign recognition) isn't the map's road's
+    self.resolver.policy = Policy.car_state_only
+    self._drive(0., "中豐路", 50., car_limit=60 / 3.6)
+    self._drive(0., "民族路", 200.)
+    assert self.resolver.speed_limit_last == 60 / 3.6 and self.resolver.last_map_road is None
+
+  def test_engaging_forgets_the_road(self):
+    self._drive(50 / 3.6, "中豐路", 100.)
+    self.resolver.forget_last()
+    assert self.resolver.last_map_road is None and self.resolver.other_road_distance == 0.

@@ -151,6 +151,7 @@ struct LiveMapDataTOP @0xda96579883444c35 {
   speedLimitAhead @3 :Float32;
   speedLimitAheadDistance @4 :Float32;
   roadName @5 :Text;
+  roadKnown @6 :Bool;  # TOP: mapd has the car on a road (a tile loaded, a way chosen), whether or not it has a limit
 }
 
 struct CarStateTOP @0x80ae746ee2596b11 {
