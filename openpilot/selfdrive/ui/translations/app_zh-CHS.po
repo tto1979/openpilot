@@ -1112,6 +1112,10 @@ msgid "Map"
 msgstr "地图"
 
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "No GPS: position from the car's speed"
+msgstr "无 GPS：依车速推算位置"
+
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "yes"
 msgstr "有"
 

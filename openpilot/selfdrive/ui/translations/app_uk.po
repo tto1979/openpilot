@@ -1109,6 +1109,10 @@ msgid "Map"
 msgstr ""
 
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "No GPS: position from the car's speed"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "yes"
 msgstr ""
 

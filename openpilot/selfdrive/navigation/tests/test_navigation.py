@@ -372,6 +372,36 @@ class TestRouteEngine(unittest.TestCase):
       self.assertEqual(self.engine.last_position, (2, 2))
 
 
+  def test_tunnel(self):
+    # TOP: no fix (a tunnel): the position moves on along the route by the car's speed, the instructions count down
+    car = SimpleNamespace(vEgo=10.0)
+    fix = SimpleNamespace(hasFix=True, latitude=0, longitude=0, bearingDeg=90)
+    self.sm.__getitem__.side_effect = lambda service: car if service == 'carState' else fix
+    self.sm.alive = {'carState': True}
+    self.sm.valid['carState'] = True
+    clock = [100.0]
+    distance = lambda: self.last_message('navInstruction').navInstruction.maneuverDistance  # noqa: E731
+    with patch('requests.get', return_value=self.response), \
+         patch('openpilot.selfdrive.navigation.navd.time', SimpleNamespace(monotonic=lambda: clock[0])):
+      self.engine.update()  # the route
+      self.engine.update()  # its estimate starts from this fix
+      self.assertAlmostEqual(distance(), 111.195, delta=0.1)
+      self.sm.valid['gpsLocation'] = self.sm.valid['gpsLocationExternal'] = False  # into the tunnel
+      for _ in range(3):
+        clock[0] += 1.0
+        self.engine.update()
+      self.assertAlmostEqual(distance(), 81.195, delta=0.5)  # 3 s at 10 m/s
+      self.assertEqual(self.engine.step_idx, 0)
+      for _ in range(13):
+        clock[0] += 1.0
+        self.engine.update()
+      self.assertEqual(self.engine.step_idx, 1)  # past the turn: the next step, without a reroute
+      before = distance()
+      self.sm.alive['carState'] = False  # no speed: no estimate, the instruction stays
+      clock[0] += 1.0
+      self.engine.update()
+      self.assertEqual(distance(), before)
+
 class TestTiles(unittest.TestCase):
   def test_pmtiles_format(self):
     self.assertEqual([tile_id(1, x, y) for x, y in [(0, 0), (0, 1), (1, 1), (1, 0)]], [1, 2, 3, 4])

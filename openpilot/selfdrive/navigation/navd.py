@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import os
+import time
 
 import numpy as np
 import requests
@@ -11,6 +12,7 @@ from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import latest_gps_source
 from openpilot.selfdrive.navigation.route import along_path, local_meters
+from openpilot.top.selfdrive.navigation.dead_reckoning import RouteDeadReckoning
 from openpilot.top.selfdrive.navigation.sources import RouteSource, mapbox_language
 
 REROUTE_DISTANCE = 25
@@ -51,6 +53,10 @@ class RouteEngine:
     self.recompute_hold = 0
     self.reroute_counter = 0
 
+    # TOP: without a fix (tunnels) the position moves on along the route with the car's speed, for the instructions
+    self.dead_reckoning = RouteDeadReckoning()
+    self.dead_reckoning_geometry = None  # the route_geometry it follows
+
     self.mapbox_token = os.environ.get("MAPBOX_TOKEN")
     self.api = Api(self.params.get("DongleId")) if self.mapbox_token is None else None
     self.mapbox_host = "https://api.mapbox.com" if self.mapbox_token is not None else API_HOST.rstrip('/') + '/v1/nav'
@@ -61,9 +67,21 @@ class RouteEngine:
     self.sm.update(0)
 
     source = latest_gps_source(self.sm)
+    # TOP: the estimate follows the route the instructions come from
+    if self.route_geometry is not self.dead_reckoning_geometry:
+      self.dead_reckoning_geometry = self.route_geometry
+      self.dead_reckoning.set_route(np.concatenate(self.route_geometry) if self.route_geometry is not None else None)
     if source is not None:
       gps = self.sm[source]
       self.last_position, self.last_bearing = (gps.longitude, gps.latitude), gps.bearingDeg
+      self.dead_reckoning.fix(gps.longitude, gps.latitude, time.monotonic())
+    elif self.dead_reckoning.can_estimate:
+      # TOP: no fix: on along the route by the wheels' speed; the instructions count down through a tunnel
+      # no carState (a SubMaster without it, or it stopped): no speed, the position stays
+      v_ego = self.sm['carState'].vEgo if self.sm.alive.get('carState') and self.sm.valid.get('carState') else 0.0
+      estimate = self.dead_reckoning.estimate(v_ego, time.monotonic())
+      if estimate is not None:
+        self.last_position, self.last_bearing = estimate[:2], estimate[2]
     route = self.route
     try:
       self.recompute_route(gps_ok=source is not None)
@@ -218,7 +236,7 @@ class RouteEngine:
 
 def main():
   pm = messaging.PubMaster(['navInstruction', 'navRoute'])
-  sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal'])
+  sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal', 'carState'])  # TOP: carState for the estimate without a fix
 
   rk = Ratekeeper(1.0)
   route_engine = RouteEngine(sm, pm)

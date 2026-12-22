@@ -17,7 +17,7 @@ from openpilot.selfdrive.navigation.renderer import SIZE
 from openpilot.selfdrive.ui.mici.onroad.navigation import MAP_COLORS, STALE_SECONDS, format_distance
 from openpilot.selfdrive.ui.onroad.cameraview import CONNECTION_RETRY_INTERVAL
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.system.ui.lib.application import FontWeight, TextAlignmentVertical, gui_app
+from openpilot.system.ui.lib.application import FontWeight, TextAlignment, TextAlignmentVertical, gui_app
 from openpilot.system.ui.lib.runtime_font import RuntimeFont
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.lib.multilang import tr, tr_noop
@@ -44,6 +44,7 @@ WAITING_TEXT = tr_noop("Waiting for route")
 GPS_TEXT = tr_noop("GPS fix")
 ROUTE_TEXT = tr_noop("Route")
 MAP_TEXT = tr_noop("Map")
+ESTIMATE_TEXT = tr_noop("No GPS: position from the car's speed")  # TOP: navmapd's estimate in a tunnel
 YES_TEXT = tr_noop("yes")
 NO_TEXT = tr_noop("no")
 REMAINING_TEXT = tr_noop("{minutes} min · {distance}")
@@ -60,6 +61,11 @@ def ellipsize(text: str, max_width: float, width_of: Callable[[str], float]) -> 
 
 def navigation_shown(enabled: bool, destination_set: bool) -> bool:
   return enabled and destination_set
+
+
+def estimate_shown(gps_source: str | None) -> bool:
+  """navmapd's frames without a GPS fix are its estimate along the route by the car's speed (a tunnel)"""
+  return gps_source is None
 
 
 def split_rect(rect: rl.Rectangle, shown: bool) -> tuple[rl.Rectangle, rl.Rectangle | None]:
@@ -212,6 +218,12 @@ class TopNavigationPanel(Widget):
     text = ellipsize(text, area.width, lambda t: measure_text_cached(font, t, ROAD_SIZE).x)
     rl.draw_text_ex(font, text, rl.Vector2(area.x, area.y), ROAD_SIZE, 0, rl.WHITE)
 
+  def _draw_estimate_note(self, area: rl.Rectangle):
+    """the map shows navmapd's estimate (no fix, a tunnel): said on top of it"""
+    note = rl.Rectangle(area.x + 12, area.y + 12, area.width - 24, 52)
+    rl.draw_rectangle_rounded(note, 0.3, 8, rl.Color(0, 0, 0, 170))
+    gui_label(note, tr(ESTIMATE_TEXT), 32, rl.WHITE, FontWeight.MEDIUM, alignment=TextAlignment.CENTER)
+
   def _draw_status(self, area: rl.Rectangle):
     """What the map is waiting for, in its place"""
     statuses = ((GPS_TEXT, latest_gps_source(ui_state.sm) is not None), (ROUTE_TEXT, self.routing), (MAP_TEXT, self.map_ready))
@@ -240,6 +252,8 @@ class TopNavigationPanel(Widget):
                           rl.Vector2(0, 0), 0, rl.WHITE)
       self._draw_haze(target, scale)
       self._draw_labels(target, scale)
+      if estimate_shown(latest_gps_source(ui_state.sm)):
+        self._draw_estimate_note(area)
     elif self._texture is not None and self.map_ready:
       rl.draw_texture_pro(self._texture, rl.Rectangle(0, 0, SIZE, SIZE), map_target(area), rl.Vector2(0, 0), 0, rl.WHITE)
     else:

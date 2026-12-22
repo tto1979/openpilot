@@ -25,6 +25,7 @@ from openpilot.selfdrive.navigation.helpers import latest_gps_source
 from openpilot.selfdrive.navigation.renderer import ZOOM
 from openpilot.selfdrive.navigation.route import RouteTracker, cumulative_distance, local_meters
 from openpilot.top.selfdrive.navigation import display_map as dm
+from openpilot.top.selfdrive.navigation.dead_reckoning import RouteDeadReckoning
 from openpilot.top.selfdrive.navigation.map_features import decode_mapbox, decode_protomaps, from_mapd
 from openpilot.top.selfdrive.navigation.mapd_offline import MapdTiles
 from openpilot.top.selfdrive.navigation.sources import MapboxRefused, MapboxTiles, MapSources
@@ -198,15 +199,18 @@ class NavMapD:
     self.bearing = 0.0
     self.last: tuple[float, float, float, float, tuple, int] | None = None  # pose, scale, tiles, route of the last frame
     self.last_frame: dm.Frame | None = None
+    self.dead_reckoning = RouteDeadReckoning()  # without a fix (tunnels): on along the route by the car's speed, as navd
 
   def _new_route(self, route: np.ndarray):
     self.route = route
     self.tracker = RouteTracker(route) if len(route) >= 2 else None
+    self.dead_reckoning.set_route(route, self.tracker)
     self.distance = cumulative_distance(route) if len(route) >= 2 else np.zeros(0)
     self.prefetched_to = -math.inf
 
   def update(self, sm) -> tuple[dm.Frame, int] | None:
-    """a frame and the GPS time it shows, or None without a map to show"""
+    """a frame and the time of the position it shows (a GPS fix's, or carState's for an estimate), or None without a map
+    to show"""
     # a new route by the time of the latest navRoute, not sm.updated: that's only for the last sm.update, and frames come
     # a few times a second while sm.update runs 20: a route arriving between frames was missed, and the map kept the old
     # one until navd's resend (every 10 s) happened to land on a frame, often a minute or two later
@@ -218,13 +222,26 @@ class NavMapD:
         self._new_route(route)
     source = latest_gps_source(sm)
     zoom = self.loader.zoom
-    if self.tracker is None or source is None or zoom is None:
+    if self.tracker is None or zoom is None:
       return None
-    gps = sm[source]
-    lon, lat, bearing = self.tracker.snap(gps.longitude, gps.latitude)
-    if np.hypot(*local_meters([gps.longitude, gps.latitude], [lon, lat])) > OFF_ROUTE:
-      lon, lat = gps.longitude, gps.latitude  # off the route: where the car is, headed where it goes
-      bearing = gps.bearingDeg if gps.speed > 2.0 else self.bearing
+    if source is not None:
+      gps = sm[source]
+      snapped = self.dead_reckoning.fix(gps.longitude, gps.latitude, time.monotonic())
+      assert snapped is not None  # the tracker is the estimate's
+      lon, lat, bearing = snapped
+      if np.hypot(*local_meters([gps.longitude, gps.latitude], [lon, lat])) > OFF_ROUTE:
+        lon, lat = gps.longitude, gps.latitude  # off the route: where the car is, headed where it goes
+        bearing = gps.bearingDeg if gps.speed > 2.0 else self.bearing
+      speed, timestamp = gps.speed, sm.logMonoTime[source]
+    else:
+      # no fix (a tunnel): on along the route by the car's speed, from the last fix on it
+      if not self.dead_reckoning.can_estimate or not (sm.alive.get('carState') and sm.valid.get('carState')):
+        return None
+      speed = sm['carState'].vEgo
+      estimate = self.dead_reckoning.estimate(speed, time.monotonic())
+      if estimate is None:
+        return None
+      (lon, lat, bearing), timestamp = estimate, sm.logMonoTime['carState']
     self.bearing = bearing
 
     progress = self.tracker.progress
@@ -232,7 +249,7 @@ class NavMapD:
       self.loader.prefetch(route_tiles(self.route, self.distance, max(progress, 0.0), max(progress, 0.0) + PREFETCH_AHEAD, zoom))
       self.prefetched_to = progress
 
-    target = dm.zoom_for_speed(max(gps.speed, 0.0))
+    target = dm.zoom_for_speed(max(speed, 0.0))
     self.scale = target if self.scale is None else self.scale + (target - self.scale) * ZOOM_SMOOTHING
     camera = self.map.camera(lon, lat, bearing, self.scale)
     tiles = camera.tiles(zoom)
@@ -246,12 +263,12 @@ class NavMapD:
       self.scene_tiles = keys
 
     if self.last_frame is not None and self.last is not None and self._same(lon, lat, bearing, self.scale, keys, id(self.route)):
-      return self.last_frame, sm.logMonoTime[source]
+      return self.last_frame, timestamp
     ahead = int(np.searchsorted(self.distance, progress, side='right'))
     rest = np.vstack([[[lon, lat]], self.route[ahead:]])
     frame = self.map.render(lon, lat, bearing, self.scale, rest, destination=(float(self.route[-1, 0]), float(self.route[-1, 1])))
     self.last, self.last_frame = (lon, lat, bearing, self.scale, keys, id(self.route)), frame
-    return frame, sm.logMonoTime[source]
+    return frame, timestamp
 
   def _same(self, lon: float, lat: float, bearing: float, scale: float, keys: tuple, route: int) -> bool:
     """the view of the last frame, as far as anyone could see"""
@@ -267,7 +284,7 @@ class NavMapD:
 
 
 def main():
-  sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal', 'navRoute'])
+  sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal', 'navRoute', 'carState'])
   server = VisionIpcServer(SERVER)
   server.create_buffers_with_sizes(VisionStreamType.VISION_STREAM_MAP, 4, dm.FRAME_WIDTH, dm.FRAME_HEIGHT, BUFFER_BYTES, dm.FRAME_WIDTH * 4,
                                    dm.FRAME_BYTES)

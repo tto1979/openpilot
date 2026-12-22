@@ -73,10 +73,12 @@ class FakeSM(dict):
     self['navRoute'] = SimpleNamespace(coordinates=[SimpleNamespace(longitude=lon, latitude=lat) for lon, lat in route])
     self['gpsLocation'] = SimpleNamespace(hasFix=True, longitude=longitude, latitude=latitude, speed=speed, bearingDeg=bearing)
     self['gpsLocationExternal'] = SimpleNamespace(hasFix=False)
+    self['carState'] = SimpleNamespace(vEgo=speed)
     self.updated = {'navRoute': True}
-    self.valid = {'gpsLocation': True, 'gpsLocationExternal': False}
+    self.valid = {'gpsLocation': True, 'gpsLocationExternal': False, 'carState': True}
+    self.alive = {'carState': True}
     self.recv_time = {'gpsLocation': time.monotonic(), 'gpsLocationExternal': 0.0}
-    self.logMonoTime = {'gpsLocation': 123456789, 'gpsLocationExternal': 0, 'navRoute': route_time}
+    self.logMonoTime = {'gpsLocation': 123456789, 'gpsLocationExternal': 0, 'navRoute': route_time, 'carState': 555}
 
 
 class TestNavMapD(OpenpilotTestCase):
@@ -184,10 +186,41 @@ class TestNavMapD(OpenpilotTestCase):
       assert nav.bearing == 90.0
       nav.update(FakeSM(route, *east, speed=0.5, bearing=180.0))
       assert nav.bearing == 90.0  # standing: the GPS bearing is noise
-      # no fix: nothing
+      # no fix and no car speed: nothing
       lost = FakeSM(route, *here)
       lost.valid['gpsLocation'] = False
+      lost.alive['carState'] = False
       assert nav.update(lost) is None
+    nav.close()
+
+  def test_tunnel(self):
+    # TOP: no fix (a tunnel): the map goes on along the route by the car's speed, from the last fix on it
+    archive = FakeArchive()
+    tiles = loader(archive)
+    nav = navmapd.NavMapD(tiles)
+    route = lon_lat([(0, -100.0), (0, 1000.0)])
+    clock = [50.0]
+    fake_time = SimpleNamespace(monotonic=lambda: clock[0])
+    with mock.patch.object(navmapd, 'decoder', fake_decoder), mock.patch.object(navmapd, 'time', fake_time):
+      sm = FakeSM(route, *lon_lat([(0, 0)])[0], speed=20.0)
+      nav.update(sm)
+      tiles.step()
+      sm.updated['navRoute'] = False
+      nav.update(sm)
+      while tiles.wanted and any(t not in tiles.parts for t in tiles.wanted):
+        assert tiles.step()
+      assert nav.update(sm) is not None and nav.tracker is not None
+      start = nav.tracker.progress
+      sm.valid['gpsLocation'] = False  # into the tunnel
+      for _ in range(2):
+        clock[0] += 1.0
+        result = nav.update(sm)
+        while result is None and tiles.wanted and any(t not in tiles.parts for t in tiles.wanted):
+          assert tiles.step()
+          result = nav.update(sm)
+      assert result is not None and result[1] == 555  # carState's time: an estimate
+      assert abs(nav.tracker.progress - start - 40.0) < 1e-6 and nav.dead_reckoning.estimating
+      assert nav.scale is not None and abs(nav.scale - dm.zoom_for_speed(20.0)) < 0.05
     nav.close()
 
   def test_new_route_between_frames(self):

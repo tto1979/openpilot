@@ -139,6 +139,13 @@ class TestTopNavigation(OpenpilotTestCase):
       tn.TopNavigationPanel._update_display(panel)
       assert not raylib.update_texture.called
 
+  def test_estimate_note(self):
+    # TOP: no fix (a tunnel), navmapd's frames are its estimate by the car's speed: said on the map
+    assert tn.estimate_shown(None) and not tn.estimate_shown("gpsLocationExternal")
+    with mock.patch.object(tn, "rl"), mock.patch.object(tn, "gui_label") as label:
+      tn.TopNavigationPanel._draw_estimate_note(cast(tn.TopNavigationPanel, SimpleNamespace()), rl.Rectangle(0, 300, 600, 500))
+    assert label.call_args.args[1] == tn.tr(tn.ESTIMATE_TEXT) == "No GPS: position from the car's speed"
+
   def test_haze(self):
     # far ahead the map fades into a haze the panel draws over navmapd's frame (navmapd sends its rows)
     panel = cast(tn.TopNavigationPanel, SimpleNamespace(_haze=(60.0, 240.0)))
