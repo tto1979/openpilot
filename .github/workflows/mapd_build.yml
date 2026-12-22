@@ -1,0 +1,52 @@
+# TOP: pfeiferj's mapd (MIT, github.com/pfeiferj/mapd) built from its source for the comma 3/3X/4 (linux-arm64,
+# static, as its Makefile's build target), on an arm64 runner. The binary and its manifest are committed back to this
+# branch; TOP's branches copy them into third_party/mapd_pfeiferj. Change MAPD_VERSION to build another release.
+name: mapd build
+
+on:
+  push:
+    branches: [mapd-build]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: mapd source
+        run: |
+          version="$(tr -d '[:space:]' < MAPD_VERSION)"
+          git clone --depth 1 --branch "$version" https://github.com/pfeiferj/mapd mapd-src
+          echo "MAPD_REF=$version" >> "$GITHUB_ENV"
+          echo "MAPD_COMMIT=$(git -C mapd-src rev-parse HEAD)" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: mapd-src/go.mod
+          cache: false
+      - name: build dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential capnproto zlib1g-dev file
+      - name: build
+        working-directory: mapd-src
+        run: |
+          make capnp-deps
+          PATH="$(go env GOPATH)/bin:$PATH" make build
+          file build/mapd
+          file build/mapd | grep -q "ARM aarch64"
+          file build/mapd | grep -q "statically linked"
+      - name: commit the binary
+        run: |
+          cp mapd-src/build/mapd mapd
+          sha="$(sha256sum mapd | cut -d' ' -f1)"
+          printf '{"version":"%s","sourceCommit":"%s","goVersion":"%s","target":"linux-arm64-static","sha256":"%s"}\n' \
+            "$MAPD_REF" "$MAPD_COMMIT" "$(go env GOVERSION)" "$sha" > manifest.json
+          cat manifest.json
+          rm -rf mapd-src
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add mapd manifest.json
+          git commit -m "mapd $MAPD_REF linux-arm64 static, sha256 $sha"
+          git push origin HEAD:mapd-build
