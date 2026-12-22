@@ -9,6 +9,7 @@ import json
 import math
 import os
 import random
+from types import SimpleNamespace
 import re
 import subprocess
 import sys
@@ -170,6 +171,62 @@ def drive(bus: Bus, road) -> dict | None:
   return None
 
 
+def loop_ramps(offline_schema) -> list[list[tuple[float, float]]]:
+  """interchange ramps (motorwayLink) that turn 200 degrees or more within 700 m: loop ramps, their nodes"""
+  found = []
+  for tile in sorted((OSM / "offline").rglob("*")):
+    if not tile.is_file() or tile.name.endswith(".part"):
+      continue
+    data = offline_schema.Offline.from_bytes_packed(tile.read_bytes(), traversal_limit_in_words=2**63)
+    for way in data.ways:
+      if str(way.highwayClass) != "motorwayLink" or len(way.nodes) < 8:
+        continue
+      nodes = [(n.latitude, n.longitude) for n in way.nodes]
+      turn, length, prev = 0., 0., None
+      for a, b in zip(nodes, nodes[1:], strict=False):
+        h = bearing(SimpleNamespace(latitude=a[0], longitude=a[1]), SimpleNamespace(latitude=b[0], longitude=b[1]))
+        if prev is not None:
+          turn += abs((h - prev + 180.) % 360. - 180.)
+        prev = h
+        length += math.hypot((b[0] - a[0]) * 111_000, (b[1] - a[1]) * 111_000 * math.cos(math.radians(a[0])))
+      if turn >= 200. and length < 700.:
+        found.append(nodes)
+    if len(found) >= 5:
+      break
+  return found
+
+
+def drive_loop(bus: Bus, nodes, v: float = 16.) -> list[float]:
+  """along a loop ramp at v from its start, GPS ten times a second: mapd's curve speeds on the way"""
+  speeds: list[float] = []
+  seg = [(a, b, math.hypot((b[0] - a[0]) * 111_000, (b[1] - a[1]) * 111_000 * math.cos(math.radians(a[0])))) for a, b in zip(nodes, nodes[1:], strict=False)]
+  s_total = sum(d for _, _, d in seg)
+  s_now = 0.
+  while s_now < min(s_total, 120.):
+    rest, k = s_now, 0
+    while k < len(seg) - 1 and rest > seg[k][2]:
+      rest -= seg[k][2]
+      k += 1
+    a, b, d = seg[k]
+    f = min(rest / d, 1.) if d > 0 else 0.
+    lat, lon = a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])
+    heading = bearing(SimpleNamespace(latitude=a[0], longitude=a[1]), SimpleNamespace(latitude=b[0], longitude=b[1]))
+    def gps(g, lat=lat, lon=lon, heading=heading):
+      g.latitude, g.longitude, g.bearingDeg, g.speed = lat, lon, heading, v
+      g.hasFix, g.flags, g.source = True, 1, "ublox"
+      g.unixTimestampMillis = int(time.time() * 1000)
+    def car(c):
+      c.vEgo, c.aEgo = v, 0.
+    for _ in range(2):
+      bus.send("carState", car)
+      time.sleep(0.05)
+    bus.send("gpsLocationExternal", gps)
+    if (o := bus.latest("mapdOut")) is not None:
+      speeds.append(round(o.get("mapCurveSpeed", 0.), 1))
+    s_now += v * 0.1
+  return speeds
+
+
 def lat_a(ext: dict) -> dict:
   return {p: v.get("map_curve_target_lat_a") for p, v in json.loads(ext.get("settings") or "{}").get("personalities", {}).items()}
 
@@ -269,6 +326,16 @@ def main() -> None:
     if not path:
       fail("mapdExtendedOut has no path")
     settings(bus, ext)
+    # M-TSC's curve speed (mapdOut.mapCurveSpeed) on loop ramps, at TOP's 2.0 m/s^2: under the speed driven onto them
+    ramps = loop_ramps(offline_schema)
+    print(f"{len(ramps)} loop ramps found", flush=True)
+    slowed = 0
+    for nodes in ramps[:3]:
+      speeds = drive_loop(bus, nodes)
+      print(f"  loop ramp at {nodes[0]}: mapCurveSpeed {speeds}", flush=True)
+      slowed += any(0. < v < 16. for v in speeds)
+    if ramps and slowed == 0:
+      fail("no curve speed under the speed on any loop ramp")
     if mapd.poll() is not None:
       fail(f"mapd exited: {mapd.returncode}")
     print("PASS", flush=True)
