@@ -12,9 +12,11 @@ from openpilot.common.params import Params
 from openpilot.selfdrive.ui.tests.diff.diff import DIFF_OUT_DIR
 from openpilot.selfdrive.ui.tests.test_ui.top_screenshot import save_screen
 from openpilot.system.ui.lib.application import gui_app
+from openpilot.system.ui.lib.multilang import multilang
 from openpilot.selfdrive.ui.ui_state import ui_state
 
-OUT_DIR = os.path.join(DIFF_OUT_DIR, "top")
+LANGUAGE = os.environ.get("TOP_UI_LANGUAGE", "")  # e.g. zh-CHT
+OUT_DIR = os.path.join(DIFF_OUT_DIR, "top" + (f"_{LANGUAGE}" if LANGUAGE else ""))
 FRAMES = 50
 
 # name, metric, scenario
@@ -22,7 +24,17 @@ SCENES = [
   ("onroad_metric", True, "normal"),
   ("onroad_imperial_assist", False, "assist"),
   ("onroad_alka", True, "alka"),
+  ("onroad_alert_small", True, "alert_small"),
+  ("onroad_alert_mid", True, "alert_mid"),
+  ("onroad_alert_full", True, "alert_full"),
 ]
+
+# selfdriveState alertText1, alertText2, alertSize, alertStatus
+ALERTS = {
+  "alert_small": ("Press Set to Engage", "", "small", "normal"),
+  "alert_mid": ("TAKE CONTROL IMMEDIATELY", "Stock AEB: Risk of Collision", "mid", "critical"),
+  "alert_full": ("DISENGAGE IMMEDIATELY", "Driver Unresponsive", "full", "critical"),
+}
 
 
 def build_messages(scenario: str) -> dict:
@@ -47,6 +59,8 @@ def build_messages(scenario: str) -> dict:
   ss.enabled = engaged
   ss.state = "enabled" if engaged else "disabled"
   ss.engageable = True
+  if scenario in ALERTS:
+    ss.alertText1, ss.alertText2, ss.alertSize, ss.alertStatus = ALERTS[scenario]
   cs = m("carState")
   cs.vEgo = cs.vEgoCluster = 25
   cs.vCruiseCluster = 100
@@ -115,6 +129,8 @@ def render_scene(name: str, metric: bool, scenario: str):
 
 
 def main():
+  if LANGUAGE:
+    multilang.change_language(LANGUAGE)  # before the window: its fonts follow the language
   os.makedirs(OUT_DIR, exist_ok=True)
   rl.set_config_flags(rl.ConfigFlags.FLAG_WINDOW_HIDDEN)
   gui_app.init_window("top mici onroad screenshots")

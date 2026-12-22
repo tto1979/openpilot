@@ -3,6 +3,7 @@ from openpilot.cereal import log
 from openpilot.system.ui.widgets.scroller import NavScroller
 from openpilot.selfdrive.ui.mici.widgets.button import BigParamControl, BigMultiParamToggle
 from openpilot.system.ui.lib.application import gui_app
+from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callback
 from openpilot.selfdrive.ui.layouts.settings.top_common import restart_locked
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -13,10 +14,10 @@ PERSONALITY_TO_INT = log.LongitudinalPersonality.schema.enumerants
 
 class AccelPersonalityToggle(BigMultiParamToggle):
   """TOP acceleration personality. Unset means stock, same as the accel controller."""
-  OPTIONS = ["sport", "normal", "eco", "stock"]  # LongitudinalPlanTOP.AccelerationPersonality order
+  OPTIONS = [tr_noop("sport"), tr_noop("normal"), tr_noop("eco"), tr_noop("stock")]  # LongitudinalPlanTOP.AccelerationPersonality order
 
   def __init__(self):
-    super().__init__("acceleration personality", "AccelPersonality", self.OPTIONS)
+    super().__init__(tr("acceleration personality"), "AccelPersonality", [tr(o) for o in self.OPTIONS])
 
   def _load_value(self):
     value = self._params.get(self._param)
@@ -27,28 +28,30 @@ class DrivingLayoutMici(NavScroller):
   def __init__(self):
     super().__init__()
 
-    self._personality_toggle = BigMultiParamToggle("driving personality", "LongitudinalPersonality", ["aggressive", "standard", "relaxed"],
-                                                   description="Standard is recommended.\n" +
-                                                               "Aggressive follows closer, with firmer gas and braking.\n" +
-                                                               "Relaxed leaves more space.\n" +
-                                                               "Use the steering wheel distance button on supported cars.")
+    self._personality_toggle = BigMultiParamToggle(tr("driving personality"), "LongitudinalPersonality",
+                                                   [tr("aggressive"), tr("standard"), tr("relaxed")],
+                                                   description=tr("Standard is recommended.\n" +
+                                                                  "Aggressive follows closer, with firmer gas and braking.\n" +
+                                                                  "Relaxed leaves more space.\n" +
+                                                                  "Use the steering wheel distance button on supported cars."))
     self._accel_personality_toggle = AccelPersonalityToggle()
-    self._experimental_btn = BigParamControl("experimental mode", "ExperimentalMode",
+    self._experimental_btn = BigParamControl(tr("experimental mode"), "ExperimentalMode",
                                        description_icon=gui_app.texture("icons_mici/experimental_mode.png", 64, 64),
-                                       description="Let the driving model control gas and brakes.\n" +
-                                                   "Includes stopping for red lights and stop signs.\n" +
-                                                   "Set speed is a maximum, not a target.\n" +
-                                                   "These are alpha features. Expect mistakes.\n" +
-                                                   "The path colors show acceleration and braking.")
+                                       description=tr("Let the driving model control gas and brakes.\n" +
+                                                      "Includes stopping for red lights and stop signs.\n" +
+                                                      "Set speed is a maximum, not a target.\n" +
+                                                      "These are alpha features. Expect mistakes.\n" +
+                                                      "The path colors show acceleration and braking."))
     self._initial_cruise_speed = InitialCruiseSpeedButton()
     self._initial_cruise_speed.set_visible(lambda: ui_state.CP is not None and ui_state.has_longitudinal_control and not ui_state.CP.pcmCruise)
-    ldw_toggle = BigParamControl("lane departure warnings", "IsLdwEnabled",
-                                 description="Warn when you drift across a detected lane line.\n" +
-                                             "Only above 31 mph (50 km/h), with no turn signal.")
-    always_on_dm_toggle = BigParamControl("always-on driver monitor", "AlwaysOnDM", description="Monitor the driver even when openpilot is not engaged.")
-    enable_openpilot = BigParamControl("enable openpilot", "OpenpilotEnabledToggle", toggle_callback=restart_needed_callback,
-                                       description="Enable to use openpilot driver assistance.\n" +
-                                                   "Disable to use your car's stock driver assistance.")
+    ldw_toggle = BigParamControl(tr("lane departure warnings"), "IsLdwEnabled",
+                                 description=tr("Warn when you drift across a detected lane line.\n" +
+                                                "Only above 31 mph (50 km/h), with no turn signal."))
+    always_on_dm_toggle = BigParamControl(tr("always-on driver monitor"), "AlwaysOnDM",
+                                          description=tr("Monitor the driver even when openpilot is not engaged."))
+    enable_openpilot = BigParamControl(tr("enable openpilot"), "OpenpilotEnabledToggle", toggle_callback=restart_needed_callback,
+                                       description=tr("Enable to use openpilot driver assistance.\n" +
+                                                      "Disable to use your car's stock driver assistance."))
 
     self._scroller.add_widgets([
       self._personality_toggle,

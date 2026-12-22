@@ -13,14 +13,14 @@ from openpilot.system.ui.widgets.scroller import NavRawScrollPanel, NavScroller
 from openpilot.selfdrive.ui.mici.widgets.info import InfoLayoutMici
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigCircleButton, BigToggle, BigParamControl
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigConfirmationDialog
-from openpilot.selfdrive.ui.mici.widgets.top_dialogs import FootageDialogMici, TextModalMici
+from openpilot.selfdrive.ui.mici.widgets.top_dialogs import FootageDialogMici, LanguageDialog, TextModalMici
 from openpilot.selfdrive.ui.layouts.settings.top_common import read_error_log, error_log_html, run_flash_panda, restart_locked
 from openpilot.top.system.flash_panda import flash_allowed
 from openpilot.selfdrive.ui.mici.onroad.cabin_camera_dialog import CabinCameraDialog
 from openpilot.selfdrive.ui.mici.layouts.onboarding import TrainingGuide, TermsPage
 from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callback
 from openpilot.system.ui.lib.application import gui_app, MousePos
-from openpilot.system.ui.lib.multilang import tr
+from openpilot.system.ui.lib.multilang import multilang, tr
 from openpilot.selfdrive.ui.ui_state import device, ui_state
 from openpilot.system.ui.widgets.html_render import HtmlRenderer
 from openpilot.system.athena.registration import UNREGISTERED_DONGLE_ID
@@ -81,9 +81,10 @@ def _engaged_confirmation_click(callback: Callable, action_text: str, icon: rl.T
       if not locked():
         callback()
 
-    gui_app.push_widget(BigConfirmationDialog(f"slide to\n{action_text.lower()}", icon, confirm_callback, exit_on_confirm=exit_on_confirm, red=red))
+    gui_app.push_widget(BigConfirmationDialog(tr("slide to\n{}").format(action_text.lower()), icon, confirm_callback,
+                                              exit_on_confirm=exit_on_confirm, red=red))
   else:
-    gui_app.push_widget(BigDialog("", f"Disengage to {action_text}"))
+    gui_app.push_widget(BigDialog("", tr("Disengage to {}").format(action_text)))
 
 
 class EngagedConfirmationCircleButton(BigCircleButton):
@@ -105,7 +106,7 @@ class EngagedConfirmationButton(BigButton):
 class DeviceInfoLayoutMici(InfoLayoutMici):
   def __init__(self):
     params = Params()
-    super().__init__("device ID", params.get("DongleId") or 'N/A', "serial", params.get("HardwareSerial") or 'N/A', width=380)
+    super().__init__(tr("device ID"), params.get("DongleId") or 'N/A', tr("serial"), params.get("HardwareSerial") or 'N/A', width=380)
 
 
 class PairBigButton(BigButton):
@@ -115,7 +116,7 @@ class PairBigButton(BigButton):
     self._comma_icon = gui_app.texture("icons_mici/settings/comma_icon.png", 33, 60)
     self._provider_icons = {provider: gui_app.texture(f"icons_mici/settings/device/paired_{provider}.png", 64, 64)
                            for provider in ("github", "google", "apple")}
-    super().__init__("pair to connect", "connect.comma.ai", self._comma_icon)
+    super().__init__(tr("pair to connect"), "connect.comma.ai", self._comma_icon)
 
   def _update_state(self):
     super()._update_state()
@@ -124,14 +125,14 @@ class PairBigButton(BigButton):
                             and ui_state.prime_state.has_commacare())
     if ui_state.prime_state.is_paired():
       self.set_icon(self._provider_icons.get(ui_state.prime_state.get_pairing_provider(), self._comma_icon))
-      self.set_text("paired")
+      self.set_text(tr("paired"))
       if ui_state.prime_state.is_prime():
-        self.set_value("prime" if ui_state.prime_state.is_full_prime() else "prime lite")
+        self.set_value(tr("prime") if ui_state.prime_state.is_full_prime() else tr("prime lite"))
       else:
-        self.set_value("claim prime trial" if ui_state.prime_state.can_claim_prime_trial() else "upgrade to prime")
+        self.set_value(tr("claim prime trial") if ui_state.prime_state.can_claim_prime_trial() else tr("upgrade to prime"))
     else:
       self.set_icon(self._comma_icon)
-      self.set_text("pair to connect")
+      self.set_text(tr("pair to connect"))
       self.set_value("connect.comma.ai")
 
   def _draw_subtitle(self, rect: rl.Rectangle):
@@ -177,66 +178,72 @@ class DeviceLayoutMici(NavScroller):
       params.remove("LiveDelay")
       params.put_bool("OnroadCycleRequested", True, block=True)
 
-    reset_calibration_btn = EngagedConfirmationButton("reset calibration", "reset", gui_app.texture("icons_mici/settings/device/lkas.png", 122, 64),
+    reset_calibration_btn = EngagedConfirmationButton(tr("reset calibration"), tr("reset"), gui_app.texture("icons_mici/settings/device/lkas.png", 122, 64),
                                                       reset_calibration_callback, restart=True,
-                                                      description="Mount the device within 4° left or right and 5° up or 9° down. openpilot calibrates " +
-                                                                  "continuously; resetting is rarely needed. Resetting clears learned calibration.")
+                                                      description=tr("Mount the device within 4° left or right and 5° up or 9° down. openpilot calibrates " +
+                                                                     "continuously; resetting is rarely needed. Resetting clears learned calibration."))
 
-    reboot_btn = EngagedConfirmationCircleButton("reboot", gui_app.texture("icons_mici/settings/device/reboot.png", 64, 70),
+    reboot_btn = EngagedConfirmationCircleButton(tr("reboot"), gui_app.texture("icons_mici/settings/device/reboot.png", 64, 70),
                                                  reboot_callback, exit_on_confirm=False)
 
-    self._power_off_btn = EngagedConfirmationCircleButton("power off", gui_app.texture("icons_mici/settings/device/power.png", 64, 66),
+    self._power_off_btn = EngagedConfirmationCircleButton(tr("power off"), gui_app.texture("icons_mici/settings/device/power.png", 64, 66),
                                                           power_off_callback, exit_on_confirm=False, red=True)
 
-    self._metric_toggle = BigToggle("use metric units", initial_state=ui_state.params.get_bool("IsMetric"), toggle_callback=self._on_metric_toggle)
-    record_front = BigParamControl("record & upload cabin camera", "RecordFront",
+    self._metric_toggle = BigToggle(tr("use metric units"), initial_state=ui_state.params.get_bool("IsMetric"), toggle_callback=self._on_metric_toggle)
+    record_front = BigParamControl(tr("record & upload cabin camera"), "RecordFront",
                                    description_icon=gui_app.texture("icons_mici/settings/device/cameras.png", 64, 64),
-                                   toggle_callback=restart_needed_callback, description="Upload cabin camera data to help improve driver monitoring.")
+                                   toggle_callback=restart_needed_callback, description=tr("Upload cabin camera data to help improve driver monitoring."))
     # TOP: these restart openpilot, so not while ALKA alone steers either
     record_front.set_enabled(False if ui_state.params.get_bool("RecordFrontLock") else (lambda: not restart_locked(ui_state.engaged, ui_state.alka_active)))
-    record_mic = BigParamControl("record & upload mic audio", "RecordAudio", description_icon=gui_app.texture("icons_mici/microphone.png", 64, 64),
+    record_mic = BigParamControl(tr("record & upload mic audio"), "RecordAudio", description_icon=gui_app.texture("icons_mici/microphone.png", 64, 64),
                                  toggle_callback=restart_needed_callback,
-                                 description="Record microphone audio while driving.\n" +
-                                             "Audio is included in dashcam videos in comma connect.")
+                                 description=tr("Record microphone audio while driving.\n" +
+                                                "Audio is included in dashcam videos in comma connect."))
     record_mic.set_enabled(lambda: not restart_locked(ui_state.engaged, ui_state.alka_active))
     self._param_toggles = (("RecordFront", record_front), ("RecordAudio", record_mic))
 
-    regulatory_btn = BigButton("regulatory info", "", gui_app.texture("icons_mici/settings/device/info.png", 64, 64))
+    regulatory_btn = BigButton(tr("regulatory info"), "", gui_app.texture("icons_mici/settings/device/info.png", 64, 64))
     regulatory_btn.set_click_callback(self._on_regulatory)
 
-    cabin_cam_btn = BigButton("driver\ncamera preview", "", gui_app.texture("icons_mici/settings/device/cameras.png", 64, 64),
-                              description="Preview the cabin camera to check driver monitoring visibility. The vehicle must be off.")
+    cabin_cam_btn = BigButton(tr("driver\ncamera preview"), "", gui_app.texture("icons_mici/settings/device/cameras.png", 64, 64),
+                              description=tr("Preview the cabin camera to check driver monitoring visibility. The vehicle must be off."))
     cabin_cam_btn.set_click_callback(lambda: gui_app.push_widget(CabinCameraDialog()))
     cabin_cam_btn.set_enabled(lambda: ui_state.is_offroad())
 
     # TOP
-    footage_btn = BigButton("navigation\n& dashcam", "", gui_app.texture("icons_mici/settings/device/cameras.png", 64, 64))
+    footage_btn = BigButton(tr("navigation\n& dashcam"), "", gui_app.texture("icons_mici/settings/device/cameras.png", 64, 64))
     footage_btn.set_click_callback(lambda: gui_app.push_widget(FootageDialogMici()))
 
     self._flash_status = ""
-    self._flash_panda_btn = EngagedConfirmationButton("flash panda", "flash panda", gui_app.texture("icons_mici/settings/device/update.png", 64, 75),
+    self._flash_panda_btn = EngagedConfirmationButton(tr("flash panda"), tr("flash panda"), gui_app.texture("icons_mici/settings/device/update.png", 64, 75),
                                                       self._start_flash_panda)
     # TOP (F-11): only with the car off (pandad.py refuses it onroad too)
     self._flash_panda_btn.set_enabled(lambda: not self._flash_status and flash_allowed(ui_state.is_offroad(), ui_state.ignition))
 
     # dp_device_offroad: hardwared keeps openpilot offroad while set, cleared on manager start
-    self._offroad_toggle = BigParamControl("force offroad mode", "dp_device_offroad")
+    self._offroad_toggle = BigParamControl(tr("force offroad mode"), "dp_device_offroad")
     self._offroad_toggle.set_enabled(lambda: not ui_state.engaged)
 
-    error_log_btn = BigButton("error log", "", gui_app.texture("icons_mici/settings/device/info.png", 64, 64))
+    error_log_btn = BigButton(tr("error log"), "", gui_app.texture("icons_mici/settings/device/info.png", 64, 64))
     error_log_btn.set_click_callback(self._show_error_log)
 
-    review_training_guide_btn = BigButton("review\ntraining guide", "", gui_app.texture("icons_mici/settings/device/info.png", 64, 64))
+    review_training_guide_btn = BigButton(tr("review\ntraining guide"), "", gui_app.texture("icons_mici/settings/device/info.png", 64, 64))
     review_training_guide_btn.set_click_callback(lambda: gui_app.push_widget(
       ReviewTrainingGuide(completed_callback=lambda: gui_app.pop_widgets_to(self, self._update_toggles))))
     review_training_guide_btn.set_enabled(lambda: ui_state.is_offroad())
 
-    terms_btn = BigButton("terms &\nconditions", "", gui_app.texture("icons_mici/settings/device/info.png", 64, 64))
+    terms_btn = BigButton(tr("terms &\nconditions"), "", gui_app.texture("icons_mici/settings/device/info.png", 64, 64))
     terms_btn.set_click_callback(lambda: gui_app.push_widget(ReviewTermsPage()))
+
+    # TOP: language, as in C3's device panel
+    self._language_btn = BigButton(tr("language"), multilang.codes.get(multilang.language, ""))
+    self._language_btn.set_click_callback(self._show_language_dialog)
+    self._language_btn.set_enabled(lambda: ui_state.is_offroad())
 
     self._scroller.add_widgets([
       DeviceInfoLayoutMici(),
       self._pairing_button,
+      self._language_btn,
       self._metric_toggle,
       record_front,
       record_mic,
@@ -268,7 +275,7 @@ class DeviceLayoutMici(NavScroller):
 
   def _update_state(self):
     super()._update_state()
-    self._flash_panda_btn.set_value(self._flash_status or "reinstall firmware")  # TOP
+    self._flash_panda_btn.set_value(self._flash_status or tr("reinstall firmware"))  # TOP
     if self._pending_pairing_grow_animation:
       btn_right = self._pairing_button.rect.x + self._pairing_button.rect.width
       visible_right = self._rect.x + self._rect.width
@@ -302,27 +309,42 @@ class DeviceLayoutMici(NavScroller):
 
   # *** TOP ***
 
+  def _show_language_dialog(self):
+    names = list(multilang.languages)
+    current = multilang.codes.get(multilang.language, names[0])
+
+    def apply():
+      code = multilang.languages.get(dialog.get_selected_option())
+      if code is None or code == multilang.language:
+        return
+      multilang.change_language(code)
+      # C4's widgets take their text when they're made: the UI restarts in the new language (the manager starts it again)
+      gui_app.request_close()
+
+    dialog = LanguageDialog(names, current, right_btn_callback=apply)
+    gui_app.push_widget(dialog)
+
   def _start_flash_panda(self):
     # TOP (B-67): checked again on confirming: the slide checks engaged only (not engaged in forced offroad), and the
     # car may have been started while it was open
     if not flash_allowed(ui_state.is_offroad(), ui_state.ignition):
-      gui_app.push_widget(BigDialog("", "turn the car off to flash the panda"))
+      gui_app.push_widget(BigDialog("", tr("turn the car off to flash the panda")))
       return
 
     def flash():
-      self._flash_status = "flashing..."
+      self._flash_status = tr("flashing...")
       if run_flash_panda():
-        self._flash_status = "flashed, rebooting..."
+        self._flash_status = tr("flashed, rebooting...")
         time.sleep(3)
         # TOP (B-67): only with the car still off: the panda already runs the new firmware, the reboot can wait
         if flash_allowed(ui_state.is_offroad(), ui_state.ignition):
           ui_state.params.put_bool("DoReboot", True)
           return
-        self._flash_status = "flashed"
+        self._flash_status = tr("flashed")
         time.sleep(3)
         self._flash_status = ""
       else:
-        self._flash_status = "failed"
+        self._flash_status = tr("failed")
         time.sleep(3)
         self._flash_status = ""
 
@@ -331,6 +353,6 @@ class DeviceLayoutMici(NavScroller):
   def _show_error_log(self):
     text = read_error_log()
     if not text:
-      gui_app.push_widget(BigDialog("no error log", ""))
+      gui_app.push_widget(BigDialog(tr("no error log"), ""))
       return
     gui_app.push_widget(TextModalMici(error_log_html(text)))

@@ -15,40 +15,40 @@ from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog
 from openpilot.selfdrive.ui.mici.widgets.top_dialogs import CompactOptionDialog, elide_value
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
-from openpilot.system.ui.lib.multilang import tr
+from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.widgets.scroller import NavScroller
 from openpilot.top.system.opview_api.pairing import pairing_code
 
 # short card titles in the mici style, same order as TOP_TOGGLES
 DESCRIBED_TOGGLES = ("CurveSpeedLearning",)
 MICI_TITLES = {
-  "QuietDrive": "quiet drive",
-  "OnroadScreenOff": "driving screen off",
-  "dp_atl": "lateral always on",
-  "NNFF": "NNFF torque control",
-  "DisableLateralLagLearning": "disable steering delay learning",
-  "LaneCentering": "lane centering correction",
-  "topsng": "stop and go",
-  "sng_e2e": "experimental mode in stop and go",
-  "ToyotaTune": "TSS-P longitudinal tuning",
-  "Dynamic_Follow": "dynamic follow distance",
-  "SmoothStops": "smooth stops",
-  "NudgelessLaneChange": "blinker lane change",
-  "road_edge_detection": "road edge detection",
-  "SmartCruiseControlVision": "vision turn control",
-  "SmartCruiseControlMap": "map turn control",
-  "CurveSpeedLearning": "learn turn speeds",
-  "fleetmanager": "local file server",
-  "dp_dev_opview": "opview phone display",
-  "toyota_stock_long": "toyota stock longitudinal",
-  "ToyotaDriveMode": "toyota drive mode button",
-  "toyotaautolock": "door auto lock",
-  "toyotaautounlock": "door auto unlock",
-  "AleSato_AutomaticBrakeHold": "automatic brake hold",
-  "toyota_bsm": "fix toyota BSM signal",
-  "ReverseAccChange": "ACC +/- long press reverse",
+  "QuietDrive": tr_noop("quiet drive"),
+  "OnroadScreenOff": tr_noop("driving screen off"),
+  "dp_atl": tr_noop("lateral always on"),
+  "NNFF": tr_noop("NNFF torque control"),
+  "DisableLateralLagLearning": tr_noop("disable steering delay learning"),
+  "LaneCentering": tr_noop("lane centering correction"),
+  "topsng": tr_noop("stop and go"),
+  "sng_e2e": tr_noop("experimental mode in stop and go"),
+  "ToyotaTune": tr_noop("TSS-P longitudinal tuning"),
+  "Dynamic_Follow": tr_noop("dynamic follow distance"),
+  "SmoothStops": tr_noop("smooth stops"),
+  "NudgelessLaneChange": tr_noop("blinker lane change"),
+  "road_edge_detection": tr_noop("road edge detection"),
+  "SmartCruiseControlVision": tr_noop("vision turn control"),
+  "SmartCruiseControlMap": tr_noop("map turn control"),
+  "CurveSpeedLearning": tr_noop("learn turn speeds"),
+  "fleetmanager": tr_noop("local file server"),
+  "dp_dev_opview": tr_noop("opview phone display"),
+  "toyota_stock_long": tr_noop("toyota stock longitudinal"),
+  "ToyotaDriveMode": tr_noop("toyota drive mode button"),
+  "toyotaautolock": tr_noop("door auto lock"),
+  "toyotaautounlock": tr_noop("door auto unlock"),
+  "AleSato_AutomaticBrakeHold": tr_noop("automatic brake hold"),
+  "toyota_bsm": tr_noop("fix toyota BSM signal"),
+  "ReverseAccChange": tr_noop("ACC +/- long press reverse"),
 }
-AUTO_DETECT = "auto detect"
+AUTO_DETECT = tr_noop("auto detect")  # an option value: shown with tr()
 HIDDEN_BRANDS = {"MOCK"}
 
 
@@ -76,7 +76,7 @@ class TopLayoutMici(NavScroller):
     self._car_list_loading = False
     self._pending_open = False
     # TOP (F-14): as on the tici, a long press says it applies once the device restarts
-    self._car_btn = BigButton("car model", self._car_value(), gui_app.texture("icons/road.png", 64, 64),
+    self._car_btn = BigButton(tr("car model"), self._car_value(), gui_app.texture("icons/road.png", 64, 64),
                               description=tr(CAR_MODEL_DESC))
     self._car_btn.set_click_callback(self._open_car_dialog)
     # TOP (F-14): only offroad (force offroad too), as in opview and on the tici; checked again on confirm
@@ -85,7 +85,7 @@ class TopLayoutMici(NavScroller):
     # TOP: driving model list (top/selfdrive/modeld), refreshed a few times a second in _update_state
     self._model_texts = ("", "", "")
     self._model_texts_t = 0.
-    self._model_btn = BigButton("driving model", "", gui_app.texture("icons/road.png", 64, 64))
+    self._model_btn = BigButton(tr("driving model"), "", gui_app.texture("icons/road.png", 64, 64))
     self._model_btn.set_click_callback(self._open_model_dialog)
     # not while openpilot steers (ALKA too), like the other settings that restart it (a new model does, at a stop)
     self._model_btn.set_enabled(lambda: not steering())
@@ -93,7 +93,7 @@ class TopLayoutMici(NavScroller):
     self._toggles: dict[str, BigParamControl] = {}
     for param, title, desc, _icon in TOP_TOGGLES:
       # TOP: Learn Turn Speeds' description on a long press (what it learns from, the 14 % at most, rain): its card has none
-      toggle = BigParamControl(MICI_TITLES.get(param, title.lower()), param,
+      toggle = BigParamControl(tr(MICI_TITLES.get(param, title.lower())), param,
                                toggle_callback=lambda checked, p=param: self._toggle_callback(p, checked),
                                description=tr(desc) if param in DESCRIBED_TOGGLES else "")
       if param in DISENGAGED_ONLY:
@@ -104,12 +104,12 @@ class TopLayoutMici(NavScroller):
     self._toggles["dp_dev_opview"].set_enabled(lambda: not opview_locked(ui_state.navigation_enabled))
 
     # the opview app asks for this code once (settings and drives), shown while opview is on
-    self._opview_code_btn = BigButton("opview pairing code", "", gui_app.texture("icons/road.png", 64, 64))
+    self._opview_code_btn = BigButton(tr("opview pairing code"), "", gui_app.texture("icons/road.png", 64, 64))
     self._opview_code_btn.set_visible(lambda: self._toggles["dp_dev_opview"]._checked)
 
     # TOP: how much Learn Turn Speeds learned; reset (slide to confirm) with the car off, as on the comma 3/3X
     self._curve_reset_icon = gui_app.texture("icons_mici/settings/device/uninstall.png", 64, 64)
-    self._curve_reset_btn = BigButton("learned turn speeds", "-", self._curve_reset_icon)
+    self._curve_reset_btn = BigButton(tr("learned turn speeds"), "-", self._curve_reset_icon)
     self._curve_reset_btn.set_click_callback(self._curve_reset_prompt)
     self._curve_reset_btn.set_enabled(lambda: ui_state.is_offroad())
 
@@ -143,7 +143,7 @@ class TopLayoutMici(NavScroller):
       if ui_state.is_offroad():
         reset_curve_speed(self._params)
       self._curve_reset_btn.set_value(curve_speed_progress_text(self._params))
-    gui_app.push_widget(BigConfirmationDialog("slide to reset\nlearned turn speeds", self._curve_reset_icon, confirmed, red=True))
+    gui_app.push_widget(BigConfirmationDialog(tr("slide to reset\nlearned turn speeds"), self._curve_reset_icon, confirmed, red=True))
 
   def _lock_lag_toggle(self, locked: bool | None = None):
     lag = self._toggles["DisableLateralLagLearning"]
@@ -170,9 +170,9 @@ class TopLayoutMici(NavScroller):
 
   def _car_value(self) -> str:
     if self._car_list_loading:
-      return "loading..."
+      return tr("loading...")
     car = self._selected_car()
-    return elide_value(car.replace("_", " ")) if car else AUTO_DETECT
+    return elide_value(car.replace("_", " ")) if car else tr(AUTO_DETECT)
 
   def _open_car_dialog(self):
     if self._car_list:
@@ -207,7 +207,8 @@ class TopLayoutMici(NavScroller):
         self._show_model_dialog(brand)
 
     current_brand = car_brand(current) if current else AUTO_DETECT
-    dlg = CompactOptionDialog(options, current_brand if current_brand in options else AUTO_DETECT, right_btn_callback=on_confirm)
+    dlg = CompactOptionDialog(options, current_brand if current_brand in options else AUTO_DETECT, right_btn_callback=on_confirm,
+                              display={AUTO_DETECT: tr(AUTO_DETECT)})
     gui_app.push_widget(dlg)
 
   def _show_model_dialog(self, brand: str):
@@ -258,4 +259,4 @@ class TopLayoutMici(NavScroller):
       if self._car_list:
         self._show_car_dialog()
       else:
-        gui_app.push_widget(BigDialog("car list not available", ""))
+        gui_app.push_widget(BigDialog(tr("car list not available"), ""))

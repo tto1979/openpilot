@@ -27,17 +27,17 @@ VisualAlert = car.CarControl.HUDControl.VisualAlert
 
 # mirrors the driverDistracted/driverUnresponsive events, keyed by (vision policy active, alert level)
 DM_ALERTS = {
-  (True, AlertLevel.one): Alert("Pay Attention", "", AlertSize.small, AlertStatus.normal,
+  (True, AlertLevel.one): Alert(tr("Pay Attention"), "", AlertSize.small, AlertStatus.normal,
                                 VisualAlert.none, "driverDistracted1/permanent"),
-  (True, AlertLevel.two): Alert("Pay Attention", "Driver Distracted", AlertSize.mid, AlertStatus.userPrompt,
+  (True, AlertLevel.two): Alert(tr("Pay Attention"), tr("Driver Distracted"), AlertSize.mid, AlertStatus.userPrompt,
                                 VisualAlert.steerRequired, "driverDistracted2/permanent"),
-  (True, AlertLevel.three): Alert("DISENGAGE IMMEDIATELY", "Driver Distracted", AlertSize.full, AlertStatus.critical,
+  (True, AlertLevel.three): Alert(tr("DISENGAGE IMMEDIATELY"), tr("Driver Distracted"), AlertSize.full, AlertStatus.critical,
                                   VisualAlert.steerRequired, "driverDistracted3/permanent"),
-  (False, AlertLevel.one): Alert("Touch Steering Wheel: No Face Detected", "", AlertSize.small, AlertStatus.normal,
+  (False, AlertLevel.one): Alert(tr("Touch Steering Wheel: No Face Detected"), "", AlertSize.small, AlertStatus.normal,
                                  VisualAlert.steerRequired, "driverUnresponsive1/permanent"),
-  (False, AlertLevel.two): Alert("Touch Steering Wheel", "Driver Unresponsive", AlertSize.mid, AlertStatus.userPrompt,
+  (False, AlertLevel.two): Alert(tr("Touch Steering Wheel"), tr("Driver Unresponsive"), AlertSize.mid, AlertStatus.userPrompt,
                                  VisualAlert.steerRequired, "driverUnresponsive2/permanent"),
-  (False, AlertLevel.three): Alert("DISENGAGE IMMEDIATELY", "Driver Unresponsive", AlertSize.full, AlertStatus.critical,
+  (False, AlertLevel.three): Alert(tr("DISENGAGE IMMEDIATELY"), tr("Driver Unresponsive"), AlertSize.full, AlertStatus.critical,
                                    VisualAlert.steerRequired, "driverUnresponsive3/permanent"),
 }
 

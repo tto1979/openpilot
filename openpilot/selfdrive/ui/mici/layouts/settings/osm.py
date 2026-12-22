@@ -18,13 +18,14 @@ from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigConfirmatio
 from openpilot.selfdrive.ui.mici.widgets.top_dialogs import BigMultiOptionDialog, CompactOptionDialog, elide_value
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
-from openpilot.system.ui.lib.multilang import tr
 from openpilot.top.system.opview_api.pairing import pairing_code
 from openpilot.system.ui.widgets.scroller import NavScroller
+from openpilot.system.ui.lib.multilang import tr, tr_noop
 
 REFRESH_FAST = 1.0  # s, while downloading
 REFRESH_SLOW = 5.0  # s
-SPEED_LIMIT_SOURCES = ["car only", "map only", "car first", "map first", "combined"]  # SpeedLimitSourcePolicy order
+SPEED_LIMIT_SOURCES = [tr_noop("car only"), tr_noop("map only"), tr_noop("car first"), tr_noop("map first"),
+                       tr_noop("combined")]  # SpeedLimitSourcePolicy order, shown with tr()
 OFFSET_RANGE = range(-30, 31)
 
 
@@ -47,40 +48,40 @@ class OsmLayoutMici(NavScroller):
     # TOP: navigation, first as on the comma 3/3X; it turns opview on (apply_toggle) and the TOP page keeps that on.
     # "(alpha)" on all three, and the comma 3/3X's descriptions on a long press (that opview goes on, N-TSC's speeds, the
     # turns' warnings): the cards show none
-    self._navigation = BigParamControl("navigation (alpha)", NAVIGATION_TOGGLE[0], toggle_callback=self._navigation_callback,
+    self._navigation = BigParamControl(tr("navigation (alpha)"), NAVIGATION_TOGGLE[0], toggle_callback=self._navigation_callback,
                                        description=tr(NAVIGATION_TOGGLE[2]))
     # TOP: navigation's options for driving, right after it (top_common.NAV_DRIVING_TOGGLES)
-    titles = {"SmartCruiseControlNav": "navigation turn control (alpha)", "NavTurnDesire": "navigation turns (alpha)"}
-    self._nav_driving = [BigParamControl(titles[param], param, description=tr(desc)) for param, _title, desc, _icon in NAV_DRIVING_TOGGLES]
+    titles = {"SmartCruiseControlNav": tr_noop("navigation turn control (alpha)"), "NavTurnDesire": tr_noop("navigation turns (alpha)")}
+    self._nav_driving = [BigParamControl(tr(titles[param]), param, description=tr(desc)) for param, _title, desc, _icon in NAV_DRIVING_TOGGLES]
     # TOP: the pairing code the navigation page (fleet manager :8082/nav, opview /nav) and the topview app ask for, here
     # with navigation: the TOP page shows it only while opview is on, off before navigation is first turned on
-    self._pairing_btn = BigButton("pairing code", "-")
+    self._pairing_btn = BigButton(tr("pairing code"), "-")
     self._pairing_btn.set_enabled(False)
 
     # BigButton sizes the title once in __init__: give every card a value now so titles leave room for it
     self._update_icon = gui_app.texture("icons_mici/settings/device/update.png", 64, 75)
     self._delete_icon = gui_app.texture("icons_mici/settings/device/uninstall.png", 64, 64)
-    self._update_btn = BigButton("update maps", "-", self._update_icon)
+    self._update_btn = BigButton(tr("update maps"), "-", self._update_icon)
     self._update_btn.set_click_callback(self._update_prompt)
-    self._country_btn = BigButton("map country", "-")
+    self._country_btn = BigButton(tr("map country"), "-")
     self._country_btn.set_click_callback(lambda: self._select_location("country"))
     self._country_btn.set_enabled(lambda: not self._busy and not self._osm.downloading())
-    self._state_btn = BigButton("map state", "-")
+    self._state_btn = BigButton(tr("map state"), "-")
     self._state_btn.set_click_callback(lambda: self._select_location("state"))
     self._state_btn.set_enabled(lambda: not self._busy and not self._osm.downloading())
     self._state_btn.set_visible(lambda: self._params.get("OsmLocationName") == "US")
-    self._delete_btn = BigButton("downloaded maps", "-", self._delete_icon)
+    self._delete_btn = BigButton(tr("downloaded maps"), "-", self._delete_icon)
     self._delete_btn.set_click_callback(self._delete_prompt)
     self._delete_btn.set_enabled(self._delete_enabled)
 
-    self._mode_toggle = DefaultParamToggle("speed limit mode", "SpeedLimitMode", ["off", "info", "warning", "assist"])
-    self._source_btn = BigButton("speed limit source", "-")
+    self._mode_toggle = DefaultParamToggle(tr("speed limit mode"), "SpeedLimitMode", [tr("off"), tr("info"), tr("warning"), tr("assist")])
+    self._source_btn = BigButton(tr("speed limit source"), "-")
     self._source_btn.set_click_callback(self._select_source)
-    self._offset_type_toggle = DefaultParamToggle("speed limit offset type", "SpeedLimitOffsetType", ["none", "fixed", "percent"])
-    self._offset_btn = BigButton("speed limit offset", "-")
+    self._offset_type_toggle = DefaultParamToggle(tr("speed limit offset type"), "SpeedLimitOffsetType", [tr("none"), tr("fixed"), tr("percent")])
+    self._offset_btn = BigButton(tr("speed limit offset"), "-")
     self._offset_btn.set_click_callback(self._select_offset)
     self._offset_btn.set_visible(lambda: self._offset_type() != SpeedLimitOffsetType.NONE)
-    self._version_btn = BigButton("mapd version", "-")
+    self._version_btn = BigButton(tr("mapd version"), "-")
     self._version_btn.set_enabled(False)
 
     self._scroller.add_widgets([self._navigation, *self._nav_driving, self._pairing_btn,
@@ -116,14 +117,14 @@ class OsmLayoutMici(NavScroller):
     if self._busy:
       self._update_btn.set_value(self._busy)
     else:
-      self._update_btn.set_value(self._osm.status_text() or ("not downloaded" if self._params.get("OsmLocationName") else "select a country"))
-    self._country_btn.set_value(elide_value(self._params.get("OsmLocationTitle") or "none"))
-    self._state_btn.set_value(elide_value(self._params.get("OsmStateTitle") or "all"))
+      self._update_btn.set_value(self._osm.status_text() or (tr("not downloaded") if self._params.get("OsmLocationName") else tr("select a country")))
+    self._country_btn.set_value(elide_value(self._params.get("OsmLocationTitle") or tr("none")))
+    self._state_btn.set_value(elide_value(self._params.get("OsmStateTitle") or tr("all")))
     self._delete_btn.set_value(format_size(self._osm.maps_size))
     source = self._params.get("SpeedLimitPolicy", return_default=True) or 0
-    self._source_btn.set_value(SPEED_LIMIT_SOURCES[source] if source in range(len(SPEED_LIMIT_SOURCES)) else "")
+    self._source_btn.set_value(tr(SPEED_LIMIT_SOURCES[source]) if source in range(len(SPEED_LIMIT_SOURCES)) else "")
     self._offset_btn.set_value(self._offset_text())
-    self._version_btn.set_value(self._params.get("MapdVersion") or "loading...")
+    self._version_btn.set_value(self._params.get("MapdVersion") or tr("loading..."))
 
   def _update_state(self):
     super()._update_state()
@@ -149,7 +150,7 @@ class OsmLayoutMici(NavScroller):
         return
       self._start_download()
 
-    self._confirm("slide to download\non metered network" if metered else "slide to download",
+    self._confirm(tr("slide to download\non metered network") if metered else tr("slide to download"),
                   self._update_icon, confirmed, red=metered)
 
   def _start_download(self):
@@ -161,7 +162,7 @@ class OsmLayoutMici(NavScroller):
       self._last_refresh = 0.0
       return
     if not self._params.get("OsmLocationName"):
-      gui_app.push_widget(BigDialog("select a map country first", ""))
+      gui_app.push_widget(BigDialog(tr("select a map country first"), ""))
       return
     self._download_prompt()
 
@@ -171,12 +172,12 @@ class OsmLayoutMici(NavScroller):
 
   def _delete_prompt(self):
     def delete():
-      self._busy = "deleting..."
+      self._busy = tr("deleting...")
       self._osm.delete_maps()
       self._busy = ""
       self._last_refresh = 0.0
 
-    self._confirm("slide to delete\nall maps", self._delete_icon,
+    self._confirm(tr("slide to delete\nall maps"), self._delete_icon,
                   lambda: threading.Thread(target=delete, daemon=True).start(), red=True)
 
   def _select_location(self, kind: str):
@@ -189,7 +190,7 @@ class OsmLayoutMici(NavScroller):
       self._pending = (kind, locations)
       self._busy = ""
 
-    self._busy = "loading list..."
+    self._busy = tr("loading list...")
     threading.Thread(target=fetch, daemon=True).start()
 
   def _handle_pending(self):
@@ -199,7 +200,7 @@ class OsmLayoutMici(NavScroller):
     kind, locations = self._pending
     self._pending = None
     if not locations:
-      gui_app.push_widget(BigDialog("unable to fetch the list", "check the internet connection"))
+      gui_app.push_widget(BigDialog(tr("unable to fetch the list"), tr("check the internet connection")))
       return
 
     titles = [loc[0] for loc in locations]
@@ -230,10 +231,12 @@ class OsmLayoutMici(NavScroller):
     current = self._params.get("SpeedLimitPolicy", return_default=True) or 0
     dlg: BigMultiOptionDialog
 
-    def on_confirm():
-      self._params.put("SpeedLimitPolicy", SPEED_LIMIT_SOURCES.index(dlg.get_selected_option()))
+    sources = [tr(s) for s in SPEED_LIMIT_SOURCES]
 
-    dlg = BigMultiOptionDialog(SPEED_LIMIT_SOURCES, SPEED_LIMIT_SOURCES[current] if current in range(len(SPEED_LIMIT_SOURCES)) else None,
+    def on_confirm():
+      self._params.put("SpeedLimitPolicy", sources.index(dlg.get_selected_option()))
+
+    dlg = BigMultiOptionDialog(sources, sources[current] if current in range(len(sources)) else None,
                                right_btn_callback=on_confirm)
     gui_app.push_widget(dlg)
 

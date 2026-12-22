@@ -17,6 +17,7 @@ from openpilot.system.ui.widgets.nav_widget import NavWidget
 from openpilot.system.ui.widgets.html_render import HtmlRenderer, ElementType
 from openpilot.system.ui.widgets.label import UnifiedLabel
 from openpilot.system.ui.widgets.scroller import _Scroller, NavRawScrollPanel
+from openpilot.system.ui.lib.multilang import tr
 
 SIDE_BUTTON_WIDTH, SIDE_BUTTON_HEIGHT = 112, 240
 
@@ -44,7 +45,7 @@ class FootageDialogMici(NavWidget):
     self._url = ""
     self._last_refresh = float("-inf")
     self._regenerate = True
-    self._title = UnifiedLabel("scan for navigation & dashcam", 40, font_weight=FontWeight.BOLD,
+    self._title = UnifiedLabel(tr("scan for navigation & dashcam"), 40, font_weight=FontWeight.BOLD,
                                text_color=rl.Color(255, 255, 255, int(255 * 0.9)), line_height=0.9, wrap_text=True)
     self._hint = UnifiedLabel("", 24, font_weight=FontWeight.ROMAN, text_color=rl.Color(255, 255, 255, int(255 * 0.5)), wrap_text=True)
 
@@ -64,9 +65,9 @@ class FootageDialogMici(NavWidget):
     if url:
       # white on black like the pairing QR code
       self._qr_texture = make_qr_texture(url, inverted=True)
-      self._hint.set_text(url.replace("http://", "") + "\nphone on the same network")
+      self._hint.set_text(url.replace("http://", "") + "\n" + tr("phone on the same network"))
     else:
-      self._hint.set_text("connect to Wi-Fi or your phone's hotspot first")
+      self._hint.set_text(tr("connect to Wi-Fi or your phone's hotspot first"))
 
   def _unload(self):
     if self._qr_texture is not None and self._qr_texture.id != 0:
@@ -340,3 +341,20 @@ class CompactOptionDialog(BigMultiOptionDialog):
 
   def _make_buttons(self, options: list[str]) -> list[Widget]:
     return [CompactOptionButton(option, self._display.get(option)) for option in options]
+
+
+class LanguageOptionButton(BigDialogOptionButton):
+  """A language's name in its own script: unifont has them all (Inter and OpFont don't have Korean or Thai), as on C3."""
+
+  def _render(self, _):
+    self._label.set_font_size(self.SELECTED_HEIGHT if self._selected else self.HEIGHT)
+    self._label.set_color(rl.Color(255, 255, 255, int(255 * (0.9 if self._selected else 0.58))))
+    self._label.set_font_weight(FontWeight.UNIFONT)
+    self._label.render(self._rect)
+
+
+class LanguageDialog(BigMultiOptionDialog):
+  """BigMultiOptionDialog of language names (multilang.languages)."""
+
+  def _make_buttons(self, options: list[str]) -> list[Widget]:
+    return [LanguageOptionButton(option) for option in options]

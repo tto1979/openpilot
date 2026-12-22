@@ -251,7 +251,8 @@ class AlertRenderer(Widget):
       font_size -= 10
 
     # keep one-line titles on one line next to the confidence ball
-    if '\n' not in alert_text1 and ' ' in alert_text1:
+    # (Chinese has no spaces but wraps anywhere: TOP)
+    if '\n' not in alert_text1 and (' ' in alert_text1 or not alert_text1.isascii()):
       font = gui_app.font(FontWeight.DISPLAY)
       while font_size > ALERT_TITLE_MIN_FONT and \
             measure_text_cached(font, alert_text1, font_size, font_size * ALERT_TITLE_LETTER_SPACING).x > alert_layout.text_rect.width:

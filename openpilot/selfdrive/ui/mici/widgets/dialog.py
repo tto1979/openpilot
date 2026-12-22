@@ -13,6 +13,7 @@ from openpilot.system.ui.lib.application import gui_app, FontWeight, MousePos
 from openpilot.system.ui.widgets.slider import RedBigSlider, BigSlider
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.selfdrive.ui.mici.widgets.button import BigCircleButton, GreyBigButton
+from openpilot.system.ui.lib.multilang import tr
 
 DEBUG = False
 
@@ -39,27 +40,44 @@ class BigDialog(BigDialogBase):
     ))
 
 
+# TOP: Chinese, Japanese and Korean wrap between any two characters
+CJK = "\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef"
+CJK_TOKEN_RE = re.compile(f"[{CJK}]|[^{CJK}]+")
+
+
+def _tokens(sentence: str) -> list[tuple[str, bool]]:
+  """(token, space before it): the words, with CJK text in single characters"""
+  tokens = []
+  for word in sentence.split():
+    tokens += [(part, i == 0) for i, part in enumerate(CJK_TOKEN_RE.findall(word))]
+  return tokens
+
+
+def _join(tokens: list[tuple[str, bool]]) -> str:
+  return "".join((" " if space and i else "") + token for i, (token, space) in enumerate(tokens))
+
+
 class SettingDescriptionDialog(NavScroller):
   def __init__(self, title: str, description: str, icon: Union[rl.Texture, None] = None):
     super().__init__()
-    cards = [GreyBigButton(title, "scroll for details", icon or gui_app.texture("icons_mici/setup/green_info.png", 64, 64))]
+    cards = [GreyBigButton(title, tr("scroll for details"), icon or gui_app.texture("icons_mici/setup/green_info.png", 64, 64))]
     # Explicit lines are authored cards; otherwise prefer sentence boundaries.
-    paragraphs = description.splitlines() if "\n" in description else re.split(r"(?<=[.!?])\s+", description.strip())
+    paragraphs = description.splitlines() if "\n" in description else re.split(r"(?<=[.!?])\s+|(?<=[。！？])", description.strip())
     # Measure each card so longer text still fits with the actual font and padding.
     for sentence in paragraphs:
       card = GreyBigButton("", "")
-      words: list[str] = []
-      for word in sentence.split():
-        card.set_value(" ".join([*words, word]))
+      words: list[tuple[str, bool]] = []
+      for word in _tokens(sentence):
+        card.set_value(_join([*words, word]))
         height = card._sub_label.get_content_height(card._subtitle_width_hint())
         if words and height > card.rect.height - 2 * card.LABEL_VERTICAL_PADDING:
-          card.set_value(" ".join(words))
+          card.set_value(_join(words))
           cards.append(card)
           card = GreyBigButton("", "")
           words = []
         words.append(word)
       if words:
-        card.set_value(" ".join(words))
+        card.set_value(_join(words))
         cards.append(card)
     self._scroller.add_widgets(cards)
 

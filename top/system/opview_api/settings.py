@@ -74,11 +74,11 @@ SPEED_LIMIT_MODE_DESC = [
   tr_noop("Assist: Adjusts the vehicle's cruise speed based on the current road's speed limit when operating the +/- buttons."),
 ]
 SPEED_LIMIT_SOURCE_DESC = [
-  tr_noop("⦿ Car Only: Use Speed Limit data only from Car"),
-  tr_noop("⦿ Map Only: Use Speed Limit data only from OpenStreetMaps"),
-  tr_noop("⦿ Car First: Use Speed Limit data from Car if available, else use from OpenStreetMaps"),
-  tr_noop("⦿ Map First: Use Speed Limit data from OpenStreetMaps if available, else use from Car"),
-  tr_noop("⦿ Combined: Use combined Speed Limit data from Car & OpenStreetMaps"),
+  tr_noop("• Car Only: Use Speed Limit data only from Car"),
+  tr_noop("• Map Only: Use Speed Limit data only from OpenStreetMaps"),
+  tr_noop("• Car First: Use Speed Limit data from Car if available, else use from OpenStreetMaps"),
+  tr_noop("• Map First: Use Speed Limit data from OpenStreetMaps if available, else use from Car"),
+  tr_noop("• Combined: Use combined Speed Limit data from Car & OpenStreetMaps"),
 ]
 SPEED_LIMIT_OFFSET_DESC = [
   tr_noop("None: No Offset"),
