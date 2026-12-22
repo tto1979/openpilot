@@ -8,6 +8,7 @@ import argparse
 import math
 import os
 import random
+import re
 import subprocess
 import sys
 import time
@@ -111,17 +112,17 @@ def roads(offline_schema) -> list[tuple[float, float, float, float, str]]:
     fail(f"no map tiles in {OSM / 'offline'}")
   print(f"{len(tiles)} tile files", flush=True)
   for tile in tiles[:40]:
-    with offline_schema.Offline.from_bytes_packed(tile.read_bytes(), traversal_limit_in_words=2**63) as data:
-      for way in data.ways:
-        if (way.maxSpeed <= 0 or not way.name or way.maxSpeedForward or way.maxSpeedBackward or len(way.nodes) < 2
-            or way.maxSpeedConditional or way.maxSpeedForwardConditional or way.maxSpeedBackwardConditional):
-          continue
-        for a, b in zip(way.nodes, way.nodes[1:], strict=False):
-          dy = (b.latitude - a.latitude) * 111_000
-          dx = (b.longitude - a.longitude) * 111_000 * math.cos(math.radians(a.latitude))
-          if math.hypot(dx, dy) > 150:
-            found.append(((a.latitude + b.latitude) / 2, (a.longitude + b.longitude) / 2, bearing(a, b), way.maxSpeed, way.name))
-            break
+    data = offline_schema.Offline.from_bytes_packed(tile.read_bytes(), traversal_limit_in_words=2**63)
+    for way in data.ways:
+      if (way.maxSpeed <= 0 or not way.name or way.maxSpeedForward or way.maxSpeedBackward or len(way.nodes) < 2
+          or way.maxSpeedConditional or way.maxSpeedForwardConditional or way.maxSpeedBackwardConditional):
+        continue
+      for a, b in zip(way.nodes, way.nodes[1:], strict=False):
+        dy = (b.latitude - a.latitude) * 111_000
+        dx = (b.longitude - a.longitude) * 111_000 * math.cos(math.radians(a.latitude))
+        if math.hypot(dx, dy) > 150:
+          found.append(((a.latitude + b.latitude) / 2, (a.longitude + b.longitude) / 2, bearing(a, b), way.maxSpeed, way.name))
+          break
   return found
 
 
@@ -154,13 +155,18 @@ def main() -> None:
   parser.add_argument("--mapd", required=True)
   parser.add_argument("--schema", required=True, help="mapd's cereal folder")
   parser.add_argument("--go-capnp", required=True, help="the folder of go.capnp")
+  parser.add_argument("--msgq-header", required=True, help="msgq.h at TOP's msgq commit")
   args = parser.parse_args()
 
   capnp.remove_import_hook()
   log = capnp.load(os.path.join(args.schema, "log", "log.capnp"), imports=[args.go_capnp])
   offline_schema = capnp.load(os.path.join(args.schema, "offline", "offline.capnp"), imports=[args.go_capnp])
 
-  env = dict(os.environ, USE_MSGQ_PREFIX="true")  # as TOP launches it (process_config)
+  # as TOP launches it (top/mapd/__init__.py, mapd_command): msgq's file names, and its reader slots from msgq.h
+  readers = re.search(r"^\s*#\s*define\s+NUM_READERS\s+([0-9]+)\b", Path(args.msgq_header).read_text(), re.MULTILINE)
+  if readers is None:
+    fail(f"no NUM_READERS in {args.msgq_header}")
+  env = dict(os.environ, USE_MSGQ_PREFIX="true", MAPD_MSGQ_QUEUE_SIZE=readers.group(1))
   with open("mapd.log", "w") as out:
     mapd = subprocess.Popen([args.mapd], env=env, stdout=out, stderr=subprocess.STDOUT)
   try:

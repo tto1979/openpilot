@@ -52,7 +52,7 @@ jobs:
           sudo cp msgq-src/msgq/msgq.h /data/openpilot/msgq_repo/msgq/msgq.h
           sudo chown -R "$(id -u):$(id -g)" /data
           go_capnp="$(cd mapd-src && go list -m -f '{{.Dir}}' capnproto.org/go/capnp/v3)/std"
-          python smoke_test.py --mapd mapd-src/build/mapd --schema mapd-src/cereal --go-capnp "$go_capnp"
+          python smoke_test.py --mapd mapd-src/build/mapd --schema mapd-src/cereal --go-capnp "$go_capnp" --msgq-header msgq-src/msgq/msgq.h
           rm -rf msgq-src mapd.log
       - name: commit the binary
         run: |
