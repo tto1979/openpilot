@@ -582,8 +582,22 @@ class TestMapdSettings(OpenpilotTestCase):
       self._tick(7, 100. + t, self._mapd_json(2.0))
     assert self.sent == [1, 1]
 
+  def test_settings_not_known_asked_again(self):
+    # TOP: settings mapd sends that can't be told (not its JSON) were never asked again, and M-TSC takes no curve speed
+    # while they can't be told: off for good. Asked as other settings are, once SETTINGS_RESEND_S; logged once a mapd
+    with mock.patch.object(mapd_manager, "cloudlog") as log:
+      for t in range(int(mapd_manager.MAPD_SETTLE_S + 2 * mapd_manager.SETTINGS_RESEND_S) + 1):
+        self._tick(7, float(t), "" if t % 2 else "{")
+      assert self.sent == [1, 1, 1] and log.warning.call_count == 1
+      for t in range(30):  # it has them now
+        self._tick(7, 100. + t, self._mapd_json(2.0))
+      assert self.sent == [1, 1, 1]
+      self._tick(8, 200., "")  # another mapd: logged again once it's asked
+      self._tick(8, 200. + mapd_manager.MAPD_SETTLE_S, "")
+      assert self.sent == [1, 1, 1, 1] and log.warning.call_count == 2
+
   def test_nothing_asked_without_mapd_or_its_settings(self):
-    for pid, settings in ((None, self._mapd_json(2.2)), (7, None), (7, ""), (7, self._mapd_json(2.0))):
+    for pid, settings in ((None, self._mapd_json(2.2)), (7, None), (7, self._mapd_json(2.0))):
       sync = mapd_manager.MapdSettingsSync()
       for t in range(30):
         sync.update(pid, float(t), settings, lambda: self.sent.append(1))

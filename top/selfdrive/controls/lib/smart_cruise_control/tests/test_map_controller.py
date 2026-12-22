@@ -125,12 +125,29 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
 
   def test_only_while_mapd_sends(self):
     # SubMaster keeps mapd's last mapdOut once it stops (or one it says isn't valid): an old road's curve
+    # TOP: and after mapdOut stopped (mapd restarted), the settings from a mapdExtendedOut that came after it only: the
+    # last mapd's (2.0, alive 10 s more) aren't the new one's, which can start with its own
     self.out.mapCurveSpeed = 15.
-    for alive, valid, turning in ((True, True, True), (False, True, False), (True, False, False), (True, True, True)):
+    cases = ((True, True, False, True), (False, True, False, False), (True, False, False, False), (True, True, False, False),
+             (True, True, True, True))
+    for alive, valid, new_settings, turning in cases:
       self.sm.alive = {'liveMapDataTOP': True, 'mapdOut': alive, 'mapdExtendedOut': True}
       self.sm.valid = {'liveMapDataTOP': True, 'mapdOut': valid, 'mapdExtendedOut': True}
+      self.sm.logMonoTime['mapdExtendedOut'] += int(new_settings)
       self._run()
-      assert (self.scc_m.state == MapState.turning) == turning, (alive, valid)
+      assert (self.scc_m.state == MapState.turning) == turning, (alive, valid, new_settings)
+    # the new mapd's own: not TOP's until it's asked to read them (mapd_manager), then taken
+    self.sm.alive['mapdOut'] = False
+    self._run()
+    self.sm.alive['mapdOut'] = True
+    self.ext.settings = mapd_settings(2.4)
+    self.sm.logMonoTime['mapdExtendedOut'] += 1
+    self._run()
+    assert self.scc_m.state != MapState.turning
+    self.ext.settings = mapd_settings(2.0)
+    self.sm.logMonoTime['mapdExtendedOut'] += 1
+    self._run()
+    assert self.scc_m.state == MapState.turning
 
   def test_only_with_current_map_data(self):
     # TOP (F-08): not while mapd_manager says the map data isn't the car's position's (mapd stopped, an old position)

@@ -342,27 +342,33 @@ def write_mapd_settings() -> None:
 
 class MapdSettingsSync:
   """TOP: mapd reads its settings when it starts, maybe before mapd_manager wrote them (both start with manager), or
-  saved its own over them then: while its mapdExtendedOut shows other curve settings, they're written again and it's
-  asked to read them (once SETTINGS_RESEND_S, a mapd that has run MAPD_SETTLE_S: it reads mapdIn once it's set up)"""
+  saved its own over them then: while its mapdExtendedOut shows other curve settings, or settings that can't be told
+  (not its JSON: M-TSC takes no curve speed then, and was off for good), they're written again and it's asked to read
+  them (once SETTINGS_RESEND_S, a mapd that has run MAPD_SETTLE_S: it reads mapdIn once it's set up); logged once a mapd"""
   def __init__(self):
     self.mapd_pid: int | None = None
     self.mapd_since = 0.
     self.asked_at: float | None = None
+    self.logged = False
 
   def update(self, pid: int | None, now: float, settings_text: str | None, send: Callable[[], None]) -> None:
     """settings_text: mapdExtendedOut.settings, None while mapd isn't sending it"""
     if pid != self.mapd_pid:
-      self.mapd_pid, self.mapd_since, self.asked_at = pid, now, None
+      self.mapd_pid, self.mapd_since, self.asked_at, self.logged = pid, now, None, False
     if pid is None or settings_text is None or now - self.mapd_since < MAPD_SETTLE_S:
       return
-    if mapd_curve_lat_a_applied(settings_text) is not False:
+    applied = mapd_curve_lat_a_applied(settings_text)
+    if applied is True:
       return
     if self.asked_at is not None and now - self.asked_at < SETTINGS_RESEND_S:
       return
     write_mapd_settings()
     send()
     self.asked_at = now
-    cloudlog.warning("mapd: curve settings not TOP's, asked mapd to read them again")
+    if not self.logged:
+      self.logged = True
+      what = "not TOP's" if applied is False else "not known (not its JSON)"
+      cloudlog.warning(f"mapd: curve settings {what}, asked mapd to read them again")
 
 
 settings_sync = MapdSettingsSync()

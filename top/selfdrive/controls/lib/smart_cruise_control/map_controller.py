@@ -72,6 +72,9 @@ class SmartCruiseControlMap:
     self.frame = -1
     self.settings_seen_at: int | None = None  # mapdExtendedOut's logMonoTime its settings were read from
     self.settings_applied = False
+    # mapdExtendedOut's logMonoTime when mapdOut last stopped: the settings read only from a later one (a mapd restarted
+    # sends its own; the last one's, a second's worth of messages alive for 10 s, isn't its)
+    self.settings_after = -1
 
     # as sunnypilot: the GPS from plannerd's subscription (whether it has a fix), not a /dev/shm param read every frame
     self.gps_location_service = get_gps_location_service(self.params)
@@ -117,6 +120,8 @@ class SmartCruiseControlMap:
     if not (sm.alive['mapdExtendedOut'] and sm.seen['mapdExtendedOut']):
       return False
     seen_at = sm.logMonoTime['mapdExtendedOut']
+    if seen_at <= self.settings_after:
+      return False
     if seen_at != self.settings_seen_at:
       self.settings_seen_at = seen_at
       self.settings_applied = mapd_curve_lat_a_applied(str(sm['mapdExtendedOut'].settings)) is True
@@ -124,6 +129,8 @@ class SmartCruiseControlMap:
 
   def update_calculations(self, sm: messaging.SubMaster) -> None:
     out = self._mapd_out(sm)
+    if out is None and hasattr(sm, "alive"):
+      self.settings_after = max(self.settings_after, sm.logMonoTime['mapdExtendedOut'])  # mapd stopped: its settings with it
     # TOP (F-08): nor while the map data isn't current and valid (mapd_manager: mapd stopped, or an old position)
     if out is None or not self._gps_current(sm) or not current(sm, 'liveMapDataTOP', valid=True) or \
        not self._mapd_settings_applied(sm):

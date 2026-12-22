@@ -6,6 +6,7 @@ See the LICENSE.md file in the root directory for more details.
 """
 import math
 import time
+from typing import cast
 
 from openpilot.cereal import log
 from openpilot.top.mapd.live_map_data.base_map_data import BaseMapData
@@ -18,6 +19,14 @@ POSITION_STALE_S = 5.
 # before mapdOut is the position's: mapd (v2) reads the GPS itself, 20 times a second, and until then still has the old
 # road (or the last drive's message is what's there)
 OUTPUTS_SETTLE_S = 1.
+
+# TOP (B-43 for mapd v2): m/s (7 km/h) below which mapd's outputs are held at the last ones from moving. mapd (v2) reads
+# the GPS itself and takes its bearing as the heading at any speed: stopped or creeping that's noise, and at a way's end
+# (a junction's stop line) mapd picks the next way by it, and the direction by it (a one-way limit's). v1 took the
+# localizer's heading only while it was known (B-43). Moving again, or HOLD_MAX_DISTANCE crept (a queue past a
+# junction), mapd's own outputs as they come
+HOLD_BELOW_SPEED = 2.
+HOLD_MAX_DISTANCE = 20.  # m
 
 
 def valid_position(lat: float, lon: float) -> bool:
@@ -43,6 +52,11 @@ class OsmMapData(BaseMapData):
     super().__init__()
     self.seen_mapd_pid: int | None = -1  # none yet: the first tick starts the settling
     self.settle_since = 0.
+    self.speed: float | None = None  # m/s, the localizer's; None if it hasn't one
+    # (limit, (limit ahead, distance), road name, road known) as mapd had them moving: held below HOLD_BELOW_SPEED
+    self.held: tuple | None = None
+    self.slow_distance = 0.  # m crept since the car went under HOLD_BELOW_SPEED
+    self.speed_t: float | None = None
 
   def update_outputs_current(self, now: float, position_came_back: bool) -> None:
     pid = self.mapd_pid()
@@ -73,19 +87,53 @@ class OsmMapData(BaseMapData):
     self.position_fresh = self.last_valid_t is not None and now - self.last_valid_t < POSITION_STALE_S
     self.update_outputs_current(now, self.position_fresh and not was_fresh)
 
+    velocity = getattr(location, "velocityDevice", None)
+    value = [finite_number(v) for v in (list(velocity.value) if velocity is not None else [])]
+    self.speed = math.hypot(*cast(list[float], value[:3])) if len(value) >= 3 and None not in value[:3] else None
+    if self.slow and self.speed_t is not None and 0. < now - self.speed_t < 1.:
+      self.slow_distance += cast(float, self.speed) * (now - self.speed_t)
+    elif not self.slow:
+      self.slow_distance = 0.
+    self.speed_t = now
+    if not self.position_fresh:
+      self.held = None  # another drive, or after a tunnel: not where the car is
+    elif not self.slow and self.outputs_current:
+      self.held = (self._speed_limit(), self._next_speed_limit_and_distance(), self._road_name(), self._road_known())
+
+  @property
+  def slow(self) -> bool:
+    return self.speed is not None and self.speed < HOLD_BELOW_SPEED
+
+  @property
+  def holding(self) -> bool:
+    """stopped or creeping (not HOLD_MAX_DISTANCE yet), with mapd's outputs from moving to hold"""
+    return self.slow and self.slow_distance < HOLD_MAX_DISTANCE and self.held is not None
+
   def get_current_speed_limit(self) -> float:
+    return self.held[0] if self.held is not None and self.holding else self._speed_limit()
+
+  def get_current_road_name(self) -> str:
+    return self.held[2] if self.held is not None and self.holding else self._road_name()
+
+  def get_road_known(self) -> bool:
+    return self.held[3] if self.held is not None and self.holding else self._road_known()
+
+  def get_next_speed_limit_and_distance(self) -> tuple[float, float]:
+    return self.held[1] if self.held is not None and self.holding else self._next_speed_limit_and_distance()
+
+  def _speed_limit(self) -> float:
     limit = finite_number(self.sm['mapdOut'].speedLimit)  # TOP (B-33): what isn't a finite number is none
     return limit if limit is not None and limit > 0. else 0.
 
-  def get_current_road_name(self) -> str:
+  def _road_name(self) -> str:
     return str(self.sm['mapdOut'].roadName or "")
 
-  def get_road_known(self) -> bool:
+  def _road_known(self) -> bool:
     """mapd has the car on a road: its tile loaded, a way chosen (one with no limit too). Not while it found none"""
     out = self.sm['mapdOut']
     return bool(out.tileLoaded and out.wayId != 0 and str(out.waySelectionType) != "fail")
 
-  def get_next_speed_limit_and_distance(self) -> tuple[float, float]:
+  def _next_speed_limit_and_distance(self) -> tuple[float, float]:
     """(the limit ahead, m to where it starts), (0, 0) for none. mapd (v2) gives the distance along the road (v1 a
     place, the distance taken here in a straight line). TOP (F-44): none either without a distance that's a number
     ahead: a limit at a distance of 0 or behind would show as starting here"""
