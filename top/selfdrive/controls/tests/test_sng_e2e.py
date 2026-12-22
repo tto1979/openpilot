@@ -1,3 +1,4 @@
+from typing import Any
 from unittest import mock
 
 import numpy as np
@@ -181,8 +182,9 @@ class TestSngE2E(OpenpilotTestCase):
     # a long path with a lead within GREEN_EXIT_LEAD_MIN_D, the model's (one the radar doesn't see) or the radar's, or a
     # path short of the green's: the model decides
     near = longitudinal_planner.GREEN_EXIT_LEAD_MIN_D - 3.
-    for kw in ({'lead': False, 'path': 60., 'model_lead': (0.9, near)}, {'lead_d': near, 'path': 60.},
-               {'lead': False, 'path': 30.}):
+    cases: tuple[dict[str, Any], ...] = ({'lead': False, 'path': 60., 'model_lead': (0.9, near)}, {'lead_d': near, 'path': 60.},
+                                         {'lead': False, 'path': 30.})
+    for kw in cases:
       planner = self._planner(False)
       self.stand(planner, lead=False)
       for _ in range(4 * longitudinal_planner.GREEN_EXIT_FRAMES):
@@ -194,7 +196,9 @@ class TestSngE2E(OpenpilotTestCase):
     # went 47-52 m and the model held until the driver pressed the gas 4.1 s later. A lead past GREEN_EXIT_LEAD_MIN_D is
     # ACC's to follow; an unsure one of the model's anywhere doesn't count either (00000042--27: 0.3-0.4 at 34-36 m)
     far = longitudinal_planner.GREEN_EXIT_LEAD_MIN_D + 7.
-    for kw in ({'lead_d': far, 'path': 50., 'model_lead': (0.8, far + 1.)}, {'lead': False, 'path': 50., 'model_lead': (0.4, 8.)}):
+    cases: tuple[dict[str, Any], ...] = ({'lead_d': far, 'path': 50., 'model_lead': (0.8, far + 1.)},
+                                         {'lead': False, 'path': 50., 'model_lead': (0.4, 8.)})
+    for kw in cases:
       planner = self._planner(False)
       self.stand(planner, lead=False)
       for _ in range(longitudinal_planner.GREEN_EXIT_FRAMES + 1):
