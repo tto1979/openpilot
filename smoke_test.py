@@ -277,6 +277,102 @@ def keep_driving(bus: Bus, road, seconds: float) -> dict:
   return last
 
 
+FAST = ("motorway", "trunk")
+STREETS = ("primary", "secondary", "tertiary", "unclassified")
+
+
+def viaducts(offline_schema) -> list[tuple]:
+  """(the expressway's way, the street's, the driven line's nodes): two roads 3 to 25 m apart the same way for 350 m,
+  without a node of both: one's over the other, or beside it"""
+  found = []
+  tiles = sorted((p for p in (OSM / "offline").rglob("*") if p.is_file() and not p.name.endswith(".part")), key=lambda t: -t.stat().st_size)
+  for tile in tiles[:20]:
+    data = offline_schema.Offline.from_bytes_packed(tile.read_bytes(), traversal_limit_in_words=2**63)
+    ways = [(w.id, str(w.highwayClass), w.oneWay, [(n.latitude, n.longitude) for n in w.nodes]) for w in data.ways
+            if str(w.highwayClass) in FAST + STREETS]
+    cells: dict[tuple[int, int], list] = {}
+    for way in ways:
+      if way[1] in STREETS:
+        for a, b in zip(way[3], way[3][1:], strict=False):
+          steps = max(int(max(abs(a[0] - b[0]), abs(a[1] - b[1])) / 0.0005), 1)
+          for i in range(steps + 1):
+            cell = (round((a[0] + (b[0] - a[0]) * i / steps) / 0.001), round((a[1] + (b[1] - a[1]) * i / steps) / 0.001))
+            if way not in cells.setdefault(cell, []):
+              cells[cell].append(way)
+    for way in ways:
+      if way[1] not in FAST or not way[2]:
+        continue
+      kx = 111_195 * math.cos(math.radians(way[3][0][0]))
+      line = [(n[1] * kx, n[0] * 111_195) for n in way[3]]
+      if sum(math.dist(a, b) for a, b in zip(line, line[1:], strict=False)) < 350.:
+        continue
+      near = {}
+      for lat, lon in way[3]:
+        for street in cells.get((round(lat / 0.001), round(lon / 0.001)), []):
+          near[street[0]] = street
+      for street in near.values():
+        if set(way[3]) & set(street[3]):
+          continue
+        other = [(n[1] * kx, n[0] * 111_195) for n in street[3]]
+        away = []
+        for x, y in line:
+          d = min(_off(x, y, a, b) for a, b in zip(other, other[1:], strict=False))
+          away.append(d)
+        if len(away) > 2 and min(away) >= 3. and max(away) <= 25.:
+          found.append((way[0], street[0], way[3]))
+          break
+  return found
+
+
+def _off(x: float, y: float, a: tuple[float, float], b: tuple[float, float]) -> float:
+  dx, dy = b[0] - a[0], b[1] - a[1]
+  t = min(max(((x - a[0]) * dx + (y - a[1]) * dy) / max(dx * dx + dy * dy, 1e-9), 0.), 1.)
+  return math.hypot(x - a[0] - t * dx, y - a[1] - t * dy)
+
+
+def choose_level(bus: Bus, way: int, street: int, nodes) -> bool:
+  """along the expressway as mapd has it, the driver says surface: the street at once, kept, and back by elevated"""
+  kx = 111_195 * math.cos(math.radians(nodes[0][0]))
+  v, told, seen, at = 16., [], [], 0.
+  legs = [(a, b, math.hypot((b[1] - a[1]) * kx, (b[0] - a[0]) * 111_195)) for a, b in zip(nodes, nodes[1:], strict=False)]
+  length = sum(leg[2] for leg in legs)
+  span = min(length - 30., 480.)
+  while at < span:
+    left = at
+    for a, b, d in legs:  # noqa: B007
+      if left <= d:
+        break
+      left -= d
+    heading = math.degrees(math.atan2((b[1] - a[1]) * kx, (b[0] - a[0]) * 111_195)) % 360.
+    lat, lon = a[0] + (b[0] - a[0]) * left / d, a[1] + (b[1] - a[1]) * left / d
+    def gps(g, lat=lat, lon=lon, heading=heading):
+      g.latitude, g.longitude, g.bearingDeg, g.speed = lat, lon, heading, v
+      g.horizontalAccuracy, g.hasFix, g.flags, g.source = 2., True, 1, "ublox"
+      g.unixTimestampMillis = int(time.time() * 1000)
+    def car(c):
+      c.vEgo, c.aEgo = v, 0.
+    bus.send("carState", car)
+    bus.send("gpsLocationExternal", gps)
+    out = bus.latest("mapdOut")
+    if out is not None:
+      seen.append((round(at), out.get("wayId"), out.get("roadLevel"), out.get("roadLevelChosen")))
+    for when, level in ((.35 * span, "surface"), (.7 * span, "elevated")):
+      if at >= when and level not in told:
+        def ask(m, level=level):
+          m.type, m.str = "setRoadLevel", level
+        bus.send("mapdIn", ask)
+        told.append(level)
+    time.sleep(0.1)
+    at += v * 0.1
+  def on(start: float, end: float) -> set:
+    return {s[1:] for s in seen if start <= s[0] < end}
+  first, chosen, back = on(.22 * span, .34 * span), on(.35 * span + 8., .69 * span), on(.7 * span + 8., span)
+  print(f"  {way} over {street}: {first} -> surface {chosen} -> elevated {back}", flush=True)
+  # the last pair's choice is still on at first, mostly: the car is put here within choiceKeep of it
+  return ({s[:2] for s in first} == {(way, "elevated")} and {s[1:] for s in chosen} == {("surface", True)}
+          and way not in {s[0] for s in chosen} and {s[1:] for s in back} == {("elevated", True)} and way in {s[0] for s in back})
+
+
 def main() -> None:
   parser = argparse.ArgumentParser()
   parser.add_argument("--mapd", required=True)
@@ -346,6 +442,13 @@ def main() -> None:
       slowed += any(0. < v < 16. for v in speeds)
     if ramps and slowed == 0:
       fail("no curve speed under the speed on any loop ramp")
+    # TOP's patch 0002: the driver's choice of the road over or under the other one (mapdIn setRoadLevel)
+    pairs = viaducts(offline_schema)
+    print(f"{len(pairs)} expressways over or beside a street", flush=True)
+    random.Random(0).shuffle(pairs)
+    chosen = [choose_level(bus, *pair) for pair in pairs[:10]]
+    if len(chosen) == 10 and sum(chosen) < 7:
+      fail(f"the driver's choice was taken and kept on {sum(chosen)} of {len(chosen)}")
     if mapd.poll() is not None:
       fail(f"mapd exited: {mapd.returncode}")
     print("PASS", flush=True)

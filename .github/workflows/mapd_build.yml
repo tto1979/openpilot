@@ -68,7 +68,7 @@ jobs:
           rm -rf msgq-src mapd.log
       - name: the way selector on the maps downloaded
         working-directory: mapd-src
-        run: MAPD_ROUTES=/data/media/0/osm/offline go test -count=1 -timeout 20m -run TestSelectorRoutes -v .
+        run: MAPD_ROUTES=/data/media/0/osm/offline go test -count=1 -timeout 20m -run 'TestSelectorRoutes|TestLevelRoutes' -v .
       - name: commit the binary
         run: |
           cp mapd-src/build/mapd mapd

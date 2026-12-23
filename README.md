@@ -17,3 +17,12 @@ build stops: make it again on the new source.
   and `state.go` change besides (3 lines); `GetCurrentWay` stays, for comparison.
   `way_select_test.go` has its tests. `way_select_routes_test.go` drives random routes over real maps (`MAPD_ROUTES`, a
   folder of them) with both, and fails if `WaySelector` has a wrong limit for longer; the build runs it on Taiwan's.
+- `0002-road-level.patch`: a viaduct and the road under it, or an expressway and its side road (`way_level.go`). The GPS
+  can't tell them apart; mapd says that there are two and which one it took (`MapdOut.roadLevel`), and takes the driver's
+  word for it (`MapdIn` `setRoadLevel`, `elevated` or `surface`; `MapdOut.roadLevelChosen`). The choice is kept against the
+  GPS wandering, and ends on a ramp, on the other level by itself, or 15 s after there's only one road. The maps have no
+  bridges nor layers: the class and the name tell the higher one (right on 1210 km, wrong on 17, not told on 470 of
+  Taiwan's 1700 km of such roads, by OSM's layers). `custom.capnp` has the two fields, the enum and the input type more:
+  TOP's copies of it have to be this one. In `way_select.go` besides: roads that end at one node don't take turns past it
+  until the one that goes on fits. `way_level_test.go`, and `way_level_routes_test.go` as `way_select_routes_test.go`,
+  with a driver who sees the button.
