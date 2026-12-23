@@ -29,7 +29,8 @@
 #     After testing them from PUSH_REMOTE (tto1979), puts the branches on PUBLIC_REMOTE (ct921, the repo users
 #     install from) as they are, with their installers on its GitHub Pages: tools/release/mirror_release.sh.
 #     GitHub Pages has to be turned on for PUBLIC_REMOTE's gh-pages too, once. No DEVICE needed.
-#     The models branch (the driving model list) goes along; `publish` with no branch mirrors only the list.
+#     The data branches go along: models (the driving model list) and tw-limits (省道's speed limits, kept by hand on
+#     PUSH_REMOTE's: its README). `publish` with no branch mirrors only them, after a new list or new speed limits.
 set -euo pipefail
 
 DEVICE="${DEVICE:-}"

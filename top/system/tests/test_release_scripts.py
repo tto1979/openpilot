@@ -210,7 +210,7 @@ class TestReleaseNames(unittest.TestCase):
 
   def test_refused(self):
     # TOP (B-90, B-94): what the scripts each refused, or not, in one list
-    for name in ("gh-pages", ".nojekyll", "installer_openpilot", "models", "main", "main-0.11.3-dev", "release3",
+    for name in ("gh-pages", ".nojekyll", "installer_openpilot", "models", "tw-limits", "main", "main-0.11.3-dev", "release3",
                  "release3-staging", "release-tici", "nightly", "nightly-dev", "master", "feature/x", "-x", "", "a..b",
                  "x.lock", "x.", "TOP 1", "TOP'x", "TOP;x", "a" * (release_names.MAX_BYTES + 1)):
       self.assertIsNotNone(release_names.release_problem(name), name)
@@ -334,7 +334,7 @@ class TestRemotePush(unittest.TestCase):
     self.assertEqual(self.pushed(), {})
 
   def test_not_to_a_reserved_name(self):
-    for branch in ("main-0.11.3-dev", "gh-pages", "models", "master"):
+    for branch in ("main-0.11.3-dev", "gh-pages", "models", "tw-limits", "master"):
       with self.subTest(branch):
         self.device_build(branch)
         proc = self.push()

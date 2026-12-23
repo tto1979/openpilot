@@ -22,6 +22,7 @@ RESERVED = {
   ".nojekyll": "gh-pages' file that has GitHub Pages serve the installers as they are",
   "installer_openpilot": "the generic installer's name on gh-pages",
   "models": "the driving model list's branch (top/selfdrive/modeld/driving_models.py)",
+  "tw-limits": "the branch of Taiwan's provincial highways' speed limits (top/mapd/tw_limits/sources.py)",
 }
 # development branches: a prebuilt is never force-pushed to them
 DEVELOPMENT = re.compile(r"main(-.*)?")

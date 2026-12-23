@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # TOP: put release branches verified on one repo (tto1979, where remote_release.sh pushes) on another (ct921, the
-# one users install from), with their installers and the driving model list.
+# one users install from), with their installers and the data branches.
 #
 #   tools/release/mirror_release.sh FROM TO [BRANCH...]
 #
@@ -8,10 +8,12 @@
 # (publish_installers.sh), filled in from the generic installer on FROM's gh-pages so that it clones from TO.
 # Everything is made first, then pushed in one atomic push: all of it lands, or none (TOP, B-89).
 # Devices installed from TO update from TO: mirror every release meant for them.
-# FROM's models branch (the driving model list, top/selfdrive/modeld/driving_models.py) goes along too: devices
-# fetch the list from the repo they were installed from. With no BRANCH, only the list is mirrored.
+# FROM's data branches go along too, devices read them from the repo they were installed from: models (the driving
+# model list, top/selfdrive/modeld/driving_models.py) and tw-limits (Taiwan's provincial highways' speed limits,
+# top/mapd/tw_limits/sources.py). With no BRANCH, only they are mirrored.
 set -euo pipefail
 
+DATA_BRANCHES=(models tw-limits)
 usage="usage: $0 FROM TO [BRANCH...]"
 [ $# -ge 2 ] || { echo "$usage" >&2; exit 2; }
 FROM="$1"
@@ -56,21 +58,37 @@ if [ $# -gt 0 ]; then
     push+=("+$refs/$branch:refs/heads/$branch")
   done
 fi
-# TOP (B-92): a models branch FROM has but that can't be fetched stops it. A failed fetch was taken for no branch:
-# the branches were pushed without it, the public model list left behind, and it said nothing
-if ! models="$(git ls-remote --heads "$FROM" refs/heads/models)"; then
-  echo "can't list $FROM's branches" >&2
-  exit 1
-fi
-if [ -n "$models" ]; then
-  if ! git fetch -q "$FROM" "+refs/heads/models:$refs/models"; then
-    echo "$FROM has a models branch that can't be fetched: nothing pushed" >&2
+# TOP (B-92): a data branch FROM has but that can't be fetched stops it. A failed fetch was taken for no branch: the
+# branches were pushed without it, the public model list left behind, and it said nothing
+for data in "${DATA_BRANCHES[@]}"; do
+  if ! found="$(git ls-remote --heads "$FROM" "refs/heads/$data")"; then
+    echo "can't list $FROM's branches" >&2
     exit 1
   fi
-  echo "models: $(git rev-parse --short "$refs/models") (driving model list)"
-  push+=("+$refs/models:refs/heads/models")
-elif [ $# -eq 0 ]; then
-  echo "$FROM has no models branch, nothing to mirror" >&2
+  [ -n "$found" ] || continue
+  if ! git fetch -q "$FROM" "+refs/heads/$data:$refs/$data"; then
+    echo "$FROM has a $data branch that can't be fetched: nothing pushed" >&2
+    exit 1
+  fi
+  about="driving model list"
+  if [ "$data" = tw-limits ]; then
+    # its date, to see whether newer files should go there first (by hand, every month or two); data that devices
+    # couldn't read isn't published
+    if ! about="$(git cat-file blob "$refs/tw-limits:tw_limits.json.gz" | python3 -c '
+import datetime, gzip, json, sys
+group = json.loads(gzip.decompress(sys.stdin.buffer.read()))["provincial"]
+days = (datetime.date.today() - datetime.date.fromisoformat(group["date"])).days
+old = f", {days} days old: put newer files on that branch first (its README)" if days > 60 else ""
+print("speed limits of provincial highways, {}, {} signs{}".format(group["date"], int(group["count"]), old))')"; then
+      echo "$FROM's tw-limits branch has no speed limits that can be read: nothing pushed" >&2
+      exit 1
+    fi
+  fi
+  echo "$data: $(git rev-parse --short "$refs/$data") ($about)"
+  push+=("+$refs/$data:refs/heads/$data")
+done
+if [ ${#push[@]} -eq 0 ]; then
+  echo "$FROM has none of the data branches (${DATA_BRANCHES[*]}), nothing to mirror" >&2
   exit 1
 fi
 # TOP (B-89): the installers and gh-pages' commit are made before anything is pushed, and go in the same atomic push

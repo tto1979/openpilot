@@ -1,5 +1,8 @@
 """TOP: tools/release/make_installer.py fills the repo and branch into the generic installer_openpilot"""
+import datetime
+import gzip
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -9,6 +12,7 @@ import sys
 import tempfile
 import types
 import unittest
+from typing import Any, cast
 
 from openpilot.common.basedir import BASEDIR
 
@@ -353,7 +357,7 @@ class TestPublishInstallers(unittest.TestCase):
     # ran Jekyll, which hides dotfiles): only installer_openpilot was refused
     self.assertEqual(self.publish("-g", self.generic, "origin", "TOP01130").returncode, 0)
     before = self.pages()
-    for branch in ("gh-pages", ".nojekyll", "models", "release3", "a" * 73):
+    for branch in ("gh-pages", ".nojekyll", "models", "tw-limits", "release3", "a" * 73):
       with self.subTest(branch):
         proc = self.publish("origin", "TOP01120", branch)
         self.assertEqual(proc.returncode, 1)
@@ -494,18 +498,84 @@ class TestMirrorRelease(unittest.TestCase):
     self.assertEqual(proc.returncode, 0, proc.stderr)
     self.assertEqual(self.public_branches(), {"models": models})
 
-  def test_no_model_list_and_no_branch(self):
+  def push_tw_limits(self, data: bytes | None = None, days: int = 0, name: str = "tw_limits.json.gz") -> str:
+    """the test repo's tw-limits branch, its data days old"""
+    if data is None:
+      date = (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
+      data = gzip.compress(json.dumps({"provincial": {"date": date, "count": 11524, "routes": {}}}).encode())
+    blob = subprocess.check_output(["git", "-C", self.repo, "hash-object", "-w", "--stdin"], input=data, env=self.env).decode().strip()
+    tree = subprocess.check_output(["git", "-C", self.repo, "mktree"], input=f"100644 blob {blob}\t{name}\n", env=self.env, text=True).strip()
+    commit = self.git("-C", self.repo, "commit-tree", tree, "-m", "speed limits").strip()
+    self.git("-C", self.repo, "push", "-q", "-f", self.test_repo, f"{commit}:refs/heads/tw-limits")
+    return commit
+
+  def test_the_speed_limits_go_along(self):
+    # 省道's speed limits (top/mapd/tw_limits), read by devices from the repo they were installed from too
+    self.assertEqual(self.publish_generic().returncode, 0)
+    models, limits = self.push_model_list(), self.push_tw_limits()
+    proc = self.mirror("TOP01130")
+    self.assertEqual(proc.returncode, 0, proc.stderr)
+    branches = self.public_branches()
+    self.assertEqual({b: branches[b] for b in ("models", "tw-limits", "TOP01130")},
+                     {"models": models, "tw-limits": limits, "TOP01130": self.heads["TOP01130"]})
+    self.assertIn(f"{datetime.date.today().isoformat()}, 11524 signs)", proc.stdout)
+    self.assertNotIn("tw-limits", self.git("--git-dir", self.public, "ls-tree", "--name-only", "gh-pages").split())
+    # newer ones alone, over the public repo's, whatever it had
+    limits = self.push_tw_limits(days=1)
     proc = self.mirror()
+    self.assertEqual(proc.returncode, 0, proc.stderr)
+    self.assertEqual(self.public_branches(), {**branches, "tw-limits": limits})
+
+  def test_only_the_speed_limits(self):
+    limits = self.push_tw_limits(days=60)
+    proc = self.mirror()
+    self.assertEqual(proc.returncode, 0, proc.stderr)
+    self.assertEqual(self.public_branches(), {"tw-limits": limits})
+    self.assertNotIn("days old", proc.stdout)
+
+  def test_old_speed_limits(self):
+    # published all the same, but it says that they're old
+    limits = self.push_tw_limits(days=61)
+    proc = self.mirror()
+    self.assertEqual(proc.returncode, 0, proc.stderr)
+    self.assertIn("61 days old", proc.stdout)
+    self.assertEqual(self.public_branches(), {"tw-limits": limits})
+
+  def test_speed_limits_that_cant_be_read(self):
+    self.assertEqual(self.publish_generic().returncode, 0)
+    for how in ({"name": "README.md"}, {"data": b""}, {"data": b"<html>"}, {"data": gzip.compress(b"{}")},
+                {"data": gzip.compress(b'{"provincial": {"count": 0}}')}):
+      with self.subTest(**how):
+        self.push_tw_limits(**cast(Any, how))
+        proc = self.mirror("TOP01130")
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("no speed limits that can be read", proc.stderr)
+        self.assertEqual(self.public_branches(), {})
+
+  def test_speed_limits_that_cant_be_fetched(self):
+    self.assertEqual(self.publish_generic().returncode, 0)
+    self.push_model_list()
+    self.push_tw_limits()
+    break_branch(self.test_repo, "tw-limits", self.env)
+    proc = self.mirror("TOP01130")
     self.assertEqual(proc.returncode, 1)
-    self.assertIn("no models branch", proc.stderr)
+    self.assertIn("tw-limits branch that can't be fetched", proc.stderr)
     self.assertEqual(self.public_branches(), {})
 
-  def test_models_is_not_a_release_branch(self):
-    self.push_model_list()
-    proc = self.mirror("models")
+  def test_no_data_branch_and_no_branch(self):
+    proc = self.mirror()
     self.assertEqual(proc.returncode, 1)
-    self.assertIn("not a release branch", proc.stderr)
+    self.assertIn("none of the data branches (models tw-limits)", proc.stderr)
     self.assertEqual(self.public_branches(), {})
+
+  def test_data_branches_arent_release_branches(self):
+    self.push_model_list()
+    self.push_tw_limits()
+    for branch in ("models", "tw-limits"):
+      proc = self.mirror(branch)
+      self.assertEqual(proc.returncode, 1)
+      self.assertIn("not a release branch", proc.stderr)
+      self.assertEqual(self.public_branches(), {})
 
   def test_names_that_arent_release_branches(self):
     # TOP (B-94): the names remote_release.sh push refuses, refused here too: it force-pushes them to the public repo
