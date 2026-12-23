@@ -10,7 +10,7 @@ from openpilot.selfdrive.ui.onroad.alert_renderer import AlertRenderer
 from openpilot.selfdrive.ui.onroad.driver_state import DriverStateRenderer
 from openpilot.selfdrive.ui.onroad.top_hud import TopHudRenderer
 from openpilot.selfdrive.ui.onroad.top_model import TopModelRenderer
-from openpilot.selfdrive.ui.onroad.top_navigation import TopNavigationPanel, navigation_shown, split_rect
+from openpilot.selfdrive.ui.onroad.top_navigation import TopNavigationPanel, in_map_tap_area, panel_shown, split_rect
 from openpilot.selfdrive.ui.onroad.cameraview import CameraView
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.common.transformations.camera import DEVICE_CAMERAS, DeviceCameraConfig, view_frame_from_device_frame
@@ -90,6 +90,8 @@ class AugmentedRoadView(CameraView):
     self._indicator_right = SideIndicator()
     self._last_tap_t = 0.0
     self._navigation = TopNavigationPanel()  # TOP
+    self._last_map_tap_t = 0.0
+    self._destination_was_set = ui_state.nav_destination_set
 
   def _render(self, rect):
     # Only render when system is started to avoid invalid data access
@@ -97,7 +99,9 @@ class AugmentedRoadView(CameraView):
       return
 
     # TOP: navigation's panel on the right, the camera in the rest
-    rect, nav_rect = split_rect(rect, navigation_shown(ui_state.navigation_enabled, ui_state.nav_destination_set))
+    self._show_map_for_new_destination()
+    rect, nav_rect = split_rect(rect, panel_shown(ui_state.navigation_enabled, ui_state.nav_destination_set, ui_state.map_always_on,
+                                                  ui_state.map_panel_shown))
     if nav_rect is not None:
       self._navigation.render(nav_rect)
 
@@ -145,10 +149,35 @@ class AugmentedRoadView(CameraView):
   def _handle_mouse_press(self, mouse_pos):
     if self._hud_renderer.user_interacting():
       return
+    if self._handle_map_tap(mouse_pos):
+      return
     if self._handle_top_tap(mouse_pos):
       return
     if self._click_callback is not None:
       self._click_callback()
+
+  def _handle_map_tap(self, mouse_pos) -> bool:
+    """TOP: with the map always on (MapAlwaysOn), a double tap on the right third shows or hides the map panel (kept for
+    the next drive). Taps there don't open the sidebar, or a double tap would flash it. Returns True if handled."""
+    if not ui_state.map_always_on or not in_map_tap_area(self._rect, mouse_pos.x):
+      return False
+    now = time.monotonic()
+    if now - self._last_map_tap_t < DOUBLE_TAP_TIME:
+      self._set_map_shown(not ui_state.map_panel_shown)
+      self._last_map_tap_t = 0.0
+    else:
+      self._last_map_tap_t = now
+    return True
+
+  def _show_map_for_new_destination(self):
+    """TOP: with the map always on, a new destination shows the panel: its turns aren't hidden by a double tap before"""
+    if ui_state.nav_destination_set and not self._destination_was_set and ui_state.navigation_enabled and ui_state.map_always_on:
+      self._set_map_shown(True)
+    self._destination_was_set = ui_state.nav_destination_set
+
+  def _set_map_shown(self, shown: bool):
+    ui_state.map_panel_shown = shown  # this frame, before the params are read again
+    ui_state.params.put_bool("MapPanelShown", shown)
 
   def _handle_top_tap(self, mouse_pos) -> bool:
     """TOP: tap the bottom left corner to change the driving personality, double tap to toggle

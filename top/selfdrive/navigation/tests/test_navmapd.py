@@ -194,6 +194,45 @@ class TestNavMapD(OpenpilotTestCase):
       assert nav.update(lost) is None
     nav.close()
 
+  def test_map_always_on_without_a_route(self):
+    # TOP (MapAlwaysOn): no route, the map where the fix is, headed where it goes; nothing without it on or without a fix
+    archive = FakeArchive()
+    tiles = loader(archive)
+    nav = navmapd.NavMapD(tiles)
+    here = lon_lat([(0, 0)])[0]
+    with mock.patch.object(navmapd, 'decoder', fake_decoder):
+      sm = FakeSM([], *here, speed=10.0, bearing=90.0)
+      tiles.step()
+      assert nav.update(sm) is None and not tiles.wanted  # off: no route, no map
+      nav.free = True
+      assert nav.update(sm) is None  # on: the fix's tiles asked for
+      assert tiles.wanted and not tiles.prefetch_tiles  # no route to fetch ahead of
+      while any(t not in tiles.parts for t in tiles.wanted):
+        assert tiles.step()
+      result = nav.update(sm)
+      assert result is not None and result[1] == 123456789
+      frame = result[0]
+      assert nav.bearing == 90.0 and nav.scale is not None and abs(nav.scale - dm.zoom_for_speed(10.0)) < 1e-9
+      assert not (frame.rgba[..., :3] == np.array(dm.ROUTE, dtype=np.uint8)).all(axis=-1).any()  # no route drawn
+      # standing: the GPS bearing is noise, the last one kept
+      nav.update(FakeSM([], *here, speed=0.5, bearing=200.0))
+      assert nav.bearing == 90.0
+      # no fix: nothing (no route to go on along by the car's speed)
+      lost = FakeSM([], *here)
+      lost.valid['gpsLocation'] = False
+      assert nav.update(lost) is None
+      # a route set: on it as before, the route drawn
+      route = lon_lat([(0, -100.0), (0, 1000.0)])
+      routed = FakeSM(route, *here, route_time=2000)
+      while True:
+        result = nav.update(routed)
+        if all(t in tiles.parts for t in tiles.wanted) and result is not None:
+          break
+        tiles.step()
+      assert nav.tracker is not None
+      assert (result[0].rgba[..., :3] == np.array(dm.ROUTE, dtype=np.uint8)).all(axis=-1).any()
+    nav.close()
+
   def test_tunnel(self):
     # TOP: no fix (a tunnel): the map goes on along the route by the car's speed, from the last fix on it
     archive = FakeArchive()

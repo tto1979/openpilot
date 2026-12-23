@@ -67,8 +67,9 @@ def big_ui_device() -> bool:
   return PC or HARDWARE.get_device_type() in ('tici', 'tizi')
 
 def navigation_panel(started: bool, params: Params, CP: car.CarParams) -> bool:
-  # TOP: navmapd draws the map of the comma 3/3X's navigation panel (top_navigation.py); the comma four's UI has its own
-  return navigation(started, params, CP) and big_ui_device()
+  # TOP: navmapd draws the map of the comma 3/3X's navigation panel (top_navigation.py); the comma four's UI has its own.
+  # With navigation, or the map always on (MapAlwaysOn: the panel without a destination, navigation off too)
+  return started and (params.get_bool("NavigationEnabled") or params.get_bool("MapAlwaysOn")) and big_ui_device()
 
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started

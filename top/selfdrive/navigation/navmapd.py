@@ -5,6 +5,7 @@ Publishes RGBA frames over VisionIpc (server 'navmapd', VISION_STREAM_MAP) with 
 after the pixels (display_map.pack_labels), as often as it can without taking more than DUTY of a core, at most
 MAX_RATE a second.
 Only frames of a map: without one (no tiles yet, no GPS fix, no route) nothing is sent and the panel shows mapsd's.
+With the map always on (MapAlwaysOn) frames without a route too: the map where the GPS fix is, no route drawn.
 
 The map comes from the same sources as mapsd's (sources.MapSources), but Mapbox's comes before mapd's when the user
 has a token: mapd's offline maps have roads only, no buildings, water or parks. Tiles are read and decoded on a thread
@@ -19,6 +20,7 @@ import numpy as np
 import openpilot.cereal.messaging as messaging
 from msgq.visionipc import VisionIpcServer
 from openpilot.cereal.visionipc import VisionStreamType
+from openpilot.common.params import Params
 from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import latest_gps_source
@@ -43,6 +45,7 @@ PREFETCH_SPACING = 150.0  # meters between the route points whose surroundings a
 PREFETCH_RADIUS = 700.0  # meters around them (the view reaches this far to the side)
 PREFETCH_BATCH = 8  # tiles fetched at a time, so tiles the view wants needn't wait long
 RETRY_SECONDS = 10.0
+PARAMS_INTERVAL = 1.0  # s between reads of MapAlwaysOn
 # standing still (lights, traffic): the last frame again instead of drawing the same one
 SAME_METERS, SAME_DEGREES, SAME_SCALE = 0.3, 0.5, 0.005
 
@@ -232,6 +235,8 @@ class NavMapD:
     self.last: tuple[float, float, float, float, tuple, int] | None = None  # pose, scale, tiles, route of the last frame
     self.last_frame: dm.Frame | None = None
     self.dead_reckoning = RouteDeadReckoning()  # without a fix (tunnels): on along the route by the car's speed, as navd
+    # TOP: the map always on (MapAlwaysOn): without a route too, where the GPS fix is, headed where it goes
+    self.free = False
 
   def _new_route(self, route: np.ndarray):
     self.route = route
@@ -254,9 +259,19 @@ class NavMapD:
         self._new_route(route)
     source = latest_gps_source(sm)
     zoom = self.loader.zoom
-    if self.tracker is None or zoom is None:
+    if zoom is None:
       return None
-    if source is not None:
+    if self.tracker is None:
+      # no route: the map always on follows the fix (none without one: no route to go on along)
+      if not self.free or source is None:
+        return None
+      gps = sm[source]
+      lon, lat = gps.longitude, gps.latitude
+      if not (math.isfinite(lon) and math.isfinite(lat)):
+        return None
+      bearing = gps.bearingDeg if gps.speed > 2.0 and math.isfinite(gps.bearingDeg) else self.bearing
+      speed, timestamp = finite_or_zero(gps.speed), sm.logMonoTime[source]
+    elif source is not None:
       gps = sm[source]
       snapped = self.dead_reckoning.fix(gps.longitude, gps.latitude, time.monotonic())
       assert snapped is not None  # the tracker is the estimate's
@@ -276,8 +291,8 @@ class NavMapD:
       (lon, lat, bearing), timestamp = estimate, sm.logMonoTime['carState']
     self.bearing = bearing
 
-    progress = self.tracker.progress
-    if progress >= self.prefetched_to + PREFETCH_STEP:
+    progress = self.tracker.progress if self.tracker is not None else 0.0
+    if self.tracker is not None and progress >= self.prefetched_to + PREFETCH_STEP:
       self.loader.prefetch(route_tiles(self.route, self.distance, max(progress, 0.0), max(progress, 0.0) + PREFETCH_AHEAD, zoom))
       self.prefetched_to = progress
 
@@ -298,10 +313,13 @@ class NavMapD:
 
     if self.last_frame is not None and self.last is not None and self._same(lon, lat, bearing, self.scale, keys, id(self.route)):
       return self.last_frame, timestamp
-    ahead = int(np.searchsorted(self.distance, progress, side='right'))
-    rest = np.vstack([[[lon, lat]], self.route[ahead:]])
     start = time.monotonic()
-    frame = self.map.render(lon, lat, bearing, self.scale, rest, destination=(float(self.route[-1, 0]), float(self.route[-1, 1])))
+    if self.tracker is None:
+      frame = self.map.render(lon, lat, bearing, self.scale)
+    else:
+      ahead = int(np.searchsorted(self.distance, progress, side='right'))
+      rest = np.vstack([[[lon, lat]], self.route[ahead:]])
+      frame = self.map.render(lon, lat, bearing, self.scale, rest, destination=(float(self.route[-1, 0]), float(self.route[-1, 1])))
     log_if_slow("frame", start, len(keys))
     self.last, self.last_frame = (lon, lat, bearing, self.scale, keys, id(self.route)), frame
     return frame, timestamp
@@ -321,6 +339,8 @@ class NavMapD:
 
 def main():
   sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal', 'navRoute', 'carState'])
+  params = Params()
+  next_params = 0.0
   server = VisionIpcServer(SERVER)
   server.create_buffers_with_sizes(VisionStreamType.VISION_STREAM_MAP, 4, dm.FRAME_WIDTH, dm.FRAME_HEIGHT, BUFFER_BYTES, dm.FRAME_WIDTH * 4,
                                    dm.FRAME_BYTES)
@@ -333,6 +353,9 @@ def main():
     while True:
       sm.update(0)
       now = time.monotonic()
+      if now >= next_params:
+        navmap.free = params.get_bool("MapAlwaysOn")
+        next_params = now + PARAMS_INTERVAL
       if now >= next_frame:
         try:
           result = navmap.update(sm)

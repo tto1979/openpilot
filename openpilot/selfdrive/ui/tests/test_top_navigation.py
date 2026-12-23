@@ -139,6 +139,59 @@ class TestTopNavigation(OpenpilotTestCase):
       tn.TopNavigationPanel._update_display(panel)
       assert not raylib.update_texture.called
 
+  def test_map_always_on(self):
+    # TOP (MapAlwaysOn): the panel without a destination too, as last left; without it, navigation's destination as before
+    for nav, dest in ((False, False), (True, False), (False, True), (True, True)):
+      assert tn.panel_shown(nav, dest, False, True) == (nav and dest)
+      assert tn.panel_shown(nav, dest, True, True) and not tn.panel_shown(nav, dest, True, False)
+    rect = rl.Rectangle(0, 0, 2160, 1080)
+    assert tn.in_map_tap_area(rect, 1440) and tn.in_map_tap_area(rect, 2159) and not tn.in_map_tap_area(rect, 1439)
+    assert tn.in_map_tap_area(rect, 2160 - PANEL_WIDTH)  # all of the panel
+    # the road the car is on, without a destination: mapd's, none from a mapd that isn't sending
+    class FakeSM(dict):
+      alive = {'liveMapDataTOP': True}
+      recv_frame = {'liveMapDataTOP': 3}
+    sm = FakeSM(liveMapDataTOP=SimpleNamespace(roadName='重新路五段'))
+    assert tn.current_road_name(sm) == '重新路五段'
+    sm.alive = {'liveMapDataTOP': False}
+    assert tn.current_road_name(sm) == ''
+
+  def test_map_double_tap(self):
+    from openpilot.selfdrive.ui.onroad import augmented_road_view as arv
+    view = SimpleNamespace(_rect=rl.Rectangle(0, 0, 2160, 1080), _last_map_tap_t=0.0, _destination_was_set=False)
+    view._set_map_shown = lambda shown: arv.AugmentedRoadView._set_map_shown(cast(arv.AugmentedRoadView, view), shown)
+    state = SimpleNamespace(map_always_on=True, map_panel_shown=True, nav_destination_set=False, navigation_enabled=True,
+                            params=mock.Mock())
+    right, left = SimpleNamespace(x=1800, y=500), SimpleNamespace(x=600, y=500)
+    clock = [100.0]
+    with mock.patch.object(arv, "ui_state", state), mock.patch.object(arv.time, "monotonic", lambda: clock[0]):
+      tap = lambda pos: arv.AugmentedRoadView._handle_map_tap(cast(arv.AugmentedRoadView, view), pos)  # noqa: E731
+      assert tap(right) and state.map_panel_shown  # one tap: nothing, and not the sidebar's either
+      clock[0] += 0.3
+      assert tap(right) and not state.map_panel_shown  # a double tap: hidden, kept for the next drive
+      state.params.put_bool.assert_called_once_with("MapPanelShown", False)
+      clock[0] += 0.3
+      assert tap(right) and not state.map_panel_shown  # the third tap starts a new pair
+      clock[0] += 0.3
+      assert tap(right) and state.map_panel_shown
+      clock[0] += 1.0
+      assert tap(right)
+      clock[0] += arv.DOUBLE_TAP_TIME + 0.1
+      assert tap(right) and state.map_panel_shown  # too slow: not a double tap
+      assert not tap(left)  # the rest of the screen: the sidebar's, as before
+      state.map_always_on = False
+      assert not tap(right)  # the map always on off: the sidebar's everywhere
+      # a new destination shows the panel hidden by a double tap
+      state.map_always_on, state.map_panel_shown = True, False
+      arv.AugmentedRoadView._show_map_for_new_destination(cast(arv.AugmentedRoadView, view))
+      assert not state.map_panel_shown
+      state.nav_destination_set = True
+      arv.AugmentedRoadView._show_map_for_new_destination(cast(arv.AugmentedRoadView, view))
+      assert state.map_panel_shown
+      state.map_panel_shown = False  # hidden again while on the way: stays hidden
+      arv.AugmentedRoadView._show_map_for_new_destination(cast(arv.AugmentedRoadView, view))
+      assert not state.map_panel_shown
+
   def test_screen_region(self):
     # rcpu's screen: premultiplied RGBA, rows bottom up; the copy top down, as blit takes it
     screen = np.arange(6 * 8 * 4, dtype=np.uint32).astype(np.uint8).reshape(6, 8, 4)

@@ -51,6 +51,10 @@ class TestProcessConfigTop(OpenpilotTestCase):
       assert managed_processes["navmapd"].should_run(True, params, CP)
       params.put_bool("NavigationEnabled", False, block=True)
       assert not managed_processes["navmapd"].should_run(True, params, CP)
+      params.put_bool("MapAlwaysOn", True, block=True)  # the map always on: navmapd without navigation too, not navd
+      assert managed_processes["navmapd"].should_run(True, params, CP) and not managed_processes["navd"].should_run(True, params, CP)
+      assert not managed_processes["navmapd"].should_run(False, params, CP)
+      params.put_bool("MapAlwaysOn", False, block=True)
       params.put_bool("NavigationEnabled", True, block=True)
     with mock.patch.object(process_config, "big_ui_device", return_value=False):
       assert not managed_processes["navmapd"].should_run(True, params, CP)
