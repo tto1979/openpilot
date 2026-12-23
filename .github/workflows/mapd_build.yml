@@ -3,6 +3,8 @@
 # branch; TOP's branches copy them into third_party/mapd_pfeiferj. Change MAPD_VERSION to build another release.
 # Before that, smoke_test.py runs it as TOP does, over msgq at TOP's commit (MSGQ_COMMIT): queue sizes, readers,
 # a map download and a road's limit. Nothing is committed if it fails.
+# TOP's changes to it are patches/*.patch (README.md), applied first and tested: mapd's own Go tests and theirs, and on
+# the maps the smoke test downloaded (Taiwan) the way selector must do better than mapd's own.
 name: mapd build
 
 on:
@@ -16,7 +18,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: mapd source
@@ -25,6 +27,13 @@ jobs:
           git clone --depth 1 --branch "$version" https://github.com/pfeiferj/mapd mapd-src
           echo "MAPD_REF=$version" >> "$GITHUB_ENV"
           echo "MAPD_COMMIT=$(git -C mapd-src rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: TOP's patches
+        run: |
+          for patch in patches/*.patch; do
+            echo "$patch"
+            git -C mapd-src apply --index "$PWD/$patch"
+          done
+          echo "MAPD_PATCHES=$(cat patches/*.patch | sha256sum | cut -d' ' -f1)" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v5
         with:
           go-version-file: mapd-src/go.mod
@@ -39,6 +48,9 @@ jobs:
           file build/mapd
           file build/mapd | grep -q "ARM aarch64"
           file build/mapd | grep -q "statically linked"
+      - name: Go tests
+        working-directory: mapd-src
+        run: go vet ./... && go test ./...
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -54,12 +66,15 @@ jobs:
           go_capnp="$(cd mapd-src && go list -m -f '{{.Dir}}' capnproto.org/go/capnp/v3)/std"
           python smoke_test.py --mapd mapd-src/build/mapd --schema mapd-src/cereal --go-capnp "$go_capnp" --msgq-header msgq-src/msgq/msgq.h
           rm -rf msgq-src mapd.log
+      - name: the way selector on the maps downloaded
+        working-directory: mapd-src
+        run: MAPD_ROUTES=/data/media/0/osm/offline go test -count=1 -timeout 20m -run TestSelectorRoutes -v .
       - name: commit the binary
         run: |
           cp mapd-src/build/mapd mapd
           sha="$(sha256sum mapd | cut -d' ' -f1)"
-          printf '{"version":"%s","sourceCommit":"%s","goVersion":"%s","target":"linux-arm64-static","sha256":"%s","smokeTest":"passed, %s"}\n' \
-            "$MAPD_REF" "$MAPD_COMMIT" "$(go env GOVERSION)" "$sha" "$(tr -d '[:space:]' < MSGQ_COMMIT | cut -c1-12) msgq" > manifest.json
+          printf '{"version":"%s","sourceCommit":"%s","patches":"%s","goVersion":"%s","target":"linux-arm64-static","sha256":"%s","smokeTest":"passed, %s"}\n' \
+            "$MAPD_REF" "$MAPD_COMMIT" "$MAPD_PATCHES" "$(go env GOVERSION)" "$sha" "$(tr -d '[:space:]' < MSGQ_COMMIT | cut -c1-12) msgq" > manifest.json
           cat manifest.json
           rm -rf mapd-src
           git config user.name "github-actions[bot]"
@@ -68,6 +83,6 @@ jobs:
           if git diff --cached --quiet; then
             echo "mapd and its manifest unchanged (the build is reproducible): nothing to commit"
           else
-            git commit -m "mapd $MAPD_REF linux-arm64 static, sha256 $sha, smoke-tested"
+            git commit -m "mapd $MAPD_REF with TOP's patches, linux-arm64 static, sha256 $sha, smoke-tested"
             git push origin HEAD:mapd-build
           fi
