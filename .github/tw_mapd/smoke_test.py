@@ -368,7 +368,8 @@ def choose_level(bus: Bus, way: int, street: int, nodes) -> bool:
     return {s[1:] for s in seen if start <= s[0] < end}
   first, chosen, back = on(.22 * span, .34 * span), on(.35 * span + 8., .69 * span), on(.7 * span + 8., span)
   print(f"  {way} over {street}: {first} -> surface {chosen} -> elevated {back}", flush=True)
-  return (first == {(way, "elevated", False)} and {s[1:] for s in chosen} == {("surface", True)}
+  # the last pair's choice is still on at first, mostly: the car is put here within choiceKeep of it
+  return ({s[:2] for s in first} == {(way, "elevated")} and {s[1:] for s in chosen} == {("surface", True)}
           and way not in {s[0] for s in chosen} and {s[1:] for s in back} == {("elevated", True)} and way in {s[0] for s in back})
 
 
