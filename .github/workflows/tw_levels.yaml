@@ -1,0 +1,28 @@
+# tw branch only, not for map: roads one over the other in Taiwan's maps
+name: tw levels
+on:
+  push:
+    branches: [tw]
+    paths:
+      - .github/tw_levels/**
+      - .github/workflows/tw_levels.yaml
+
+permissions:
+  contents: read
+
+jobs:
+  levels:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/opendbc_repo
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install numpy==2.5.3 requests==2.34.2 pycapnp zstandard osmium
+      - run: curl -sSfL -o taiwan.osm.pbf https://download.geofabrik.de/asia/taiwan-latest.osm.pbf && ls -la taiwan.osm.pbf
+      - run: python .github/tw_levels/levels.py taiwan.osm.pbf
