@@ -1,1 +1,1 @@
-{"version":"v2.5.0","sourceCommit":"427675e50cf69574bd6ed5697a2cc1d03c1496a9","goVersion":"go1.25.1","target":"linux-arm64-static","sha256":"d343e906c7c8a36493ded236e21c68dd54ab32c0e12e71f356dc1f89d537ee5a","smokeTest":"passed, 42554d0a6f1c msgq"}
+{"version":"v2.5.0","sourceCommit":"427675e50cf69574bd6ed5697a2cc1d03c1496a9","patches":"350e17558990bb2b73878c41aa69c6870c654e9face2afc592ab8418ef881bc4","goVersion":"go1.25.1","target":"linux-arm64-static","sha256":"fc1b10f687a06bc81e7320816a97a0c1736d24af0f7e55252af8f7e76e54113e","smokeTest":"passed, 42554d0a6f1c msgq"}
