@@ -165,7 +165,7 @@ class TestAlongARoad(OpenpilotTestCase):
   def test_other(self):
     # a sign that may be a ramp's: the expressway's limit, unless OSM has the sign's there too
     drive = Drive(data({"台64": road(up=[(0, 80, 0), (3000, 80, 40), (4000, 80, 0)])}))
-    for osm, want in ((0., 80), (80., 80), (60., 80), (40., 40)):
+    for osm, want in ((0., 80), (80., 80), (70., 80), (60., 80), (50., 40), (40., 40), (30., 40)):  # the nearer to OSM's
       assert drive.at(3500, way=Way("64", "trunk", limit=osm * KPH))[0] == want, osm
     assert drive.at(2500, way=Way("64", "trunk", limit=40 * KPH)) == (80, 0, 0, "sign")
 
@@ -242,7 +242,8 @@ class TestCameras(OpenpilotTestCase):
   def test_not_this_car(self):
     way = Way("", "secondary", "介壽路")
     for heading, address, going, aside, want in ((0, "介壽路941號前", SOUTH, 0., 0), (0, "介壽路941號前", 70., 0., 0), (0, "介壽路941號前", NORTH, 30., 0),
-                                                 (0, "復興路", NORTH, 0., 0),
+                                                 (0, "復興路", NORTH, 0., 0), (0, "三民路與介壽路口", 40., 0., 0), (0, "三民路與介壽路口", 20., 0., 60),
+                                                 (0, "介壽路與三民路口", 40., 0., 60),
                                                  (BOTH_WAYS, "介壽路與三民路口", SOUTH, 0., 60), (BOTH_WAYS + 90, "介壽路與三民路口", NORTH, 0., 0),
                                                  (BOTH_WAYS_UNKNOWN, "介壽路與三民路口", SOUTH, 0., 60), (BOTH_WAYS_UNKNOWN, "三民路與介壽路口", SOUTH, 0., 0)):
       drive = Drive(data(cameras=[camera(1000, 60, heading, address=address)]))
@@ -260,10 +261,19 @@ class TestCameras(OpenpilotTestCase):
 class TestTaipei(OpenpilotTestCase):
   def test_streets(self):
     found = TwLimits()
-    found.load(data(streets={"仰德大道": 40, "承德路五段": 60}))
-    for lat, name, want in ((25.1, "仰德大道", 40), (25.1, "承德路五段", 60), (25.1, "承德路四段", 0), (25.1, "", 0), (24.9, "仰德大道", 0)):
-      limit = found.update(100., lat, 121.54, NORTH, 4., Way("", "secondary", name))
+    found.load(data(streets={"仰德大道": 40, "承德路五段": 60, "建國高架道路": 70}))
+    for lat, name, osm, want in ((25.1, "仰德大道", 0, 40), (25.1, "仰德大道二段", 50, 40), (25.1, "承德路五段", 0, 60), (25.1, "承德路四段", 0, 0),
+                                 (25.1, "建國快速道路", 0, 70), (25.1, "建國快速道路", 50, 50), (25.1, "", 0, 0), (24.9, "仰德大道", 0, 0)):
+      limit = found.update(100., lat, 121.54, NORTH, 4., Way("", "secondary", name, osm * KPH))
       assert round(limit.limit / KPH) == want and limit.source == ("taipei" if want else "none"), (lat, name)
+
+  def test_the_city(self):
+    for name, lat, lon, inside in (("臺北車站", 25.0478, 121.5170, True), ("關渡", 25.1255, 121.4670, True), ("陽明山", 25.1667, 121.5500, True),
+                                   ("木柵", 24.9880, 121.5700, True), ("南港", 25.0520, 121.6060, True), ("公館", 25.0140, 121.5370, True),
+                                   ("板橋", 25.0140, 121.4640, False), ("三重", 25.0620, 121.4880, False), ("永和", 25.0080, 121.5150, False),
+                                   ("中和", 24.9990, 121.4930, False), ("新店", 24.9570, 121.5380, False),
+                                   ("蘆洲", 25.0850, 121.4720, False), ("淡水", 25.1680, 121.4450, False), ("桃園", 24.9890, 121.3140, False)):
+      assert limits.in_taipei(lat, lon) == inside, name
 
 
 class TestFiles(OpenpilotTestCase):

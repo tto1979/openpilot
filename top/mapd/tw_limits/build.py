@@ -24,8 +24,10 @@ SIMPLIFY_M = 10.
 
 # *** signs ***
 LIMITS = range(15, 125, 5)
+# 15 and 20 on a 省道's bends are 聯結車's: some say so, and OSM has no road of theirs with them (nor does TOP use any under 30)
+CAR_LIMIT_MIN = 25
 # signs for others than a car on the road itself (their 備註)
-NOT_FOR_CARS = re.compile(r"大貨車|大型車|大客車|聯結車|公車|客運|噸|機慢|機車道速限|外側車道|(?<![內外])側車道|匝道")
+NOT_FOR_CARS = re.compile(r"大貨車|大型車|大客車|聯結車|公車|客運|噸|叉路|機慢|機車道速限|外側車道|(?<![內外])側車道|匝道")
 NOT_THERE = re.compile(r"工區|施工工地|臨時|可變|未使用|無設施")
 SAME_PLACE_M = 50.  # signs this close, the same way, are one place's: for different vehicles or lanes
 EXPRESSWAYS = range(61, 89)  # 快速公路: 台61 to 台88
@@ -37,8 +39,9 @@ EXPRESSWAY_STEP = 20
 # another road's sign this much lower than the ones before and after it (within BETWEEN_M) is the slow lane's, or a stretch's
 # own, and few say which. Against OSM's limits (Dec 2026, 220 km of such signs): on a divided road (a sign in the middle of
 # it, 中央) the road's limit is right for 3 to 20 times as many km as the sign's, but for a sign of SLOW_LANE_MAX and more
-# that's in the middle itself; on others about as many
+# that's in the middle itself; on others about as many. This much lower (70 to 30) it's a side road's on any (叉路速限)
 LOWER = 20
+MUCH_LOWER = 40
 BETWEEN_M = 3000.
 SLOW_LANE_MAX = 40
 
@@ -199,7 +202,8 @@ def one_way_signs(signs: list[tuple[int, int, bool]], up: bool, expressway: bool
   other]. `other`: the limit it may be instead, taken only when OSM has that one there too:
   - signs at one place: the highest is a car's (大型車's or the slow lane's is the lower one)
   - an expressway's low sign: a ramp's or the side road's, the expressway keeps its limit
-  - another road's low sign between higher ones: the road's limit on a divided road, its own on others (LOWER)"""
+  - another road's low sign between higher ones: the road's limit on a divided road, its own on others (LOWER). One
+    MUCH_LOWER with none after it: its own"""
   places: list[tuple[int, int, int, bool]] = []
   for m, limit, middle in sorted(signs, key=lambda s: (s[0] if up else -s[0], s[1])):
     if places and abs(m - places[-1][0]) <= SAME_PLACE_M:
@@ -220,9 +224,9 @@ def one_way_signs(signs: list[tuple[int, int, bool]], up: bool, expressway: bool
       after = next((p for p in places[i + 1:] if p[1] >= limit + LOWER), None)
       if road >= limit + LOWER and after is not None and abs(after[0] - m) <= BETWEEN_M:
         slow_lane = middle or road_middle or after[3] if limit <= SLOW_LANE_MAX else not middle and (road_middle or after[3])
-        out.append([m, road, limit] if slow_lane else [m, limit, road])
+        out.append([m, road, limit] if slow_lane or road >= limit + MUCH_LOWER else [m, limit, road])
         continue
-      out.append([m, limit, lowest if lowest != limit else 0])
+      out.append([m, limit, road if road >= limit + MUCH_LOWER else lowest if lowest != limit else 0])
     road, road_middle = limit, middle
   return out
 
@@ -247,7 +251,7 @@ def provincial(signs_raw: bytes, posts_raw: bytes) -> dict:
   used = 0
   for row in signs:
     limit = limit_in(row["牌面內容"])
-    if row["性質"] != "限5" or not limit or re.search(r"拆除|撤除|遺失", row["現況"]) or not for_a_car(row["備註"]):
+    if row["性質"] != "限5" or limit < CAR_LIMIT_MIN or re.search(r"拆除|撤除|遺失", row["現況"]) or not for_a_car(row["備註"]):
       continue
     ways = {"順向": (True,), "逆向": (False,), "雙向": (True, False)}.get(row["牌面方向"], ())
     if (found := place(row)) is None or not ways:
@@ -327,20 +331,62 @@ def freeway(limits_raw: bytes, posts_raw: bytes) -> dict:
   # both carriageways': the two posts of a kilometre are one point between them (MERGE_M). The elevated 國道1號's
   # (國道1號高架路段) are left out: beside 國1, by its kilometres and limits
   points: dict[str, list[Point]] = {}
-  for row in read_csv(posts_raw, ("國道編號", "坐標X-WGS84", "坐標Y-WGS84", "性質", "牌面內容")):
-    route, m = freeway_route(row["國道編號"]), kilometre(row["牌面內容"])
-    pos = position(row["坐標Y-WGS84"], row["坐標X-WGS84"])
-    if row["性質"] == "指45" and route in ranges and m is not None and pos:
+  signs: dict[tuple[str, bool], list[tuple[tuple[float, float], int]]] = {}
+  for row in read_csv(posts_raw, ("國道編號", "坐標X-WGS84", "坐標Y-WGS84", "性質", "牌面內容", "方向與備註")):
+    route, m, limit = freeway_route(row["國道編號"]), kilometre(row["牌面內容"]), limit_in(row["牌面內容"])
+    pos, way = position(row["坐標Y-WGS84"], row["坐標X-WGS84"]), DIRECTIONS.get(row["方向與備註"][:1])
+    if route not in ranges or not pos:
+      continue
+    if row["性質"] == "指45" and m is not None:
       points.setdefault(route, []).append((float(m), *pos))
+    elif row["性質"] == "限5" and limit and way is not None:
+      signs.setdefault((route, way), []).append((pos, limit))
 
   routes = {}
   for route, rules in ranges.items():
     line = road_line(points.get(route, []), math.inf)  # straight for km, no gaps: a freeway all of it
     if not line:
       continue  # OSM's limits there
-    routes[route] = {"line": line, "up": range_signs(rules, True), "down": range_signs(rules, False)}
+    routes[route] = {"line": line} | {name: with_end_signs(range_signs(rules, up), line, signs.get((route, up), []), up)
+                                      for name, up in (("up", True), ("down", False))}
   check_counts(freeways=len(routes), freeway_posts=sum(len(p) for p in points.values()))
   return {"routes": routes, "count": sum(len(p) for p in points.values())}
+
+
+def nearest(line: list[list[list[int]]], pos: tuple[float, float]) -> tuple[float, float]:
+  """(m along a road's line, m from it) of a place"""
+  best = (0., math.inf)
+  for piece in line:
+    for (m0, lat0, lon0), (m1, lat1, lon1) in itertools.pairwise(piece):
+      x, y = ((lon1 - lon0) * math.cos(math.radians(pos[0])), lat1 - lat0)
+      px, py = ((pos[1] * 1e6 - lon0) * math.cos(math.radians(pos[0])), pos[0] * 1e6 - lat0)
+      t = min(max((x * px + y * py) / max(x * x + y * y, 1e-9), 0.), 1.)
+      off = math.hypot(px - t * x, py - t * y) * 1e-6 * M_PER_DEG
+      if off < best[1]:
+        best = (m0 + t * (m1 - m0), off)
+  return best
+
+
+# the table leaves a freeway's last kilometres to the signs there (its 註3): down to 80 and 60, lower and lower to the end
+END_ZONE_M = 2000.
+END_LIMITS = range(60, 90, 10)  # 90 is a truck's, 50 and lower a ramp's
+END_SIGN_OFFSET = 60.
+
+
+def with_end_signs(out: list[list[int]], line: list[list[list[int]]], signs: list[tuple[tuple[float, float], int]], up: bool) -> list[list[int]]:
+  """the table's limits (range_signs) with the signs towards the road's end, where they're lower. OSM's limit there, if it's
+  the table's, says it isn't an end any more (the road was built on)"""
+  end = line[-1][-1][0] if up else line[0][0][0]
+  way = 1 if up else -1
+  found = sorted((way * m, limit) for m, off, limit in ((*nearest(line, pos), limit) for pos, limit in signs)
+                 if limit in END_LIMITS and off <= END_SIGN_OFFSET and way * (end - m) <= END_ZONE_M)
+  last = END_LIMITS.stop
+  for s, limit in found:
+    table = next((entry[1] for entry in reversed(out) if way * entry[0] <= s and entry[2] == 0), 0)
+    if limit < table and limit <= last:
+      out.append([round(way * s), limit, table])
+      last = limit
+  return sorted(out, key=lambda entry: way * entry[0])
 
 
 def range_signs(ranges: list[tuple[bool, int, int, int]], up: bool) -> list[list[int]]:
@@ -366,6 +412,7 @@ BOTH_WAYS_UNKNOWN = -1
 HEADINGS = {"北": 0, "東北": 45, "東": 90, "東南": 135, "南": 180, "西南": 225, "西": 270, "西北": 315}
 _COMPASS = "東北|東南|西北|西南|東|西|南|北"
 _ROUTE_IN_ADDRESS = re.compile(rf"台\s*(\d{{1,2}})\s*([{SUFFIXES}]?)\s*線")
+_OFF_THE_ROAD = re.compile(r"匝道|高架下|橋下|橋墩|平面|側車道")  # under a 快速公路 or on its ramp: not its limit
 _RANGE_IN_ADDRESS = re.compile(r"(\d+(?:\.\d+)?)\s*[Kk](?:\s*\+\s*(\d{1,3}))?\s*[Mm]?\s*(?:處)?\s*(?:至|到|~|-)\s*(\d+(?:\.\d+)?)\s*[Kk](?:\s*\+\s*(\d{1,3}))?")
 
 
@@ -393,7 +440,7 @@ def cameras(raw: bytes) -> dict:
     pos, limit = position(row["Latitude"], row["Longitude"]), limit_in(row["limit"])
     heading = camera_heading(row["direct"])
     address = halfwidth(row["Address"]).replace(" ", "")
-    m = _ROUTE_IN_ADDRESS.search(address)
+    m = _ROUTE_IN_ADDRESS.search(address) if not _OFF_THE_ROAD.search(address) else None
     if heading is None and m is None and not re.search(r"\d", halfwidth(row["direct"])):
       heading = BOTH_WAYS_UNKNOWN  # 往大溪方向: a street's limit is both ways' nearly always
     if pos is None or not limit or heading is None or "國道" in address:

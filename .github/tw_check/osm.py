@@ -13,7 +13,7 @@ import numpy as np
 import requests
 
 from openpilot.top.mapd.tw_limits import newest_data
-from openpilot.top.mapd.tw_limits.limits import KPH, SHIPPED_PATH, TwLimits, Way, refs, street
+from openpilot.top.mapd.tw_limits.limits import _SECTION, KPH, SHIPPED_PATH, TAIPEI_ALIASES, TwLimits, Way, in_taipei, refs, street
 
 SCHEMA = """@0xda3a0d9284ca402f;
 enum HighwayClass { unknown @0; motorway @1; motorwayLink @2; trunk @3; trunkLink @4; primary @5; primaryLink @6; secondary @7; secondaryLink @8;
@@ -66,6 +66,7 @@ def main() -> None:
   compared: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
   differ: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
   names, camera_ways = collections.Counter(), 0
+  taipei_named: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
   examples = []
   km = collections.Counter()
   for number, name, ref, highway, one_way, both, forward, backward, nodes in ways(sys.argv[1] if len(sys.argv) > 1 else ""):
@@ -79,9 +80,13 @@ def main() -> None:
     length = np.hypot(dx, dy)
     i = int(np.searchsorted(np.cumsum(length), length.sum() / 2))
     i = min(i, len(length) - 1)
-    lat, lon = nodes[i:i + 2].mean(axis=0)
+    lat, lon = (float(v) for v in nodes[i:i + 2].mean(axis=0))
     heading = math.degrees(math.atan2(dx[i], dy[i])) % 360
     roads = [r for r in refs(ref, highway) if r in found.roads]
+    if 24.95 <= lat <= 25.22 and 121.44 <= lon <= 121.68:
+      base = _SECTION.sub("", TAIPEI_ALIASES.get(street(name), street(name)))
+      if street(name) in found.streets or base in found.streets:
+        taipei_named["inside" if in_taipei(lat, lon) else "outside"][f"{street(name)} {lat:.2f},{lon:.2f}"] += 1
     if ref and highway in ("motorway", "trunk", "primary"):
       (taken if roads else missed)[f"{highway} {ref}"] += 1
     if roads:
@@ -101,7 +106,7 @@ def main() -> None:
       km[kind, result] += length.sum() / 1000
       if kph and osm and osm != kph:
         differ[kind][osm, kph] += 1
-        if len(examples) < 60 and abs(osm - kph) >= 30:
+        if len(examples) < 90 and abs(osm - kph) >= 30:
           examples.append((number, name, ref, highway, osm, kph, limit.source, round(lat, 5), round(lon, 5)))
   for highway, counter in written.items():
     print("==", highway, len(counter), "numbers:", counter.most_common(45))
@@ -114,9 +119,8 @@ def main() -> None:
     print("==", kind, "ways", dict(counter), "km", {r: round(v) for (k, r), v in km.items() if k == kind})
     print("   (OSM, government):", differ[kind].most_common(20))
   print("== streets with a camera's or Taipei's limit:", camera_ways)
-  print("== Taipei's streets in OSM:", {s: names[s] for s in found.streets})
-  like = ("建國", "新生", "基隆路高", "環東", "環河", "水源", "洲美", "堤頂", "仰德", "信義快")
-  print("== names like them:", {n: c for n, c in names.most_common() if n.startswith(like) and ("高架" in n or "快速" in n or "大道" in n)})
+  for where, counter in taipei_named.items():
+    print("== Taipei's streets", where, len(counter), dict(counter.most_common(70)))
   print("== 30 km/h and more apart:", *examples, sep="\n   ")
 
 

@@ -69,14 +69,15 @@ class TestSigns(OpenpilotTestCase):
     assert road["down"] == [[4100, 70, 0], [2000, 40, 0]]  # in the order they're passed
 
   def test_not_for_cars(self):
-    for note in ("總重20噸以上大貨車", "急彎路段聯結車最高速限", "公車速限", "機慢車道", "慢車道", "南下外側車道", "側車道", "匝道限速", "工區限速",
+    for note in ("總重20噸以上大貨車", "急彎路段聯結車最高速限", "公車速限", "機慢車道", "慢車道", "南下外側車道", "側車道", "匝道限速", "叉路速限", "工區限速",
                  "為施工工地臨時裝設", "可變性標誌", "未使用", "無設施"):
       assert provincial([sign(1000, 60), sign(2000, 50, note=note)])["up"] == [[1000, 60, 0]], note
     for note in ("快車道", "快慢分隔島", "其他車種", "南下內側車道", "左側", "該路段拍照困難，於夜間施工一併拍攝", "人行道禁止停車"):
       assert provincial([sign(1000, 60), sign(2000, 50, note=note)])["up"][1:] == [[2000, 50, 0]], note
 
   def test_not_signs(self):
-    for bad in (sign(2000, 0), sign(2000, 1), sign(2000, "X"), sign(2000, 200), sign(2000, 50, way=""), sign(2000, 50, state="已拆除"),
+    for bad in (sign(2000, 0), sign(2000, 1), sign(2000, 15), sign(2000, 20), sign(2000, "X"),
+                sign(2000, 200), sign(2000, 50, way=""), sign(2000, 50, state="已拆除"),
                 sign(2000, 50, kind="限3"), sign(2000, 50, route="台3臨1")):
       assert provincial([sign(1000, 60), bad])["up"] == [[1000, 60, 0]], bad
 
@@ -113,6 +114,9 @@ class TestSigns(OpenpilotTestCase):
     for signs in (((1000, 60, middle), (1500, 40, side), (2000, 40, side)), ((1000, 60, middle), (1500, 40, side), (4600, 60, middle)),
                   ((1000, 60, middle), (1500, 50, side), (2000, 60, middle)), ((1500, 30, side), (2000, 60, middle))):
       assert up(*signs) == [[m, limit, 0] for m, limit, _ in signs], signs
+    # 40 lower: a side road's on any road, when the road's comes again; when it doesn't, OSM may tell
+    assert up((1000, 70, side), (1500, 30, side), (2000, 70, side)) == [[1000, 70, 0], [1500, 70, 30], [2000, 70, 0]]
+    assert up((1000, 70, side), (1500, 30, side), (5000, 70, side)) == [[1000, 70, 0], [1500, 30, 70], [5000, 70, 0]]
     # the other way it's passed in the other order
     down = [sign(m, limit, "逆向", place=place) for m, limit, place in ((3000, 60, middle), (2500, 30, side), (2000, 60, middle))]
     assert provincial(down)["down"] == [[3000, 60, 0], [2500, 60, 30], [2000, 60, 0]]
@@ -151,7 +155,7 @@ class TestSigns(OpenpilotTestCase):
 POST_COLUMNS = ("國道編號", "隸屬縣市", "坐標X-WGS84", "坐標Y-WGS84", "公告樁號", "性質", "牌面內容", "方向與備註")
 
 
-def freeway_posts(roads: dict[str, tuple[int, int]]) -> bytes:
+def freeway_posts(roads: dict[str, tuple[int, int]], signs=()) -> bytes:
   """高公局's signs file: straight roads north, a post every 100 m on each carriageway, and other signs"""
   rows: list[tuple] = []
   for i, (road, (first, last)) in enumerate(roads.items()):
@@ -159,6 +163,7 @@ def freeway_posts(roads: dict[str, tuple[int, int]]) -> bytes:
       for way, aside in (("南下", 0.), ("北上", 3e-4)):
         rows.append((road, "", f"{120.5 + i * 0.1 + aside:.7f}", f"{at(m)[0]:.7f}", m, "指45", f"{m // 1000:03d}K+{m % 1000:03d}", way))
     rows.append((road, "", "120.9", "23.5", "", "限5", "100", "南下"))
+    rows += [(road, "", f"{120.5 + i * 0.1 + aside:.7f}", f"{at(m)[0]:.7f}", "", "限5", limit, way) for r, m, aside, limit, way in signs if r == road]
   return csv_file(POST_COLUMNS, rows)
 
 
@@ -171,9 +176,9 @@ FREEWAY_ROWS = [("國道1號", "大安溪橋(北向15K處、南向15K+600處)以
 class TestFreeway(OpenpilotTestCase):
   ROADS = {"國道1號": (0, 40000), "國道3甲": (0, 6000), "國道8號": (0, 15000), "國道1號高架路段": (14000, 30000), "國道9號": (0, 1000)}
 
-  def _freeway(self, rows=None):
+  def _freeway(self, rows=None, signs=()):
     with ANY_COUNT:
-      return build.freeway(csv_file(("路線", "路段", "速限"), rows or FREEWAY_ROWS), freeway_posts(self.ROADS))["routes"]
+      return build.freeway(csv_file(("路線", "路段", "速限"), rows or FREEWAY_ROWS), freeway_posts(self.ROADS, signs))["routes"]
 
   def test_ranges(self):
     routes = self._freeway()
@@ -186,6 +191,19 @@ class TestFreeway(OpenpilotTestCase):
     assert routes["國8"]["up"] == [[0, 80, 0], [4000, 100, 0]]
     # between the two carriageways, not from one to the other as a zigzag; no 國道1號高架路段's
     assert routes["國1"]["line"] == [[[0, 23000000, 120500150], [40000, round(at(40000)[0] * 1e6), 120500150]]]
+
+  def test_ends(self):
+    # 國8 to its east end at 15K: down by the signs, not the table's 100. Not trucks' 90, a ramp's, one off the road, the
+    # other carriageway's, one further away than the end's, nor one higher again
+    signs = [("國道8號", m, aside, limit, way) for m, aside, limit, way in (
+      (12000, 0., 60, "東行"), (13500, 0., 90, "東行"), (13600, 0., 80, "東行、中央側"), (13700, 0., 40, "東行"), (13800, 1e-3, 60, "東行"),
+      (13900, 0., 60, "西行"), (14000, 0., 60, "仁德系統交流道"), (14500, 0., 60, "東行"), (14700, 0., 70, "東行"),
+      (1500, 0., 70, "西行"), (500, 0., 60, "西行"))]
+    road = self._freeway(signs=signs)["國8"]
+    assert road["up"] == [[0, 80, 0], [4000, 100, 0], [13600, 80, 100], [14500, 60, 100]]
+    assert road["down"] == [[build.END_M, 100, 0], [4000, 80, 0], [1500, 70, 80], [500, 60, 80]]
+    # the table's own where it's as low
+    assert self._freeway(signs=[("國道1號", 39000, 0., 60, "南下"), ("國道1號", 38500, 0., 80, "南下")])["國1"]["up"][-1] == [38000, 60, 0]
 
   def test_part_of_a_range(self):
     # a part's own limit in the row of a range that isn't the whole road
@@ -230,12 +248,16 @@ class TestCameras(OpenpilotTestCase):
 
     rows = [("設置縣市", "設置市區鄉鎮", "設置地址", "管轄警局", "管轄分局", "經度", "緯度", "拍攝方向", "速限"), row("介壽路941號前", "往大溪方向"),
             row("臺７乙線5.3K至8.1K", "南北雙向(區間測速)", 40), row("台9線68k+600m至56k+600m", "北向南", 60), row("台61線8.6公里處", "往新店方向", 80),
-            row("國道1號南向2公里", "北往南", 100), row("中山路", "南向北", 0), row("中山路", "南向北", 50, 0, 0), row("中山路", "南向50北向60")]
+            row("國道1號南向2公里", "北往南", 100),
+            row("中環路2段台65線高架下", "南向北"), row("台62甲線孝東匝道口", "南向北", 40), row("中山路", "南向北", 0), row("中山路", "南向北", 50, 0, 0), row("中山路", "南向50北向60")]
     with ANY_COUNT:
       found = build.cameras(csv_file(columns, rows, "utf-8-sig"))["list"]
     assert found == sorted([[24900000, 121200000, 50, BOTH_WAYS_UNKNOWN, "", 0, 0, "介壽路941號前"],
                             [24900000, 121200000, 40, BOTH_WAYS, "台7乙", 5300, 8100, "台7乙線5.3K至8.1K"],
-                            [24900000, 121200000, 60, 180, "台9", 56600, 68600, "台9線68k+600m至56k+600m"]])
+                            [24900000, 121200000, 60, 180, "台9", 56600, 68600, "台9線68k+600m至56k+600m"],
+                            # under the expressway, or on its ramp: a street's, not the expressway's
+                            [24900000, 121200000, 50, 0, "", 0, 0, "中環路2段台65線高架下"],
+                            [24900000, 121200000, 40, 0, "", 0, 0, "台62甲線孝東匝道口"]])
     with self.assertRaises(BuildError):
       build.cameras(csv_file(columns, rows, "utf-8-sig"))
 

@@ -41,6 +41,13 @@ STREET_CAMERA_AHEAD, STREET_CAMERA_BEHIND, STREET_CAMERA_OFFSET = 250., 50., 25.
 STREET_CAMERA_KEEP = 1000.  # m its limit stays, on the same street and while OSM's limit is still the one it corrected
 CELL = 0.005  # deg
 
+# *** 臺北市 ***
+# the city (lat, lon), a little inside its borders on the rivers: 新北市 has streets of the same names just over them
+TAIPEI = ((25.125, 121.458), (25.112, 121.470), (25.100, 121.505), (25.075, 121.512), (25.055, 121.509), (25.035, 121.498), (25.022, 121.503),
+          (25.022, 121.518), (25.012, 121.535), (24.995, 121.541), (24.985, 121.540), (24.963, 121.560), (24.963, 121.625), (25.020, 121.625),
+          (25.035, 121.665), (25.080, 121.665), (25.115, 121.600), (25.210, 121.620), (25.210, 121.500), (25.150, 121.475))
+TAIPEI_ALIASES = {"建國快速道路": "建國高架道路"}  # OSM's name: the table's
+
 _REF = re.compile(rf"(國道|國|台|省道)?(\d{{1,2}})([{SUFFIXES}]?)(?:號|線)*")
 _SECTION = re.compile(r"[一二三四五六七八九十]+段$")
 
@@ -68,6 +75,14 @@ NO_LIMIT = Limit()
 
 def street(name: str) -> str:
   return halfwidth(name or "").replace(" ", "")
+
+
+def in_taipei(lat: float, lon: float) -> bool:
+  inside = False
+  for (lat0, lon0), (lat1, lon1) in zip(TAIPEI, (*TAIPEI[1:], TAIPEI[0]), strict=True):
+    if (lat0 > lat) != (lat1 > lat) and lon < lon0 + (lat - lat0) / (lat1 - lat0) * (lon1 - lon0):
+      inside = not inside
+  return inside
 
 
 def refs(ref: str, highway: str) -> list[str]:
@@ -200,10 +215,11 @@ class Camera:
     """at a car on this street going this way: a crossing's camera names both its streets"""
     if name not in self.address:
       return False
+    first = name in re.split(r"[與及、/]", self.address)[0]
     if self.heading < 0:  # both ways, of the first street it names
-      return name in re.split(r"[與及、/]", self.address)[0]
+      return first
     off = heading_difference(self.heading % BOTH_WAYS, heading)
-    return min(off, 180. - off) <= 45. if self.heading >= BOTH_WAYS else off <= 60.
+    return (min(off, 180. - off) if self.heading >= BOTH_WAYS else off) <= (60. if first else 30.)
 
 
 class TwLimits:
@@ -323,10 +339,11 @@ class TwLimits:
 
   @staticmethod
   def _value(segment: Segment | None, way: Way) -> int:
-    """the segment's limit; the other one it may be if that's OSM's here"""
+    """the segment's limit; the other one it may be if OSM's here is that, or nearer to it"""
     if segment is None:
       return 0
-    return segment.other if segment.other and round(way.limit / KPH) == segment.other else segment.limit
+    osm = round(way.limit / KPH)
+    return segment.other if segment.other and osm and abs(osm - segment.other) < abs(osm - segment.limit) else segment.limit
 
   def _street_camera(self, lat: float, lon: float, heading: float, way: Way) -> Limit | None:
     """a camera's limit on its street: from STREET_CAMERA_AHEAD before it, and after it while nothing says it changed"""
@@ -351,7 +368,10 @@ class TwLimits:
     return Limit(self.camera[0].limit * KPH, source="camera")
 
   def _taipei_street(self, lat: float, lon: float, way: Way) -> Limit | None:
-    if not (24.96 <= lat <= 25.22 and 121.45 <= lon <= 121.67):
+    name = street(way.name)
+    name = TAIPEI_ALIASES.get(name, name)
+    limit = self.streets.get(name) or self.streets.get(_SECTION.sub("", name))  # 仰德大道: all its 段
+    if not limit or not in_taipei(lat, lon):
       return None
-    limit = self.streets.get(street(way.name))
-    return Limit(limit * KPH, source="taipei") if limit else None
+    # the table has one limit for all of it: OSM's lower one is a part's (its end, a ramp)
+    return Limit(min(limit * KPH, way.limit or math.inf), source="taipei")
