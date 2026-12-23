@@ -165,6 +165,10 @@ def freeway_posts(roads: dict[str, tuple[int, int]], signs=()) -> bytes:
       for way, aside in (("南下", 0.), ("北上", 3e-4)):
         rows.append((road, "", f"{120.5 + i * 0.1 + aside:.7f}", f"{at(m)[0]:.7f}", m, "指45", f"{m // 1000:03d}K+{m % 1000:03d}", way))
     rows.append((road, "", "120.9", "23.5", "", "限5", "100", "南下"))
+    # neither a post nor a speed limit: kilometres on another kind of sign, past its end, and a height or a distance
+    rows += [(road, "", f"{120.5 + i * 0.1:.7f}", f"{at(m)[0]:.7f}", "", "指37", f"{m // 1000:03d}K+{m % 1000:03d}", "南下")
+             for m in range(last + 500, last + 1001, 100)]
+    rows += [(road, "", f"{120.5 + i * 0.1:.7f}", f"{at(last - 1700)[0]:.7f}", "", "限2", "70", way) for way in ("南下", "東行")]
     rows += [(road, "", f"{120.5 + i * 0.1 + aside:.7f}", f"{at(m)[0]:.7f}", "", "限5", limit, way) for r, m, aside, limit, way in signs if r == road]
   return csv_file(POST_COLUMNS, rows)
 
