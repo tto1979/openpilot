@@ -56,9 +56,21 @@ class FakeSession:
     return response
 
 
-def response(status=200, body=None, location=None):
+def response(status=200, body=None, location=None, text=""):
   return SimpleNamespace(status_code=status, headers={"Location": location} if location else {},
-                         json=lambda: body if body is not None else json.loads("x"))
+                         json=lambda: body if body is not None else json.loads("x"), text=text)
+
+
+# what Google Maps' Share gives (2026-12-23): its short link leads to the place's name (the address, then the name)
+# and its feature id, no coordinates; the browser adds them when it opens the page
+SCHOOL = (25.0366541, 121.4537324)
+SCHOOL_LINK = "".join([
+  "https://www.google.com/maps/place/242%E6%96%B0%E5%8C%97%E5%B8%82%E6%96%B0%E8%8E%8A%E5%8D%80%E7%AB%8B%E4%BA%BA",
+  "%E9%87%8C%E4%B8%AD%E6%AD%A3%E8%B7%AF108%E8%99%9F%E6%96%B0%E5%8C%97%E5%B8%82%E5%A4%A9%E4%B8%BB%E6%95%99%E6%81%86",
+  "%E6%AF%85%E9%AB%98%E7%B4%9A%E4%B8%AD%E5%AD%B8/data=!4m2!3m1!1s0x3442a8717dc81743:0x32df4bb9bcd0bfc5",
+  "?utm_source=mstt_1&entry=gps",
+])
+SCHOOL_SHARED = "新北市天主教恆毅高級中學\nhttps://maps.app.goo.gl/Ab12Cd"
 
 
 class TestParsing(OpenpilotTestCase):
@@ -107,6 +119,73 @@ class TestParsing(OpenpilotTestCase):
     with self.assertRaises(NavError) as e:
       expand_link("https://maps.app.goo.gl/abc", FakeSession(requests.ConnectionError("down")))
     assert e.exception.code == "link_failed"
+
+
+class TestGoogleLinkWithoutCoordinates(OpenpilotTestCase):
+  def test_s2_cell_center(self):
+    # leaf cells (s2geometry's S2CellId::FromLatLng) back to where they are
+    for cell, where in ((0x3442abb6d95b89cd, (25.033976, 121.5645389)), (0x6b12ae66906dfdb7, (-33.8567844, 151.2152967))):
+      center = nav.s2_cell_center(cell)
+      assert center is not None and nav.distance_m(center, where) < 0.01, (hex(cell), center)
+    for bad in (0, 7 << 61, 1 << 64, 0x3442a8717dc81742):  # none, face 7, too big, no level (an odd lowest bit)
+      assert nav.s2_cell_center(bad) is None, hex(bad)
+
+  def test_feature_location(self):
+    near = nav.feature_location(SCHOOL_LINK)
+    assert near is not None and nav.distance_m(near, SCHOOL) < 15  # this one put where the school is
+    assert nav.feature_location("https://maps.google.com/?q=x&ftid=0x3442a8717dc81743:0x32df4bb9bcd0bfc5") == near
+    assert nav.feature_location("https://www.google.com/maps/place/x") is None
+    assert nav.feature_location("https://www.google.com/maps/place/x/data=!1s0x0:0x1234") is None
+
+  def test_page_place(self):
+    near = nav.feature_location(SCHOOL_LINK)
+    static = '<meta content="https://maps.google.com/maps/api/staticmap?center=25.0366541%2C121.4537324&amp;zoom=17" property="og:image">'
+    assert nav.page_place(static, near) == SCHOOL
+    marker = "staticmap?center=25.1%2C121.5&amp;markers=25.0366541%2C121.4537324&amp;zoom=17"
+    assert nav.page_place(marker, None) == SCHOOL  # the marker before the center
+    assert nav.page_place("x !3d25.0366541!4d121.4537324 y", None) == SCHOOL
+    view = ";window.APP_INITIALIZATION_STATE=[[[2735.4,121.4537324,25.0366541],[0,0,0],[1024,768],13.1]];"
+    assert nav.page_place(view, near) == SCHOOL
+    assert nav.page_place(view, None) is None  # a view's center alone: maybe the phone's area, not the place
+    far = "staticmap?center=24.1%2C120.6&amp;zoom=17"
+    assert nav.page_place(far, near) is None  # 100 km from where the feature id says: another place
+    assert nav.page_place("", near) is None
+
+  def test_search_shared_place(self):
+    api_session = FakeSession(response(302, location=SCHOOL_LINK),
+                              response(302, location="https://www.google.com/maps/place/x/data=!1s0x3442a8717dc81743:0x32df4bb9bcd0bfc5"),
+                              response(200, text='<meta content="https://maps.google.com/maps/api/staticmap?center=25.0366541%2C121.4537324">'))
+    api = NavAPI(cast(Params, FakeParams()), api_session)  # no token: Mapbox isn't asked
+    assert api.search({"query": SCHOOL_SHARED}) == {"source": "link", "results": [
+      {"name": "新北市天主教恆毅高級中學", "address": "242新北市新莊區立人里中正路108號新北市天主教恆毅高級中學",
+       "latitude": SCHOOL[0], "longitude": SCHOOL[1]}]}
+    assert [url for url, _ in api_session.calls] == ["https://maps.app.goo.gl/Ab12Cd", SCHOOL_LINK,
+                                                     "https://www.google.com/maps/place/x/data=!1s0x3442a8717dc81743:0x32df4bb9bcd0bfc5"]
+    assert "Mozilla" in api_session.calls[1][1]["headers"]["User-Agent"]
+
+  def test_search_shared_place_page_unread(self):
+    # the page can't be read (offline, refused, a redirect away from Google): placed by the feature id
+    for page in (requests.ConnectionError("x"), response(403), response(302, location="https://evil.com/")):
+      api = NavAPI(cast(Params, FakeParams()), FakeSession(response(302, location=SCHOOL_LINK), page))
+      (result,) = api.search({"query": SCHOOL_SHARED})["results"]
+      assert result["name"] == "新北市天主教恆毅高級中學"
+      assert nav.distance_m((result["latitude"], result["longitude"]), SCHOOL) < 15
+
+  def test_names_one_place(self):
+    assert nav.names_one_place(SCHOOL_LINK)
+    assert nav.names_one_place("https://maps.google.com/?q=x&ftid=0x3442a8717dc81743:0x32df4bb9bcd0bfc5")
+    assert nav.names_one_place("https://www.google.com/maps/place/School")
+    assert not nav.names_one_place("https://www.google.com/maps/search/?api=1&query=Taipei+Zoo")  # a search: Mapbox's
+    assert not nav.names_one_place("https://maps.apple.com/?q=x")
+
+  def test_search_name_only_link_without_feature(self):
+    # no coordinates, no feature id, nothing on its page: searched for by name, as before
+    features = {"features": [{"geometry": {"coordinates": [121.45, 25.03]}, "properties": {"name": "School"}}]}
+    session = FakeSession(response(302, location="https://www.google.com/maps/place/School"), response(200, text="<html>"),
+                          response(200, features))
+    api = NavAPI(cast(Params, FakeParams(NavMapboxToken=TOKEN)), session)
+    assert api.search({"query": "https://maps.app.goo.gl/x"})["source"] == "mapbox"
+    assert session.calls[2][1]["params"]["q"] == "School"
 
 
 class TestNotLogged(OpenpilotTestCase):
