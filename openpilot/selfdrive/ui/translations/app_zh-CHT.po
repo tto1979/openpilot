@@ -2599,6 +2599,10 @@ msgid "WARNING: alpha longitudinal control may disable Automatic Emergency Braki
 msgstr "警告：alpha 縱向控制可能會停用自動緊急煞車（AEB）"
 
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "Waiting for GPS to plan the route"
+msgstr "等待 GPS 定位以規劃路線"
+
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "Waiting for GPS to update the map"
 msgstr "等待 GPS 定位更新地圖"
 

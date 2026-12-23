@@ -5,6 +5,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from openpilot.common import time_helpers
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.test import OpenpilotTestCase
 
@@ -24,7 +25,7 @@ class TestClockFloor(OpenpilotTestCase):
   def setup_method(self):
     self.tmp = tempfile.TemporaryDirectory()
     t = Path(self.tmp.name)
-    self.repo, self.bin, self.log = t / "repo", t / "bin", t / "log"
+    self.repo, self.bin, self.log, self.floor = t / "repo", t / "bin", t / "log", t / "clock_floor"
     self.repo.mkdir()
     self.bin.mkdir()
     env = {**os.environ, "GIT_COMMITTER_DATE": f"@{COMMIT_TIME} +0000", "GIT_AUTHOR_DATE": f"@{COMMIT_TIME} +0000",
@@ -47,7 +48,7 @@ esac
     self.tmp.cleanup()
 
   def _run(self, now: int, repo: Path | None = None) -> str:
-    script = launch_function("clock_floor") + "clock_floor\n"
+    script = f'CLOCK_FLOOR="{self.floor}"\n' + launch_function("clock_floor") + "clock_floor\n"
     env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "FAKE_NOW": str(now), "DIR": str(repo or self.repo)}
     subprocess.run(["bash", "-c", script], check=True, env=env, capture_output=True)
     return self.log.read_text() if self.log.exists() else ""
@@ -55,10 +56,22 @@ esac
   def test_behind(self):
     # e.g. a comma three back from a power cut on its AGNOS image's time
     assert self._run(COMMIT_TIME - 128 * 86400) == f"date -u -s @{COMMIT_TIME + 1}\n"
+    # noted for system_time_valid() (test_time_helpers.py): what the clock was set to, and the uptime
+    floor, uptime = map(float, self.floor.read_text().split())
+    assert floor == COMMIT_TIME + 1 and 0 <= time.clock_gettime(time.CLOCK_BOOTTIME) - uptime < 30
 
   def test_ahead_or_equal(self):
     assert self._run(COMMIT_TIME + 3600) == ""
     assert self._run(COMMIT_TIME) == ""
+    assert not self.floor.exists()
+
+  def test_clock_not_set(self):
+    (self.bin / "sudo").write_text("#!/bin/bash\nexit 1\n")
+    assert self._run(0) == "" and not self.floor.exists()
+
+  def test_where_its_read(self):
+    m = re.search(r"^CLOCK_FLOOR=(\S+)$", LAUNCH.read_text(), re.M)
+    assert m and Path(m[1]) == time_helpers.CLOCK_FLOOR
 
   def test_no_git(self):
     assert self._run(0, repo=Path(self.tmp.name) / "nowhere") == ""

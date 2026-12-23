@@ -85,6 +85,8 @@ measurementStatusGlonassFields = {
 def try_setup_logs(diag, logs):
   return setup_logs(diag, logs)
 
+RESEND_TIME_S = 10.  # TOP: s until the next try to start again with the time, after one that failed
+
 AT_PORT = "/dev/modem_at0"
 AT_LOCK = "/dev/shm/modem.lock"  # shared with modem.py and LPA
 
@@ -111,7 +113,8 @@ def gps_enabled() -> bool:
   return "QGPS: 1" in at_cmd("AT+QGPS?")
 
 @retry(attempts=5, delay=1.0)
-def setup_quectel(diag: ModemDiag):
+def setup_quectel(diag: ModemDiag) -> bool:
+  """TOP: whether the modem got the time"""
   # enable OEMDRE in the NV
   # TODO: it has to reboot for this to take effect
   DIAG_NV_READ_F = 38
@@ -130,7 +133,8 @@ def setup_quectel(diag: ModemDiag):
   # don't automatically turn on GNSS on powerup
   at_cmd("AT+QGPSCFG=\"autogps\",0")
 
-  if system_time_valid():
+  time_known = system_time_valid()
+  if time_known:
     time_str = datetime.datetime.now(datetime.UTC).replace(tzinfo=None).strftime("%Y/%m/%d,%H:%M:%S")
     at_cmd(f"AT+QGPSXTRATIME=0,\"{time_str}\",1,1,1000")
 
@@ -155,6 +159,7 @@ def setup_quectel(diag: ModemDiag):
     GPSDIAG_OEM_DRE_ON,
     0,0
   ))
+  return time_known
 
 
 def teardown_quectel(diag):
@@ -212,7 +217,7 @@ def main() -> NoReturn:
 
   # connect to modem
   diag = ModemDiag()
-  setup_quectel(diag)
+  time_sent, resend_at = setup_quectel(diag), 0.
   cloudlog.warning("quectel setup done")
   gpio_init(GPIO.GNSS_PWR_EN, True)
   gpio_set(GPIO.GNSS_PWR_EN, True)
@@ -220,6 +225,15 @@ def main() -> NoReturn:
   pm = messaging.PubMaster(['qcomGnss', 'gpsLocation'])
 
   while 1:
+    # TOP: started without the time, and it came (NTP) before the first fix: once more with it
+    if not time_sent and time.monotonic() >= resend_at and system_time_valid():
+      cloudlog.warning("time known now, starting quectel gps again with it")
+      try:
+        time_sent = setup_quectel(diag)
+      except Exception:
+        cloudlog.exception("quectel gps not started again")
+        resend_at = time.monotonic() + RESEND_TIME_S
+
     opcode, payload = diag.recv()
     if opcode != DIAG_LOG_F:
       cloudlog.error(f"Unhandled opcode: {opcode}")
@@ -312,6 +326,7 @@ def main() -> NoReturn:
       gps.speedAccuracy = math.sqrt(sum([x**2 for x in vNEDsigma]))
       # quectel gps verticalAccuracy is clipped to 500, set invalid if so
       gps.hasFix = gps.verticalAccuracy != 500
+      time_sent = time_sent or gps.hasFix  # TOP: not needed any more
       pm.send('gpsLocation', msg)
 
     elif log_type == LOG_GNSS_OEMDRE_SVPOLY_REPORT:

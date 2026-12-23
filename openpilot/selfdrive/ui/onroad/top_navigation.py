@@ -57,6 +57,7 @@ MAP_WAITING_GPS_TEXT = tr_noop("waiting for GPS")
 MAP_LOADING_TEXT = tr_noop("loading")
 MAP_NONE_TEXT = tr_noop("no map source")
 WAITING_GPS_MAP_TEXT = tr_noop("Waiting for GPS to update the map")  # the map always on without a fix: the last fix's map
+WAITING_GPS_ROUTE_TEXT = tr_noop("Waiting for GPS to plan the route")  # with a destination
 MAP_NONE_HINT = tr_noop("Enter your own Mapbox token on the navigation page (without comma prime), or download offline maps in the maps " +
                         "settings.")
 STATUS_SIZE, HINT_SIZE = 40, 32
@@ -270,7 +271,7 @@ class TopNavigationPanel(Widget):
 
   @property
   def map_ready(self) -> bool:
-    return self.display_ready or (self._texture is not None and 0 <= rl.get_time() - self._frame_time < STALE_SECONDS)
+    return (self.display_ready and not self._display_full) or (self._texture is not None and 0 <= rl.get_time() - self._frame_time < STALE_SECONDS)
 
   @property
   def display_ready(self) -> bool:
@@ -323,8 +324,8 @@ class TopNavigationPanel(Widget):
     draw_note(tr(ESTIMATE_TEXT), area)
 
   def _render_full(self, rect: rl.Rectangle):
-    """TOP: the map always on without a destination: the map on the whole panel, on it what's said in the header
-    otherwise, as the tunnel's note: waiting for a fix (the map the last one's), else the road the car is on"""
+    """TOP: the map always on without a route: the map on the whole panel, on it what's said in the header otherwise, as
+    the tunnel's note: waiting for a fix (the map the last one's) or for the destination's route, else the road the car is on"""
     rl.draw_rectangle_rec(rect, BACKGROUND)
     texture = self._full_texture
     if texture is None:  # shown with it only (_render)
@@ -337,7 +338,9 @@ class TopNavigationPanel(Widget):
       self._draw_labels(target, scale)
       self._keep_map_copy(target)
     if latest_gps_source(ui_state.sm) is None:
-      draw_note(tr(WAITING_GPS_MAP_TEXT), rect)
+      draw_note(tr(WAITING_GPS_ROUTE_TEXT if self.destination_expected else WAITING_GPS_MAP_TEXT), rect)
+    elif self.destination_expected:
+      draw_note(tr(WAITING_TEXT), rect)
     elif road := current_road_name(ui_state.sm):  # a name of any characters: the runtime font's
       fallback = gui_app.font(FontWeight.BOLD)
       draw_note(road, rect, fallback if road.isascii() else self._road_font.get(road, fallback))
@@ -363,7 +366,9 @@ class TopNavigationPanel(Widget):
         y += HINT_SIZE + 10
 
   def _render(self, rect: rl.Rectangle):
-    if not self.destination_expected and self._display_full and self.display_ready and self._full_texture is not None:
+    # TOP: navmapd's whole-panel frames, without a route: with a destination too, until its route comes. Taken for the route's
+    # there, their road names were drawn on that one's map, still black: no fix (no route) and it stayed so
+    if self._display_full and self.display_ready and self._full_texture is not None and not (self.destination_expected and self.routing):
       self._render_full(rect)
       return
     rl.draw_rectangle_rec(rect, BACKGROUND)
@@ -385,7 +390,7 @@ class TopNavigationPanel(Widget):
 
     area = rl.Rectangle(x, rect.y + HEADER_HEIGHT, width, rect.height - HEADER_HEIGHT - FOOTER_HEIGHT)
     rl.draw_rectangle_rec(area, rl.BLACK)
-    if self.display_ready and self._display_texture is not None:
+    if self.display_ready and not self._display_full and self._display_texture is not None:
       target, scale = display_target(area)
       if not self._draw_map_copy(target):
         rl.draw_texture_pro(self._display_texture, rl.Rectangle(0, 0, display_map.FRAME_WIDTH, display_map.FRAME_HEIGHT), target,

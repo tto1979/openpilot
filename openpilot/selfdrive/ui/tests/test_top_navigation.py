@@ -1,6 +1,6 @@
 """TOP: navigation on the comma 3 / 3X driving screen (selfdrive/ui/onroad/top_navigation.py) and its toggle"""
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 from unittest import mock
 
 import numpy as np
@@ -215,11 +215,32 @@ class TestTopNavigation(OpenpilotTestCase):
       with mock.patch.object(tn, "latest_gps_source", return_value=None):
         tn.TopNavigationPanel._render(panel, rect)
       assert stand_in._draw_estimate_note.called
-      # a destination set while the last whole-panel frame is still shown: the route's panel, not the map always on's
+      # navmapd's whole-panel frames (the map always on) with a destination whose route hasn't come (no fix, no network): the
+      # whole panel. Their road names were drawn on the route's map, that never got a frame: black (C3X, Dec 2026)
       stand_in._display_full, stand_in._full_texture, stand_in._render_full = True, object(), mock.Mock()
-      with mock.patch.object(tn, "latest_gps_source", return_value=None):
+      stand_in._draw_map_copy, stand_in._draw_status = mock.Mock(return_value=True), mock.Mock()
+      stand_in._draw_estimate_note.reset_mock()
+      for source in (None, "gpsLocation"):
+        with mock.patch.object(tn, "latest_gps_source", return_value=source):
+          tn.TopNavigationPanel._render(panel, rect)
+      assert stand_in._render_full.call_count == 2 and not stand_in._draw_estimate_note.called
+      # the route is there and navmapd's last frame still the whole panel's: its panel, the map loading, never on the other's
+      stand_in.routing, stand_in._draw_arrow, stand_in._texture, stand_in.map_ready = True, mock.Mock(), None, False
+      sm['navInstruction'] = SimpleNamespace(maneuverModifier="", maneuverDistance=100., maneuverPrimaryText="", maneuverSecondaryText="",
+                                             timeRemaining=60., distanceRemaining=100.)
+      with mock.patch.object(tn, "latest_gps_source", return_value="gpsLocation"), mock.patch.object(tn, "format_distance", str):
         tn.TopNavigationPanel._render(panel, rect)
-      assert not stand_in._render_full.called
+      assert stand_in._render_full.call_count == 2 and stand_in._draw_status.called and not stand_in._draw_map_copy.called
+      stand_in._display_full = False  # the route's frame
+      with mock.patch.object(tn, "latest_gps_source", return_value="gpsLocation"), mock.patch.object(tn, "format_distance", str):
+        tn.TopNavigationPanel._render(panel, rect)
+      assert stand_in._draw_map_copy.called and stand_in._draw_status.call_count == 1
+
+  def test_map_ready(self):
+    # a whole-panel frame isn't the route's map
+    for ready, full, expected in ((True, False, True), (True, True, False), (False, False, False)):
+      stand_in = SimpleNamespace(display_ready=ready, _display_full=full, _texture=None)
+      assert cast(Any, tn.TopNavigationPanel.map_ready).fget(stand_in) == expected
 
   def test_full_panel_without_a_destination(self):
     # TOP: the map always on without a destination, navmapd's whole-panel frames: the map on all of the panel, what the
@@ -246,6 +267,11 @@ class TestTopNavigation(OpenpilotTestCase):
       with mock.patch.object(tn, "latest_gps_source", return_value="gpsLocation"), mock.patch.object(tn, "current_road_name", return_value=""):
         tn.TopNavigationPanel._render(panel, rect)
       assert not note.called  # no road: nothing on the map
+      stand_in.destination_expected, stand_in.routing = True, False  # its route is waited for: said instead of the road
+      for source, text in ((None, tn.WAITING_GPS_ROUTE_TEXT), ("gpsLocation", tn.WAITING_TEXT)):
+        with mock.patch.object(tn, "latest_gps_source", return_value=source), mock.patch.object(tn, "current_road_name", return_value="寶橋路"):
+          tn.TopNavigationPanel._render(panel, rect)
+        assert note.call_args.args[:2] == (text, rect)
     # a road name drawn in its font (any characters), centered on the note
     font = cast(rl.Font, object())
     with mock.patch.object(tn.rl, "draw_rectangle_rounded"), mock.patch.object(tn.rl, "draw_text_ex") as text, \

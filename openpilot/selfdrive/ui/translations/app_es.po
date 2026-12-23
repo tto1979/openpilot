@@ -2523,6 +2523,10 @@ msgid "WARNING: alpha longitudinal control may disable Automatic Emergency Braki
 msgstr ""
 
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "Waiting for GPS to plan the route"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "Waiting for GPS to update the map"
 msgstr ""
 

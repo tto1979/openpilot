@@ -353,13 +353,17 @@ function mount_nvme {
 # NTP gets through, HTTPS (the AGNOS download, git) can refuse certificates as "not yet valid" and SCons sees files
 # from the future. A clock behind this checkout's last commit is certainly wrong: move it up to the commit, never
 # back; NTP takes it from there. As ajouatom/openpilot's build_time.py does.
+# It isn't the time, only no longer impossible: CLOCK_FLOOR has what the clock was set to and the uptime then, and
+# system_time_valid() (openpilot/common/time_helpers.py) is false until something has set the clock since
+CLOCK_FLOOR=/dev/shm/clock_floor
 function clock_floor {
   local floor
   floor="$(git -C "$DIR" show -s --format=%ct HEAD 2> /dev/null)"
   [[ "$floor" =~ ^[0-9]+$ ]] || return 0
   if [ "$(date +%s)" -lt "$floor" ]; then
     echo "clock $(date -u '+%F %T') is behind this checkout's commit, moving it up to $(date -u -d "@$floor" '+%F %T')"
-    sudo date -u -s "@$((floor + 1))" > /dev/null
+    sudo date -u -s "@$((floor + 1))" > /dev/null || return 0
+    echo "$((floor + 1)) $(cut -d ' ' -f 1 /proc/uptime)" > "$CLOCK_FLOOR"
   fi
 }
 
