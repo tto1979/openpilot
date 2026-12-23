@@ -1,13 +1,7 @@
 # tw branch only, not for map: Taiwan's speed limits (top/mapd/tw_limits) against the real sites and the real maps
 name: tw check
 on:
-  push:
-    branches: [tw]
-    paths:  # not for every push: 公路局's site refuses who asks often
-      - top/mapd/tw_limits/**
-      - .github/tw_check/**
-      - .github/workflows/tw_check.yaml
-  workflow_dispatch:
+  workflow_dispatch:  # by hand only: 公路局's site refuses who asks often
 
 permissions:
   contents: read

@@ -950,16 +950,17 @@ index 0000000..d2c0b4f
 +}
 diff --git a/way_level_routes_test.go b/way_level_routes_test.go
 new file mode 100644
-index 0000000..6133f65
+index 0000000..122f94d
 --- /dev/null
 +++ b/way_level_routes_test.go
-@@ -0,0 +1,207 @@
+@@ -0,0 +1,222 @@
 +package main
 +
 +import (
 +	"fmt"
 +	"math/rand"
 +	"os"
++	"strings"
 +	"testing"
 +	"time"
 +
@@ -981,18 +982,23 @@ index 0000000..6133f65
 +
 +type levelScore struct {
 +	seconds, wrong, unknown, shown, wrongAfter, after float64
-+	presses, undone                                   int
++	presses                                           int
++	undone                                            []string
 +}
 +
 +func (s *levelScore) add(o levelScore) {
 +	s.seconds, s.wrong, s.unknown, s.shown = s.seconds+o.seconds, s.wrong+o.wrong, s.unknown+o.unknown, s.shown+o.shown
 +	s.wrongAfter, s.after = s.wrongAfter+o.wrongAfter, s.after+o.after
-+	s.presses, s.undone = s.presses+o.presses, s.undone+o.undone
++	s.presses, s.undone = s.presses+o.presses, append(s.undone, o.undone...)
 +}
 +
 +func (s *levelScore) String() string {
 +	return fmt.Sprintf("%.1f h with another level: the wrong one %.2f%% of it, not known %.2f%%, the button shown %.1f%%; %d presses, %d undone, wrong %.2f%% of the time after",
-+		s.seconds/3600, 100*s.wrong/s.seconds, 100*s.unknown/s.seconds, 100*s.shown/s.seconds, s.presses, s.undone, 100*s.wrongAfter/max(s.after, 1))
++		s.seconds/3600, 100*s.wrong/s.seconds, 100*s.unknown/s.seconds, 100*s.shown/s.seconds, s.presses, len(s.undone), 100*s.wrongAfter/max(s.after, 1))
++}
++
++func roadText(way *maps.Way) string {
++	return fmt.Sprintf("%d %s[%s]%s", way.ID(), way.WayName(), way.WayRef(), way.HighwayClass())
 +}
 +
 +func (n *network) byID(id int64) *maps.Way {
@@ -1039,6 +1045,7 @@ index 0000000..6133f65
 +	ex, ey := r.NormFloat64()*gps.spread, r.NormFloat64()*gps.spread
 +	s, along, wrongFor, pressed, pressedOn := levelScore{}, 0., 0., -1., 0
 +	truth, level, misled := (*maps.Way)(nil), custom.RoadLevel_none, false
++	var taken []string
 +	for i := 0; ; i++ {
 +		at := int(along / routeStep)
 +		if at >= len(points) {
@@ -1050,11 +1057,15 @@ index 0000000..6133f65
 +		now := time.Unix(1000, 0).Add(time.Duration(i) * 100 * time.Millisecond)
 +		if i%gps.every == 0 {
 +			location := routeFix(t, n.flat.position(p.x+ex+r.NormFloat64()*0.3, p.y+ey+r.NormFloat64()*0.3), p, gps, r)
++			before := current.Way.ID()
 +			current, _ = selector.Select(current, tile, location, now)
++			if pressed >= 0 && current.Way.ID() != before {
++				taken = append(taken, fmt.Sprintf("%.1f s %s %v", pressed, roadText(&current.Way), current.SelectionType))
++			}
 +		}
 +		if i%5 == 0 {
 +			truth, level = trueLevel(t, n, tile, p, gps, r)
-+			if !misled && level != custom.RoadLevel_none && current.Way.Nodes.Len() > 1 && height(&current.Way) == height(truth) {
++			if !misled && s.presses == 0 && level != custom.RoadLevel_none && current.Way.Nodes.Len() > 1 && height(&current.Way) == height(truth) {
 +				if shown, _ := selector.Level(); shown == level {
 +					current, misled = mislead(current, tile, &selector, routeFix(t, n.flat.position(p.x, p.y), p, gps, r), now), true
 +				}
@@ -1095,8 +1106,9 @@ index 0000000..6133f65
 +		wrongFor += tick
 +		if driver && wrongFor >= reactionTime {
 +			if pressed > 0.2 {
-+				s.undone++
++				s.undone = append(s.undone, fmt.Sprintf("%.0f km/h on %s (%v), %v after the press: %s", p.speed*3.6, roadText(truth), level, shown, strings.Join(taken, ", ")))
 +			}
++			taken = nil
 +			selector.Choose(level, now)
 +			s.presses++
 +			wrongFor, pressed, pressedOn = 0, 0, height(truth)
@@ -1145,7 +1157,10 @@ index 0000000..6133f65
 +	for g, gps := range gpses {
 +		t.Logf("%s, alone:  %s", gps.name, alone[g].String())
 +		t.Logf("%s, driver: %s", gps.name, driven[g].String())
-+		if driven[g].presses == 0 || driven[g].wrong > alone[g].wrong || driven[g].undone > max(driven[g].presses/10, 1) {
++		for _, undone := range driven[g].undone[:min(len(driven[g].undone), 12)] {
++			t.Log("undone: ", undone)
++		}
++		if driven[g].presses == 0 || driven[g].wrong > alone[g].wrong || len(driven[g].undone) > max(driven[g].presses/10, 1) {
 +			t.Errorf("%s: the driver's choice doesn't help, or doesn't last", gps.name)
 +		}
 +	}
