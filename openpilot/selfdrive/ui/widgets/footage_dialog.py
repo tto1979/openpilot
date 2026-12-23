@@ -6,6 +6,7 @@ import time
 
 import raylib_nb as rl
 
+from openpilot.common.params import Params
 from openpilot.common.qrcode import make_texture
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.hardware import HARDWARE
@@ -14,13 +15,14 @@ from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.lib.wrap_text import wrap_text
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.button import IconButton
+from openpilot.top.system.opview_api.pairing import pairing_code
 
 FLEETMANAGER_PORT = 8082
 # s, how often the IP is re-read while the QR code is on screen: Wi-Fi can connect or change networks after
 # the page opened. Not every frame though. Opening the page always re-reads it.
 IP_REFRESH_INTERVAL = 3.0
 
-
+PAIRING_CODE_TEXT = tr_noop("Pairing code: {}")
 PAGE_DESCRIPTION = tr_noop("Set the navigation destination, and watch or download the recordings of the device's cameras")
 
 
@@ -29,6 +31,11 @@ def fleetmanager_url() -> str:
   (Device > Navigation & DashCam, on the comma four too)"""
   ip = HARDWARE.get_ip_address() or ""
   return f"http://{ip}:{FLEETMANAGER_PORT}/" if ip and ip != "--" else ""
+
+
+def qr_url(url: str, code: str) -> str:
+  """what the QR code opens: with the pairing code, whoever scans it stands in front of the device"""
+  return f"{url}?token={code}"
 
 
 def make_qr_texture(data: str, inverted: bool = False) -> "rl.Texture | None":
@@ -45,6 +52,7 @@ class FootageDialog(Widget):
     super().__init__()
     self._qr_texture: rl.Texture | None = None
     self._url = ""
+    self._code = ""
     self._last_refresh = float('-inf')
     self._regenerate = True
     self._close_btn = IconButton(gui_app.texture("icons/close.png", 80, 80))
@@ -58,16 +66,16 @@ class FootageDialog(Widget):
     self._last_refresh = float('-inf')
 
   def _refresh(self):
-    url = fleetmanager_url()
-    if url == self._url and self._qr_texture is not None and not self._regenerate:
+    url, code = fleetmanager_url(), pairing_code(Params())
+    if (url, code) == (self._url, self._code) and self._qr_texture is not None and not self._regenerate:
       return
     self._regenerate = False
-    self._url = url
+    self._url, self._code = url, code
     self._unload()
     if not url:
       return
 
-    self._qr_texture = make_qr_texture(url)
+    self._qr_texture = make_qr_texture(qr_url(url, code))
 
   def _unload(self):
     if self._qr_texture is not None and self._qr_texture.id != 0:
@@ -98,7 +106,8 @@ class FootageDialog(Widget):
 
     bold = gui_app.font(FontWeight.BOLD)
     if self._url:
-      hint = tr("Scan the QR code with a phone on the same network as the device, or open:") + "\n" + self._url
+      hint = "\n".join((tr("Scan the QR code with a phone on the same network as the device, or open:"), self._url,
+                        tr(PAIRING_CODE_TEXT).format(self._code)))
     else:
       hint = tr("Connect the device to Wi-Fi (or your phone's hotspot) to open the page.")
     hint_lines = wrap_text(bold, hint, 47, left_width)

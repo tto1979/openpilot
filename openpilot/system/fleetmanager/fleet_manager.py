@@ -21,11 +21,13 @@
 # LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 # THE SOFTWARE.
+import functools
 import os
 import re
 import secrets
 import sys
 import threading
+import unicodedata
 
 from openpilot.common.basedir import BASEDIR
 
@@ -34,8 +36,9 @@ FLASK_DIR = os.path.join(BASEDIR, "third_party", "flask")
 if FLASK_DIR not in sys.path:
   sys.path.insert(0, FLASK_DIR)
 
-from flask import Flask, abort, g, render_template, Response, request
+from flask import Flask, abort, g, redirect, render_template, Response, request
 from werkzeug.serving import WSGIRequestHandler
+from openpilot.common.params import Params
 from openpilot.common.realtime import set_core_affinity
 import openpilot.system.fleetmanager.helpers as fleet
 from openpilot.common.hardware.hw import Paths
@@ -43,6 +46,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.top.system.connection_limit import ConnectionLimit, Turn, Turns, released
 from openpilot.top.system.local_host import request_allowed
 from openpilot.top.system.opview_api.i18n import Translator, resolve_language
+from openpilot.top.system.opview_api.pairing import FLEETMANAGER_PAIRING_PARAM, TOKEN_HEADER, PairingGuard, Refusal
 from openpilot.top.system.request_deadline import RequestDeadline
 
 app = Flask(__name__)
@@ -68,15 +72,24 @@ _rlog_turns = Turns(RLOG_JOBS)
 SOCKET_TIMEOUT = 120.
 # TOP (B-58): connections served at once (a thread each): past it, 503 at once. A browser opens up to 6
 MAX_CONNECTIONS = 16
+# TOP (B-06): the pages need opview's pairing code (FleetManagerPairing, on by default): anyone on the network could watch and
+# download every drive, with its rlogs, which say where the car was. A browser is asked for it once and has it in a cookie
+# from then on; the QR code on the device brings it along (footage_dialog.py)
+PAIRING_COOKIE = "top_pairing"
+PAIRING_COOKIE_S = 365 * 24 * 3600
+PAIRING_MAX_BODY = 4096
+# not asked for by the pages' own check: the logo, the page that asks for it, and navigation, whose page has nothing in it and
+# whose API always needs the code (nav_api)
+PAIRING_OWN = {None, "static", "pair", "nav_page", "nav_status", "nav_action"}
+_pairing: PairingGuard | None = None  # its own count of wrong codes: webrtcd is another process
+_pairing_lock = threading.Lock()
 # TOP: navigation from the phone, the opview /nav page and its API (top/system/opview_api/nav.py), with opview's pairing
-# code (NAV_TOKEN_HEADER or ?token=, as on the opview server), unlike the rest of the fleet manager: anyone on the network
-# could read where the car goes (the destination, recent and favorite places), set the destination N-TSC slows down
-# for, the Mapbox token, or turn navigation (and opview with it) on
+# code whatever FleetManagerPairing says: anyone on the network could read where the car goes (the destination, recent and
+# favorite places), set the destination N-TSC slows down for, the Mapbox token, or turn navigation (and opview with it) on
 NAV_HTML = os.path.join(BASEDIR, "top", "system", "opview_api", "nav.html")
 NAV_MAX_BODY = 64 * 1024
-NAV_TOKEN_HEADER = "X-Opview-Token"
+NAV_TOKEN_HEADER = TOKEN_HEADER
 _nav = None
-_nav_pairing = None  # PairingGuard: wrong codes are counted here too, on this server's own (webrtcd is another process)
 _nav_lock = threading.Lock()
 # TOP: the pages in the phone's language (?lang=, else the browser's Accept-Language, else the device's), from the UI's
 # .po files (selfdrive/ui/translations, update_translations.py collects tr() here and in the templates)
@@ -118,6 +131,92 @@ def local_only():
 @app.before_request
 def language():
   g.translator = Translator(resolve_language(request.args.get("lang"), request.headers.get("Accept-Language")))
+
+
+@functools.cache
+def device_params() -> Params:
+  return Params()
+
+
+def pairing_required() -> bool:
+  return device_params().get(FLEETMANAGER_PAIRING_PARAM, return_default=True) is not False
+
+
+def request_codes() -> list[str]:
+  """the pairing codes a request has: the navigation page's, the link's (?token=), the browser's cookie. One may be the
+  device's old one, and another the new one"""
+  codes = (request.headers.get(NAV_TOKEN_HEADER), request.args.get("token"), request.cookies.get(PAIRING_COOKIE))
+  return list(dict.fromkeys(code for code in codes if code)) or [""]
+
+
+def pairing_refusal(params, codes: list[str] | None = None) -> Refusal | None:
+  """None for a request with the device's pairing code, else why not: as on the opview server, with the same limit for wrong
+  ones. The one that's right goes in the cookie (keep_pairing)"""
+  global _pairing
+  with _pairing_lock:
+    if _pairing is None:
+      _pairing = PairingGuard(params)
+  refusal = None
+  for code in codes if codes is not None else request_codes():
+    refusal = _pairing.check(request.remote_addr or "", code)
+    if refusal is None:
+      g.pairing_code = code
+      return None
+    if refusal.status == 429:
+      break
+  return refusal
+
+
+def ask_for_code(refusal: Refusal, back: str, given: bool) -> Response:
+  """the page that asks for the pairing code, and goes back to where it was asked for"""
+  error = ""
+  if refusal.status == 429:
+    error = tr("Too many wrong pairing codes. Try again in {} seconds.").format(refusal.body["retry_after"])
+  elif given:
+    error = tr("Wrong pairing code.")
+  page = render_template("pair.html", error=error, back=back)
+  return Response(page, status=refusal.status, headers={**refusal.headers, "Cache-Control": "no-store"})
+
+
+@app.before_request
+def paired():
+  if request.endpoint in PAIRING_OWN:
+    return None
+  linked, required = "token" in request.args, pairing_required()
+  if not required and not linked:
+    return None
+  refusal = pairing_refusal(device_params())
+  if refusal is None:
+    # from the QR code: without the code in the address, which stays in the browser's history
+    return redirect("/") if linked and request.endpoint == "home_page" else None
+  if not required:
+    return None
+  back = request.path if linked or not request.query_string else request.full_path
+  return ask_for_code(refusal, back, request_codes() != [""])
+
+
+@app.after_request
+def keep_pairing(response):
+  code = getattr(g, "pairing_code", None)
+  if code is not None and request.cookies.get(PAIRING_COOKIE) != code:
+    # Lax: not sent with another site's requests, but with a link opened from one
+    response.set_cookie(PAIRING_COOKIE, code, max_age=PAIRING_COOKIE_S, httponly=True, samesite="Lax")
+  return response
+
+
+@app.route("/pair", methods=["GET", "POST"])
+def pair():
+  if request.method == "GET":
+    return redirect("/")
+  if (request.content_length or 0) > PAIRING_MAX_BODY:
+    abort(413)
+  # as it's typed from the device's screen, by a keyboard that may give full-width digits
+  code = unicodedata.normalize("NFKC", request.form.get("code", "")).replace(" ", "")
+  back = request.form.get("back", "/")
+  if not re.fullmatch(r"/(?![/\\])[^\\\x00-\x1f]*", back):  # a page here, not another site ("//evil.example")
+    back = "/"
+  refusal = pairing_refusal(device_params(), [code])
+  return redirect(back, 303) if refusal is None else ask_for_code(refusal, back, bool(code))
 
 
 @app.context_processor
@@ -290,15 +389,8 @@ def nav_api():
 
 
 def nav_refusal(api):
-  """None for a request with opview's pairing code (the page sends the one it was given), else what it's answered: as on the
-  opview server, with the same limit for wrong ones. It had none: the code that opens opview's settings could be tried here"""
-  global _nav_pairing
-  from openpilot.top.system.opview_api.pairing import PairingGuard
-  with _nav_lock:
-    if _nav_pairing is None:
-      _nav_pairing = PairingGuard(api.params)
-  token = request.headers.get(NAV_TOKEN_HEADER) or request.args.get("token") or ""
-  refusal = _nav_pairing.check(request.remote_addr or "", token)
+  """None for a request with opview's pairing code (the page sends the one it was given), else what it's answered"""
+  refusal = pairing_refusal(api.params)
   return (refusal.body, refusal.status, refusal.headers) if refusal is not None else None
 
 

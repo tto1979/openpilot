@@ -7,7 +7,8 @@ import time
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, NOT_SELECTED, CAR_MODEL_DESC, load_car_list, \
   restart_locked, CURVE_SPEED_RESET_BUTTON, CURVE_SPEED_RESET_CONFIRM, CURVE_SPEED_RESET_CONFIRM_BUTTON, CURVE_SPEED_RESET_DESC, \
-  CURVE_SPEED_RESET_TITLE, curve_speed_progress_text, reset_curve_speed, PAIRING_RESET_CONFIRM, PAIRING_RESET_DESC, PAIRING_RESET_TITLE, \
+  CURVE_SPEED_RESET_TITLE, curve_speed_progress_text, reset_curve_speed, FLEETMANAGER_PAIRING_TEXT, OPVIEW_PAIRING_TEXT, \
+  PAIRING_RESET_CONFIRM, PAIRING_RESET_DESC, PAIRING_RESET_TITLE, \
   apply_toggle, lag_learning_locked, opview_description, opview_locked, driving_model_html, driving_model_options, driving_model_texts, \
   pick_driving_model
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -53,7 +54,9 @@ class TopLayout(Widget):
       if param == "dp_dev_opview":
         enabled = lambda: not opview_locked(ui_state.navigation_enabled)  # noqa: E731 (kept on by navigation)
       # descriptions are rendered as HTML: newlines need <br>
-      desc_fn = opview_description(self._params, desc) if param == "dp_dev_opview" else (lambda d=desc: tr(d))
+      # TOP: with the pairing code, where it's asked for
+      code_text = {"dp_dev_opview": OPVIEW_PAIRING_TEXT, "FleetManagerPairing": FLEETMANAGER_PAIRING_TEXT}.get(param)
+      desc_fn = opview_description(self._params, desc, code_text) if code_text is not None else (lambda d=desc: tr(d))
       self._toggles[param] = toggle_item(lambda t=title: tr(t), lambda f=desc_fn: f().replace("\n", "<br>"), self._params.get_bool(param),
                                          callback=lambda state, p=param: self._toggle_callback(p, state), icon=icon, enabled=enabled)
 

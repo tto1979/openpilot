@@ -20,7 +20,7 @@ from openpilot.system.ui.widgets.scroller import NavScroller
 from openpilot.top.system.opview_api.pairing import pairing_code, reset_pairing_code
 
 # short card titles in the mici style, same order as TOP_TOGGLES
-DESCRIBED_TOGGLES = ("CurveSpeedLearning", "OpviewStreamPairing")
+DESCRIBED_TOGGLES = ("CurveSpeedLearning", "FleetManagerPairing", "OpviewStreamPairing")
 MICI_TITLES = {
   "QuietDrive": tr_noop("quiet drive"),
   "OnroadScreenOff": tr_noop("driving screen off"),
@@ -39,6 +39,7 @@ MICI_TITLES = {
   "SmartCruiseControlMap": tr_noop("map turn control"),
   "CurveSpeedLearning": tr_noop("learn turn speeds"),
   "fleetmanager": tr_noop("local file server"),
+  "FleetManagerPairing": tr_noop("pairing code for file server"),
   "dp_dev_opview": tr_noop("opview phone display"),
   "OpviewStreamPairing": tr_noop("pairing code for opview live view"),
   "toyota_stock_long": tr_noop("toyota stock longitudinal"),
@@ -104,11 +105,12 @@ class TopLayoutMici(NavScroller):
     # TOP: navigation (on the maps page, osm.py) turns opview on and keeps it on, as on the comma 3/3X
     self._toggles["dp_dev_opview"].set_enabled(lambda: not opview_locked(ui_state.navigation_enabled))
 
-    # the opview app asks for this code once (settings and drives), shown while opview is on
+    # the opview app (settings and drives) and the local file server ask for this code once, shown while one of them is on
     # TOP: tapped, a new one (slide to confirm); a long press says what that's for
-    self._opview_code_btn = BigButton(tr("opview pairing code"), "", gui_app.texture("icons/road.png", 64, 64), description=tr(PAIRING_RESET_DESC))
+    self._opview_code_btn = BigButton(tr("pairing code"), "", gui_app.texture("icons/road.png", 64, 64), description=tr(PAIRING_RESET_DESC))
     self._opview_code_btn.set_click_callback(self._pairing_reset_prompt)
-    self._opview_code_btn.set_visible(lambda: self._toggles["dp_dev_opview"]._checked)
+    self._opview_code_btn.set_visible(lambda: self._toggles["dp_dev_opview"]._checked or self._toggles["fleetmanager"]._checked)
+    self._toggles["FleetManagerPairing"].set_visible(lambda: self._toggles["fleetmanager"]._checked)
     self._toggles["OpviewStreamPairing"].set_visible(lambda: self._toggles["dp_dev_opview"]._checked)
 
     # TOP: how much Learn Turn Speeds learned; reset (slide to confirm) with the car off, as on the comma 3/3X
@@ -152,7 +154,7 @@ class TopLayoutMici(NavScroller):
   def _pairing_reset_prompt(self):
     def confirmed():
       self._opview_code_btn.set_value(reset_pairing_code(self._params))
-    gui_app.push_widget(BigConfirmationDialog(tr("slide to reset\nopview pairing code"), self._curve_reset_icon, confirmed, red=True))
+    gui_app.push_widget(BigConfirmationDialog(tr("slide to reset\npairing code"), self._curve_reset_icon, confirmed, red=True))
 
   def _lock_lag_toggle(self, locked: bool | None = None):
     lag = self._toggles["DisableLateralLagLearning"]

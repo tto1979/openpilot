@@ -221,6 +221,10 @@ msgid "Are you sure you want to uninstall?"
 msgstr "คุณแน่ใจหรือไม่ว่าต้องการถอนการติดตั้ง?"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Ask for the pairing code before showing drives, rlogs and error logs in a browser, once for each phone or computer. Scanning the QR code under Device, Navigation & DashCam needs no code. Turned off, anyone on the same Wi-Fi network can watch and download every drive."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Ask the opview app for the pairing code for the live view too, not only for settings and drives. Turn it on once the app on your phone supports it: an older one doesn't send the code there, and shows no live view."
 msgstr ""
 
@@ -948,6 +952,10 @@ msgstr ""
 msgid "Enter search keywords, or leave blank to list all states."
 msgstr ""
 
+#: openpilot/system/fleetmanager/templates/pair.html
+msgid "Enter the 6-digit pairing code shown on the device, once for each phone or computer."
+msgstr ""
+
 #: openpilot/selfdrive/ui/widgets/ssh_key.py
 msgid "Enter your GitHub username"
 msgstr "ป้อนชื่อผู้ใช้ GitHub ของคุณ"
@@ -1458,7 +1466,7 @@ msgid "Make a new opview pairing code? Every phone has to enter it again."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "Make a new pairing code, when someone who shouldn't have it has seen the old one. Every phone has to enter the new one: the opview app, and the navigation page."
+msgid "Make a new pairing code, when someone who shouldn't have it has seen the old one. Every phone has to enter the new one: in the opview app, and on the device's web pages."
 msgstr ""
 
 #: openpilot/system/ui/text.py
@@ -1708,6 +1716,10 @@ msgstr ""
 msgid "On certain supported cars, openpilot controls your speed."
 msgstr ""
 
+#: openpilot/system/fleetmanager/templates/pair.html
+msgid "On the device: Settings, Device, Navigation & DashCam. Scanning the QR code there needs no code."
+msgstr ""
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "On this car, openpilot defaults to the stock system's built-in ACC."
 msgstr ""
@@ -1725,6 +1737,7 @@ msgid "Oops"
 msgstr ""
 
 #: openpilot/selfdrive/ui/widgets/setup.py
+#: openpilot/system/fleetmanager/templates/pair.html
 msgid "Open"
 msgstr "เปิด"
 
@@ -1776,12 +1789,25 @@ msgstr "จับคู่อุปกรณ์ของคุณกับบั
 msgid "Pair your device with comma connect (connect.comma.ai) and claim your comma prime offer."
 msgstr "จับคู่อุปกรณ์ของคุณกับการเชื่อมต่อด้วยเครื่องหมายจุลภาค (connect.comma.ai) และรับข้อเสนอจุลภาคเฉพาะของคุณ"
 
+#: openpilot/system/fleetmanager/templates/pair.html
+msgid "Pairing Code"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Pairing Code for the Local File Server"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Pairing Code for the opview Live View"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Pairing code for settings and drives in the opview app: {}"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+#: openpilot/selfdrive/ui/widgets/footage_dialog.py
+msgid "Pairing code: {}"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
@@ -2586,6 +2612,10 @@ msgstr ""
 msgid "Toggles"
 msgstr "สลับ"
 
+#: openpilot/system/fleetmanager/fleet_manager.py
+msgid "Too many wrong pairing codes. Try again in {} seconds."
+msgstr ""
+
 #: openpilot/selfdrive/ui/mici/onroad/cabin_camera_dialog.py
 msgid "Touch Steering Wheel"
 msgstr ""
@@ -2873,6 +2903,10 @@ msgstr "เครือข่าย Wi-Fi มีการตรวจวัด"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "With openpilot engaged, turn on your signal and check your surroundings."
+msgstr ""
+
+#: openpilot/system/fleetmanager/fleet_manager.py
+msgid "Wrong pairing code."
 msgstr ""
 
 #: openpilot/system/ui/widgets/network.py
@@ -3786,10 +3820,6 @@ msgid "openpilot {} ({}) is ready to install. "
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
-msgid "opview pairing code"
-msgstr ""
-
-#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "opview phone display"
 msgstr ""
 
@@ -3816,7 +3846,12 @@ msgid "paired"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "pairing code"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
+msgid "pairing code for file server"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
@@ -4061,7 +4096,7 @@ msgstr ""
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid ""
 "slide to reset\n"
-"opview pairing code"
+"pairing code"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py

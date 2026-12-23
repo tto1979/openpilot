@@ -108,6 +108,11 @@ TOP_TOGGLES: list[tuple[str, str, str, str]] = [
            "Use web interface to control it: http://[device_ip]:8082\n" +
            "Internet access from mobile phone (tethering) is required."),
    "road.png"),
+  ("FleetManagerPairing", tr_noop("Pairing Code for the Local File Server"),
+   tr_noop("Ask for the pairing code before showing drives, rlogs and error logs in a browser, once for each phone or computer. " +
+           "Scanning the QR code under Device, Navigation & DashCam needs no code. " +
+           "Turned off, anyone on the same Wi-Fi network can watch and download every drive."),
+   "road.png"),
   ("dp_dev_opview", tr_noop("Enable opview"),
    tr_noop("Stream the road camera and driving display to the opview app (Android, github.com/ct921/opview) " +
            "on a phone on the same Wi-Fi network as the device, such as the phone's hotspot. Uses extra CPU while driving."),
@@ -270,16 +275,17 @@ def apply_toggle(params: Params, param: str, state: bool, block: bool = False) -
 OPVIEW_PAIRING_TEXT = tr_noop("Pairing code for settings and drives in the opview app: {}")
 
 
+FLEETMANAGER_PAIRING_TEXT = tr_noop("Pairing code: {}")
 PAIRING_READ_S = 1.0
 
 # TOP: a new pairing code (pairing.reset_pairing_code), on both UIs
 PAIRING_RESET_TITLE = tr_noop("Reset opview Pairing Code")
 PAIRING_RESET_DESC = tr_noop("Make a new pairing code, when someone who shouldn't have it has seen the old one. " +
-                             "Every phone has to enter the new one: the opview app, and the navigation page.")
+                             "Every phone has to enter the new one: in the opview app, and on the device's web pages.")
 PAIRING_RESET_CONFIRM = tr_noop("Make a new opview pairing code? Every phone has to enter it again.")
 
 
-def opview_description(params: Params, desc: str) -> Callable[[], str]:
+def opview_description(params: Params, desc: str, code_text: str = OPVIEW_PAIRING_TEXT) -> Callable[[], str]:
   """opview toggle description with the pairing code the app asks for (read once a second, not every frame: it can be reset)"""
   code, read_at = "", -math.inf
 
@@ -288,7 +294,7 @@ def opview_description(params: Params, desc: str) -> Callable[[], str]:
     now = time.monotonic()
     if now - read_at >= PAIRING_READ_S:
       code, read_at = pairing_code(params), now
-    return tr(desc) + "\n\n" + tr(OPVIEW_PAIRING_TEXT).format(code)
+    return tr(desc) + "\n\n" + tr(code_text).format(code)
   return text
 
 

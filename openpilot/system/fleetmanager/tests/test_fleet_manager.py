@@ -9,9 +9,12 @@ import re
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
+from typing import cast
 from unittest import mock
 
 from openpilot.common.basedir import BASEDIR
+from openpilot.common.params import Params
 from openpilot.selfdrive.ui.translations.potools import parse_po
 from openpilot.system.fleetmanager import fleet_manager as fm
 from openpilot.top.system.opview_api.i18n import Translator
@@ -23,6 +26,9 @@ PACKAGES = ("flask", "werkzeug", "jinja2", "markupsafe", "itsdangerous", "click"
 class TestFleetManager(unittest.TestCase):
   def setUp(self):
     self.client = fm.app.test_client()
+    patch = mock.patch.object(fm, "pairing_required", return_value=False)  # TestPairing has it on
+    patch.start()
+    self.addCleanup(patch.stop)
 
   def test_bundled_flask(self):
     assert fm.FLASK_DIR == FLASK_DIR
@@ -325,13 +331,12 @@ class TestFleetManager(unittest.TestCase):
 
   def test_nav(self):
     # TOP: navigation from the phone, linked from the pages the device's QR code opens; the opview /nav page and API
-    from typing import cast
-    from openpilot.common.params import Params
+    self.client = fm.app.test_client(use_cookies=False)  # each request with its own code (TestPairing: the cookie)
     from openpilot.top.system.opview_api.nav import NavAPI
     from openpilot.top.system.opview_api.pairing import WRONG_LIMIT
     from openpilot.top.system.tests.test_opview_nav import FakeParams, FakeSession
     params = FakeParams(OpviewPairingCode="123456")
-    with mock.patch.object(fm, "_nav", NavAPI(cast(Params, params), FakeSession())), mock.patch.object(fm, "_nav_pairing", None):
+    with mock.patch.object(fm, "_nav", NavAPI(cast(Params, params), FakeSession())), mock.patch.object(fm, "_pairing", None):
       page = self.client.get("/nav")
       assert page.status_code == 200 and page.mimetype == "text/html" and page.headers["Cache-Control"] == "no-store"
       assert b'<body data-home="/">' in page.data and b"/api/nav" in page.data  # the page itself: no data in it
@@ -376,7 +381,7 @@ class TestFleetManager(unittest.TestCase):
     # made once, when first used
     # opview's code couldn't be tried on the opview server for long, but here without a limit: the same one here
     api = NavAPI(cast(Params, params), FakeSession())
-    with mock.patch.object(fm, "_nav", api), mock.patch.object(fm, "_nav_pairing", None):
+    with mock.patch.object(fm, "_nav", api), mock.patch.object(fm, "_pairing", None):
       for n in range(WRONG_LIMIT):
         path, ask = ("/api/nav", self.client.get) if n % 2 else ("/api/nav/enabled", self.client.post)
         assert ask(path, headers={fm.NAV_TOKEN_HEADER: f"x{n}"}).status_code == 401
@@ -400,6 +405,140 @@ class TestFleetManager(unittest.TestCase):
     assert self.client.get("/about", headers={"Host": "192.168.1.213:8082", "Origin": "http://evil.example"}).status_code == 403
     assert self.client.get("/about", headers={"Host": "192.168.1.213:8082"}).status_code == 200
     assert self.client.get("/about", headers={"Host": "192.168.1.213:8082", "Origin": "http://192.168.1.213:8082"}).status_code == 200
+
+
+class TestPairing(unittest.TestCase):
+  """TOP (B-06): anyone on the network could watch and download every drive, and its rlogs with where the car was"""
+  CODE = "482913"
+
+  def setUp(self):
+    from openpilot.top.system.tests.test_opview_nav import FakeParams
+    self.params = FakeParams(OpviewPairingCode=self.CODE)
+    for name, value in (("device_params", lambda: self.params), ("_pairing", None)):
+      patch = mock.patch.object(fm, name, value)
+      patch.start()
+      self.addCleanup(patch.stop)
+    self.client = fm.app.test_client()
+
+  def _cookie(self, client=None):
+    cookie = (client or self.client).get_cookie(fm.PAIRING_COOKIE)
+    return cookie.value if cookie is not None else None
+
+  def _pair(self, code, back="/footage", client=None, **kwargs):
+    return (client or self.client).post("/pair", data={"code": code, "back": back}, **kwargs)
+
+  def test_every_page(self):
+    # by the routes there are: one added without the check fails here
+    values = {"cameratype": "fcamera", "route": "0" * 20, "segment": "0" * 20 + "--0", "file_name": "x", "action": "enabled"}
+    pages = [rule for rule in fm.app.url_map.iter_rules() if rule.endpoint not in ("static", "pair", "nav_page")]
+    assert len(pages) >= 12
+    with mock.patch.object(fm, "_nav", SimpleNamespace(params=self.params)), mock.patch.object(fm, "take_ffmpeg_turn") as ffmpeg:
+      for rule in pages:
+        path = re.sub(r"<(?:\w+:)?(\w+)>", lambda m: values[m[1]], rule.rule)
+        for headers in ({}, {"X-Opview-Token": "000000"}, {"Cookie": f"{fm.PAIRING_COOKIE}=000000"}):
+          for method in rule.methods - {"OPTIONS"}:
+            response = self.client.open(path, method=method, headers=headers)
+            assert response.status_code == 401, (path, method, headers)
+            assert "Set-Cookie" not in response.headers
+      assert not ffmpeg.called
+    for path in ("/static/top.png", "/nav"):
+      assert self.client.get(path).status_code == 200
+    assert self.client.get("/none").status_code == 404
+
+  def test_asked_once(self):
+    page = self.client.get("/footage/0000002a--b4c8e1f2d3?3,fcamera").get_data(as_text=True)
+    assert 'action="/pair"' in page and 'value="/footage/0000002a--b4c8e1f2d3?3,fcamera"' in page and self.CODE not in page and "Wrong" not in page
+    wrong = self._pair("111111", "/about")
+    assert wrong.status_code == 401 and "Wrong pairing code." in wrong.get_data(as_text=True) and 'value="/about"' in wrong.get_data(as_text=True)
+    assert self._cookie() is None
+    right = self._pair(self.CODE, "/about")
+    assert (right.status_code, right.headers["Location"]) == (303, "/about")
+    kept = right.headers["Set-Cookie"]
+    assert "HttpOnly" in kept and "SameSite=Lax" in kept and f"Max-Age={fm.PAIRING_COOKIE_S}" in kept and "Path=/" in kept
+    for path in ("/", "/about", "/error_logs"):
+      response = self.client.get(path)
+      assert response.status_code == 200 and "Set-Cookie" not in response.headers, path
+    assert fm.app.test_client().get("/about").status_code == 401  # another phone
+
+  def test_as_typed(self):
+    for code in (" 482 913 ", "４８２９１３"):
+      assert self._pair(code, client=fm.app.test_client()).status_code == 303, code
+    for code in ("", "   "):
+      page = self._pair(code)
+      assert page.status_code == 401 and "Wrong" not in page.get_data(as_text=True)
+    assert self.client.post("/pair", data="x" * (fm.PAIRING_MAX_BODY + 1), content_type="application/x-www-form-urlencoded").status_code == 413
+    assert self.client.get("/pair").headers["Location"] == "/"
+
+  def test_back_to_a_page_here_only(self):
+    for back in ("//evil.example", "https://evil.example", "/\\evil.example", "\\\\evil.example", "javascript:alert(1)", "", "/a\r\nX: y", "evil"):
+      assert self._pair(self.CODE, back).headers["Location"] == "/", back
+    for back in ("/rlog/full/0000002a--b4c8e1f2d3", "/footage/x?3,fcamera"):
+      assert self._pair(self.CODE, back).headers["Location"] == back
+
+  def test_qr_code(self):
+    # the device's QR code brings it along: not left in the address, nor asked for
+    opened = self.client.get(f"/?token={self.CODE}")
+    assert (opened.status_code, opened.headers["Location"]) == (302, "/") and self._cookie() == self.CODE
+    assert self.client.get("/").status_code == 200
+    # an old photo of it
+    other = fm.app.test_client()
+    page = other.get("/?token=111111")
+    assert page.status_code == 401 and 'value="/"' in page.get_data(as_text=True) and "111111" not in page.get_data(as_text=True)
+    # with a program: no redirect to follow
+    assert other.get("/about", query_string={"token": self.CODE}).status_code == 200
+    assert fm.app.test_client().get("/about", headers={"X-Opview-Token": self.CODE}).status_code == 200
+
+  def test_new_code(self):
+    self._pair(self.CODE)
+    self.params.values["OpviewPairingCode"] = "777777"
+    for _ in range(50):  # a page of thumbnails
+      assert self.client.get("/about").status_code == 401  # the same old one: one try
+    assert self._pair("777777").status_code == 303 and self._cookie() == "777777" and self.client.get("/about").status_code == 200
+
+  def test_navigation_with_it(self):
+    # paired on either, for both; the page's stored code may be the old one
+    from openpilot.top.system.opview_api.nav import NavAPI
+    from openpilot.top.system.tests.test_opview_nav import FakeSession
+    with mock.patch.object(fm, "_nav", NavAPI(cast(Params, self.params), FakeSession())):
+      assert self.client.get("/api/nav").status_code == 401
+      # a phone's keyboard sends it: its own form, as the address and the token
+      assert re.search(r'<form[^>]*id="pairForm"><input id="pairCode"', self.client.get("/nav").get_data(as_text=True))
+      self._pair(self.CODE)
+      assert self.client.get("/api/nav").status_code == self.client.get("/api/nav", headers={"X-Opview-Token": "111111"}).status_code == 200
+      other = fm.app.test_client()
+      assert other.get("/api/nav", headers={"X-Opview-Token": self.CODE}).status_code == 200 and self._cookie(other) == self.CODE
+      assert other.get("/about").status_code == 200
+      # the cookie, sent by the browser from another site's page: the page's name says it (local_only)
+      forged = other.post("/api/nav/enabled", json={"enabled": True}, headers={"Origin": "http://evil.example"})
+      assert forged.status_code == 403
+
+  def test_wrong_codes_limited(self):
+    from openpilot.top.system.opview_api.pairing import WRONG_LIMIT
+    for n in range(WRONG_LIMIT):
+      path = (lambda c: self._pair(c), lambda c: self.client.get("/about", query_string={"token": c}),
+              lambda c: self.client.get("/rlog/full/x", headers={"X-Opview-Token": c}))[n % 3]
+      assert path(f"{n:06d}").status_code == 401
+    page = self._pair(self.CODE)
+    assert page.status_code == 429 and "Too many wrong pairing codes. Try again in 600 seconds." in page.get_data(as_text=True)
+    assert page.headers["Retry-After"] == "600" and self._cookie() is None
+    zh = self._pair(self.CODE, headers={"Accept-Language": "zh-TW"}).get_data(as_text=True)
+    assert "配對碼猜錯太多次" in zh and "輸入一次" in zh
+
+  def test_turned_off(self):
+    self.params.values[fm.FLEETMANAGER_PAIRING_PARAM] = False
+    assert self.client.get("/about").status_code == self.client.get("/?token=111111").status_code == 200
+    assert self._cookie() is None
+    self.client.get(f"/?token={self.CODE}")
+    assert self._cookie() == self.CODE  # for the navigation page, which needs it all the same
+    with mock.patch.object(fm, "_nav", SimpleNamespace(params=self.params)):
+      assert fm.app.test_client().get("/api/nav").status_code == 401
+
+  def test_on_by_default(self):
+    # and where it can't be told
+    assert Params().get_default_value(fm.FLEETMANAGER_PAIRING_PARAM) is True
+    for value, required in ((None, True), (True, True), (False, False)):
+      with mock.patch.object(fm, "device_params", lambda value=value: mock.Mock(get=mock.Mock(return_value=value))):
+        assert fm.pairing_required() is required
 
 
 if __name__ == "__main__":

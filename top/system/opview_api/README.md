@@ -16,11 +16,12 @@ opview App 除了即時畫面，也能看行程、下載影片、直接改設定
 配對碼是 6 位數字，存在 `OpviewPairingCode`，第一次用時產生：
 
 - C3/C3X：TOP 設定頁「啟用 opview」的說明文字最後一行
-- C4：TOP 設定頁「opview pairing code」卡片（opview 打開時才顯示）
+- C4：TOP 設定頁「pairing code」卡片（opview 或檔案服務器打開時顯示）
+- 都有：裝置頁「導航與行車記錄」的 QR code 旁邊
 
 要換一組：C3/C3X 在 TOP 設定頁「重設 opview 配對碼」，C4 點配對碼卡片。換了以後所有手機都要重新輸入（舊碼回 401 `unpaired`）。
 
-fleetmanager 的導航頁（port 8082 的 `/nav`、`/api/nav`）用的是同一組配對碼，錯誤格式和次數限制也相同，但是另一個程序，次數分開算。
+fleetmanager（port 8082：行程、rlog、錯誤紀錄和導航頁）用的是同一組配對碼，瀏覽器配對一次全部通用，掃裝置上的 QR code 不用輸入。`/api/nav` 的錯誤格式和次數限制跟這裡相同，但是另一個程序，次數分開算。說明在 `openpilot/system/fleetmanager/README.md`。
 
 ### 配對錯誤
 

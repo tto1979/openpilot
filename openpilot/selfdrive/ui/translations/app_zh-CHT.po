@@ -223,6 +223,10 @@ msgid "Are you sure you want to uninstall?"
 msgstr "確定要解除安裝嗎？"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Ask for the pairing code before showing drives, rlogs and error logs in a browser, once for each phone or computer. Scanning the QR code under Device, Navigation & DashCam needs no code. Turned off, anyone on the same Wi-Fi network can watch and download every drive."
+msgstr "用瀏覽器看行程影片、rlog 和錯誤紀錄前要輸入配對碼，每支手機或電腦只要輸入一次。掃描「裝置」頁「導航與行車記錄」的 QR code 不用輸入。關閉後，同一個 Wi-Fi 上的任何人都能觀看和下載所有行程。"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Ask the opview app for the pairing code for the live view too, not only for settings and drives. Turn it on once the app on your phone supports it: an older one doesn't send the code there, and shows no live view."
 msgstr "opview App 的即時畫面也要輸入配對碼，不只設定和行程。確認手機上的 App 支援後再開啟：舊版不會送出配對碼，開啟後會看不到即時畫面。"
 
@@ -959,6 +963,10 @@ msgstr "請輸入搜尋關鍵字，或保持空白即可顯示所有國家列表
 msgid "Enter search keywords, or leave blank to list all states."
 msgstr "請輸入搜尋關鍵字，或保持空白即可顯示所有州/省列表。"
 
+#: openpilot/system/fleetmanager/templates/pair.html
+msgid "Enter the 6-digit pairing code shown on the device, once for each phone or computer."
+msgstr "請輸入裝置上顯示的 6 位數配對碼，每支手機或電腦只要輸入一次。"
+
 #: openpilot/selfdrive/ui/widgets/ssh_key.py
 msgid "Enter your GitHub username"
 msgstr "輸入您的 GitHub 使用者名稱"
@@ -1494,8 +1502,8 @@ msgid "Make a new opview pairing code? Every phone has to enter it again."
 msgstr "要產生新的 opview 配對碼嗎？所有手機都要重新輸入。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "Make a new pairing code, when someone who shouldn't have it has seen the old one. Every phone has to enter the new one: the opview app, and the navigation page."
-msgstr "配對碼被不該知道的人看到時，產生一組新的。所有手機都要重新輸入：opview App 和導航網頁。"
+msgid "Make a new pairing code, when someone who shouldn't have it has seen the old one. Every phone has to enter the new one: in the opview app, and on the device's web pages."
+msgstr "配對碼被不該知道的人看到時，產生一組新的。所有手機都要重新輸入：opview App 和裝置的網頁。"
 
 #: openpilot/system/ui/text.py
 msgid "Manager failed to start"
@@ -1752,6 +1760,10 @@ msgstr "偏移量"
 msgid "On certain supported cars, openpilot controls your speed."
 msgstr "在部分支援的車輛上，openpilot 會控制車速。"
 
+#: openpilot/system/fleetmanager/templates/pair.html
+msgid "On the device: Settings, Device, Navigation & DashCam. Scanning the QR code there needs no code."
+msgstr "配對碼在裝置的「設定 > 裝置 > 導航與行車記錄」。掃描那裡的 QR code 就不用輸入。"
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "On this car, openpilot defaults to the stock system's built-in ACC."
 msgstr "在這台車上，openpilot 預設使用原廠內建的 ACC。"
@@ -1769,6 +1781,7 @@ msgid "Oops"
 msgstr "糟糕"
 
 #: openpilot/selfdrive/ui/widgets/setup.py
+#: openpilot/system/fleetmanager/templates/pair.html
 msgid "Open"
 msgstr "開啟"
 
@@ -1823,6 +1836,14 @@ msgstr "將裝置配對至您的 comma 帳號"
 msgid "Pair your device with comma connect (connect.comma.ai) and claim your comma prime offer."
 msgstr "將裝置與 comma connect（connect.comma.ai）配對，領取您的 comma prime 優惠。"
 
+#: openpilot/system/fleetmanager/templates/pair.html
+msgid "Pairing Code"
+msgstr "配對碼"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Pairing Code for the Local File Server"
+msgstr "檔案服務器需要配對碼"
+
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Pairing Code for the opview Live View"
 msgstr "opview 即時畫面需要配對碼"
@@ -1830,6 +1851,11 @@ msgstr "opview 即時畫面需要配對碼"
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Pairing code for settings and drives in the opview app: {}"
 msgstr "opview App 設定與行程的配對碼：{}"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+#: openpilot/selfdrive/ui/widgets/footage_dialog.py
+msgid "Pairing code: {}"
+msgstr "配對碼：{}"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Paused While Engaged"
@@ -2655,6 +2681,10 @@ msgstr "請切換原廠 LKAS 的開關後再啟用"
 msgid "Toggles"
 msgstr "切換"
 
+#: openpilot/system/fleetmanager/fleet_manager.py
+msgid "Too many wrong pairing codes. Try again in {} seconds."
+msgstr "配對碼猜錯太多次，請 {} 秒後再試。"
+
 #: openpilot/selfdrive/ui/mici/onroad/cabin_camera_dialog.py
 msgid "Touch Steering Wheel"
 msgstr "請握住方向盤"
@@ -2954,6 +2984,10 @@ msgstr "Wi‑Fi 計量網路"
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "With openpilot engaged, turn on your signal and check your surroundings."
 msgstr "在 openpilot 啟動狀態下，打開方向燈並確認周遭狀況。"
+
+#: openpilot/system/fleetmanager/fleet_manager.py
+msgid "Wrong pairing code."
+msgstr "配對碼不對。"
 
 #: openpilot/system/ui/widgets/network.py
 msgid "Wrong password"
@@ -3907,12 +3941,6 @@ msgid "openpilot {} ({}) is ready to install. "
 msgstr "openpilot {}（{}）可以安裝了。"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
-msgid "opview pairing code"
-msgstr ""
-"opview\n"
-"配對碼"
-
-#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "opview phone display"
 msgstr ""
 "opview\n"
@@ -3943,8 +3971,15 @@ msgid "paired"
 msgstr "已配對"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "pairing code"
 msgstr "配對碼"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
+msgid "pairing code for file server"
+msgstr ""
+"檔案服務器\n"
+"需要配對碼"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "pairing code for opview live view"
@@ -4214,7 +4249,7 @@ msgstr ""
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid ""
 "slide to reset\n"
-"opview pairing code"
+"pairing code"
 msgstr ""
 "滑動以重設\n"
 "配對碼"

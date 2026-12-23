@@ -7,8 +7,9 @@ from typing import cast
 
 import raylib_nb as rl
 
+from openpilot.common.params import Params
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialogBase
-from openpilot.selfdrive.ui.widgets.footage_dialog import IP_REFRESH_INTERVAL, fleetmanager_url, make_qr_texture
+from openpilot.selfdrive.ui.widgets.footage_dialog import IP_REFRESH_INTERVAL, PAIRING_CODE_TEXT, fleetmanager_url, make_qr_texture, qr_url
 from openpilot.system.ui.lib.application import gui_app, FontWeight, MouseEvent, MousePos, TextAlignmentVertical
 from openpilot.system.ui.lib.scroll_panel2 import ScrollState
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -18,6 +19,7 @@ from openpilot.system.ui.widgets.html_render import HtmlRenderer, ElementType
 from openpilot.system.ui.widgets.label import UnifiedLabel
 from openpilot.system.ui.widgets.scroller import _Scroller, NavRawScrollPanel
 from openpilot.system.ui.lib.multilang import tr
+from openpilot.top.system.opview_api.pairing import pairing_code
 
 SIDE_BUTTON_WIDTH, SIDE_BUTTON_HEIGHT = 112, 240
 
@@ -43,6 +45,7 @@ class FootageDialogMici(NavWidget):
     super().__init__()
     self._qr_texture: rl.Texture | None = None
     self._url = ""
+    self._code = ""
     self._last_refresh = float("-inf")
     self._regenerate = True
     self._title = UnifiedLabel(tr("scan for navigation & dashcam"), 40, font_weight=FontWeight.BOLD,
@@ -56,16 +59,16 @@ class FootageDialogMici(NavWidget):
     self._last_refresh = float("-inf")
 
   def _refresh(self):
-    url = fleetmanager_url()
-    if url == self._url and self._hint.text and not self._regenerate:
+    url, code = fleetmanager_url(), pairing_code(Params())
+    if (url, code) == (self._url, self._code) and self._hint.text and not self._regenerate:
       return
     self._regenerate = False
-    self._url = url
+    self._url, self._code = url, code
     self._unload()
     if url:
       # white on black like the pairing QR code
-      self._qr_texture = make_qr_texture(url, inverted=True)
-      self._hint.set_text(url.replace("http://", "") + "\n" + tr("phone on the same network"))
+      self._qr_texture = make_qr_texture(qr_url(url, code), inverted=True)
+      self._hint.set_text(url.replace("http://", "") + "\n" + tr(PAIRING_CODE_TEXT).format(code) + "\n" + tr("phone on the same network"))
     else:
       self._hint.set_text(tr("connect to Wi-Fi or your phone's hotspot first"))
 
@@ -93,7 +96,8 @@ class FootageDialogMici(NavWidget):
     self._title.set_position(label_x, self._rect.y + 16)
     self._title.render()
     self._hint.set_max_width(width)
-    self._hint.set_position(label_x, self._rect.y + self._rect.height - 80)
+    # up from the bottom, however many lines it takes in this language
+    self._hint.set_position(label_x, self._rect.y + self._rect.height - max(self._hint.get_content_height(width) + 6, 80))
     self._hint.render()
     return -1
 

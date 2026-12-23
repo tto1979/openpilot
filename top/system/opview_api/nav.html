@@ -42,7 +42,7 @@
   <section id="pair" class="hidden">
     <h2 data-t="pairTitle"></h2>
     <p class="muted" data-t="pairHelp"></p>
-    <div class="row"><input id="pairCode" class="grow" type="text" inputmode="numeric" maxlength="6" autocomplete="off"><button class="primary" id="pairSave" data-t="save"></button></div>
+    <form class="row" id="pairForm"><input id="pairCode" class="grow" type="text" inputmode="numeric" maxlength="6" autocomplete="off"><button class="primary" data-t="save"></button></form>
     <div class="error" id="pairError"></div>
   </section>
 
@@ -314,7 +314,8 @@ function init() {
     $("home").classList.remove("hidden");
   }
 
-  $("pairSave").addEventListener("click", async () => {
+  $("pairForm").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
     pairingCode = $("pairCode").value.trim();
     store("opviewToken", pairingCode);
     try { await load(); } catch (e) { say($("pairError"), errorText(e)); }
@@ -350,8 +351,9 @@ function init() {
     try { await api("/api/nav/token", {token: ""}); await load(); say($("tokenError"), S.tokenRemoved, true); } catch (e) { say($("tokenError"), errorText(e)); }
   });
 
-  if (!pairingCode) return showPairing();
-  load().catch((e) => showPairing(errorText(e)));
+  // on the fleet manager (data-home) the browser may have been paired on its other pages: it says so
+  if (!pairingCode && !document.body.dataset.home) return showPairing();
+  load().catch((e) => showPairing(e && e.code === "unpaired" && !pairingCode ? "" : errorText(e)));
 }
 init();
 </script>

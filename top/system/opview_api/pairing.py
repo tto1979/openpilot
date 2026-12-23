@@ -13,6 +13,7 @@ from openpilot.common.swaglog import cloudlog
 
 PAIRING_PARAM = "OpviewPairingCode"
 STREAM_PAIRING_PARAM = "OpviewStreamPairing"  # TOP: whether /stream (the live view) needs the code too, for the LAN
+FLEETMANAGER_PAIRING_PARAM = "FleetManagerPairing"  # TOP: whether the fleet manager's pages (drives, rlogs) need it, on by default
 TOKEN_HEADER = "X-Opview-Token"
 
 # TOP: a 6 digit code is found by trying: at the network's speed, all million in some hours. Other wrong codes a client may
@@ -58,7 +59,7 @@ UNPAIRED = Refusal(401, {"error": "pairing code required", "code": "unpaired"})
 
 
 class PairingGuard:
-  """one for each server: webrtcd's opview API and /stream, the fleet manager's /api/nav"""
+  """one for each server: webrtcd's opview API and /stream, the fleet manager"""
   def __init__(self, params: Params, now: Callable[[], float] = time.monotonic):
     self.params = params
     self._now = now

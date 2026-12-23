@@ -263,6 +263,11 @@ msgstr ""
 msgid "Become a comma prime member at connect.comma.ai"
 msgstr ""
 
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+#: openpilot/selfdrive/ui/widgets/footage_dialog.py
+msgid "Pairing code: {}"
+msgstr ""
+
 #: openpilot/selfdrive/ui/widgets/footage_dialog.py
 msgid "Set the navigation destination, and watch or download the recordings of the device's cameras"
 msgstr ""
@@ -318,6 +323,7 @@ msgid "Pair device"
 msgstr ""
 
 #: openpilot/selfdrive/ui/widgets/setup.py
+#: openpilot/system/fleetmanager/templates/pair.html
 msgid "Open"
 msgstr ""
 
@@ -886,7 +892,7 @@ msgid "Reset opview Pairing Code"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "Make a new pairing code, when someone who shouldn't have it has seen the old one. Every phone has to enter the new one: the opview app, and the navigation page."
+msgid "Make a new pairing code, when someone who shouldn't have it has seen the old one. Every phone has to enter the new one: in the opview app, and on the device's web pages."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
@@ -1064,6 +1070,14 @@ msgid ""
 "This will allow you to play or download openpilot driving record files through your browser.\n"
 "Use web interface to control it: http://[device_ip]:8082\n"
 "Internet access from mobile phone (tethering) is required."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Pairing Code for the Local File Server"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Ask for the pairing code before showing drives, rlogs and error logs in a browser, once for each phone or computer. Scanning the QR code under Device, Navigation & DashCam needs no code. Turned off, anyone on the same Wi-Fi network can watch and download every drive."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
@@ -2686,6 +2700,10 @@ msgid "local file server"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
+msgid "pairing code for file server"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "opview phone display"
 msgstr ""
 
@@ -2729,8 +2747,9 @@ msgstr ""
 msgid "driving model"
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
-msgid "opview pairing code"
+msgid "pairing code"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
@@ -2753,7 +2772,7 @@ msgstr ""
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid ""
 "slide to reset\n"
-"opview pairing code"
+"pairing code"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
@@ -2932,10 +2951,6 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "navigation turns (alpha)"
-msgstr ""
-
-#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
-msgid "pairing code"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
@@ -3882,7 +3897,15 @@ msgid "unknown time"
 msgstr ""
 
 #: openpilot/system/fleetmanager/fleet_manager.py
+msgid "Wrong pairing code."
+msgstr ""
+
+#: openpilot/system/fleetmanager/fleet_manager.py
 msgid "busy with other videos, try again"
+msgstr ""
+
+#: openpilot/system/fleetmanager/fleet_manager.py
+msgid "Too many wrong pairing codes. Try again in {} seconds."
 msgstr ""
 
 #: openpilot/system/fleetmanager/fleet_manager.py
@@ -4382,6 +4405,18 @@ msgstr ""
 
 #: openpilot/system/fleetmanager/templates/layout.html
 msgid "Toggle Dark Mode"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/pair.html
+msgid "Pairing Code"
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/pair.html
+msgid "Enter the 6-digit pairing code shown on the device, once for each phone or computer."
+msgstr ""
+
+#: openpilot/system/fleetmanager/templates/pair.html
+msgid "On the device: Settings, Device, Navigation & DashCam. Scanning the QR code there needs no code."
 msgstr ""
 
 #: openpilot/system/fleetmanager/templates/route.html

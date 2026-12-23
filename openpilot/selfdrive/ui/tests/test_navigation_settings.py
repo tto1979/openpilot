@@ -126,12 +126,30 @@ class TestNavigationSettings(OpenpilotTestCase):
     page = object.__new__(top_dialogs.FootageDialogMici)
     hint = SimpleNamespace(text="")
     hint.set_text = lambda t: setattr(hint, "text", t)
-    vars(page).update(_url="", _hint=hint, _regenerate=True, _qr_texture=None)
+    vars(page).update(_url="", _code="", _hint=hint, _regenerate=True, _qr_texture=None)
     with mock.patch.object(footage_dialog.HARDWARE, "get_ip_address", return_value="192.168.1.5"), \
-         mock.patch.object(top_dialogs, "make_qr_texture", return_value=None) as qr:
+         mock.patch.object(top_dialogs, "make_qr_texture", return_value=None) as qr, mock.patch.object(top_dialogs, "Params"), \
+         mock.patch.object(top_dialogs, "pairing_code", side_effect=["123456", "123456", "654321"]):
       page._refresh()
-    qr.assert_called_once_with("http://192.168.1.5:8082/", inverted=True)
-    assert hint.text.startswith("192.168.1.5:8082/\n")
+      # scanned, it pairs the phone; typed, the code is beside it
+      qr.assert_called_once_with("http://192.168.1.5:8082/?token=123456", inverted=True)
+      assert hint.text.startswith("192.168.1.5:8082/\n") and "123456" in hint.text and "token" not in hint.text
+      page._refresh()
+      assert qr.call_count == 1  # the same
+      page._refresh()  # reset meanwhile
+      assert qr.call_args.args == ("http://192.168.1.5:8082/?token=654321",) and "654321" in hint.text
+
+  def test_comma_three_qr_code(self):
+    page = object.__new__(footage_dialog.FootageDialog)
+    vars(page).update(_url="", _code="", _regenerate=True, _qr_texture=None)
+    with mock.patch.object(footage_dialog, "fleetmanager_url", side_effect=["http://192.168.1.5:8082/", ""]), mock.patch.object(footage_dialog, "Params"), \
+         mock.patch.object(footage_dialog, "make_qr_texture", return_value=None) as qr, \
+         mock.patch.object(footage_dialog, "pairing_code", return_value="123456"):
+      page._refresh()
+      qr.assert_called_once_with("http://192.168.1.5:8082/?token=123456")
+      assert (page._url, page._code) == ("http://192.168.1.5:8082/", "123456")  # as it's written beside it
+      page._refresh()  # the Wi-Fi gone
+      assert qr.call_count == 1 and page._url == ""
 
   def test_comma_four_maps_page(self):
     # navigation first on the comma four's maps page too (it was on its TOP page), turning opview on
