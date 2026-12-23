@@ -29,7 +29,7 @@ ALL_SOURCES = tuple(SpeedLimitSource.schema.enumerants.values())
 
 # TOP (F-15): the offset range the settings offer (km/h or mph, or %)
 OFFSET_RANGE = (-30, 30)
-# TOP (B-25): s a liveMapDataTOP message (1 Hz) is used for. SubMaster's alive took it for 10 s: once mapd_manager stopped,
+# TOP (B-25): s a liveMapDataTOP message is used for. SubMaster's alive took it for 10 s (at 1 Hz): once mapd_manager stopped,
 # its last limit and the distance to the one ahead (not counted down meanwhile, ~300 m at 30 m/s) were used that long
 MAP_DATA_MAX_MSG_AGE = 3.
 # TOP (B-26): the longest time between two updates counted as driven (the planner runs on modelV2, 20 Hz)

@@ -271,8 +271,14 @@ class TestOsmMapData(OpenpilotTestCase):
     assert (msg.liveMapDataTOP.speedLimit, msg.liveMapDataTOP.roadKnown) == (0., False)
 
   def test_held_at_mapd_managers_rate(self):
-    # mapd_manager ticks once a second: the creeping counted at that rate too (0 < dt < 1 skipped every tick: never
-    # released), a late tick as well
+    # mapd_manager ticks 5 times a second
+    data = self._data()
+    self.out = mapd_out(15., "中豐路")
+    self._ready(data, 100., speed=10.)
+    self.out = mapd_out(25., "民族路")
+    limits = [self._tick(data, 100. + 0.2 * n, True, speed=1.5).liveMapDataTOP.speedLimit for n in range(1, 80)]
+    assert abs(limits.index(25.) - osm_map_data.HOLD_MAX_DISTANCE / 1.5 / 0.2) <= 1.5
+    # ticks a second apart and later are counted too (0 < dt < 1 skipped them: never released)
     data = self._data()
     self.out = mapd_out(15., "中豐路")
     self._ready(data, 100., speed=10.)

@@ -99,7 +99,7 @@ _services: dict[str, tuple] = {
   "longitudinalPlanTOP": (True, 20., 10),
   "topControlsState": (True, 100., 10),
   "modelExt": (True, 20.),
-  "liveMapDataTOP": (True, 1., 1),
+  "liveMapDataTOP": (True, 5., 5),
   "liveLocationKalman": (True, 20.),
   "carStateTOP": (True, 100., 10),
   "carParamsTOP": (True, 0.02, 1),

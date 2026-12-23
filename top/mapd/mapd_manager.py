@@ -18,6 +18,7 @@ from pathlib import Path
 
 import openpilot.cereal.messaging as messaging
 from openpilot.cereal import custom
+from openpilot.cereal.services import SERVICE_LIST
 from openpilot.common.params import Params
 from openpilot.common.realtime import Ratekeeper, config_realtime_process
 from openpilot.common.swaglog import cloudlog
@@ -451,11 +452,16 @@ def mapd_settings_text(sm: messaging.SubMaster) -> str | None:
   return str(sm['mapdExtendedOut'].settings)
 
 
+# TOP: liveMapDataTOP's rate, 5 Hz: at 1 Hz a road mapd took (a turn, a ramp) and its limit came up to a second late,
+# half a second on average. The rest (the alert, downloads, mapd's settings) is once a second, as it was
+LIVE_MAP_HZ = round(SERVICE_LIST['liveMapDataTOP'].frequency)
+
+
 def main_thread():
   update_installed_version(VERSION, params)
   config_realtime_process([0, 1, 2, 3], 5)
 
-  rk = Ratekeeper(1, print_delay_threshold=None)
+  rk = Ratekeeper(LIVE_MAP_HZ, print_delay_threshold=None)
   live_map_top = OsmMapData()
   sm = messaging.SubMaster(['mapdExtendedOut'])
   pm = messaging.PubMaster(['mapdIn'])
@@ -464,16 +470,17 @@ def main_thread():
   write_mapd_settings()
 
   while True:
-    show_alert = osm_update_required() and params.get_bool("OsmLocal")
-    set_offroad_alert("Offroad_OSMUpdateRequired", show_alert, "This alert will be cleared when new maps are downloaded.")
-
-    update_osm_db()
     live_map_top.tick()
-    sm.update(0)
-    now = time.monotonic()
-    download.update(live_map_top.mapd_pid(), now, mapd_progress(sm),  # TOP (B-29)
-                    lambda paths: pm.send('mapdIn', download_msg(paths)))
-    settings_sync.update(live_map_top.mapd_pid(), now, mapd_settings_text(sm), lambda: pm.send('mapdIn', reload_settings_msg()))
+    if rk.frame % LIVE_MAP_HZ == 0:
+      show_alert = osm_update_required() and params.get_bool("OsmLocal")
+      set_offroad_alert("Offroad_OSMUpdateRequired", show_alert, "This alert will be cleared when new maps are downloaded.")
+
+      update_osm_db()
+      sm.update(0)
+      now = time.monotonic()
+      download.update(live_map_top.mapd_pid(), now, mapd_progress(sm),  # TOP (B-29)
+                      lambda paths: pm.send('mapdIn', download_msg(paths)))
+      settings_sync.update(live_map_top.mapd_pid(), now, mapd_settings_text(sm), lambda: pm.send('mapdIn', reload_settings_msg()))
     rk.keep_time()
 
 

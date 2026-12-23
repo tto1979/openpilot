@@ -30,7 +30,7 @@ OUTPUTS_SETTLE_S = 1.
 # carriageway of 羅斯福路 for its first 12 s); moving, or HOLD_MAX_DISTANCE crept, mapd's
 HOLD_BELOW_SPEED = 2.
 HOLD_MAX_DISTANCE = 20.  # m
-# s between ticks counted as driven: mapd_manager runs once a second (a tick ~1 s apart; a late one up to this)
+# s between ticks counted as driven: mapd_manager ticks 5 times a second, its work once a second can hold one up
 SPEED_MAX_DT = 2.5
 
 
@@ -97,7 +97,7 @@ class OsmMapData(BaseMapData):
     value = [finite_number(v) for v in (list(velocity.value) if velocity is not None and velocity.valid else [])]
     self.speed = math.hypot(*cast(list[float], value[:3])) if len(value) >= 3 and None not in value[:3] else None
     if self.speed is not None:
-      # TOP: ticks 1 s apart are counted (0 < dt < 1 skipped every one of mapd_manager's: never released crept)
+      # TOP: late ticks, a second and more, are counted (0 < dt < 1 skipped them: never released crept)
       if self.slow and self.speed_t is not None and 0. < now - self.speed_t <= SPEED_MAX_DT:
         self.slow_distance += self.speed * (now - self.speed_t)
       elif not self.slow:

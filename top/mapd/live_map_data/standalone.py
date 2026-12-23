@@ -12,6 +12,7 @@ See the LICENSE.md file in the root directory for more details.
 import threading
 import traceback
 
+from openpilot.cereal.services import SERVICE_LIST
 from openpilot.common.realtime import Ratekeeper, config_realtime_process
 from openpilot.top.mapd.live_map_data import get_debug
 from openpilot.top.mapd.live_map_data.osm_map_data import OsmMapData
@@ -26,7 +27,7 @@ def live_map_data_top_thread():
   config_realtime_process([0, 1, 2, 3], 5)
 
   live_map_top = OsmMapData()
-  rk = Ratekeeper(1, print_delay_threshold=None)
+  rk = Ratekeeper(SERVICE_LIST['liveMapDataTOP'].frequency, print_delay_threshold=None)
 
   while True:
     live_map_top.tick()
