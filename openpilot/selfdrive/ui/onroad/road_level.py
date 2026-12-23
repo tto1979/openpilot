@@ -16,8 +16,12 @@ from openpilot.top.mapd.road_level import EITHER, ELEVATED, LEVELS, NONE, SURFAC
 LEVEL_TEXTS = {ELEVATED: tr_noop("Elevated"), SURFACE: tr_noop("Surface")}
 TAKE_S = 2.0  # what was tapped is shown for this long, until mapd has it
 MIN_FONT_SIZE = 14
+# RoadLevelSwitch's, of one of its two boxes: about 1.5 x 0.8 cm on C3 / C3X, for a finger while driving, and clear of the
+# car in the map's middle. C4's map is small
+C3_SIZE = {"width": 230, "height": 128, "margin": 18, "font_size": 64}
+C4_SIZE = {"width": 78, "height": 44, "margin": 6, "font_size": 24}
 
-BACKGROUND = rl.Color(0, 0, 0, 190)
+BACKGROUND = rl.Color(42, 46, 52, 255)  # not see-through: the map's road names under it were read with its own words
 TAKEN = rl.Color(255, 255, 255, 255)  # the map's own
 CHOSEN = rl.Color(155, 230, 185, 255)  # the driver's
 TEXT, TEXT_TAKEN = rl.Color(255, 255, 255, 200), rl.Color(7, 13, 18, 255)
@@ -61,13 +65,22 @@ class RoadLevelSwitch:
     rl.draw_rectangle_rounded(rl.Rectangle(x, y, self._width, len(LEVELS) * self._height), 0.2, 8, BACKGROUND)
     for i, name in enumerate(LEVELS):
       box = rl.Rectangle(x, y + i * self._height, self._width, self._height)
+      inset = max(self._margin / 3, 2)
+      color = TEXT
       if name == level:
-        inset = max(self._margin / 3, 2)
-        rl.draw_rectangle_rounded(rl.Rectangle(box.x + inset, box.y + inset, box.width - 2 * inset, box.height - 2 * inset), 0.3, 8,
-                                  CHOSEN if chosen else TAKEN)
+        color = TEXT_TAKEN
+        self._fill(box, inset, CHOSEN if chosen else TAKEN)
+      elif level == EITHER:  # neither lit looked like neither could be tapped: each a button, framed
+        color = TAKEN
+        self._fill(box, inset, TAKEN)
+        self._fill(box, inset + max(self._margin / 4.5, 2), BACKGROUND)
       text = tr(LEVEL_TEXTS[name])
-      gui_label(box, text, self._text_size(text), TEXT_TAKEN if name == level else TEXT, FontWeight.BOLD, alignment=TextAlignment.CENTER)
+      gui_label(box, text, self._text_size(text), color, FontWeight.BOLD, alignment=TextAlignment.CENTER)
       self._boxes[name] = box
+
+  @staticmethod
+  def _fill(box: rl.Rectangle, inset: float, color: rl.Color) -> None:
+    rl.draw_rectangle_rounded(rl.Rectangle(box.x + inset, box.y + inset, box.width - 2 * inset, box.height - 2 * inset), 0.3, 8, color)
 
   def _text_size(self, text: str) -> int:
     font, size = gui_app.font(FontWeight.BOLD), self._font_size

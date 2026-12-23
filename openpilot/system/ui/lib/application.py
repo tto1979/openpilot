@@ -75,6 +75,7 @@ EXTRA_FONT_CHARS = "–‑✓×°§•X⚙✕◀▶✔⌫⇧␣○●↳çêüñ
 # TOP: Chinese / Japanese / Korean / Thai text uses OpFont (from dragonpilot, as in main-0.11.1), not upstream's
 # Noto fonts: those are subsets with only the glyphs of upstream's translations, TOP's own text came out as tofu.
 # One OpFont per Inter weight; each atlas holds ASCII + TOP's Chinese text + that language's translations.
+# (OpFont-SemiBold also has the rarer hanzi of road names: runtime_font.py)
 OPFONT_FILE = "OpFont-{}.otf"
 OPFONT_WEIGHTS = {
   "Inter-Light.ttf": "Regular",

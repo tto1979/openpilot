@@ -1,4 +1,4 @@
-"""TOP: road names with hanzi OpFont doesn't have (碇 of 石碇, 垵) are drawn from Noto Sans TC (runtime_font.py)"""
+"""TOP: road names, with the rarer hanzi of Taiwan's (碇 of 石碇, 垵), are drawn from one font (runtime_font.py)"""
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,92 +10,95 @@ from fontTools.ttLib import TTFont
 
 from openpilot.system.ui.lib import runtime_font
 from openpilot.system.ui.lib.application import FONT_DIR
-from openpilot.system.ui.lib.runtime_font import FALLBACK_FILE, RuntimeFont, _cmap_codepoints, font_codepoints
+from openpilot.system.ui.lib.runtime_font import RuntimeFont
 
-OPFONT = "OpFont-SemiBold.otf"
+ROAD_FONT = "OpFont-SemiBold.otf"
 HANZI = range(0x4E00, 0xA000)
 
 
+def cmap(name: str) -> dict[int, str]:
+  return TTFont(Path(str(FONT_DIR.joinpath(name)))).getBestCmap() or {}
+
+
+def big5_hanzi() -> set[int]:
+  chars = set()
+  for lead in range(0xA4, 0xFA):
+    for trail in (*range(0x40, 0x7F), *range(0xA1, 0xFF)):
+      char = bytes([lead, trail]).decode("big5", "ignore")
+      if len(char) == 1 and ord(char) in HANZI:
+        chars.add(ord(char))
+  return chars
+
+
+class TestRoadFont(unittest.TestCase):
+  """OpFont-SemiBold.otf as TOP filled it (top/system/ui/make_opfont.py): dragonpilot's own doesn't pass"""
+  def test_taiwans_names(self):
+    have = cmap(ROAD_FONT)
+    names = "石碇 莿桐 廍子路 橫湳路 湳雅街 井垵 瓦硐 艋舺大道 瑪鋉路 茄苳路 茄萣 公舘路 鯤鯓路 南崗三路 鰲峰路 沂水街"
+    assert not {c for c in names if c != " " and ord(c) not in have}
+    big5 = big5_hanzi()
+    assert len(big5) > 13000 and not big5 - set(have)
+    assert sum(c in HANZI for c in have) > 16000
+
+  def test_same_character_under_another_number(self):
+    # 陸 as U+F9D3, in the government's data (中興陸橋), and the dot as typed in Taiwan
+    have = cmap(ROAD_FONT)
+    assert have[0xF9D3] == have[ord("陸")] and have[0x2027] == have[ord("・")]
+
+  def test_same_design(self):
+    # the ones added are as the others: as wide, as heavy, on the same line, and the UI's other weights' are in it
+    font = TTFont(Path(str(FONT_DIR.joinpath(ROAD_FONT))))
+    have, metrics = font.getBestCmap() or {}, font["hmtx"].metrics
+    assert {metrics[have[ord(c)]][0] for c in "中山路國道碇莿廍湳鯤垵"} == {992}
+    assert set(cmap("OpFont-Bold.otf")) <= set(have)
+    assert (font["hhea"].ascent, font["hhea"].descent) == (969, -242)
+
+
 class TestRuntimeFont(unittest.TestCase):
-  def setUp(self):
-    font_codepoints.cache_clear()
-
-  def test_cmap_as_fonttools_reads_it(self):
-    # OpFont's cmap is format 12, the Noto subset's format 4
-    for name in (OPFONT, "OpFont-Bold.otf", FALLBACK_FILE):
-      path = Path(str(FONT_DIR.joinpath(name)))
-      expected = {c for c, glyph in (TTFont(path).getBestCmap() or {}).items() if glyph != ".notdef"}
-      assert _cmap_codepoints(path.read_bytes()) == expected, name
-
-  def test_noto_has_all_of_opfonts_hanzi_and_more(self):
-    opfont, noto = font_codepoints(OPFONT), font_codepoints(FALLBACK_FILE)
-    assert opfont is not None and noto is not None
-    # whatever OpFont draws in a Traditional Chinese name, Noto does too (OpFont's 1060 others are simplified and
-    # Japanese forms, Noto Sans TC's subset has none of those)
-    big5 = {c for c in opfont if c in HANZI and len(chr(c).encode("big5", "ignore")) == 2}
-    assert len(big5) > 4500 and big5 <= noto  # 4955
-    assert 0x7887 not in opfont and 0x57B5 not in opfont  # 碇, 垵
-    assert {0x7887, 0x57B5} <= noto
-    assert sum(c in HANZI for c in noto) > 15000
-
-  def test_font_for_the_text(self):
-    font = RuntimeFont(OPFONT)
-    assert font.font_file_for("中山路") == OPFONT
-    assert font.font_file_for("Main St") == OPFONT
-    assert font.font_file_for("石碇") == FALLBACK_FILE
-    assert font.font_file_for("碇內街 2段") == FALLBACK_FILE
-    assert font.font_file_for("\U00020000") == OPFONT  # in neither: the first, as before
-    # in neither whole: the one with more of them (it was the first, every rare hanzi lost for one OpFont-only character)
-    opfont, noto = font_codepoints(OPFONT), font_codepoints(FALLBACK_FILE)
-    assert opfont is not None and noto is not None
-    only_opfont = chr(min(c for c in opfont - noto if c in HANZI))
-    assert font.font_file_for("碇垵" + only_opfont) == FALLBACK_FILE  # 2 of 3 in Noto, 1 in OpFont
-    assert font.font_file_for("中" + only_opfont + "碇") == OPFONT  # 2 each: the first
-    assert RuntimeFont(OPFONT, fallback_file=None).font_file_for("石碇") == OPFONT
-
-  def test_loads_from_that_file(self):
+  def test_loads_the_texts_characters(self):
     loaded = []
 
     def load(path, size, codepoints, count):
       loaded.append((Path(path).name, codepoints))
       return SimpleNamespace(texture=SimpleNamespace(id=7))
 
-    font = RuntimeFont(OPFONT)
-    fallback = cast(Any, object())  # the app's font, unused: both load
+    font = RuntimeFont()
+    fallback = cast(Any, object())  # the app's font, unused: it loads
     with mock.patch.multiple(runtime_font.rl, load_font_ex=load, set_texture_filter=lambda *a: None, unload_font=lambda f: None):
-      font.get("石碇", fallback=fallback)
-      font.get("中山路", fallback=fallback)
-    assert [name for name, _ in loaded] == [FALLBACK_FILE, OPFONT]
-    assert 0x7887 in loaded[0][1] and ord("A") in loaded[0][1]
+      assert font.get("石碇", fallback=fallback) is not fallback
+    assert [name for name, _ in loaded] == [ROAD_FONT]
+    assert loaded[0][1] == sorted(set(runtime_font.ASCII) | {ord("石"), ord("碇")})
 
   def test_kept_between_texts(self):
     # TOP: the whole font was loaded again, on the UI thread, whenever the text changed: a road name flickering at a
-    # junction every few frames. Each file's font kept with the characters of the texts before it
+    # junction every few frames. Kept with the characters of the texts before it
     loaded, unloaded = [], []
 
     def load(path, size, codepoints, count):
-      loaded.append((Path(path).name, set(codepoints)))
+      loaded.append(set(codepoints))
       return SimpleNamespace(texture=SimpleNamespace(id=len(loaded)))
 
-    font = RuntimeFont(OPFONT)
+    font = RuntimeFont()
     fallback = cast(Any, object())
     with mock.patch.multiple(runtime_font.rl, load_font_ex=load, set_texture_filter=lambda *a: None, unload_font=unloaded.append):
-      for _ in range(10):  # back and forth at a junction, and a rare hanzi's road (Noto) in between
+      for _ in range(10):  # back and forth at a junction, a rare hanzi's road in between
         a, b, c = font.get("中山路", fallback), font.get("民族路", fallback), font.get("石碇", fallback)
-      assert len(loaded) == 3 and [name for name, _ in loaded] == [OPFONT, OPFONT, FALLBACK_FILE]
-      assert {ord(ch) for ch in "中山民族路"} <= loaded[1][1] and a is b and a is not c and len(unloaded) == 1
+      assert len(loaded) == 3 and len(unloaded) == 2 and a is b is c
+      assert {ord(ch) for ch in "中山民族路石碇"} <= loaded[2]
       font.get("中山", fallback)  # characters it has: none loaded
       assert len(loaded) == 3
-      with mock.patch.object(runtime_font, "MAX_CODEPOINTS", len(loaded[1][1])):
+      with mock.patch.object(runtime_font, "MAX_CODEPOINTS", len(loaded[2])):
         font.get("中正路", fallback)  # past MAX_CODEPOINTS: loaded with its own only
-      assert len(loaded) == 4 and loaded[3][1] == set(runtime_font.ASCII) | {ord(ch) for ch in "中正路"}
+      assert len(loaded) == 4 and loaded[3] == set(runtime_font.ASCII) | {ord(ch) for ch in "中正路"}
+      font.get("民族路", fallback)  # none of the ones let go are taken for loaded
+      assert len(loaded) == 5
       font._unload()
-      assert len(unloaded) == 4  # both files' fonts unloaded with it
+      assert len(unloaded) == 5
 
   def test_slow_load_logged(self):
     # how long a load takes on the device's UI thread, from its logs: one longer than a frame is logged
     clock = iter([0., 0.005, 10., 10.050, 11., 11.050, 21., 21.030])
-    font = RuntimeFont(OPFONT)
+    font = RuntimeFont()
     with mock.patch.multiple(runtime_font.rl, load_font_ex=lambda *a: SimpleNamespace(texture=SimpleNamespace(id=1)),
                              set_texture_filter=lambda *a: None, unload_font=lambda f: None), \
          mock.patch.object(runtime_font.time, "monotonic", lambda: next(clock)), mock.patch.object(runtime_font, "cloudlog") as log:
@@ -108,14 +111,14 @@ class TestRuntimeFont(unittest.TestCase):
       font.get("光復路", cast(Any, None))
       assert log.warning.call_count == 2 and "(2 past 16 ms)" in log.warning.call_args[0][0]
 
-  def test_missing_or_lfs_pointer(self):
-    with tempfile.TemporaryDirectory() as d:
-      Path(d, "Pointer.otf").write_bytes(b"version https://git-lfs.github.com/spec/v1\noid sha256:00\nsize 1\n")
-      with mock.patch.object(runtime_font, "FONT_DIR", Path(d)):
-        assert font_codepoints("Pointer.otf") is None
-        assert font_codepoints("Missing.otf") is None
-        # neither fallback usable: the font file asked for
-        assert RuntimeFont("Pointer.otf", fallback_file="Missing.otf").font_file_for("石碇") == "Pointer.otf"
+  def test_not_loaded(self):
+    # no file, or raylib couldn't load it: the app's font
+    fallback, unloaded = cast(Any, object()), []
+    with tempfile.TemporaryDirectory() as d, mock.patch.object(runtime_font, "FONT_DIR", Path(d)):
+      assert RuntimeFont().get("石碇", fallback) is fallback
+    with mock.patch.multiple(runtime_font.rl, load_font_ex=lambda *a: SimpleNamespace(texture=SimpleNamespace(id=0)), unload_font=unloaded.append):
+      font = RuntimeFont()
+      assert font.get("石碇", fallback) is fallback and font.get("中山路", fallback) is fallback and not unloaded
 
 
 if __name__ == "__main__":

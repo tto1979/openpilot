@@ -8,9 +8,10 @@ from openpilot.common.constants import CV
 from openpilot.selfdrive.navigation.helpers import latest_gps_source
 from openpilot.selfdrive.navigation.renderer import EGO, ROUTE_INTENSITY, SIZE
 from openpilot.selfdrive.ui.onroad.cameraview import CONNECTION_RETRY_INTERVAL
-from openpilot.selfdrive.ui.onroad.road_level import RoadLevelSwitch
+from openpilot.selfdrive.ui.onroad.road_level import C4_SIZE, RoadLevelSwitch
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import FontWeight, TextAlignmentVertical
+from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.label import UnifiedLabel, gui_label
 
@@ -43,7 +44,7 @@ class NavigationPanel(Widget):
     self._eta_label = UnifiedLabel('', 34, FontWeight.BOLD, rl.WHITE, scroll=True)
     self._accent = rl.Color(155, 230, 185, 255)
     self._muted = rl.Color(162, 175, 185, 255)
-    self.road_level = RoadLevelSwitch(width=78, height=44, margin=6, font_size=24)  # TOP: on the map; taps: augmented_road_view.py
+    self.road_level = RoadLevelSwitch(**C4_SIZE)  # TOP: on the map; taps: augmented_road_view.py
 
   def _update_state(self):
     if not self._client.is_connected():
@@ -116,7 +117,8 @@ class NavigationPanel(Widget):
     if self.routing:
       seconds = max(0, instruction.timeRemaining)
       remaining = max(0, instruction.distanceRemaining)
-      self._eta_label.set_text(f'{max(1, round(seconds / 60))} min / {format_distance(remaining)}')
+      # TOP: translated, as on C3 (top_navigation.REMAINING_TEXT)
+      self._eta_label.set_text(tr("{minutes} min · {distance}").format(minutes=max(1, round(seconds / 60)), distance=format_distance(remaining)))
       self._eta_label.render(rl.Rectangle(x+9, y+rect.height-45, rect.width-18, 40))
 
   def _unload_texture(self):

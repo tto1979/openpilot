@@ -110,4 +110,3 @@ top/selfdrive/assets/img_minus_arrow_down.png !filter !diff !merge
 top/selfdrive/assets/img_plus_arrow_up.png !filter !diff !merge
 top/selfdrive/assets/offroad/icon_map.png !filter !diff !merge
 openpilot/selfdrive/assets/fonts/OpFont-*.otf !filter !diff !merge
-openpilot/selfdrive/assets/fonts/NotoSansTC-*.otf !filter !diff !merge

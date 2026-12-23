@@ -17,7 +17,7 @@ from openpilot.selfdrive.navigation.helpers import latest_gps_source
 from openpilot.selfdrive.navigation.renderer import SIZE
 from openpilot.selfdrive.ui.mici.onroad.navigation import MAP_COLORS, STALE_SECONDS, format_distance
 from openpilot.selfdrive.ui.onroad.cameraview import CONNECTION_RETRY_INTERVAL
-from openpilot.selfdrive.ui.onroad.road_level import RoadLevelSwitch
+from openpilot.selfdrive.ui.onroad.road_level import C3_SIZE, RoadLevelSwitch
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import FontWeight, TextAlignment, TextAlignmentVertical, gui_app
 from openpilot.system.ui.lib.runtime_font import RuntimeFont
@@ -207,7 +207,7 @@ class TopNavigationPanel(Widget):
     self._map_copy_failed = False
     self._full_texture = None  # TOP: navmapd's whole-panel frames (the map always on without a route)
     self._display_full = False
-    self.road_level = RoadLevelSwitch(width=170, height=92, margin=18, font_size=48)  # on the map; taps: augmented_road_view.py
+    self.road_level = RoadLevelSwitch(**C3_SIZE)  # on the map; taps: augmented_road_view.py
 
   def _update_state(self):
     self._update_display()

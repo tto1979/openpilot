@@ -2198,6 +2198,7 @@ msgstr ""
 msgid "Enter your own Mapbox token on the navigation page (without comma prime), or download offline maps in the maps settings."
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/onroad/navigation.py
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "{minutes} min · {distance}"
 msgstr ""

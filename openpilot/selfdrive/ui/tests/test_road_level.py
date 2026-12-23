@@ -7,12 +7,15 @@ import raylib_nb as rl
 
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.ui.mici.onroad import augmented_road_view as mici_view
+from openpilot.selfdrive.ui.mici.onroad import navigation as mici_nav
 from openpilot.selfdrive.ui.onroad import augmented_road_view as view
 from openpilot.selfdrive.ui.onroad import road_level as rlv
-from openpilot.selfdrive.ui.onroad.road_level import CHOSEN, TAKEN, RoadLevelSwitch
+from openpilot.selfdrive.ui.onroad.road_level import BACKGROUND, C3_SIZE, C4_SIZE, CHOSEN, TAKEN, RoadLevelSwitch
+from openpilot.system.ui.lib.multilang import TRANSLATIONS_DIR, load_translations
 from openpilot.top.mapd.road_level import ELEVATED, SURFACE
 
 AREA = rl.Rectangle(1564, 230, 572, 760)
+C4_AREA = rl.Rectangle(283, 61, 245, 129)
 
 
 class FakeSM(dict):
@@ -28,7 +31,7 @@ def at(x, y):
 class TestRoadLevelSwitch(OpenpilotTestCase):
   def setUp(self):
     super().setUp()
-    self.switch = RoadLevelSwitch(width=170, height=92, margin=18, font_size=48)
+    self.switch = RoadLevelSwitch(**C3_SIZE)
     self.state = SimpleNamespace(sm=FakeSM(), params=object())
     self.clock = 100.
     self.rounded, self.label, self.choose = mock.Mock(), mock.Mock(), mock.Mock()
@@ -41,7 +44,7 @@ class TestRoadLevelSwitch(OpenpilotTestCase):
       self.addCleanup(patch.stop)
 
   def _draw(self, sm, area=AREA):
-    """(the box lit, its color), None if it isn't drawn"""
+    """(the box lit, its color), None if it isn't drawn, "framed" if it's both to choose from"""
     self.state.sm = sm
     self.rounded.reset_mock()
     self.label.reset_mock()
@@ -52,8 +55,11 @@ class TestRoadLevelSwitch(OpenpilotTestCase):
     texts = [c.args[1] for c in self.label.call_args_list]
     assert texts == ["Elevated", "Surface"]
     lit = [c.args for c in self.rounded.call_args_list[1:]]
-    if not lit:
-      return "", None
+    if len(lit) == 4:  # each a frame: a box, and the background's color in it
+      for (frame, *_, color), (inside, *_, inside_color), c in zip(lit[::2], lit[1::2], self.label.call_args_list, strict=True):
+        assert color is TAKEN and inside_color is BACKGROUND and c.args[3] is TAKEN
+        assert c.args[0].y < frame.y < inside.y < inside.y + inside.height < frame.y + frame.height < c.args[0].y + c.args[0].height
+      return "framed", None
     (box, *_, color), = lit
     middle = box.y + box.height / 2
     return next(t for t, c in zip(texts, self.label.call_args_list, strict=True)
@@ -64,20 +70,33 @@ class TestRoadLevelSwitch(OpenpilotTestCase):
     assert self._draw(FakeSM("elevated")) == ("Elevated", TAKEN)
     assert self._draw(FakeSM("surface")) == ("Surface", TAKEN)
     assert self._draw(FakeSM("surface", True)) == ("Surface", CHOSEN)
-    assert self._draw(FakeSM("either")) == ("", None)  # not known which: neither lit
+    assert self._draw(FakeSM("either")) == ("framed", None)  # not known which: neither lit
     assert self._draw(FakeSM("elevated", alive=False)) is None and self._draw(FakeSM("elevated", frame=0)) is None
 
   def test_place(self):
     # the higher road's box over the lower one's, in the map's bottom left corner, clear of the car in its middle
-    self._draw(FakeSM("surface"))
-    high, low = (c.args[0] for c in self.label.call_args_list)
-    assert (high.x, high.width) == (low.x, low.width) == (AREA.x + 18, 170) and high.y + high.height == low.y
-    assert low.y + low.height == AREA.y + AREA.height - 18 and high.x + high.width < AREA.x + AREA.width / 2 - 40
+    for area, size, car in ((AREA, C3_SIZE, 26), (C4_AREA, C4_SIZE, 10)):  # half the car's marker, with its rim
+      self.switch = RoadLevelSwitch(**size)
+      self._draw(FakeSM("surface"), area)
+      high, low = (c.args[0] for c in self.label.call_args_list)
+      assert (high.x, high.width) == (low.x, low.width) == (area.x + size["margin"], size["width"]) and high.y + high.height == low.y
+      assert low.y + low.height == area.y + area.height - size["margin"] and high.y > area.y
+      assert high.x + high.width < area.x + area.width / 2 - car
+
+  def test_big_enough(self):
+    # C3 / C3X's screen: 2160 x 1080, about 14 x 7 cm
+    assert C3_SIZE["width"] >= 230 and C3_SIZE["height"] >= 128
+
+  def test_not_see_through(self):
+    # a road name of the map's under it was read with its own words
+    self._draw(FakeSM("either"))
+    whole = self.rounded.call_args_list[0].args
+    assert whole[3] is BACKGROUND and BACKGROUND.a == 255
 
   def test_text_fits(self):
     self._draw(FakeSM("surface"))
     for call in self.label.call_args_list:
-      assert call.args[2] * 0.6 * len(call.args[1]) <= 170 - 2 * 18
+      assert call.args[2] * 0.6 * len(call.args[1]) <= C3_SIZE["width"] - 2 * C3_SIZE["margin"]
 
   def test_tap(self):
     assert not self.switch.tap(at(AREA.x + 30, 900))  # not drawn yet
@@ -140,3 +159,18 @@ class TestTaps(OpenpilotTestCase):
     level.tap.return_value = False
     mici_view.AugmentedRoadView._handle_mouse_release(road_view, at(1, 1))
     assert interacting.called
+
+
+class TestC4Remaining(OpenpilotTestCase):
+  def test_translated(self):
+    # the time left under C4's map: "21 min" in every language, C3's was translated
+    instruction = SimpleNamespace(maneuverModifier="right", maneuverDistance=350., timeRemaining=1260., distanceRemaining=15400.)
+    panel = cast(Any, SimpleNamespace(routing=True, map_ready=False, _texture=None, _accent=None, _draw_status=mock.Mock(),
+                                      road_level=mock.Mock(), _eta_label=mock.Mock()))
+    state = SimpleNamespace(sm={"navInstruction": instruction}, is_metric=True)
+    for language, text in (("zh-CHT", "21 分鐘 · 15.4 km"), ("zh-CHS", "21 分钟 · 15.4 km"), ("en", "21 min · 15.4 km")):
+      translations, _ = load_translations(TRANSLATIONS_DIR.joinpath(f"app_{language}.po"))
+      with mock.patch.multiple(mici_nav, ui_state=state, gui_label=mock.Mock(), tr=lambda t, table=translations: table.get(t) or t), \
+           mock.patch.multiple(mici_nav.rl, draw_rectangle_rec=mock.Mock(), draw_line_ex=mock.Mock(), draw_circle_v=mock.Mock()):
+        mici_nav.NavigationPanel._render(panel, rl.Rectangle(275, 0, 261, 240))
+      panel._eta_label.set_text.assert_called_with(text)

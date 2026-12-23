@@ -4039,6 +4039,7 @@ msgstr ""
 msgid "yes"
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/onroad/navigation.py
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "{minutes} min · {distance}"
 msgstr ""

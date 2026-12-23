@@ -48,9 +48,9 @@ function run_tests() {
   run "check_dependencies" python3 "$DIR/check_dependencies.py"
   run "check_indentation" "$DIR/check_indentation.py" "${PYTHON_FILES[@]}"
   # TOP: TOP keeps some assets as regular blobs (LFS is comma's, TOP can't push to it): 2500 KB as upstream, the ones
-  # past it by name (LARGE_FILES_ALLOWED), up to 4000 KB
+  # past it by name (LARGE_FILES_ALLOWED), up to 5000 KB
   run "check_added_large_files" "$DIR/check_added_large_files.py" --maxkb=2500 "${SIZED_FILES[@]}"
-  run "check_added_large_files_allowed" "$DIR/check_added_large_files.py" --maxkb=4000 "${LARGE_FILES[@]}"
+  run "check_added_large_files_allowed" "$DIR/check_added_large_files.py" --maxkb=5000 "${LARGE_FILES[@]}"
   run "check_shebang_scripts_are_executable" "$DIR/check_shebang_scripts_are_executable.py" "${ALL_FILES[@]}"
   run "check_shebang_format" "$DIR/check_shebang_format.sh" "${ALL_FILES[@]}"
   run "check_nomerge_comments" "$DIR/check_nomerge_comments.sh" "${ALL_FILES[@]}"
@@ -123,8 +123,8 @@ while IFS= read -r -d '' f; do
   fi
 done < <(git ls-files -z openpilot top)
 
-# TOP: past 2500 KB by name: NotoSansTC-Bold.otf (~3.8 MB), road names' rarer hanzi
-LARGE_FILES_ALLOWED=("openpilot/selfdrive/assets/fonts/NotoSansTC-Bold.otf")
+# TOP: past 2500 KB by name: OpFont-SemiBold.otf (~4.9 MB), road names' rarer hanzi in it
+LARGE_FILES_ALLOWED=("openpilot/selfdrive/assets/fonts/OpFont-SemiBold.otf")
 SIZED_FILES=()
 LARGE_FILES=()
 for f in "${ALL_FILES[@]}"; do

@@ -72,7 +72,7 @@
 - `launch_chffrplus.sh`：`lite_env`（`LITE` 是空的或 0 就不算 lite，F-71）、`agnos_update` 的等待上限、`agnos_flash` 的次數上限（見上面 comma three 一節；`test_launch_recovery.py`、`test_launch_updater.py`）。刷完或驗證過 AGNOS 後的重開機改走 `agnos_reboot`：`sudo reboot` 失敗再試兩次，還是失敗就用現有的 AGNOS 啟動 openpilot（下次開機就是新的 slot）；以前刷完會停在開機 logo 等下去，驗證過的那條路則會往下再整個重刷一次（B-74）。`stop_agnos_flash` 的 `AGNOS_STOP_WAIT` 只接受 1 到 9999，否則用 30 秒，以前不是數字就永遠等不到 SIGKILL（B-73）。車型清單改由 `update_car_list` 產生：`fingerprints.py` 先寫到 `AllCars.tmp`，成功而且不是空的才換上去，`force_car_recognition.py` 也不會把空的 AllCars 寫成 Cars；以前先截斷再寫，失敗或斷電會讓車型選擇器變空白（B-75；`test_car_list.py`）。
 - `openpilot/system/manager/helpers.py` 的 `ensure_route_count_ahead()`（`manager.py` 的 `manager_init` 呼叫）：開機時把 `RouteCount` 調到 log 目錄裡最大的路線編號之上，`LastUpdateRouteCount` 跟著平移；params 被清掉後新路線的名字排在舊的前面，儲存空間到門檻時刪除程式會把這趟剛錄的段落立刻刪掉。params 讀寫失敗（/data 滿了或唯讀）只記 log，不讓 manager 起不來（B-78；`openpilot/system/manager/test/test_route_count.py`）。官方改了 `manager_init` 時，保留這個呼叫。
 - `openpilot/cereal/messaging/__init__.py`：`wait_for_readers_to_update` 的 `timeout` 型別改成 `float`（呼叫端傳小數，ty 會報錯）。
-- `scripts/lint/lint.sh`：ruff、ty 和其他檢查也掃 `top/`（F-12）。大檔上限維持官方的 2500 KB，只有 `LARGE_FILES_ALLOWED` 列名的檔案放寬到 4000 KB：路名用的 NotoSansTC-Bold.otf，約 3.8 MB（LFS 是 comma 的，TOP 推不上去）。
+- `scripts/lint/lint.sh`：ruff、ty 和其他檢查也掃 `top/`（F-12）。大檔上限維持官方的 2500 KB，只有 `LARGE_FILES_ALLOWED` 列名的檔案放寬到 5000 KB：路名用的 OpFont-SemiBold.otf，約 4.9 MB（LFS 是 comma 的，TOP 推不上去）。
 - 不需要 comma prime 的導航（C3/C3X/C4；來源和手機頁見 `top/selfdrive/navigation/sources.py`、`top/system/opview_api/README.md` 的「導航」；`top/selfdrive/navigation/tests/test_sources.py`、`top/system/tests/test_opview_nav.py`、`openpilot/selfdrive/ui/tests/test_top_navigation.py`）：
   - `openpilot/selfdrive/navigation/navd.py`：路線的 host 和 token 由 `RouteSource` 決定，comma 回 401/402/403 而且有 `NavMapboxToken` 時改問 Mapbox；語言用 `mapbox_language()`（官方傳 `zh-CHT`，Mapbox 不認得，指示變英文）；失敗只記 HTTP 狀態碼或例外的類別，不記 URL（裡面有 token），非 200 直接清掉路線。官方改了 `calculate_route()` 時，保留這三點。另外沒有 GPS 定位時（隧道），`update()` 用 `top/selfdrive/navigation/dead_reckoning.py` 從最後一個在路線上的定位，依 `carState.vEgo` 沿路線往前推算位置（最多 15 km），轉彎距離繼續倒數；`main()` 因此多訂閱 `carState`。navmapd 的地圖用同一套推算，面板加註「無 GPS：依車速推算位置」；mapsd 給駕駛模型的地圖不用推算，維持只看 GPS。`send_instruction()` 偏離路線（`REROUTE_DISTANCE`）達 `OFF_ROUTE_COUNT` 次時送出 invalid 的指示，直到回到路線或重新規劃（N-TSC 和導航轉彎只看 valid 的）；`recompute_route()` 沒有定位時不因偏離重算，但目的地換了照樣規劃（從推算的位置）。
   - `openpilot/selfdrive/navigation/mapsd.py`：地圖來源改成 `MapSources().open()`（離線檔 → comma → mapd 的離線地圖 → Mapbox）。`renderer.py`：圖磚的解碼用來源自己的 `decode_roads`（Mapbox 的向量圖磚欄位跟 Protomaps 不同），沒有就用官方的。
@@ -87,7 +87,7 @@
 
 process replay 在 fork 上不跑（`tests.yaml` 的 `if: github.repository == 'commaai/openpilot'`，官方的 ci-artifacts 參考檔不在 fork 上），所以 controls、cereal schema 這些改動沒有 replay 的回歸基準（F-13）。取而代之的是 `top/` 和各檔案旁的單元測試，以及用實車 rlog 跑的模擬；改到控制的合併，要在實車上看過再發布。
 
-- `.gitattributes`：`openpilot/selfdrive/assets/fonts/NotoSansTC-*.otf` 跟 OpFont 一樣不走 LFS（一般檔案）。`NotoSansTC-Bold.otf` 是 TOP 精簡過的思源黑體繁中 Bold（中文範圍，15383 個漢字，授權 `NotoSansTC-OFL.txt`）：路名有 OpFont 沒收的字（例如「碇」「垵」）時，`runtime_font.RuntimeFont` 整個路名改用它畫。
+- `openpilot/selfdrive/assets/fonts/OpFont-SemiBold.otf`：路名（`runtime_font.RuntimeFont`）和 SemiBold 的介面文字用的字型，TOP 補過字，不是 dragonpilot 原本的檔案。OpFont 的漢字是 IBM Plex Sans 縮成 99.2%，原本只有 6316 個，缺「碇」「莿」「廍」這些地名用字；TOP 用 IBM Plex Sans TC（少數用 SC）同樣的粗細和比例補到 16453 個（Big5 的漢字全有），原有的字不變。重做的方法在 `top/system/ui/make_opfont.py`。以前缺字的路名改用另一套 Noto Sans TC 畫，已經拿掉。其他三個粗細只畫介面自己的文字，維持原檔。合併 dragonpilot 或官方的字型時不要蓋掉它（`test_runtime_font.py` 會失敗）。
 
 ## main-0.11.3-dev（2026-12-17）
 

@@ -2,6 +2,8 @@ OpFont (OpFont-Regular.otf, OpFont-Medium.otf, OpFont-SemiBold.otf, OpFont-Bold.
 Copyright 2017 IBM Corp. Portions Copyright 2012-2023 Google LLC. Derivative work by Rick Lan.
 From dragonpilot (https://github.com/dragonpilot-community/dragonpilot), used for Chinese, Japanese,
 Korean and Thai text in the UI.
+OpFont-SemiBold.otf: TOP added the hanzi it lacked, from IBM Plex Sans TC / SC SemiBold (https://github.com/IBM/plex,
+Copyright 2017 IBM Corp., same license), for road names (top/system/ui/make_opfont.py).
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
