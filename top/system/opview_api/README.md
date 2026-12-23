@@ -137,6 +137,15 @@ HLS 播放清單，給 `video_player` 之類的播放器：
 
 行駛中（`isOffroad: false`）不能下載，`.hevc` / `.zst` 也不能讀，回 `409 {"code": "onroad"}`，避免和錄影搶磁碟；`qcamera.ts` 行駛中仍可播放。
 
+### `POST /api/road_level`（TOP）
+
+高架與平面（或快速公路與側車道）重疊的路段，告訴裝置車子在哪一條：body `{"level": "elevated"}`（高架）或 `{"level": "surface"}`（平面），成功回 `{"status": "success", "level": "elevated"}`，其他值回 400。
+
+- 要不要顯示按鈕看即時畫面的 `liveMapDataTOP.roadLevel`：`none` 這裡只有一條路（不顯示）、`elevated`／`surface` 地圖目前用哪一條、`either` 還分不出來。`roadLevelChosen` 是駕駛選的（裝置或手機）。
+- 選擇只在這段路有效：上下匝道、轉彎或只剩一條路時自動解除，不用再按一次。沒有第二條路時送了也沒作用。
+
+實驗模式和駕駛風格（跟車距離）用 `POST /api/settings/params/ExperimentalMode`（`true`／`false`）和 `LongitudinalPersonality`（0 積極、1 標準、2 從容），現在的值在即時畫面的 `selfdriveState`。
+
 ### `POST /stream`
 
 即時畫面，維持 opview 現有格式，不需要配對碼。TOP 的 HUD 另外要 `bridge_services_out` 加上 `longitudinalPlanTOP`、`liveMapDataTOP`、`topControlsState`、`carControl`（只對 TOP 裝置要求：dragonpilot 的 webrtcd 沒有這些服務會回錯誤）。

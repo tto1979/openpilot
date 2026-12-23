@@ -24,9 +24,19 @@ moved over to one alongside (how far it went sideways by its heading, and where 
 
 - Starting, or after 5 s without GPS, `mapdOut` has no road (`waySelectionType` fail, no limit) while roads with other
   limits fit too: next to a road alongside with a poor GPS this can take half a minute or more.
-- Not told apart: a viaduct and the road under it. Roads 10 m apart with a poor GPS are taken late.
+- Not told apart: a viaduct and the road under it (the driver tells, below). Roads 10 m apart with a poor GPS are taken late.
 - The build compares it with mapd's own on random drives over Taiwan's maps (made-up GPS errors) and fails if it's worse.
   1093 km: a wrong limit 0.9 % of the time (mapd's 1.5 %) with a good GPS, 1.0 % (2.1 %) with a poor one.
+
+`patches/0002-road-level.patch`: where there's a viaduct over the road, or an expressway beside its side road, mapd says so and
+which of the two it took (`mapdOut.roadLevel`), and takes the driver's choice (`mapdIn` type `setRoadLevel`, `elevated` or
+`surface`), kept until the car leaves that road. `custom.capnp` is mapd's with these added (`RoadLevel`, `setRoadLevel @47`,
+`MapdOut`'s `@28` and `@29`): a mapd without the patch reads and sends the rest as before. In TOP: `top/mapd/road_level.py`.
+
+- Which one is the higher: `高架` in the name, then motorways, trunks and names with 快速道路, 快速公路 or 高速公路 (and 台63), then the
+  others. By OSM's layers that's right on 1210 km, wrong on 17, and says nothing on 470 of Taiwan's 1700 km of such roads.
+- On random drives with the wrong one taken at first, and a driver who presses the button after 2 s, it was wrong 4 % of
+  the time (23 to 31 % without), and under 1.2 % after the press.
 
 ## TOP: how TOP talks to it (v2)
 

@@ -96,6 +96,7 @@ class AugmentedRoadView(CameraView):
   def _render(self, rect):
     # Only render when system is started to avoid invalid data access
     if not ui_state.started:
+      self._navigation.road_level.hide()
       return
 
     # TOP: navigation's panel on the right, the camera in the rest
@@ -104,6 +105,8 @@ class AugmentedRoadView(CameraView):
                                                   ui_state.map_panel_shown))
     if nav_rect is not None:
       self._navigation.render(nav_rect)
+    else:
+      self._navigation.road_level.hide()
 
     self._switch_stream_if_needed(ui_state.sm)
 
@@ -148,6 +151,8 @@ class AugmentedRoadView(CameraView):
 
   def _handle_mouse_press(self, mouse_pos):
     if self._hud_renderer.user_interacting():
+      return
+    if self._navigation.road_level.tap(mouse_pos):  # TOP: on the map, before its double tap
       return
     if self._handle_map_tap(mouse_pos):
       return

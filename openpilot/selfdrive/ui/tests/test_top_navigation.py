@@ -196,7 +196,7 @@ class TestTopNavigation(OpenpilotTestCase):
     # the last fix's map (no "estimated by car speed" note: that's a route's)
     stand_in = SimpleNamespace(routing=False, destination_expected=False, display_ready=True, _display_texture=object(),
                                _draw_map_copy=lambda target: True, _draw_road=mock.Mock(), _draw_estimate_note=mock.Mock(),
-                               _remaining_label=mock.Mock(), _display_full=False, _full_texture=None)
+                               _remaining_label=mock.Mock(), _display_full=False, _full_texture=None, road_level=mock.Mock())
     panel = cast(tn.TopNavigationPanel, stand_in)
     rect = rl.Rectangle(1540, 0, PANEL_WIDTH, 1080)
     sm = {'navInstruction': SimpleNamespace()}
@@ -226,7 +226,7 @@ class TestTopNavigation(OpenpilotTestCase):
     # header said on it as the tunnel's note: waiting for a fix over the last one's map, else the road the car is on
     copies = []
     stand_in = SimpleNamespace(destination_expected=False, display_ready=True, _display_full=True, _full_texture=object(),
-                               _draw_map_copy=lambda target: copies.append(target) or True, _road_font=mock.Mock())
+                               _draw_map_copy=lambda target: copies.append(target) or True, _road_font=mock.Mock(), road_level=mock.Mock())
     panel = cast(tn.TopNavigationPanel, stand_in)
     stand_in._render_full = lambda r: tn.TopNavigationPanel._render_full(panel, r)
     rect = rl.Rectangle(1540, 0, PANEL_WIDTH, 1080)

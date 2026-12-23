@@ -27,8 +27,9 @@ class FakeRatekeeper:
 class TestMapdManagerLoop(OpenpilotTestCase):
   def test_rates(self):
     names = ("update_installed_version", "config_realtime_process", "make_mapd_root", "write_mapd_settings", "osm_update_required",
-             "set_offroad_alert", "update_osm_db", "download", "settings_sync", "OsmMapData", "UpdateRunner")
+             "set_offroad_alert", "update_osm_db", "download", "settings_sync", "OsmMapData", "UpdateRunner", "RoadLevelChoice")
     mocks = {name: mock.MagicMock() for name in names}
+    mocks["RoadLevelChoice"].return_value.poll.side_effect = [None, None, "elevated", *[None] * 12]
     messaging = mock.MagicMock()
     with mock.patch.multiple(mapd_manager, Ratekeeper=FakeRatekeeper, messaging=messaging, mapd_progress=mock.MagicMock(),
                              mapd_settings_text=mock.MagicMock(), **mocks), self.assertRaises(Stop):
@@ -40,3 +41,7 @@ class TestMapdManagerLoop(OpenpilotTestCase):
     assert mocks["download"].update.call_count == 3 and mocks["settings_sync"].update.call_count == 3
     assert mocks["UpdateRunner"].return_value.update.call_count == 3
     assert messaging.SubMaster.return_value.update.call_count == 3  # mapdExtendedOut (1 Hz)
+    # the driver's road level: looked for at 5 Hz, sent once
+    assert mocks["RoadLevelChoice"].return_value.poll.call_count == 3 * 5
+    (service, msg), = [c.args for c in messaging.PubMaster.return_value.send.call_args_list]
+    assert service == "mapdIn" and str(msg.mapdIn.type) == "setRoadLevel" and msg.mapdIn.str == "elevated"

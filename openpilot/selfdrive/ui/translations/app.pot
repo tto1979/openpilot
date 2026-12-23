@@ -2218,6 +2218,14 @@ msgstr ""
 msgid "LIMIT"
 msgstr ""
 
+#: openpilot/selfdrive/ui/onroad/road_level.py
+msgid "Elevated"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/road_level.py
+msgid "Surface"
+msgstr ""
+
 #: openpilot/selfdrive/ui/mici/layouts/home.py
 msgid "release"
 msgstr ""

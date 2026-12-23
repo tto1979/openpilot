@@ -746,6 +746,10 @@ msgstr "变换车道时进行边缘侦测"
 msgid "Electronic Stability Control Active"
 msgstr ""
 
+#: openpilot/selfdrive/ui/onroad/road_level.py
+msgid "Elevated"
+msgstr "高架"
+
 #: openpilot/selfdrive/ui/layouts/settings/developer.py
 msgid "Enable"
 msgstr "启用"
@@ -2161,6 +2165,10 @@ msgstr "Stop And Go"
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Stream the road camera and driving display to the opview app (Android, github.com/ct921/opview) on a phone on the same Wi-Fi network as the device, such as the phone's hotspot. Uses extra CPU while driving."
 msgstr "将道路影像与驾驶画面串流到 opview App（Android，github.com/ct921/opview）。手机需与设备在同一个 Wi-Fi 网络，例如设备连着手机热点。行驶中会多用一些 CPU。"
+
+#: openpilot/selfdrive/ui/onroad/road_level.py
+msgid "Surface"
+msgstr "平面"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "System Overheated"

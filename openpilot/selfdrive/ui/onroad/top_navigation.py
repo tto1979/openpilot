@@ -17,6 +17,7 @@ from openpilot.selfdrive.navigation.helpers import latest_gps_source
 from openpilot.selfdrive.navigation.renderer import SIZE
 from openpilot.selfdrive.ui.mici.onroad.navigation import MAP_COLORS, STALE_SECONDS, format_distance
 from openpilot.selfdrive.ui.onroad.cameraview import CONNECTION_RETRY_INTERVAL
+from openpilot.selfdrive.ui.onroad.road_level import RoadLevelSwitch
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import FontWeight, TextAlignment, TextAlignmentVertical, gui_app
 from openpilot.system.ui.lib.runtime_font import RuntimeFont
@@ -205,6 +206,7 @@ class TopNavigationPanel(Widget):
     self._map_copy_failed = False
     self._full_texture = None  # TOP: navmapd's whole-panel frames (the map always on without a route)
     self._display_full = False
+    self.road_level = RoadLevelSwitch(width=170, height=92, margin=18, font_size=48)  # on the map; taps: augmented_road_view.py
 
   def _update_state(self):
     self._update_display()
@@ -339,6 +341,7 @@ class TopNavigationPanel(Widget):
     elif road := current_road_name(ui_state.sm):  # a name of any characters: the runtime font's
       fallback = gui_app.font(FontWeight.BOLD)
       draw_note(road, rect, fallback if road.isascii() else self._road_font.get(road, fallback))
+    self.road_level.draw(rect)
 
   def _draw_status(self, area: rl.Rectangle):
     """What the map is waiting for, in its place"""
@@ -396,6 +399,7 @@ class TopNavigationPanel(Widget):
       rl.draw_texture_pro(self._texture, rl.Rectangle(0, 0, SIZE, SIZE), map_target(area), rl.Vector2(0, 0), 0, rl.WHITE)
     else:
       self._draw_status(area)
+    self.road_level.draw(area)
 
     if self.routing:
       minutes = max(1, round(max(0, instruction.timeRemaining) / 60))

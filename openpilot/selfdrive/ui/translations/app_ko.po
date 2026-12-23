@@ -739,6 +739,10 @@ msgstr ""
 msgid "Electronic Stability Control Active"
 msgstr ""
 
+#: openpilot/selfdrive/ui/onroad/road_level.py
+msgid "Elevated"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/developer.py
 msgid "Enable"
 msgstr "사용"
@@ -2137,6 +2141,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Stream the road camera and driving display to the opview app (Android, github.com/ct921/opview) on a phone on the same Wi-Fi network as the device, such as the phone's hotspot. Uses extra CPU while driving."
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/road_level.py
+msgid "Surface"
 msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py

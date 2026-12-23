@@ -26,6 +26,7 @@ from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
 from openpilot.top.mapd.live_map_data.osm_map_data import OsmMapData
 from openpilot.common.hardware.hw import Paths
 from openpilot.top.mapd import MAPD_CURVE_LAT_A, MAPD_PATH, MAPD_PERSONALITIES, mapd_curve_lat_a_applied
+from openpilot.top.mapd.road_level import RoadLevelChoice, road_level_msg
 from openpilot.top.mapd.mapd_installer import VERSION, mapd_ok, update_installed_version
 from openpilot.top.mapd.tw_limits.update import UpdateRunner
 
@@ -467,12 +468,15 @@ def main_thread():
   sm = messaging.SubMaster(['mapdExtendedOut'])
   pm = messaging.PubMaster(['mapdIn'])
   tw_limits_update = UpdateRunner(params)
+  road_level = RoadLevelChoice(params)
 
   make_mapd_root()
   write_mapd_settings()
 
   while True:
     live_map_top.tick()
+    if (level := road_level.poll(time.monotonic())) is not None:  # at once, not once a second
+      pm.send('mapdIn', road_level_msg(level))
     if rk.frame % LIVE_MAP_HZ == 0:
       show_alert = osm_update_required() and params.get_bool("OsmLocal")
       set_offroad_alert("Offroad_OSMUpdateRequired", show_alert, "This alert will be cleared when new maps are downloaded.")

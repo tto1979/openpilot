@@ -153,6 +153,8 @@ struct LiveMapDataTOP @0xda96579883444c35 {
   roadName @5 :Text;
   roadKnown @6 :Bool;  # TOP: mapd has the car on a road (a tile loaded, a way chosen), whether or not it has a limit
   speedLimitSource @7 :SpeedLimitSource;  # TOP: whose speedLimit is
+  roadLevel @8 :RoadLevel;  # TOP: mapd's: on a viaduct or the road under it, none without two of them here
+  roadLevelChosen @9 :Bool;  # TOP: the driver's choice (MapRoadLevel)
 
   enum SpeedLimitSource {
     none @0;
@@ -273,6 +275,7 @@ enum MapdInputType {
   setJsonPathText @44;
   setJsonPathBool @45;
   acceptSpeedLimit @34;
+  setRoadLevel @47;  # TOP: str is a RoadLevel, elevated or surface: the road the driver says the car is on
 
   # DEPRECATED settings inputs
   setLogLevel @6;
@@ -319,6 +322,14 @@ enum WaySelectionType {
   possible @2;
   extended @3;
   fail @4;
+}
+
+# TOP: a viaduct and the road under it (or an expressway and its side road) fit a GPS place both: which one is taken
+enum RoadLevel {
+  none @0;  # no road on another level here
+  surface @1;  # the lower one is taken, there is a higher one
+  elevated @2;  # the higher one is taken, there is a lower one
+  either @3;  # not known which: no road is taken
 }
 
 enum SpeedLimitOffsetType {
@@ -391,4 +402,6 @@ struct MapdOut @0xa4f1eb3323f5f582 {
   wayId @25 :Int64;
   conditionalSpeedLimit @26 :Text;
   isForward @27 :Bool;
+  roadLevel @28 :RoadLevel;  # TOP
+  roadLevelChosen @29 :Bool;  # TOP: by the driver (setRoadLevel)
 }
