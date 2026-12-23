@@ -416,6 +416,7 @@ class TestNavAPI(OpenpilotTestCase):
       codes = set(re.findall(r'NavError\(\d+, "(\w+)"', f.read()))
     with open(NAV_HTML) as f:
       page = f.read()
+    codes |= {"too_many_attempts", "unpaired"}  # pairing.py's
     assert codes and all(page.count(f"{code}:") == 3 for code in codes), [c for c in codes if page.count(f"{c}:") != 3]
 
 

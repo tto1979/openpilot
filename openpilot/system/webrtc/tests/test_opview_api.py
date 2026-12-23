@@ -1,4 +1,5 @@
 import datetime
+import json
 import os
 import shutil
 import tempfile
@@ -17,7 +18,7 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.system.webrtc import webrtcd
 from openpilot.system.webrtc.webrtcd import WebrtcdHandler, WebrtcdHTTPServer, watch_opview_host
 from openpilot.top.system.opview_api import osm, server
-from openpilot.top.system.opview_api.pairing import pairing_code
+from openpilot.top.system.opview_api.pairing import WRONG_LIMIT, WRONG_WINDOW_S, pairing_code
 from openpilot.top.system.opview_api.settings import SettingsAPI
 from openpilot.top.selfdrive.controls.lib.curve_speed.learned import CALIBRATION_SAMPLES, CURVATURES, LearnedCurve
 
@@ -224,6 +225,31 @@ class TestOpviewAPI(OpenpilotTestCase):
     assert resp.status == 401
     resp, _ = self.request("GET", path, auth=False, params={"token": self.code})
     assert resp.status == 200
+
+  def test_too_many_wrong_codes(self):
+    # TOP: a 6 digit code could be found by trying them all
+    wrong = [f"{(int(self.code) + n) % 10**6:06d}" for n in range(1, WRONG_LIMIT + 1)]
+    for _ in range(3):  # none, and the same wrong one with every request (the device's code changed): not tries
+      assert self.json("GET", "/api/settings", auth=False) == (401, {"error": "pairing code required", "code": "unpaired"})
+      assert self.json("GET", "/api/routes", auth=False, params={"token": wrong[0]})[0] == 401
+    for code in wrong[1:]:
+      assert self.json("GET", "/api/settings", auth=False, headers={server.TOKEN_HEADER: code})[1]["code"] == "unpaired"
+    resp, body = self.request("GET", "/api/settings")  # the right one isn't told from another then
+    body = json.loads(body)
+    assert resp.status == 429 and body["code"] == "too_many_attempts" and 0 < body["retry_after"] <= WRONG_WINDOW_S
+    assert resp.headers["Retry-After"] == str(body["retry_after"])
+    assert self.request("GET", f"/media/{ROUTE}--0/qcamera.ts", auth=False, params={"token": self.code})[0].status == 429
+    assert self.json("GET", "/api/settings", auth=False)[0] == 401  # without a code: pair first, as ever
+    assert self.json("GET", "/api/init", auth=False)[0] == 200
+
+  def test_init_stream_pairing(self):
+    for on in (False, True):
+      self.params.put_bool("OpviewStreamPairing", on, block=True)
+      assert self.json("GET", "/api/init", auth=False)[1]["top"]["stream_pairing"] is on
+    self.params.remove("OpviewStreamPairing")
+    assert self.json("GET", "/api/init", auth=False)[1]["top"]["stream_pairing"] is False
+    setting = self.settings()["OpviewStreamPairing"]
+    assert setting["type"] == "toggle_item" and setting["enabled"] and self.put("OpviewStreamPairing", True)[0] == 200
 
   # *** settings ***
 

@@ -20,7 +20,7 @@ from openpilot.system.ui.widgets.scroller import NavScroller
 from openpilot.top.system.opview_api.pairing import pairing_code
 
 # short card titles in the mici style, same order as TOP_TOGGLES
-DESCRIBED_TOGGLES = ("CurveSpeedLearning",)
+DESCRIBED_TOGGLES = ("CurveSpeedLearning", "OpviewStreamPairing")
 MICI_TITLES = {
   "QuietDrive": tr_noop("quiet drive"),
   "OnroadScreenOff": tr_noop("driving screen off"),
@@ -40,6 +40,7 @@ MICI_TITLES = {
   "CurveSpeedLearning": tr_noop("learn turn speeds"),
   "fleetmanager": tr_noop("local file server"),
   "dp_dev_opview": tr_noop("opview phone display"),
+  "OpviewStreamPairing": tr_noop("pairing code for opview live view"),
   "toyota_stock_long": tr_noop("toyota stock longitudinal"),
   "ToyotaDriveMode": tr_noop("toyota drive mode button"),
   "toyotaautolock": tr_noop("door auto lock"),
@@ -106,6 +107,7 @@ class TopLayoutMici(NavScroller):
     # the opview app asks for this code once (settings and drives), shown while opview is on
     self._opview_code_btn = BigButton(tr("opview pairing code"), "", gui_app.texture("icons/road.png", 64, 64))
     self._opview_code_btn.set_visible(lambda: self._toggles["dp_dev_opview"]._checked)
+    self._toggles["OpviewStreamPairing"].set_visible(lambda: self._toggles["dp_dev_opview"]._checked)
 
     # TOP: how much Learn Turn Speeds learned; reset (slide to confirm) with the car off, as on the comma 3/3X
     self._curve_reset_icon = gui_app.texture("icons_mici/settings/device/uninstall.png", 64, 64)

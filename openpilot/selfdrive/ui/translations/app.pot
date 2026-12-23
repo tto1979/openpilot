@@ -1063,6 +1063,14 @@ msgid "Stream the road camera and driving display to the opview app (Android, gi
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Pairing Code for the opview Live View"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Ask the opview app for the pairing code for the live view too, not only for settings and drives. Turn it on once the app on your phone supports it: an older one doesn't send the code there, and shows no live view."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Use Toyota Stock Longitudinal Control"
 msgstr ""
 
@@ -2667,6 +2675,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "opview phone display"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
+msgid "pairing code for opview live view"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py

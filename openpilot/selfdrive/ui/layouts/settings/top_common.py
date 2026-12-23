@@ -110,6 +110,10 @@ TOP_TOGGLES: list[tuple[str, str, str, str]] = [
    tr_noop("Stream the road camera and driving display to the opview app (Android, github.com/ct921/opview) " +
            "on a phone on the same Wi-Fi network as the device, such as the phone's hotspot. Uses extra CPU while driving."),
    "road.png"),
+  ("OpviewStreamPairing", tr_noop("Pairing Code for the opview Live View"),
+   tr_noop("Ask the opview app for the pairing code for the live view too, not only for settings and drives. " +
+           "Turn it on once the app on your phone supports it: an older one doesn't send the code there, and shows no live view."),
+   "road.png"),
   ("toyota_stock_long", tr_noop("Use Toyota Stock Longitudinal Control"),
    tr_noop("Enable to use Toyota's stock longitudinal control."),
    "road.png"),

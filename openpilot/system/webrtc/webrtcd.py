@@ -24,6 +24,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.cereal import messaging, log
 from openpilot.top.system.opview_api.stream import bind_host, lan_answer_builder, lan_client, opview_enabled
+from openpilot.top.system.opview_api.pairing import STREAM_PAIRING_PARAM, TOKEN_HEADER, PairingGuard, Refusal
 from openpilot.top.system.connection_limit import ConnectionLimit
 from openpilot.top.system.local_host import request_allowed
 from openpilot.top.system.request_deadline import RequestDeadline
@@ -56,8 +57,13 @@ class StreamSession:
 
     self.identifier = str(uuid.uuid4())
     self.params = Params()
-    self.is_body = "testJoystick" in body.bridge_services_in
     self.lan = lan_address is not None  # TOP: the opview app on the LAN, not comma connect through athenad
+    # TOP: from the LAN it's only watched: nothing it sends goes into openpilot (testJoystick on a body, any service with
+    # raw), whatever it asks for. comma connect, through athenad, as it was
+    bridge_services_in = [] if self.lan else body.bridge_services_in
+    if len(bridge_services_in) != len(body.bridge_services_in):
+      cloudlog.warning(f"webrtcd: bridge_services_in from the LAN ignored: {[str(s)[:40] for s in body.bridge_services_in[:10]]}")
+    self.is_body = "testJoystick" in bridge_services_in
 
     if lan_address is not None:
       # TOP: the opview app on the LAN: ICE on the address it reached us on, without STUN
@@ -79,9 +85,9 @@ class StreamSession:
     # start proxies
     self.raw = body.raw
     self.incoming_bridge: CerealIncomingMessageProxy | None = None
-    self.incoming_bridge_services = body.bridge_services_in
+    self.incoming_bridge_services = bridge_services_in
     self.outgoing_bridge: CerealOutgoingMessageProxy | None = None
-    if len(body.bridge_services_in) > 0:
+    if len(bridge_services_in) > 0:
       self.incoming_bridge = CerealIncomingMessageProxy(self.shared_pub_master)
     if len(body.bridge_services_out) > 0:
       self.outgoing_bridge = CerealOutgoingMessageProxy(body.bridge_services_out, self.video_enabled, self.raw)
@@ -96,7 +102,7 @@ class StreamSession:
     self.logger = logging.getLogger("webrtcd")
     cloudlog.warning(
       "New stream session (%s), video cameras %s, video enabled %s, incoming services %s, outgoing services %s, raw %s",
-      self.identifier, [t.id for t in self.video_tracks], body.enabled, body.bridge_services_in, body.bridge_services_out, body.raw,
+      self.identifier, [t.id for t in self.video_tracks], body.enabled, bridge_services_in, body.bridge_services_out, body.raw,
     )
 
   def start(self):
@@ -398,10 +404,12 @@ class WebrtcdHandler(ConnectionLimit, RequestDeadline):
     "/notify": ("POST",),
   }
 
-  def _send(self, status: int, body: bytes, content_type: str) -> None:
+  def _send(self, status: int, body: bytes, content_type: str, headers: dict[str, str] | None = None) -> None:
     self.send_response(status)
     self.send_header("Content-Type", content_type)
     self.send_header("Content-Length", str(len(body)))
+    for name, value in (headers or {}).items():  # TOP
+      self.send_header(name, value)
     self.end_headers()
     if self.command != "HEAD":
       self.wfile.write(body)
@@ -424,6 +432,18 @@ class WebrtcdHandler(ConnectionLimit, RequestDeadline):
   def _still_wanted(self, deadline: float) -> bool:
     """TOP (B-59): the request's client is still there and its time isn't up"""
     return not getattr(self, "_request_cut", False) and time.monotonic() < deadline and not client_gone(self.connection)
+
+  def _stream_refusal(self, query: str) -> Refusal | None:
+    """TOP: the opview app's /stream needs the pairing code with OpviewStreamPairing on, as the opview API always does and
+    counted with it. Off by default: the apps from before don't send it, and had no live view any more"""
+    assert isinstance(self.server, WebrtcdHTTPServer)
+    params = self.server.params or Params()
+    if not params.get_bool(STREAM_PAIRING_PARAM):
+      return None
+    if self.server.opview_api is None and self.server.pairing is None:  # the API failed to start
+      self.server.pairing = PairingGuard(params)
+    guard = self.server.opview_api.pairing if self.server.opview_api is not None else self.server.pairing
+    return guard.check(self.client_address[0], self.headers.get(TOKEN_HEADER) or parse_qs(query).get("token", [""])[0])
 
   def _dispatch_request(self) -> None:
     assert isinstance(self.server, WebrtcdHTTPServer)
@@ -465,6 +485,10 @@ class WebrtcdHandler(ConnectionLimit, RequestDeadline):
       elif parsed.path == "/stream":
         # TOP: the opview app connects from the LAN, comma connect through athenad on this device
         lan_address = self.connection.getsockname()[0] if lan_client(self.client_address[0]) else None
+        if lan_address is not None and (refusal := self._stream_refusal(parsed.query)) is not None:
+          self.close_connection = True  # its body isn't read
+          self._send(*_json_response(refusal.body, refusal.status), {**refusal.headers, "Connection": "close"})
+          return
         deadline = time.monotonic() + STREAM_WAIT
         try:
           result = self._run(handle_get_stream(self.server.state, self._read_body(), self.headers.get_content_type(), lan_address,
@@ -516,6 +540,7 @@ class WebrtcdHTTPServer(ThreadingHTTPServer):
   state: ServerState
   loop: asyncio.AbstractEventLoop
   opview_api: Any = None  # TOP
+  pairing: Any = None  # TOP: PairingGuard, without an opview_api
   params: Any = None  # TOP: for the opview check, a new Params() when not set
 
 

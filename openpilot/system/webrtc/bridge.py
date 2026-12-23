@@ -55,7 +55,8 @@ async def main() -> None:
   parser.add_argument("ip", help="device IP address")
   parser.add_argument("services", nargs="?", default=None,
                       help="comma-separated services to receive from the device (default: all except video)")
-  parser.add_argument("--send", default="", help="comma-separated services to send to the device")
+  parser.add_argument("--send", default="", help="comma-separated services to send to the device. " +
+                      "TOP: not from the LAN (webrtcd only lets it read): through ssh -L 5001:localhost:5001, with ip 127.0.0.1")
   args = parser.parse_args()
 
   services_out = [s for s in args.send.split(",") if s]

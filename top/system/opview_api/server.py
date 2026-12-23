@@ -6,10 +6,10 @@ webrtcd (system/webrtc/webrtcd.py, a stdlib ThreadingHTTPServer) hands every req
 /download/ to OpviewAPI.handle(), on its own thread.
 
 Pairing: everything here except /api/init needs the device's pairing code (OpviewPairingCode, shown with the opview
-toggle in TOP settings), as the X-Opview-Token header or ?token= (video players can't set headers).
-/stream (the live view) stays open as before for the existing opview app.
+toggle in TOP settings), as the X-Opview-Token header or ?token= (video players can't set headers). Too many other wrong
+codes: 429 (pairing.py). /stream (the live view) needs it only with OpviewStreamPairing on, which /api/init tells: opview
+apps from before don't send it there. It only reads: webrtcd takes no openpilot messages from the LAN.
 """
-import hmac
 import json
 import mimetypes
 import os
@@ -25,13 +25,12 @@ from openpilot.system.ui.lib.multilang import tr_noop
 from openpilot.top.mapd import road_level
 from openpilot.top.system.connection_limit import Turns
 from openpilot.top.system.opview_api import routes
-from openpilot.top.system.opview_api.pairing import pairing_code
+from openpilot.top.system.opview_api.pairing import STREAM_PAIRING_PARAM, TOKEN_HEADER, PairingGuard, pairing_code
 from openpilot.top.system.opview_api.i18n import Translator, resolve_language
 from openpilot.top.system.opview_api.nav import NavAPI, NavError
 from openpilot.top.system.opview_api.settings import SettingError, SettingsAPI
 
 API_VERSION = 1
-TOKEN_HEADER = "X-Opview-Token"
 NAV_PAGE = "/nav"  # TOP: navigation from the phone's browser (nav.html: a page, no data, it asks for the pairing code)
 NAV_HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "nav.html")
 OPEN_PATHS = {"/api/init", NAV_PAGE}
@@ -93,8 +92,8 @@ class Request:
     if self.method != "HEAD":
       h.wfile.write(body)
 
-  def json(self, obj: Any, status: int = 200) -> None:
-    self.send(status, json.dumps(obj).encode(), "application/json; charset=utf-8")
+  def json(self, obj: Any, status: int = 200, headers: dict[str, str] | None = None) -> None:
+    self.send(status, json.dumps(obj).encode(), "application/json; charset=utf-8", headers)
 
   def error(self, status: int, message: str, **extra) -> None:
     self.json({"error": message, **extra}, status=status)
@@ -121,6 +120,7 @@ class OpviewAPI:
     self.file_turns = Turns(FILE_JOBS)  # TOP (B-58)
     os.makedirs(self.root, exist_ok=True)
     pairing_code(self.params)
+    self.pairing = PairingGuard(self.params)
     self.settings = SettingsAPI(self.params)
     self.nav = NavAPI(self.params)  # TOP
 
@@ -146,8 +146,8 @@ class OpviewAPI:
   def _dispatch(self, req: Request) -> None:
     path = req.path
     if path not in OPEN_PATHS:
-      if not hmac.compare_digest(req.token().encode(), pairing_code(self.params).encode()):
-        return req.error(401, "pairing code required", code="unpaired")
+      if (refusal := self.pairing.check(req.handler.client_address[0], req.token())) is not None:
+        return req.json(refusal.body, refusal.status, refusal.headers)
       if not self.params.get_bool("IsOffroad") and (path.startswith(ONROAD_BLOCKED_PREFIXES) or path.endswith(ONROAD_BLOCKED_SUFFIXES)):
         return req.error(409, req.translator()(ONROAD_TEXT), code="onroad")
 
@@ -188,7 +188,8 @@ class OpviewAPI:
   def init(self, req: Request) -> None:
     req.json({
       "isOffroad": self.params.get_bool("IsOffroad"),
-      "top": {"api": API_VERSION, "pairing": True, "device_type": HARDWARE.get_device_type(),
+      "top": {"api": API_VERSION, "pairing": True, "stream_pairing": self.params.get_bool(STREAM_PAIRING_PARAM),
+              "device_type": HARDWARE.get_device_type(),
               "version": self.params.get("Version") or "", "dongle_id": self.params.get("DongleId") or "",
               "hud": hud_settings(self.params)},
     })

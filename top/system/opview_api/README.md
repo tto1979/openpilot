@@ -8,7 +8,7 @@ opview App 除了即時畫面，也能看行程、下載影片、直接改設定
 
 ## 配對
 
-除了 `/api/init` 和 `/stream`，其他路徑都要帶配對碼：
+除了 `/api/init` 和 `/nav`（只有網頁，沒有資料），其他路徑都要帶配對碼。`/stream` 看裝置的設定，由 `/api/init` 的 `top.stream_pairing` 回報（見下面的 `POST /stream`）。帶法兩種：
 
 - Header `X-Opview-Token: <配對碼>`，或
 - Query `?token=<配對碼>`（給播放器/下載器這類不能加 header 的用）
@@ -18,7 +18,21 @@ opview App 除了即時畫面，也能看行程、下載影片、直接改設定
 - C3/C3X：TOP 設定頁「啟用 opview」的說明文字最後一行
 - C4：TOP 設定頁「opview pairing code」卡片（opview 打開時才顯示）
 
-錯誤時回 `401 {"error": "pairing code required", "code": "unpaired"}`，App 請跳出輸入配對碼。
+### 配對錯誤
+
+看 `code` 分辨原因，不要只看 HTTP 狀態碼：
+
+| 狀態 | body | 什麼時候 | App 該做的 |
+|---|---|---|---|
+| 401 | `{"error": "pairing code required", "code": "unpaired"}` | 沒帶配對碼，或配對碼不對 | 跳出輸入配對碼 |
+| 429 | `{"error": "too many wrong pairing codes", "code": "too_many_attempts", "retry_after": 600}` | 猜錯太多次，這段時間連正確的碼也不收 | 顯示「請 N 秒後再試」，**不要清掉存著的配對碼**，等 `retry_after` 秒（也在 `Retry-After` header）再送 |
+
+猜錯次數的算法（`pairing.py` 的 `PairingGuard`）：
+
+- 同一個 IP 在 10 分鐘內送出 **10 個不同的**錯誤配對碼，就開始回 429；最早那個錯誤滿 10 分鐘後，才能再試一次。
+- 還沒配對過的所有 IP 合計，10 分鐘內最多 30 個不同的錯誤配對碼。這是防一直換 IP 猜的人；配對成功過的 IP 不受這條影響。
+- 沒帶配對碼不算猜。同一個錯的碼重送也只算一次，所以裝置換了配對碼之後，App 用舊碼同時送很多請求不會被鎖。
+- `/api/*`、`/media/*`、`/download/*` 和 `/stream`（要求配對碼時）一起算。webrtcd 重新啟動後重新計算。
 
 ## 語言
 
@@ -34,9 +48,11 @@ opview App 除了即時畫面，也能看行程、下載影片、直接改設定
 
 ```json
 {"isOffroad": true,
- "top": {"api": 1, "pairing": true, "device_type": "tici", "version": "0.11.1", "dongle_id": "...",
+ "top": {"api": 1, "pairing": true, "stream_pairing": false, "device_type": "tici", "version": "0.11.1", "dongle_id": "...",
          "hud": {"is_metric": true, "speed_limit_mode": 1, "tim_signals": true, "personality_wheel": true}}}
 ```
+
+`top.stream_pairing`：`/stream` 要不要帶配對碼（`true` 要）。沒有這個欄位是舊版 TOP，不用帶。
 
 `top.hud` 是即時畫面畫 TOP HUD 用的裝置顯示設定：`is_metric`（公制）、`speed_limit_mode`（0 關／1 資訊／2 警告／3 輔助）、`tim_signals`（方向燈動畫）、`personality_wheel`（駕駛風格圖示）。
 
@@ -142,13 +158,24 @@ HLS 播放清單，給 `video_player` 之類的播放器：
 高架與平面（或快速公路與側車道）重疊的路段，告訴裝置車子在哪一條：body `{"level": "elevated"}`（高架）或 `{"level": "surface"}`（平面），成功回 `{"status": "success", "level": "elevated"}`，其他值回 400。
 
 - 要不要顯示按鈕看即時畫面的 `liveMapDataTOP.roadLevel`：`none` 這裡只有一條路（不顯示）、`elevated`／`surface` 地圖目前用哪一條、`either` 還分不出來。`roadLevelChosen` 是駕駛選的（裝置或手機）。
-- 選擇只在這段路有效：上下匝道、轉彎或只剩一條路時自動解除，不用再按一次。沒有第二條路時送了也沒作用。
+- 選擇只在這段路有效：上下匝道、轉彎或只剩一條路時自動解除，不用再按一次。沒有第二條路（`none`）時送了也沒作用，也不會留到後面的路段。
 
 實驗模式和駕駛風格（跟車距離）用 `POST /api/settings/params/ExperimentalMode`（`true`／`false`）和 `LongitudinalPersonality`（0 積極、1 標準、2 從容），現在的值在即時畫面的 `selfdriveState`。
 
 ### `POST /stream`
 
-即時畫面，維持 opview 現有格式，不需要配對碼。TOP 的 HUD 另外要 `bridge_services_out` 加上 `longitudinalPlanTOP`、`liveMapDataTOP`、`topControlsState`、`carControl`（只對 TOP 裝置要求：dragonpilot 的 webrtcd 沒有這些服務會回錯誤）。
+即時畫面，維持 opview 現有格式。TOP 的 HUD 另外要 `bridge_services_out` 加上 `longitudinalPlanTOP`、`liveMapDataTOP`、`topControlsState`、`carControl`（只對 TOP 裝置要求：dragonpilot 的 webrtcd 沒有這些服務會回錯誤）。
+
+**配對碼**：由裝置的「opview 即時畫面需要配對碼」開關決定（`OpviewStreamPairing`，TOP 設定頁，也能從 `/api/settings` 改）。預設關閉，因為舊版 opview 不會帶，開了就看不到即時畫面。
+
+- 帶法和 `/api/*` 一樣：header `X-Opview-Token: <配對碼>`（或 `?token=`）。關閉時帶了也沒關係，裝置不檢查，所以 App 有配對碼就一律帶上最簡單。
+- 開啟時沒帶、帶錯回 401，猜錯太多次回 429，格式同上面的「配對錯誤」。這兩種回覆會關掉連線（`Connection: close`）。
+- 還沒配對的 App：先看 `/api/init`，`top.stream_pairing` 是 `true` 就先請使用者輸入配對碼，再開即時畫面。
+- 開關只看新的連線，已經在看的畫面不會中斷。
+
+**只能看，不能送**：從區網來的 `/stream` 一律忽略 `bridge_services_in`（不會報錯，照常回 answer），`raw: true` 也一樣，所以手機送不進任何 openpilot 訊息（例如 `testJoystick`）。data channel 上控制畫面本身的訊息照舊：`livestreamCameraSwitch`、`livestreamSettings`、`livestreamVideoEnable`、`clockSync`、`enableTimingSei`。
+
+comma connect 經過裝置上的 athenad（127.0.0.1）連進來，不檢查配對碼，`bridge_services_in` 也照舊。在電腦上用 `openpilot/system/webrtc/bridge.py --send` 的，要改走 SSH 通道（`ssh -L 5001:localhost:5001`，IP 填 127.0.0.1）。
 
 ## 導航（TOP，C3/C3X/C4，不需要 comma prime）
 

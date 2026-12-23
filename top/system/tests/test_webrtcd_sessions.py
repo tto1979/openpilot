@@ -3,6 +3,7 @@ sessions (from the LAN) go without the session timeout"""
 import asyncio
 import json
 import socket
+import tempfile
 import threading
 import time
 import uuid
@@ -15,6 +16,8 @@ from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.system.webrtc import webrtcd
 from openpilot.system.webrtc.webrtcd import ServerState, StreamSession, WebrtcdHandler, WebrtcdHTTPServer, client_gone, handle_get_stream
+from openpilot.top.system.opview_api.pairing import WRONG_LIMIT, pairing_code
+from openpilot.top.system.opview_api.server import OpviewAPI
 
 BODY = json.dumps({"sdp": "v=0", "cameras": ["driver"]}).encode()
 
@@ -130,6 +133,123 @@ class TestStreamTimeout(OpenpilotTestCase):
     assert resp.status_code == 504 and time.monotonic() - t0 < 5
     time.sleep(0.1)
     assert len(FakeSession.made) == 1 and FakeSession.made[0].stopped and self.server.state.streams == {}
+
+
+class TestStreamFromTheLan(OpenpilotTestCase):
+  """TOP: the opview app's /stream: only watched, and with OpviewStreamPairing on, only with the pairing code"""
+  def setup_method(self):
+    FakeSession.made = []
+    FakeSession.answer_delay = 0.
+    self.lan = True
+    for attr, value in (("StreamSession", FakeSession), ("lan_client", lambda ip: self.lan)):
+      patcher = mock.patch.object(webrtcd, attr, value)
+      patcher.start()
+      self.addCleanup(patcher.stop)
+    self.loop = asyncio.new_event_loop()
+    threading.Thread(target=self.loop.run_forever, daemon=True).start()
+    self.addCleanup(self.loop.call_soon_threadsafe, self.loop.stop)
+    self.params = Params()
+    self.params.put_bool("dp_dev_opview", True, block=True)
+    self.code = pairing_code(self.params)
+    self.server = WebrtcdHTTPServer(("127.0.0.1", 0), WebrtcdHandler)
+    self.server.state = ServerState()
+    self.server.loop = self.loop
+    self.server.params = self.params
+    folder = tempfile.TemporaryDirectory()
+    self.addCleanup(folder.cleanup)
+    self.server.opview_api = OpviewAPI(self.params, folder.name)
+    threading.Thread(target=self.server.serve_forever, daemon=True).start()
+    self.addCleanup(self.server.server_close)
+    self.addCleanup(self.server.shutdown)
+
+  def _stream(self, code=None, query="", **body):
+    headers = {"Content-Type": "application/json"} | ({"X-Opview-Token": code} if code else {})
+    return requests.post(f"http://127.0.0.1:{self.server.server_address[1]}/stream{query}", data=json.dumps(json.loads(BODY) | body),
+                         headers=headers, timeout=10)
+
+  def test_open_by_default(self):
+    # the opview apps there are don't send it
+    assert not self.params.get_bool("OpviewStreamPairing")
+    for code in (None, "wrong", self.code):
+      assert self._stream(code).status_code == 200, code
+
+  def test_with_the_code(self):
+    self.params.put_bool("OpviewStreamPairing", True, block=True)
+    for code in (None, "wrong"):
+      reply = self._stream(code)
+      assert reply.status_code == 401 and reply.json() == {"error": "pairing code required", "code": "unpaired"}, code
+      assert reply.headers["Connection"] == "close"  # its body wasn't read
+    assert not FakeSession.made
+    assert self._stream(self.code).status_code == 200 and self._stream(query=f"?token={self.code}").status_code == 200
+    # comma connect, through athenad on the device: never asked
+    self.lan = False
+    assert self._stream().status_code == 200
+
+  def test_wrong_codes_count_together(self):
+    # those tried on the API and on /stream
+    self.params.put_bool("OpviewStreamPairing", True, block=True)
+    api = f"http://127.0.0.1:{self.server.server_address[1]}/api/settings"
+    for n in range(WRONG_LIMIT):
+      reply = self._stream(f"x{n}") if n % 2 else requests.get(api, params={"token": f"x{n}"}, timeout=10)
+      assert reply.status_code == 401
+    for reply in (self._stream(self.code), requests.get(api, params={"token": self.code}, timeout=10)):
+      assert reply.status_code == 429 and reply.json()["code"] == "too_many_attempts" and int(reply.headers["Retry-After"]) == reply.json()["retry_after"]
+    assert not FakeSession.made
+    self.lan = False
+    assert self._stream().status_code == 200
+
+  def test_without_the_api(self):
+    # it failed to start: the switch holds all the same, and what was tried is remembered
+    self.server.opview_api = None
+    self.params.put_bool("OpviewStreamPairing", True, block=True)
+    assert self._stream().status_code == 401 and self._stream(self.code).status_code == 200
+    for n in range(WRONG_LIMIT):
+      self._stream(f"x{n}")
+    assert self._stream(self.code).status_code == 429
+
+
+class TestLanOnlyWatches(OpenpilotTestCase):
+  """TOP: nothing from the LAN is sent in openpilot, whatever its /stream asks for"""
+  def _session(self, lan_address, raw=False):
+    from openpilot.system.webrtc.helpers import StreamRequestBody
+    from openpilot.system.webrtc.device import video
+    stream = mock.MagicMock()
+    builder = mock.Mock(stream=lambda: stream)
+    body = StreamRequestBody("v=0", ["road"], True, ["testJoystick", "carControl"], ["carState"], raw)
+    with mock.patch.object(webrtcd, "lan_answer_builder", return_value=builder), mock.patch("teleoprtc.builder.WebRTCAnswerBuilder", return_value=builder), \
+         mock.patch.object(video, "LiveStreamVideoStreamTrack"), mock.patch.object(webrtcd, "CerealOutgoingMessageProxy"), \
+         mock.patch.object(webrtcd, "LivestreamBitrateController"):
+      session = StreamSession(body, lan_address)
+    sent = mock.Mock()
+    session.shared_pub_master = sent
+    if session.incoming_bridge is not None:
+      session.incoming_bridge.pm = sent
+    return session, sent
+
+  def test_nothing_goes_in(self):
+    from openpilot.cereal import messaging
+    joystick = json.dumps({"type": "testJoystick", "data": {"axes": [0, 0], "buttons": [False]}})
+    raw = messaging.new_message("carControl").to_bytes()
+    session, sent = self._session("192.168.43.1")
+    assert session.incoming_bridge is None and session.incoming_bridge_services == [] and not session.is_body
+    session.message_handler(joystick)
+    session, raw_sent = self._session("192.168.43.1", raw=True)
+    session.message_handler(raw)
+    session.message_handler(joystick)
+    assert not sent.send.called and not raw_sent.send.called
+    # what's only the live view's goes on: another camera
+    session.message_handler(json.dumps({"type": "livestreamCameraSwitch", "data": {"camera": "driver"}}))
+    session.video_tracks[0].switch_camera.assert_called_once_with("driver")
+
+  def test_comma_connect_as_before(self):
+    from openpilot.cereal import messaging
+    session, sent = self._session(None)
+    assert session.is_body and session.incoming_bridge is not None
+    session.message_handler(json.dumps({"type": "testJoystick", "data": {"axes": [0, 0], "buttons": [False]}}))
+    assert sent.send.call_args.args[0] == "testJoystick"
+    session, sent = self._session(None, raw=True)
+    session.message_handler(messaging.new_message("carControl").to_bytes())
+    assert sent.send.call_args.args[0] == "carControl"
 
 
 class TestSessionTimeout(OpenpilotTestCase):

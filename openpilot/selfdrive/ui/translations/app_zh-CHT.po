@@ -222,6 +222,10 @@ msgstr "確認您要切換裝置與車輛的連接模式？"
 msgid "Are you sure you want to uninstall?"
 msgstr "確定要解除安裝嗎？"
 
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Ask the opview app for the pairing code for the live view too, not only for settings and drives. Turn it on once the app on your phone supports it: an older one doesn't send the code there, and shows no live view."
+msgstr "opview App 的即時畫面也要輸入配對碼，不只設定和行程。確認手機上的 App 支援後再開啟：舊版不會送出配對碼，開啟後會看不到即時畫面。"
+
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
 msgid "Assist"
@@ -1810,6 +1814,10 @@ msgstr "將裝置配對至您的 comma 帳號"
 #: openpilot/selfdrive/ui/widgets/setup.py
 msgid "Pair your device with comma connect (connect.comma.ai) and claim your comma prime offer."
 msgstr "將裝置與 comma connect（connect.comma.ai）配對，領取您的 comma prime 優惠。"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Pairing Code for the opview Live View"
+msgstr "opview 即時畫面需要配對碼"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Pairing code for settings and drives in the opview app: {}"
@@ -3925,6 +3933,12 @@ msgstr "已配對"
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "pairing code"
 msgstr "配對碼"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
+msgid "pairing code for opview live view"
+msgstr ""
+"即時畫面\n"
+"需要配對碼"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "paramsd Temporary Error"
