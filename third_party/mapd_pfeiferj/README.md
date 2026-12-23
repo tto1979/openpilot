@@ -4,13 +4,13 @@ https://github.com/pfeiferj/mapd (MIT, `LICENSE`)
 
 ## TOP: which mapd this is
 
-- `mapd` here is pfeiferj's v2.5.0 with TOP's patch (below), `v2.5.0-top1` on the settings page (tag `v2.5.0`, commit `427675e50cf69574bd6ed5697a2cc1d03c1496a9`), built from that
+- `mapd` here is pfeiferj's v2.5.0 with TOP's two patches (below), `v2.5.0-top2` on the settings page (tag `v2.5.0`, commit `427675e50cf69574bd6ed5697a2cc1d03c1496a9`), built from that
   source for linux-arm64 (static, its Makefile's `build`) by TOP's `mapd build` workflow, on the `mapd-build` branch of
   tto1979/openpilot (`.github/workflows/mapd_build.yml` there): pfeiferj publishes no v2 binaries. Before the binary
   is committed there, its `smoke_test.py` runs it on the arm64 runner as TOP does: over msgq at TOP's commit, a map
   download (`nation.TW`), and a road's limit and name from `mapdOut`. That branch's `manifest.json` has the version,
   source commit, Go version and sha256.
-- sha256 `fc1b10f687a06bc81e7320816a97a0c1736d24af0f7e55252af8f7e76e54113e`, pinned in two places: `top/mapd/tests/mapd_hash` (checked by
+- sha256 `65a6d16db19dda1cb80d15271252431e66a50e8fe02bd6de7dba317645e227ec`, pinned in two places: `top/mapd/tests/mapd_hash` (checked by
   `top/mapd/tests/test_mapd_version.py`) and `MAPD_SHA256` in `top/mapd/mapd_installer.py`. The settings page shows
   the mapd version only while the binary has this hash.
 - Nothing downloads mapd: it comes with the branch.
@@ -33,10 +33,12 @@ which of the two it took (`mapdOut.roadLevel`), and takes the driver's choice (`
 `surface`), kept until the car leaves that road. `custom.capnp` is mapd's with these added (`RoadLevel`, `setRoadLevel @47`,
 `MapdOut`'s `@28` and `@29`): a mapd without the patch reads and sends the rest as before. In TOP: `top/mapd/road_level.py`.
 
-- Which one is the higher: `高架` in the name, then motorways, trunks and names with 快速道路, 快速公路 or 高速公路 (and 台63), then the
+- Which one is the higher: `高架` in the name, then motorways, trunks and names with 快速道路, 快速公路 or 高速公路 (and 中投公路), then the
   others. By OSM's layers that's right on 1210 km, wrong on 17, and says nothing on 470 of Taiwan's 1700 km of such roads.
-- On random drives with the wrong one taken at first, and a driver who presses the button after 2 s, it was wrong 4 % of
-  the time (23 to 31 % without), and under 1.2 % after the press.
+- `surface` goes one level down: from a viaduct over a motorway to the motorway, chosen again to the street under it.
+- On random drives over Taiwan's maps with the wrong one taken at first, and a driver who presses the button after 2 s, it
+  was wrong 2 to 3 % of the time (23 to 29 % without) where there are two; 8 of 578 presses didn't last (three of them on 國1
+  at 大科路 in 汐止, back to a ramp).
 
 ## TOP: how TOP talks to it (v2)
 
