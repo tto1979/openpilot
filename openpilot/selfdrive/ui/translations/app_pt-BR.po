@@ -1332,6 +1332,10 @@ msgid "Map"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Map Always On"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Map Based Turn Control"
 msgstr ""
 
@@ -1969,6 +1973,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "Show touch locations and the UI frame rate."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Shows the map on the right of the driving screen without a destination too; navigation doesn't need to be on. Double tap the right third of the driving screen to hide or show it: it stays that way for the next drive, and setting a destination shows it again. Needs a GPS fix and a map: Mapbox (comma prime or your own token, with internet) or the offline maps downloaded here. comma 3/3X only."
 msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py

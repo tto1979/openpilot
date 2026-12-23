@@ -103,6 +103,9 @@ class UIState:
     self.experimental_mode: bool = self.params.get_bool("ExperimentalMode")
     self.navigation_enabled: bool = self.params.get_bool("NavigationEnabled")
     self.nav_destination_set: bool = self.params.get("NavDestination") is not None
+    # TOP: the map panel without a destination too, shown or hidden as last left (a double tap on the right third)
+    self.map_always_on: bool = self.params.get_bool("MapAlwaysOn")
+    self.map_panel_shown: bool = self.params.get_bool("MapPanelShown")
     self.chestnut_present: bool = False
     self.chestnut_compiled: bool = chestnut_compiled()
     self.chestnut_active: bool | None = None
@@ -298,6 +301,8 @@ class UIState:
     self.experimental_mode = self.params.get_bool("ExperimentalMode") and self.experimental_mode_available()
     self.navigation_enabled = self.params.get_bool("NavigationEnabled")
     self.nav_destination_set = self.params.get("NavDestination") is not None
+    self.map_always_on = self.params.get_bool("MapAlwaysOn")
+    self.map_panel_shown = self.params.get_bool("MapPanelShown")
     self.chestnut_active = self.params.get("ChestnutActive")
     self.chestnut_loading = self.params.get_bool("ChestnutLoading")
     self.chestnut_alert = any(self.params.get(k) is not None for k, a in OFFROAD_ALERTS.items() if k.startswith("Offroad_Chestnut") and a["severity"] >= 0)

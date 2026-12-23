@@ -23,8 +23,8 @@ from opendbc.car.structs import car
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.layouts.settings.top_common import CURVE_SPEED_RESET, CURVE_SPEED_RESET_BUTTON, CURVE_SPEED_RESET_CONFIRM, \
   CURVE_SPEED_RESET_CONFIRM_BUTTON, CURVE_SPEED_RESET_DESC, CURVE_SPEED_RESET_TITLE, curve_speed_progress_text, reset_curve_speed
-from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, NAVIGATION_TOGGLE, NAV_DRIVING_TOGGLES, \
-  NOT_SELECTED, CAR_MODEL_DESC, \
+from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, MAP_ALWAYS_ON_TOGGLE, NAVIGATION_TOGGLE, \
+  NAV_DRIVING_TOGGLES, NOT_SELECTED, CAR_MODEL_DESC, \
   apply_toggle, lag_learning_locked, load_car_list
 from openpilot.system.ui.lib.multilang import tr_noop
 from openpilot.top.system.opview_api import osm
@@ -195,7 +195,9 @@ class SettingsAPI:
     }
     param, title, desc, icon = NAVIGATION_TOGGLE
     driving = [Setting(p, "toggle_item", t, d, i) for p, t, d, i in NAV_DRIVING_TOGGLES]  # TOP: right after navigation
-    return [Setting(param, "toggle_item", title, desc, icon), *driving] + [items[key] for key in self.osm.keys()]
+    map_param, map_title, map_desc, map_icon = MAP_ALWAYS_ON_TOGGLE
+    return ([Setting(param, "toggle_item", title, desc, icon), *driving, Setting(map_param, "toggle_item", map_title, map_desc, map_icon)] +
+            [items[key] for key in self.osm.keys()])
 
   def _settings(self) -> dict[str, Setting]:
     return {s.key: s for _, items in self.sections() for s in items}

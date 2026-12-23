@@ -64,6 +64,15 @@ class TestNavigationSettings(OpenpilotTestCase):
       made[1].callback(True)
       made[2].callback(True)
       assert params.values["SmartCruiseControlNav"] and params.values["NavTurnDesire"]
+      # TOP: then the map always on, a plain toggle of its param (the driving screen's panel at once)
+      assert scroller.items[3] is page._map_always_on
+      assert made[3].title() == "Map Always On" and "right third" in made[3].desc()
+      made[3].callback(True)
+      assert params.values["MapAlwaysOn"] and state.map_always_on
+      for on in (True, False):  # turned on and off from the phone: shown as it is
+        params.values["MapAlwaysOn"] = on
+        page.show_event()
+        assert page._map_always_on.action_item.state is on
       item = made[0]
       assert item.title() == "Navigation (alpha)" and "8082/nav" in item.desc() and "123456" in item.desc()  # the pairing code
       item.callback(True)

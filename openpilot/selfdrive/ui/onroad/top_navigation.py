@@ -32,6 +32,7 @@ HEADER_HEIGHT = 230
 FOOTER_HEIGHT = 90
 ARROW_SCALE = 3.4
 ROAD_SIZE = 46
+CURRENT_ROAD_SIZE = 64  # TOP: without a destination (the map always on), the road the car is on, in the header
 LABEL_SIZE = display_map.LABEL_FONT_SIZE  # as navmapd spaces them
 LABEL_HALO = LABEL_SIZE * 3.0 / 34  # 3 px at the 34 they were
 LABEL_COLOR = rl.Color(60, 64, 67, 255)
@@ -62,6 +63,17 @@ def ellipsize(text: str, max_width: float, width_of: Callable[[str], float]) -> 
 
 def navigation_shown(enabled: bool, destination_set: bool) -> bool:
   return enabled and destination_set
+
+
+def panel_shown(navigation_enabled: bool, destination_set: bool, map_always_on: bool, map_shown: bool) -> bool:
+  """TOP: the panel with navigation's destination; with the map always on (MapAlwaysOn), as last left instead (a double
+  tap on the right third shows or hides it, a new destination shows it)"""
+  return map_shown if map_always_on else navigation_shown(navigation_enabled, destination_set)
+
+
+def in_map_tap_area(rect: rl.Rectangle, x: float) -> bool:
+  """the right third of the driving screen: where the panel is (PANEL_WIDTH of its width), double tapped to show or hide it"""
+  return x >= rect.x + rect.width * 2 / 3
 
 
 NOTE_MAX_SIZE, NOTE_MIN_SIZE = 52, 30  # the estimate's note on the map: as big as fits in a line, within these
@@ -121,6 +133,11 @@ def screen_region(screen: np.ndarray, rect: tuple[int, int, int, int, int]) -> n
   if w <= 0 or h <= 0 or x < 0 or y < 0 or x + w > cols or y + h > rows:
     return None
   return np.ascontiguousarray(screen[rows - y - h:rows - y, x:x + w][::-1])
+
+
+def current_road_name(sm) -> str:
+  """mapd's road name (liveMapDataTOP), as the HUD's (top_state.py); none from a mapd that isn't sending"""
+  return str(sm['liveMapDataTOP'].roadName) if sm.alive['liveMapDataTOP'] and sm.recv_frame['liveMapDataTOP'] > 0 else ""
 
 
 def label_font_key(labels: list[tuple[float, float, str]]) -> str:
@@ -197,6 +214,11 @@ class TopNavigationPanel(Widget):
       self._frame_time = rl.get_time() if self._client.timestamp_sof else 0.0
 
   @property
+  def destination_expected(self) -> bool:
+    """navigation on with a destination: its route is what's shown (or waited for), not the map always on's"""
+    return ui_state.navigation_enabled and ui_state.nav_destination_set
+
+  @property
   def routing(self) -> bool:
     return ui_state.sm.valid['navInstruction'] and ui_state.sm.alive['navInstruction']
 
@@ -242,13 +264,13 @@ class TopNavigationPanel(Widget):
     for point in points:
       rl.draw_circle_v(point, 8, ACCENT)
 
-  def _draw_road(self, text: str, area: rl.Rectangle):
+  def _draw_road(self, text: str, area: rl.Rectangle, size: int = ROAD_SIZE):
     if not text:
       return
     fallback = gui_app.font(FontWeight.SEMI_BOLD)
     font = fallback if text.isascii() else self._road_font.get(text, fallback)
-    text = ellipsize(text, area.width, lambda t: measure_text_cached(font, t, ROAD_SIZE).x)
-    rl.draw_text_ex(font, text, rl.Vector2(area.x, area.y), ROAD_SIZE, 0, rl.WHITE)
+    text = ellipsize(text, area.width, lambda t: measure_text_cached(font, t, size).x)
+    rl.draw_text_ex(font, text, rl.Vector2(area.x, area.y), size, 0, rl.WHITE)
 
   def _draw_estimate_note(self, area: rl.Rectangle):
     """the map shows navmapd's estimate (no fix, a tunnel): said on top of it"""
@@ -262,6 +284,8 @@ class TopNavigationPanel(Widget):
   def _draw_status(self, area: rl.Rectangle):
     """What the map is waiting for, in its place"""
     statuses = ((GPS_TEXT, latest_gps_source(ui_state.sm) is not None), (ROUTE_TEXT, self.routing), (MAP_TEXT, self.map_ready))
+    if not self.destination_expected:  # TOP: the map always on, no destination: no route to wait for
+      statuses = tuple(s for s in statuses if s[0] != ROUTE_TEXT)
     for i, (name, ok) in enumerate(statuses):
       gui_label(rl.Rectangle(area.x + 16, area.y + 20 + i * 56, area.width - 32, 50), f'{tr(name)}: {tr(YES_TEXT if ok else NO_TEXT)}', 40,
                 ACCENT if ok else MUTED, FontWeight.MEDIUM, alignment_vertical=TextAlignmentVertical.TOP)
@@ -275,9 +299,11 @@ class TopNavigationPanel(Widget):
       gui_label(rl.Rectangle(x + 140, y + 10, width - 140, 100), format_distance(max(0, instruction.maneuverDistance)), 84, rl.WHITE,
                 FontWeight.BOLD, alignment_vertical=TextAlignmentVertical.TOP)
       self._draw_road(instruction.maneuverPrimaryText or instruction.maneuverSecondaryText, rl.Rectangle(x, y + 140, width, 60))
-    else:
+    elif self.destination_expected:
       gui_label(rl.Rectangle(x, y + 30, width, 60), tr(WAITING_TEXT), 50, rl.WHITE, FontWeight.BOLD,
                 alignment_vertical=TextAlignmentVertical.TOP)
+    else:  # TOP: the map always on, no destination: the road the car is on (mapd's)
+      self._draw_road(current_road_name(ui_state.sm), rl.Rectangle(x, y + 70, width, CURRENT_ROAD_SIZE + 10), CURRENT_ROAD_SIZE)
 
     area = rl.Rectangle(x, rect.y + HEADER_HEIGHT, width, rect.height - HEADER_HEIGHT - FOOTER_HEIGHT)
     rl.draw_rectangle_rec(area, rl.BLACK)

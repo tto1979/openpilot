@@ -186,6 +186,16 @@ NAV_DRIVING_TOGGLES = (
    "road.png"),
 )
 
+# TOP: the comma 3/3X's map panel without a destination too (navmapd runs for it, navigation off too), in the maps
+# settings after navigation's options
+MAP_ALWAYS_ON_TOGGLE = (
+  "MapAlwaysOn", tr_noop("Map Always On"),
+  tr_noop("Shows the map on the right of the driving screen without a destination too; navigation doesn't need to be on. " +
+          "Double tap the right third of the driving screen to hide or show it: it stays that way for the next drive, and " +
+          "setting a destination shows it again. Needs a GPS fix and a map: Mapbox (comma prime or your own token, with " +
+          "internet) or the offline maps downloaded here. comma 3/3X only."),
+  "road.png")
+
 # can't be changed while openpilot steers (restart_locked): flipping these restarts openpilot. NNFF swaps the lateral controller; the others are
 # read once when openpilot starts (card, controlsd, plannerd, modeld, radard), so without a restart a change onroad did
 # nothing until the next drive (TOP)
