@@ -171,8 +171,8 @@ def drive(bus: Bus, road) -> dict | None:
   return None
 
 
-def loop_ramps(offline_schema) -> list[list[tuple[float, float]]]:
-  """interchange ramps (motorwayLink) that turn 200 degrees or more within 700 m: loop ramps, their nodes"""
+def loop_ramps(offline_schema) -> list[tuple[int, list[tuple[float, float]]]]:
+  """interchange ramps (motorwayLink) that turn 200 degrees or more within 700 m: loop ramps, their way ids and nodes"""
   found = []
   for tile in sorted((OSM / "offline").rglob("*")):
     if not tile.is_file() or tile.name.endswith(".part"):
@@ -190,19 +190,21 @@ def loop_ramps(offline_schema) -> list[list[tuple[float, float]]]:
         prev = h
         length += math.hypot((b[0] - a[0]) * 111_000, (b[1] - a[1]) * 111_000 * math.cos(math.radians(a[0])))
       if turn >= 200. and length < 700.:
-        found.append(nodes)
+        found.append((way.id, nodes))
     if len(found) >= 5:
       break
   return found
 
 
-def drive_loop(bus: Bus, nodes, v: float = 16.) -> list[float]:
-  """along a loop ramp at v from its start, GPS ten times a second: mapd's curve speeds on the way"""
+def drive_loop(bus: Bus, nodes, v: float = 16.) -> tuple[list[float], list[tuple[int, str]]]:
+  """along a loop ramp at v from its start, GPS ten times a second: mapd's curve speeds on the way, and the road (its way
+  id, how it was taken) it had the car on"""
   speeds: list[float] = []
+  on: list[tuple[int, str]] = []
   seg = [(a, b, math.hypot((b[0] - a[0]) * 111_000, (b[1] - a[1]) * 111_000 * math.cos(math.radians(a[0])))) for a, b in zip(nodes, nodes[1:], strict=False)]
   s_total = sum(d for _, _, d in seg)
   s_now = 0.
-  while s_now < min(s_total, 120.):
+  while s_now < min(s_total, 300.):
     rest, k = s_now, 0
     while k < len(seg) - 1 and rest > seg[k][2]:
       rest -= seg[k][2]
@@ -223,8 +225,9 @@ def drive_loop(bus: Bus, nodes, v: float = 16.) -> list[float]:
     bus.send("gpsLocationExternal", gps)
     if (o := bus.latest("mapdOut")) is not None:
       speeds.append(round(o.get("mapCurveSpeed", 0.), 1))
+      on.append((o.get("wayId", 0), str(o.get("waySelectionType"))))
     s_now += v * 0.1
-  return speeds
+  return speeds, on
 
 
 def lat_a(ext: dict) -> dict:
@@ -330,9 +333,16 @@ def main() -> None:
     ramps = loop_ramps(offline_schema)
     print(f"{len(ramps)} loop ramps found", flush=True)
     slowed = 0
-    for nodes in ramps[:3]:
-      speeds = drive_loop(bus, nodes)
-      print(f"  loop ramp at {nodes[0]}: mapCurveSpeed {speeds}", flush=True)
+    for ramp, nodes in ramps[:5]:
+      speeds, on = drive_loop(bus, nodes)
+      print(f"  loop ramp {ramp} at {nodes[0]}: mapCurveSpeed {speeds}", flush=True)
+      runs: list[list] = []  # [road, taken how, fixes]
+      for road in on:
+        if runs and runs[-1][0] == road[0]:
+          runs[-1][2] += 1
+        else:
+          runs.append([*road, 1])
+      print(f"    on the ramp {sum(w == ramp for w, _ in on)} of {len(on)} fixes; the roads in turn: {runs}", flush=True)
       slowed += any(0. < v < 16. for v in speeds)
     if ramps and slowed == 0:
       fail("no curve speed under the speed on any loop ramp")
