@@ -23,6 +23,7 @@ from openpilot.system.ui.lib.multilang import FONT_FALLBACK_LANGUAGES, TRANSLATI
 from openpilot.common.realtime import Ratekeeper
 
 if TYPE_CHECKING:
+  from openpilot.system.ui.lib.runtime_font import SharedRuntimeFont
   from openpilot.system.ui.widgets import Widget
 
 # TOP: tici too. upstream ran every comma device at 20 until it listed tizi alone. a C3 onroad can't render faster
@@ -133,16 +134,39 @@ def has_cjk(text: str) -> bool:
   return any(ord(c) >= 0x2E80 for c in text)
 
 
+@functools.cache
+def fallback_chars(language: str) -> frozenset[str]:
+  """TOP: the characters in OpFont's atlas for a language (fallback_font)"""
+  # and the language names: C4's language button shows the current one
+  chars = set(map(chr, range(32, 127))) | set(EXTRA_FONT_CHARS) | top_text_chars() | set("".join(multilang.languages))
+  po_file = TRANSLATIONS_DIR.joinpath(f"app_{language}.po")
+  if po_file.is_file():
+    chars.update(po_file.read_text(encoding="utf-8"))
+  return frozenset(chars)
+
+
+@functools.lru_cache(maxsize=512)
+def lacks_letters(language: str, text: str) -> bool:
+  """Letters and hanzi only: emoji are drawn as images (emoji.py)"""
+  return any(c.isalpha() and c not in fallback_chars(language) for c in text)
+
+
 def font_fallback(font: rl.Font, text: str | None = None) -> rl.Font:
   """OpFont of the same weight for languages not covered by Inter, and for TOP's Chinese text in any language.
-  Only the app's Inter fonts are swapped: other fonts (RuntimeFont for road names, unifont) carry their own glyphs."""
+  Only the app's Inter fonts are swapped: other fonts (RuntimeFont for road names, unifont) carry their own glyphs.
+  A text its atlas lacks letters of, as a Wi-Fi network's name, is drawn from OpFont-SemiBold (it came out as "?")."""
   if not gui_app.is_inter_font(font):
     return font
   if multilang.requires_font_fallback():
-    return gui_app.fallback_font(None, font)
-  if text is not None and not text.isascii() and has_cjk(text):
-    return gui_app.fallback_font(TOP_TEXT_LANGUAGE, font)
-  return font
+    language = multilang.language
+  elif text is not None and not text.isascii() and has_cjk(text):
+    language = TOP_TEXT_LANGUAGE
+  else:
+    return font
+  fallback = gui_app.fallback_font(language, font)
+  if text is not None and not text.isascii() and lacks_letters(language, text):
+    return gui_app.runtime_font(text, fallback)
+  return fallback
 
 
 class MousePos(NamedTuple):
@@ -231,6 +255,7 @@ class GuiApplication:
     self._fonts: dict[FontWeight, rl.Font] = {}
     self._fallback_fonts: dict[tuple[str, str], rl.Font] = {}
     self._opfont_weight_by_texture: dict[int, str] = {}  # TOP: Inter font texture id -> OpFont weight
+    self._runtime_font: SharedRuntimeFont | None = None  # TOP: for texts the atlases lack characters of
     self._font_chars: set[str] = set()
     self._width = width if width is not None else GuiApplication._default_width()
     self._height = height if height is not None else GuiApplication._default_height()
@@ -593,6 +618,9 @@ class GuiApplication:
     for font in self._fallback_fonts.values():
       rl.unload_font(font)
     self._fallback_fonts = {}
+    if self._runtime_font is not None:
+      self._runtime_font.close()
+      self._runtime_font = None
     self._opfont_weight_by_texture = {}
 
     if not PC:
@@ -709,18 +737,20 @@ class GuiApplication:
     weight = self._opfont_weight_by_texture.get(font.texture.id, "Regular") if font is not None else "Regular"
     key = (language, weight)
     if key not in self._fallback_fonts:
-      # and the language names: C4's language button shows the current one
-      chars = set(map(chr, range(32, 127))) | set(EXTRA_FONT_CHARS) | top_text_chars() | set("".join(multilang.languages))
-      po_file = TRANSLATIONS_DIR.joinpath(f"app_{language}.po")
-      if po_file.is_file():
-        chars.update(po_file.read_text(encoding="utf-8"))
-      codepoints = sorted(map(ord, chars))
+      codepoints = sorted(map(ord, fallback_chars(language)))
       with as_file(FONT_DIR) as fspath:
         fallback = rl.load_font_ex((fspath / OPFONT_FILE.format(weight)).as_posix(), OPFONT_SIZE,
                                    codepoints, len(codepoints))
       rl.set_texture_filter(fallback.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
       self._fallback_fonts[key] = fallback
     return self._fallback_fonts[key]
+
+  def runtime_font(self, text: str, fallback: rl.Font) -> rl.Font:
+    """TOP: a font with all of `text`'s characters, loaded when they're first needed, `fallback` if it can't be."""
+    if self._runtime_font is None:
+      from openpilot.system.ui.lib.runtime_font import SharedRuntimeFont  # it imports this module
+      self._runtime_font = SharedRuntimeFont()
+    return self._runtime_font.get_in(self._frame, text, fallback)
 
   @property
   def width(self):

@@ -8,7 +8,7 @@ It loaded the whole font again whenever the text changed: a road name flickering
 few frames.
 
 One font for all of them: OpFont-SemiBold.otf has 16453 hanzi (all of Big5's), the other weights 6316, enough for the UI's
-own text (top/system/ui/make_opfont.py).
+own text (top/system/ui/make_opfont.py). Also for the UI's texts only known at runtime (SharedRuntimeFont).
 """
 import time
 from importlib.resources import as_file
@@ -72,3 +72,32 @@ class RuntimeFont:
       self._unload()
     except Exception:
       pass
+
+
+class SharedRuntimeFont(RuntimeFont):
+  """One for all the UI's texts with characters their atlas lacks, as Wi-Fi networks' names (application.font_fallback).
+  Many are drawn in a frame, and raylib draws at its end: a font let go in one is unloaded in a later one."""
+
+  def __init__(self):
+    super().__init__()
+    self._frame = 0
+    self._let_go: list[tuple[int, rl.Font]] = []  # (the frame it was let go in, the font)
+
+  def get_in(self, frame: int, text: str, fallback: rl.Font) -> rl.Font:
+    self._frame = frame
+    while self._let_go and self._let_go[0][0] != frame:
+      rl.unload_font(self._let_go.pop(0)[1])
+    return self.get(text, fallback)
+
+  def _unload(self):
+    font, self._font, self._have = self._font, None, frozenset()
+    if font is not None:
+      self._let_go.append((self._frame, font))
+
+  def close(self):
+    self._unload()
+    while self._let_go:
+      rl.unload_font(self._let_go.pop()[1])
+
+  def __del__(self):  # close() before the window's
+    pass

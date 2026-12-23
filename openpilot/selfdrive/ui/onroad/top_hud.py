@@ -32,7 +32,7 @@ PERSONALITY_FADE_DURATION = 1.0
 TURN_SIGNAL_SIZE = 142
 
 SCC_BADGE_WIDTH = 160
-SCC_BADGE_ORDERS = (-70, -150, 10)  # y offsets of the badges shown, in turn: beside the speed's digits, then by its unit
+SCC_BADGE_ORDERS = (-150, -70, 10)  # y offsets of the badges shown, in turn: V-, M-, N-TSC from the top, as on C4
 SCC_BADGE_GAP = 24  # from the widest current speed, three digits
 TURN_SIGNAL_FRAME_TIME = 0.4  # s per animation frame
 

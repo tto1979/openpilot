@@ -10,7 +10,7 @@ from fontTools.ttLib import TTFont
 
 from openpilot.system.ui.lib import runtime_font
 from openpilot.system.ui.lib.application import FONT_DIR
-from openpilot.system.ui.lib.runtime_font import RuntimeFont
+from openpilot.system.ui.lib.runtime_font import RuntimeFont, SharedRuntimeFont
 
 ROAD_FONT = "OpFont-SemiBold.otf"
 HANZI = range(0x4E00, 0xA000)
@@ -119,6 +119,27 @@ class TestRuntimeFont(unittest.TestCase):
     with mock.patch.multiple(runtime_font.rl, load_font_ex=lambda *a: SimpleNamespace(texture=SimpleNamespace(id=0)), unload_font=unloaded.append):
       font = RuntimeFont()
       assert font.get("石碇", fallback) is fallback and font.get("中山路", fallback) is fallback and not unloaded
+
+  def test_shared_in_one_frame(self):
+    # a list of Wi-Fi networks: raylib draws at the frame's end, a font unloaded in it would leave the names before it
+    # without their texture
+    loaded, unloaded = [], []
+
+    def load(path, size, codepoints, count):
+      loaded.append(set(codepoints))
+      return SimpleNamespace(texture=SimpleNamespace(id=len(loaded)))
+
+    font, fallback = SharedRuntimeFont(), cast(Any, object())
+    with mock.patch.multiple(runtime_font.rl, load_font_ex=load, set_texture_filter=lambda *a: None, unload_font=unloaded.append):
+      first = font.get_in(1, "陳家", fallback)
+      second = font.get_in(1, "林媽媽咖啡", fallback)
+      assert first is not second and not unloaded
+      for frame in range(2, 5):  # the frames after: nothing more to load
+        assert font.get_in(frame, "陳家", fallback) is font.get_in(frame, "林媽媽咖啡", fallback) is second
+      assert len(loaded) == 2 and unloaded == [first]
+      font.get_in(5, "王記", fallback)
+      font.close()
+      assert len(unloaded) == len(loaded) == 3
 
 
 if __name__ == "__main__":

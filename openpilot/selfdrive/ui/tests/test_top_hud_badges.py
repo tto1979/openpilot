@@ -50,7 +50,9 @@ class TestSccBadges(unittest.TestCase):
 
 
   def test_which_badges(self):
-    # TOP: N-TSC with V-TSC and M-TSC, each in the next spot when shown; blinking while it slows down
+    # TOP: N-TSC with V-TSC and M-TSC, V-, M-, N- from the top whichever are shown, as on C4 (with V-TSC off, N-TSC was
+    # over M-TSC); blinking while it slows down
+    assert list(SCC_BADGE_ORDERS) == sorted(SCC_BADGE_ORDERS)
     drawn = []
     hud = SimpleNamespace(_scc_vision_frame=0, _scc_map_frame=0, _scc_nav_frame=0, _pulse=lambda frame: frame % 2 == 0,
                           _draw_scc_badge=lambda rect, y, text: drawn.append((text, y)))
@@ -59,7 +61,11 @@ class TestSccBadges(unittest.TestCase):
     top_hud.TopHudRenderer._draw_scc_badges(cast(top_hud.TopHudRenderer, hud), SCREEN)
     assert drawn == [("N-TSC", SCC_BADGE_ORDERS[0])]  # alone: the first spot
     drawn.clear()
-    vars(hud).update(scc_vision_enabled=True, scc_map_enabled=True)
+    hud.scc_map_enabled = True
+    top_hud.TopHudRenderer._draw_scc_badges(cast(top_hud.TopHudRenderer, hud), SCREEN)
+    assert drawn == [("M-TSC", SCC_BADGE_ORDERS[0]), ("N-TSC", SCC_BADGE_ORDERS[1])]
+    drawn.clear()
+    hud.scc_vision_enabled = True
     top_hud.TopHudRenderer._draw_scc_badges(cast(top_hud.TopHudRenderer, hud), SCREEN)
     assert drawn == [("V-TSC", SCC_BADGE_ORDERS[0]), ("M-TSC", SCC_BADGE_ORDERS[1]), ("N-TSC", SCC_BADGE_ORDERS[2])]
     hud.scc_nav_active = True
