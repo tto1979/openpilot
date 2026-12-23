@@ -105,6 +105,8 @@ class TestSigns(OpenpilotTestCase):
     assert up((1000, 60, middle), (1500, 30, side), (1700, 30, side), (2000, 60, side)) == [[1000, 60, 0], [1500, 60, 30], [1700, 60, 30], [2000, 60, 0]]
     assert up((1000, 60, side), (1500, 40, side), (2000, 70, middle)) == [[1000, 60, 0], [1500, 60, 40], [2000, 70, 0]]
     assert up((1000, 60, side), (1500, 40, middle), (2000, 60, side)) == [[1000, 60, 0], [1500, 60, 40], [2000, 60, 0]]
+    # the road's of two at one place is the one in the middle
+    assert up((1000, 40, side), (1010, 60, middle), (1500, 30, side), (2000, 60, side)) == [[1000, 60, 40], [1500, 60, 30], [2000, 60, 0]]
     # a mountain road, without one in the middle: the bend's own
     assert up((1000, 50, side), (1500, 30, side), (2000, 50, side)) == [[1000, 50, 0], [1500, 30, 50], [2000, 50, 0]]
     # 50 in the middle between 70s is the road's own stretch; at the side it's the slow lane's
@@ -249,7 +251,8 @@ class TestCameras(OpenpilotTestCase):
     rows = [("設置縣市", "設置市區鄉鎮", "設置地址", "管轄警局", "管轄分局", "經度", "緯度", "拍攝方向", "速限"), row("介壽路941號前", "往大溪方向"),
             row("臺７乙線5.3K至8.1K", "南北雙向(區間測速)", 40), row("台9線68k+600m至56k+600m", "北向南", 60), row("台61線8.6公里處", "往新店方向", 80),
             row("國道1號南向2公里", "北往南", 100),
-            row("中環路2段台65線高架下", "南向北"), row("台62甲線孝東匝道口", "南向北", 40), row("中山路", "南向北", 0), row("中山路", "南向北", 50, 0, 0), row("中山路", "南向50北向60")]
+            row("中環路2段台65線高架下", "南向北"), row("台62甲線孝東匝道口", "南向北", 40),
+            row("中山路", "南向北", 0), row("中山路", "南向北", 50, 0, 0), row("中山路", "南向50北向60")]
     with ANY_COUNT:
       found = build.cameras(csv_file(columns, rows, "utf-8-sig"))["list"]
     assert found == sorted([[24900000, 121200000, 50, BOTH_WAYS_UNKNOWN, "", 0, 0, "介壽路941號前"],
