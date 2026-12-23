@@ -35,8 +35,9 @@ def road(up=(), down=(), line=None, length=20000, aside=0.):
 
 
 def data(provincial=None, freeway=None, cameras=(), streets=None, built="2026-12-23"):
-  return {"version": tw_limits.VERSION, "built": built, "provincial": {"routes": provincial or {}}, "freeway": {"routes": freeway or {}},
-          "cameras": {"list": [list(c) for c in cameras]}, "taipei": {"streets": streets or {}}}
+  groups = {"provincial": {"routes": provincial or {}}, "freeway": {"routes": freeway or {}}, "cameras": {"list": [list(c) for c in cameras]},
+            "taipei": {"streets": streets or {}}}
+  return {"version": tw_limits.VERSION, "built": built} | {g: contents | {"date": built} for g, contents in groups.items()}
 
 
 def camera(m, limit, heading, route="", ends=(0, 0), address="", aside=0.):
@@ -304,7 +305,22 @@ class TestFiles(OpenpilotTestCase):
     tw_limits.write_data(data(built="2027-01-05"), self.shipped)  # the branch updated since
     found.refresh()
     assert found.built == "2027-01-05"
+    assert not found.roads
     assert sorted(os.listdir(os.path.dirname(self.shipped))) == ["installed.json.gz", "shipped.json.gz"]
+
+  def test_newest_of_each_group(self):
+    # the shipped data has no 國道 nor 臺北市 (none before the first update): a newer one doesn't take the update's away
+    updated = data({"台3": road([(0, 60, 0)])}, {"國1": road([(0, 110, 0)])}, streets={"市民大道": 60}, built="2026-12-20")
+    updated["cameras"]["date"] = "2027-01-01"  # as after an update that had only these
+    tw_limits.write_data(updated, self.installed)
+    shipped = data({"台3": road([(0, 70, 0)])}, built="2026-12-30") | {"freeway": {"count": 0}, "taipei": {"count": 0}}
+    tw_limits.write_data(shipped, self.shipped)
+    found = tw_limits.newest_data()
+    assert found == {"version": tw_limits.VERSION, "built": "2026-12-30", "provincial": shipped["provincial"], "freeway": updated["freeway"],
+                     "cameras": updated["cameras"], "taipei": updated["taipei"]}
+    drive = TwLimits()
+    drive.refresh()
+    assert set(drive.roads) == {"台3", "國1"} and drive.streets == {"市民大道": 60} and drive.built == "2026-12-30"
 
   def test_only_when_changed(self):
     tw_limits.write_data(data(), self.shipped)

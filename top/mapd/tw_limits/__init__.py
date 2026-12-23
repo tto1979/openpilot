@@ -59,9 +59,13 @@ def read_data(path: str) -> dict | None:
 
 
 def newest_data() -> dict | None:
-  """the updated data, or the one shipped with this branch if that's newer (a branch updated since) or the only one"""
+  """each group's newest, of the updated data and the one shipped with this branch: a branch updated since may have newer
+  ones, or none at all of a group the update had"""
   found = [d for d in (read_data(installed_path()), read_data(SHIPPED_PATH)) if d is not None]
-  return max(found, key=lambda d: str(d.get("built", "")), default=None)
+  if not found:
+    return None
+  newest = {g: max((d[g] for d in found), key=lambda group: str(group.get("date", ""))) for g in GROUPS}
+  return newest | {"version": VERSION, "built": max(str(d.get("built", "")) for d in found)}
 
 
 def write_data(data: dict, path: str) -> None:

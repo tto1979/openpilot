@@ -46,4 +46,4 @@
 
 `mapd_manager` 收到 `TwLimitsUpdate` 後另外開一個低優先權的程序（`update.py`）：先問 data.gov.tw 每個檔案現在的網址（測速點每次更新網址都不同），再到各機關網站下載，約 12 MB，結果放在 `/data/media/0/osm/tw_limits.json.gz`（刪除地圖不會刪掉它）。四組資料各自獨立，下載失敗、格式不對、筆數少於上次七成的那一組保留舊的，設定頁會列出哪幾組沒更新。
 
-`tw_limits.json.gz` 是隨這個分支附的資料，還沒按過更新時用；裝置上的和它比，日期新的優先。要重做：`python -m openpilot.top.mapd.tw_limits.update --ship`。
+`tw_limits.json.gz` 是隨這個分支附的資料，還沒按過更新時用；裝置上更新過的和它逐類比較（省道、國道、測速點、臺北市），各用日期新的。要重做：`python -m openpilot.top.mapd.tw_limits.update --ship`。
