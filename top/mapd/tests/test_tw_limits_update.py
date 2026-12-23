@@ -268,6 +268,14 @@ class TestMain(OpenpilotTestCase):
         update.main()
       return params[update.STATUS_PARAM], tw_limits.read_data(path)
 
+  def test_goes_on_from_what_can_be_used(self):
+    had = {g: {"count": 5, "date": "2026-12-20"} for g in tw_limits.GROUPS} | {"version": 1, "built": "", "provincial": whole("2099-01-01")}
+    asked = []
+    with mock.patch.object(update, "newest_data", lambda: had), mock.patch.object(update, "updated", lambda *args: asked.append(args[1]) or (None, {}, True)), \
+         mock.patch.object(update, "system_time_valid", lambda: True), mock.patch("openpilot.common.params.Params", FakeParams):
+      update.main()
+    assert asked == [update.usable(had, datetime.date.today())] and "date" not in asked[0]["provincial"]
+
   def test_status(self):
     data: dict = {g: {"count": 1} for g in tw_limits.GROUPS} | {"version": tw_limits.VERSION, "built": "2026-12-23"}
     assert self._main((data, {}, False)) == ({"state": "done", "failed": [], "refused": [], "kept": {}}, data)
@@ -295,6 +303,40 @@ class TestMain(OpenpilotTestCase):
     assert self._main((None, dict.fromkeys(tw_limits.GROUPS, ""), False))[0]["reason"] == "sources"
     assert self._main((data, {}, False), clock=False) == ({"state": "failed", "reason": "time"}, None)
     assert self._main((data, {}, False), write=mock.MagicMock(side_effect=OSError)) == ({"state": "failed", "reason": "storage"}, None)
+
+
+class TestUsable(OpenpilotTestCase):
+  """data from before copies were checked: it goes with the next update"""
+  TODAY = datetime.date(2026, 12, 23)
+
+  def _data(self, provincial, **groups):
+    return {g: {"count": 5, "date": "2026-12-20"} for g in tw_limits.GROUPS} | {"version": 1, "built": "", "provincial": provincial} | groups
+
+  def test_good(self):
+    data = self._data(whole())
+    assert update.usable(data, self.TODAY) == data and update.usable(None, self.TODAY) is None
+    shipped = tw_limits.read_data(tw_limits.SHIPPED_PATH)
+    assert update.usable(shipped, datetime.date.today()) == shipped
+
+  def test_date_from_the_future(self):
+    data = update.usable(self._data(whole("2099-01-01"), cameras={"count": 5, "date": "20261205"}), self.TODAY)
+    assert data is not None and "date" not in data["provincial"] and data["provincial"]["routes"] and data["cameras"] == {"count": 5}
+    copy = whole("2026-12-22")
+    assert (update.with_copy(None, data, copy) or {})["provincial"] == copy  # it kept every newer one out
+
+  def test_no_roads(self):
+    data = update.usable(self._data({"count": 11524, "date": "2026-12-22", "routes": {}}), self.TODAY)
+    assert data is not None and data["provincial"] == {"count": 0}
+
+  def test_count_that_isnt(self):
+    # one that says it has more than it does: every whole update after it was "not whole"
+    said = whole() | {"count": 10 ** 6}
+    readers: dict[str, Any] = {g: (lambda *files, g=g: whole() if g == "provincial" else {"count": 5}) for g in tw_limits.GROUPS}
+    with mock.patch.object(update, "READERS", readers):
+      new, failed, _ = update.updated(lambda key: b"", self._data(said), "2026-12-23", lambda done, total: None)
+      assert not failed and new is not None and new["provincial"]["count"] == 9000
+      readers["provincial"] = lambda *files: {"count": 9000, "routes": dict(list(whole()["routes"].items())[:40])}
+      assert set(update.updated(lambda key: b"", self._data(said), "2026-12-23", lambda done, total: None)[1]) == {"provincial"}
 
 
 class TestCopy(OpenpilotTestCase):

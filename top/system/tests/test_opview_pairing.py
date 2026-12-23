@@ -87,6 +87,14 @@ class TestPairingGuard(OpenpilotTestCase):
     assert [self._status(f"10.0.0.{i}", f"x{i}") for i in range(WRONG_LIMIT_ALL)] == [401] * WRONG_LIMIT_ALL
     assert self._status(PHONE, "123456") == 429 and self._status(PHONE, "777777") == 429
 
+  def test_reset_never_without_a_code(self):
+    # removed first, another process asking in between made one of its own: the device showed one and took the other
+    gone = []
+    put = mock.patch.object(self.params, "put", lambda key, value, block: gone.append(self.values.get(key)) or self.values.__setitem__(key, value))
+    with put, mock.patch.object(pairing.secrets, "randbelow", side_effect=[123456, 42]):
+      assert reset_pairing_code(self.params) == "000042" == self.values["OpviewPairingCode"]  # not the old one again
+    assert gone == ["123456"]
+
   def test_how_long_all_codes_take(self):
     tries_a_day = WRONG_LIMIT_ALL * 86400 / WRONG_WINDOW_S
     assert 10**6 / tries_a_day > 200  # days, trying on without a pause

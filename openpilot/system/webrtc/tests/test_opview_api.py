@@ -123,6 +123,16 @@ class TestOpviewAPI(OpenpilotTestCase):
     assert self.request("GET", "/api/init", headers={"Host": f"localhost:{port}"})[0].status == 200
     assert self.request("GET", "/api/init", headers={"Origin": self.base})[0].status == 200
 
+  def test_notify_from_this_device_only(self):
+    # TOP: anyone on the LAN could send every live view a message, comma connect's too
+    self.params.put_bool("dp_dev_opview", True, block=True)
+    self.server.state = webrtcd.ServerState()
+    with mock.patch.object(webrtcd, "handle_post_notify", mock.Mock()) as notify, \
+         mock.patch.object(WebrtcdHandler, "_run", return_value=(200, b"OK", "text/plain")):
+      with mock.patch.object(webrtcd, "lan_client", return_value=True):
+        assert self.request("POST", "/notify", json={"type": "disconnect"})[0].status == 403 and not notify.called
+      assert self.request("POST", "/notify", json={"type": "x"})[0].status == 200 and notify.called
+
   def test_request_body_limit(self):
     # TOP (F-25): webrtcd and the opview API read whatever Content-Length said into memory
     import http.client

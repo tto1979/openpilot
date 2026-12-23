@@ -18,6 +18,10 @@ opview App 除了即時畫面，也能看行程、下載影片、直接改設定
 - C3/C3X：TOP 設定頁「啟用 opview」的說明文字最後一行
 - C4：TOP 設定頁「opview pairing code」卡片（opview 打開時才顯示）
 
+要換一組：C3/C3X 在 TOP 設定頁「重設 opview 配對碼」，C4 點配對碼卡片。換了以後所有手機都要重新輸入（舊碼回 401 `unpaired`）。
+
+fleetmanager 的導航頁（port 8082 的 `/nav`、`/api/nav`）用的是同一組配對碼，錯誤格式和次數限制也相同，但是另一個程序，次數分開算。
+
 ### 配對錯誤
 
 看 `code` 分辨原因，不要只看 HTTP 狀態碼：
@@ -171,15 +175,17 @@ HLS 播放清單，給 `video_player` 之類的播放器：
 - 帶法和 `/api/*` 一樣：header `X-Opview-Token: <配對碼>`（或 `?token=`）。關閉時帶了也沒關係，裝置不檢查，所以 App 有配對碼就一律帶上最簡單。
 - 開啟時沒帶、帶錯回 401，猜錯太多次回 429，格式同上面的「配對錯誤」。這兩種回覆會關掉連線（`Connection: close`）。
 - 還沒配對的 App：先看 `/api/init`，`top.stream_pairing` 是 `true` 就先請使用者輸入配對碼，再開即時畫面。
-- 開關只看新的連線，已經在看的畫面不會中斷。
+- 正在看的畫面也算：開關打開或裝置換了配對碼之後，當初沒帶對配對碼的連線約 1 秒內中斷，data channel 先收到 `{"type": "disconnect", "data": "pairing code required"}`。連線時就帶上配對碼的不受影響（換碼則全部要重新配對）。所以即使 `stream_pairing` 是 `false`，有配對碼就帶上。
 
 **只能看，不能送**：從區網來的 `/stream` 一律忽略 `bridge_services_in`（不會報錯，照常回 answer），`raw: true` 也一樣，所以手機送不進任何 openpilot 訊息（例如 `testJoystick`）。data channel 上控制畫面本身的訊息照舊：`livestreamCameraSwitch`、`livestreamSettings`、`livestreamVideoEnable`、`clockSync`、`enableTimingSei`。
+
+`POST /notify`（把訊息轉給所有正在看的畫面）只接受裝置自己的程序，區網來的回 403。
 
 comma connect 經過裝置上的 athenad（127.0.0.1）連進來，不檢查配對碼，`bridge_services_in` 也照舊。在電腦上用 `openpilot/system/webrtc/bridge.py --send` 的，要改走 SSH 通道（`ssh -L 5001:localhost:5001`，IP 填 127.0.0.1）。
 
 ## 導航（TOP，C3/C3X/C4，不需要 comma prime）
 
-手機瀏覽器開 `http://<裝置 IP>:8082/nav`（fleetmanager，跟裝置同一個 Wi-Fi 或熱點；裝置設定「導航與行車記錄」的 QR code 開的首頁上也有「Navigation」），不用配對碼。opview 的 `http://<裝置 IP>:5001/nav` 是同一個頁面、同一套 API（`NavAPI.actions()`），第一次會要配對碼，存在手機瀏覽器裡。開啟導航時也會開啟 opview，導航開著時 opview 關不掉（topview App 透過 opview 設目的地；配對碼在「導航（alpha）」的說明裡）。頁面上可以：
+手機瀏覽器開 `http://<裝置 IP>:8082/nav`（fleetmanager，跟裝置同一個 Wi-Fi 或熱點；裝置設定「導航與行車記錄」的 QR code 開的首頁上也有「Navigation」）。opview 的 `http://<裝置 IP>:5001/nav` 是同一個頁面、同一套 API（`NavAPI.actions()`）。兩個都是第一次會要配對碼，存在手機瀏覽器裡。開啟導航時也會開啟 opview，導航開著時 opview 關不掉（topview App 透過 opview 設目的地；配對碼在「導航（alpha）」的說明裡）。頁面上可以：
 
 - 開關導航（`NavigationEnabled`，同設定「導航地圖」頁最上面的「導航（alpha）」）
 - 找目的地：貼 Google 地圖／Apple 地圖的分享連結（整段分享文字也可以，會找出裡面的網址；短網址只跟著轉到 Google、Apple 的網域；連結不限 256 字，地點的座標常在很長的名稱後面），或輸入「緯度, 經度」；這兩種不需要 Mapbox token。輸入地名搜尋要 Mapbox token（Search Box API，以目前位置附近優先）。

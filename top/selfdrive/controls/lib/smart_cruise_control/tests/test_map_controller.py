@@ -39,10 +39,11 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
     self.params.put_bool("SmartCruiseControlMap", True, block=True)
     self.scc_m = SmartCruiseControlMap()
     self.gps = SimpleNamespace(latitude=25.03, longitude=121.56, hasFix=True, unixTimestampMillis=time.time() * 1e3)  # noqa: TID251
-    self.out = SimpleNamespace(mapCurveSpeed=0., tileLoaded=True, waySelectionType="current")  # mapd's mapdOut
+    self.out = SimpleNamespace(mapCurveSpeed=0., tileLoaded=True, waySelectionType="current", wayId=123)  # mapd's mapdOut
+    self.live = SimpleNamespace(roadKnown=True)  # mapd_manager's liveMapDataTOP
     self.ext = SimpleNamespace(settings=mapd_settings(2.0))  # mapd's mapdExtendedOut: it runs with TOP's settings
     self.sm = MagicMock()
-    self.sm.__getitem__.side_effect = lambda s: {'mapdOut': self.out, 'mapdExtendedOut': self.ext}.get(s, self.gps)
+    self.sm.__getitem__.side_effect = lambda s: {'mapdOut': self.out, 'mapdExtendedOut': self.ext, 'liveMapDataTOP': self.live}.get(s, self.gps)
     # TOP: real tables, as a SubMaster's (a MagicMock's answer yes for anything)
     self.sm.alive = {'liveMapDataTOP': True, 'mapdOut': True, 'mapdExtendedOut': True}
     self.sm.valid = {'liveMapDataTOP': True, 'mapdOut': True, 'mapdExtendedOut': True}
@@ -121,10 +122,17 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
       with mock.patch.object(self.out, field, value):
         self._run(1)
         assert not self.scc_m.is_active and self.scc_m.output_v_target == V_CRUISE_UNSET, field
-    for kind in ("current", "predicted", "possible", "extended"):  # by maps without way ids (mapd v1's) too: wayId isn't asked
+    for kind in ("current", "predicted", "possible", "extended"):
       self.out.waySelectionType = kind
       self._run()
       assert self.scc_m.is_active, kind
+    # waited for, the car stopped (OsmMapData.waiting): no limit of a road mapd has by then, nor its curves
+    self.live.roadKnown = False
+    self._run(1)
+    assert not self.scc_m.is_active and self.scc_m.output_v_target == V_CRUISE_UNSET
+    self.out.wayId = 0  # maps mapd v1 made: their ways have no ids, and the road is never known
+    self._run()
+    assert self.scc_m.is_active
 
   def test_learned_turn_speeds(self):
     # TOP (CurveSpeedLearning): mapd's speed (at MAPD_CURVE_LAT_A) at the learned lateral acceleration for its curvature
@@ -224,7 +232,7 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
       self.scc_m.gps_location_service = preferred
       self.sm.services = ['modelV2', 'liveMapDataTOP', 'mapdOut', subscribed]
       self.sm.__getitem__.side_effect = lambda s, subscribed=subscribed: self.gps if s == subscribed else \
-        {'mapdOut': self.out, 'mapdExtendedOut': self.ext}[s]
+        {'mapdOut': self.out, 'mapdExtendedOut': self.ext, 'liveMapDataTOP': self.live}[s]
       self._run()
       assert self.scc_m.state == MapState.turning, (preferred, self.scc_m.state)
 

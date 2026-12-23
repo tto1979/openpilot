@@ -6,7 +6,7 @@ import threading
 import time
 
 from openpilot.common.params import Params
-from openpilot.selfdrive.ui.layouts.settings.top_common import curve_speed_progress_text, reset_curve_speed
+from openpilot.selfdrive.ui.layouts.settings.top_common import PAIRING_RESET_DESC, curve_speed_progress_text, reset_curve_speed
 from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, load_car_list, apply_toggle, \
   lag_learning_locked, opview_locked, driving_model_options, driving_model_texts, pick_driving_model, NOT_SELECTED, restart_locked, CAR_MODEL_DESC
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigParamControl
@@ -17,7 +17,7 @@ from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.widgets.scroller import NavScroller
-from openpilot.top.system.opview_api.pairing import pairing_code
+from openpilot.top.system.opview_api.pairing import pairing_code, reset_pairing_code
 
 # short card titles in the mici style, same order as TOP_TOGGLES
 DESCRIBED_TOGGLES = ("CurveSpeedLearning", "OpviewStreamPairing")
@@ -105,7 +105,9 @@ class TopLayoutMici(NavScroller):
     self._toggles["dp_dev_opview"].set_enabled(lambda: not opview_locked(ui_state.navigation_enabled))
 
     # the opview app asks for this code once (settings and drives), shown while opview is on
-    self._opview_code_btn = BigButton(tr("opview pairing code"), "", gui_app.texture("icons/road.png", 64, 64))
+    # TOP: tapped, a new one (slide to confirm); a long press says what that's for
+    self._opview_code_btn = BigButton(tr("opview pairing code"), "", gui_app.texture("icons/road.png", 64, 64), description=tr(PAIRING_RESET_DESC))
+    self._opview_code_btn.set_click_callback(self._pairing_reset_prompt)
     self._opview_code_btn.set_visible(lambda: self._toggles["dp_dev_opview"]._checked)
     self._toggles["OpviewStreamPairing"].set_visible(lambda: self._toggles["dp_dev_opview"]._checked)
 
@@ -146,6 +148,11 @@ class TopLayoutMici(NavScroller):
         reset_curve_speed(self._params)
       self._curve_reset_btn.set_value(curve_speed_progress_text(self._params))
     gui_app.push_widget(BigConfirmationDialog(tr("slide to reset\nlearned turn speeds"), self._curve_reset_icon, confirmed, red=True))
+
+  def _pairing_reset_prompt(self):
+    def confirmed():
+      self._opview_code_btn.set_value(reset_pairing_code(self._params))
+    gui_app.push_widget(BigConfirmationDialog(tr("slide to reset\nopview pairing code"), self._curve_reset_icon, confirmed, red=True))
 
   def _lock_lag_toggle(self, locked: bool | None = None):
     lag = self._toggles["DisableLateralLagLearning"]

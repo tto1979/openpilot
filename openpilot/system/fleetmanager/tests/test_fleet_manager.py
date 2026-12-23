@@ -328,9 +328,10 @@ class TestFleetManager(unittest.TestCase):
     from typing import cast
     from openpilot.common.params import Params
     from openpilot.top.system.opview_api.nav import NavAPI
+    from openpilot.top.system.opview_api.pairing import WRONG_LIMIT
     from openpilot.top.system.tests.test_opview_nav import FakeParams, FakeSession
     params = FakeParams(OpviewPairingCode="123456")
-    with mock.patch.object(fm, "_nav", NavAPI(cast(Params, params), FakeSession())):
+    with mock.patch.object(fm, "_nav", NavAPI(cast(Params, params), FakeSession())), mock.patch.object(fm, "_nav_pairing", None):
       page = self.client.get("/nav")
       assert page.status_code == 200 and page.mimetype == "text/html" and page.headers["Cache-Control"] == "no-store"
       assert b'<body data-home="/">' in page.data and b"/api/nav" in page.data  # the page itself: no data in it
@@ -373,6 +374,18 @@ class TestFleetManager(unittest.TestCase):
       other = self.client.post("/api/nav/enabled", json={"enabled": False}, headers={"Host": "192.168.1.213:8082", "Origin": "http://evil.example"})
       assert other.status_code == 403 and params.values["NavigationEnabled"] is True
     # made once, when first used
+    # opview's code couldn't be tried on the opview server for long, but here without a limit: the same one here
+    api = NavAPI(cast(Params, params), FakeSession())
+    with mock.patch.object(fm, "_nav", api), mock.patch.object(fm, "_nav_pairing", None):
+      for n in range(WRONG_LIMIT):
+        path, ask = ("/api/nav", self.client.get) if n % 2 else ("/api/nav/enabled", self.client.post)
+        assert ask(path, headers={fm.NAV_TOKEN_HEADER: f"x{n}"}).status_code == 401
+      right = {fm.NAV_TOKEN_HEADER: "123456"}
+      for refused in (self.client.get("/api/nav", headers=right), self.client.post("/api/nav/enabled", json={"enabled": True}, headers=right)):
+        assert refused.status_code == 429 and refused.get_json()["code"] == "too_many_attempts"
+        assert refused.headers["Retry-After"] == str(refused.get_json()["retry_after"])
+      other = self.client.get("/api/nav", headers=right, environ_overrides={"REMOTE_ADDR": "192.168.43.20"})
+      assert other.status_code == 200  # another phone
     with mock.patch.object(fm, "_nav", None), mock.patch("openpilot.top.system.opview_api.nav.NavAPI") as made:
       assert fm.nav_api() is fm.nav_api() and made.call_count == 1
     # the way to it from the pages

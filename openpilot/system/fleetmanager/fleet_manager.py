@@ -21,7 +21,6 @@
 # LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 # THE SOFTWARE.
-import hmac
 import os
 import re
 import secrets
@@ -77,6 +76,7 @@ NAV_HTML = os.path.join(BASEDIR, "top", "system", "opview_api", "nav.html")
 NAV_MAX_BODY = 64 * 1024
 NAV_TOKEN_HEADER = "X-Opview-Token"
 _nav = None
+_nav_pairing = None  # PairingGuard: wrong codes are counted here too, on this server's own (webrtcd is another process)
 _nav_lock = threading.Lock()
 # TOP: the pages in the phone's language (?lang=, else the browser's Accept-Language, else the device's), from the UI's
 # .po files (selfdrive/ui/translations, update_translations.py collects tr() here and in the templates)
@@ -289,11 +289,17 @@ def nav_api():
     return _nav
 
 
-def nav_paired(api) -> bool:
-  """the request has opview's pairing code (the page sends the one it was given)"""
-  from openpilot.top.system.opview_api.pairing import pairing_code
+def nav_refusal(api):
+  """None for a request with opview's pairing code (the page sends the one it was given), else what it's answered: as on the
+  opview server, with the same limit for wrong ones. It had none: the code that opens opview's settings could be tried here"""
+  global _nav_pairing
+  from openpilot.top.system.opview_api.pairing import PairingGuard
+  with _nav_lock:
+    if _nav_pairing is None:
+      _nav_pairing = PairingGuard(api.params)
   token = request.headers.get(NAV_TOKEN_HEADER) or request.args.get("token") or ""
-  return hmac.compare_digest(token.encode(), pairing_code(api.params).encode())
+  refusal = _nav_pairing.check(request.remote_addr or "", token)
+  return (refusal.body, refusal.status, refusal.headers) if refusal is not None else None
 
 
 @app.route("/nav")
@@ -307,8 +313,8 @@ def nav_page():
 @app.route("/api/nav")
 def nav_status():
   api = nav_api()
-  if not nav_paired(api):
-    return {"error": "pairing code required", "code": "unpaired"}, 401
+  if (refused := nav_refusal(api)) is not None:
+    return refused
   return api.status()
 
 
@@ -316,8 +322,8 @@ def nav_status():
 def nav_action(action):
   from openpilot.top.system.opview_api.nav import NavError
   api = nav_api()
-  if not nav_paired(api):
-    return {"error": "pairing code required", "code": "unpaired"}, 401
+  if (refused := nav_refusal(api)) is not None:
+    return refused
   handler = api.actions().get(action)
   if handler is None:
     return {"error": "not found"}, 404

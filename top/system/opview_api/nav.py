@@ -93,13 +93,13 @@ def parse_coordinates(text: str) -> tuple[float, float] | None:
 
 
 def map_link_host(url: str) -> str | None:
-  """A Google Maps or Apple Maps link's host, None for anything else (not fetched)"""
+  """A Google Maps or Apple Maps link's host, None for anything else (not fetched): no other port, nor a name before an @"""
   try:
     parsed = urlparse(url.strip())
+    host, port = (parsed.hostname or "").lower(), parsed.port
   except ValueError:
     return None
-  host = (parsed.hostname or "").lower()
-  if parsed.scheme not in ("http", "https"):
+  if parsed.scheme not in ("http", "https") or port not in (None, 443) or "@" in parsed.netloc:
     return None
   if host in SHORT_HOSTS or host in APPLE_HOSTS or GOOGLE_HOST_RE.search(host):
     return host

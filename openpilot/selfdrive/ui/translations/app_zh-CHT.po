@@ -1489,6 +1489,14 @@ msgstr "維持最高速度。"
 msgid "Maintain a safe distance from a lead car."
 msgstr "與前車保持安全距離。"
 
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Make a new opview pairing code? Every phone has to enter it again."
+msgstr "要產生新的 opview 配對碼嗎？所有手機都要重新輸入。"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Make a new pairing code, when someone who shouldn't have it has seen the old one. Every phone has to enter the new one: the opview app, and the navigation page."
+msgstr "配對碼被不該知道的人看到時，產生一組新的。所有手機都要重新輸入：opview App 和導航網頁。"
+
 #: openpilot/system/ui/text.py
 msgid "Manager failed to start"
 msgstr "管理程式啟動失敗"
@@ -2073,6 +2081,10 @@ msgstr "重設"
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "Reset Calibration"
 msgstr "重設校正"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Reset opview Pairing Code"
+msgstr "重設 opview 配對碼"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "Restart"
@@ -4198,6 +4210,14 @@ msgid ""
 msgstr ""
 "滑動以重設\n"
 "已學彎道速度"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
+msgid ""
+"slide to reset\n"
+"opview pairing code"
+msgstr ""
+"滑動以重設\n"
+"配對碼"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "smooth stops"

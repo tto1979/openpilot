@@ -105,10 +105,12 @@ class TestParsing(OpenpilotTestCase):
 
   def test_hosts(self):
     for url in ("https://maps.app.goo.gl/abc", "https://www.google.com/maps/@1,2,3z", "https://www.google.com.tw/maps", "https://maps.apple.com/?q=x",
-                "http://goo.gl/maps/abc", "https://maps.google.co.jp/x", "https://google.de/maps", "https://www.google.cat/maps"):
+                "http://goo.gl/maps/abc", "https://maps.google.co.jp/x", "https://google.de/maps", "https://www.google.cat/maps",
+                "https://www.google.com:443/maps"):
       assert map_link_host(url) is not None, url
     for url in ("https://evil.com/maps", "https://google.com.evil.com/x", "ftp://www.google.com/maps", "javascript:alert(1)",
                 "https://maps.app.goo.gl.evil.com/x", "not a link", "https://sites.google.com/maps/x", "https://evil.google.com/maps",
+                "https://www.google.com:8443/maps", "https://www.google.com:x/maps", "https://me@www.google.com/maps", "https://www.google.com@evil.com/maps",
                 "https://google.zip/maps", "https://google.dev/maps", "https://google.com.evil/maps"):
       assert map_link_host(url) is None, url
 

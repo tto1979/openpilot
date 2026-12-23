@@ -3,9 +3,11 @@ TOP settings shared by the comma 3/3X (selfdrive/ui/layouts) and comma four (sel
 toggle list, forced car model list and the side effects of some toggles. No UI code here.
 """
 import html
+import math
 import os
 from collections.abc import Callable
 import subprocess
+import time
 
 from openpilot.common.basedir import BASEDIR
 from openpilot.top.system import crash_log
@@ -268,14 +270,25 @@ def apply_toggle(params: Params, param: str, state: bool, block: bool = False) -
 OPVIEW_PAIRING_TEXT = tr_noop("Pairing code for settings and drives in the opview app: {}")
 
 
+PAIRING_READ_S = 1.0
+
+# TOP: a new pairing code (pairing.reset_pairing_code), on both UIs
+PAIRING_RESET_TITLE = tr_noop("Reset opview Pairing Code")
+PAIRING_RESET_DESC = tr_noop("Make a new pairing code, when someone who shouldn't have it has seen the old one. " +
+                             "Every phone has to enter the new one: the opview app, and the navigation page.")
+PAIRING_RESET_CONFIRM = tr_noop("Make a new opview pairing code? Every phone has to enter it again.")
+
+
 def opview_description(params: Params, desc: str) -> Callable[[], str]:
-  """opview toggle description with the pairing code the app asks for (read once, not every frame)"""
-  code: list[str] = []
+  """opview toggle description with the pairing code the app asks for (read once a second, not every frame: it can be reset)"""
+  code, read_at = "", -math.inf
 
   def text() -> str:
-    if not code:
-      code.append(pairing_code(params))
-    return tr(desc) + "\n\n" + tr(OPVIEW_PAIRING_TEXT).format(code[0])
+    nonlocal code, read_at
+    now = time.monotonic()
+    if now - read_at >= PAIRING_READ_S:
+      code, read_at = pairing_code(params), now
+    return tr(desc) + "\n\n" + tr(OPVIEW_PAIRING_TEXT).format(code)
   return text
 
 

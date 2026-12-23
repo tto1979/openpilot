@@ -126,10 +126,15 @@ class SmartCruiseControlMap:
 
   @staticmethod
   def _on_a_road(sm: messaging.SubMaster, out) -> bool:
-    """TOP: mapd has the car on a road of the map where it is, as for liveMapDataTOP's limits (roadKnown; not by its wayId:
-    maps made by mapd v1 have none). Past the downloaded maps' edge mapd keeps the last road, with its curves; at a start
-    it has none until the car moves. The longitudinal maneuver tests' mapdOut doesn't say"""
-    return not hasattr(sm, "alive") or bool(out.tileLoaded and str(out.waySelectionType) != "fail")
+    """TOP: mapd has the car on a road of the map where it is. Past the downloaded maps' edge mapd keeps the last road, with
+    its curves; at a start it has none until the car moves. And as liveMapDataTOP has it, whose limits wait for the car to
+    move too (roadKnown), but for maps made by mapd v1: their ways have no id, and it's never known there. The
+    longitudinal maneuver tests' mapdOut doesn't say"""
+    if not hasattr(sm, "alive"):
+      return True
+    if not out.tileLoaded or str(out.waySelectionType) == "fail":
+      return False
+    return out.wayId == 0 or bool(sm['liveMapDataTOP'].roadKnown)
 
   def _mapd_settings_applied(self, sm: messaging.SubMaster) -> bool:
     """TOP: mapd's curve speeds are at MAPD_CURVE_LAT_A once it runs with the settings mapd_manager writes; until then

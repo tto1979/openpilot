@@ -16,7 +16,7 @@ from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.system.webrtc import webrtcd
 from openpilot.system.webrtc.webrtcd import ServerState, StreamSession, WebrtcdHandler, WebrtcdHTTPServer, client_gone, handle_get_stream
-from openpilot.top.system.opview_api.pairing import WRONG_LIMIT, pairing_code
+from openpilot.top.system.opview_api.pairing import WRONG_LIMIT, pairing_code, reset_pairing_code
 from openpilot.top.system.opview_api.server import OpviewAPI
 
 BODY = json.dumps({"sdp": "v=0", "cameras": ["driver"]}).encode()
@@ -197,6 +197,40 @@ class TestStreamFromTheLan(OpenpilotTestCase):
     assert not FakeSession.made
     self.lan = False
     assert self._stream().status_code == 200
+
+  def test_turned_on_while_watching(self):
+    # it was asked only of new ones: who was watching went on, for as long as they liked
+    def watching():
+      return [s for s in self.server.state.streams.values() if s.run_task and not s.run_task.done()]
+
+    def check():
+      async def once():
+        webrtcd.drop_unpaired(self.server.state, self.params)
+        await asyncio.sleep(0.05)
+      asyncio.run_coroutine_threadsafe(once(), self.loop).result(5)
+    for lan, code, stays in ((True, None, False), (True, "wrong", False), (True, self.code, True), (False, None, True)):
+      self.params.put_bool("OpviewStreamPairing", False, block=True)
+      self.lan = lan
+      assert self._stream(code).status_code == 200
+      (session,) = watching()
+      session.lan = lan
+      check()
+      assert watching() == [session], (lan, code)  # off: nobody's asked
+      self.params.put_bool("OpviewStreamPairing", True, block=True)
+      check()
+      assert (watching() == [session]) == stays, (lan, code)
+      sent = [json.loads(call.args[0]) for call in session.stream.get_messaging_channel.return_value.send.call_args_list]
+      assert ({"type": "disconnect", "data": "pairing code required"} in sent) != stays
+    # another code: paired by the old one
+    self.lan = True
+    assert self._stream(self.code).status_code == 200
+    (session,) = watching()
+    session.lan = True
+    check()
+    assert watching() == [session]
+    reset_pairing_code(self.params)
+    check()
+    assert not watching() and session.stopped and not self.server.state.ending
 
   def test_without_the_api(self):
     # it failed to start: the switch holds all the same, and what was tried is remembered

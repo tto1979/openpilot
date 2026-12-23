@@ -18,7 +18,7 @@ import requests
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.time_helpers import system_time_valid
 from openpilot.top.mapd.tw_limits import GROUPS, SHIPPED_PATH, VERSION, build, installed_path, newest_data, read_data, write_data
-from openpilot.top.mapd.tw_limits.check import COPY_GROUP, copy_problem, limit_count
+from openpilot.top.mapd.tw_limits.check import COPY_GROUP, copy_problem, date_problem, limit_count, routes_problem
 from openpilot.top.mapd.tw_limits.sources import COPY_MAX_BYTES, SOURCES, DownloadError, copy_url, download, get
 
 if TYPE_CHECKING:
@@ -33,6 +33,26 @@ MIN_SHARE = 0.7
 
 READERS: dict[str, Callable[..., dict]] = {"provincial": build.provincial, "freeway": build.freeway, "cameras": build.cameras,
                                            "taipei": build.taipei}
+
+
+def size(name: str, group: dict) -> int:
+  """how much there is of a group. 省道's limits are counted: a copy that said it had more than it did kept every update after
+  it out, as not whole"""
+  return limit_count(group) if name == COPY_GROUP and group.get("routes") else group.get("count", 0)
+
+
+def usable(data: dict | None, today: datetime.date) -> dict | None:
+  """the data there is, to go on from: without 省道's that can't be used (from a copy, before they were checked), and without
+  a date it can't have, which nothing newer would come after"""
+  if data is None:
+    return None
+  out = dict(data)
+  for name, group in data.items():
+    if name in GROUPS and "date" in group and date_problem(group["date"], today) is not None:
+      out[name] = {key: value for key, value in group.items() if key != "date"}
+  if data.get(COPY_GROUP, {}).get("count") and routes_problem(data[COPY_GROUP]) is not None:
+    out[COPY_GROUP] = {"count": 0}
+  return out
 
 
 def updated(fetch: Callable[[str], bytes], current: dict | None, today: str,
@@ -52,9 +72,9 @@ def updated(fetch: Callable[[str], bytes], current: dict | None, today: str,
         offline = False
         done += 1
       new = READERS[group](*files)
-      had = (current or {}).get(group, {}).get("count", 0)
-      if new["count"] < MIN_SHARE * had:
-        raise build.BuildError(f"{new['count']} of {had}")
+      found, had = size(group, new), size(group, (current or {}).get(group, {}))
+      if found < MIN_SHARE * had:
+        raise build.BuildError(f"{found} of {had}")
       groups[group] = new | {"date": today}
     except (DownloadError, build.BuildError) as e:
       offline = offline and isinstance(e, DownloadError) and e.offline
@@ -124,7 +144,7 @@ def main() -> None:
   if not today:
     status("failed", reason="time")
     return
-  current = newest_data()
+  current = usable(newest_data(), datetime.date.today())
   with requests.Session() as session:
     data, failed, offline = updated(lambda key: download(session, SOURCES[key]), current, today,
                                     lambda done, total: status("running", done=done, total=total))

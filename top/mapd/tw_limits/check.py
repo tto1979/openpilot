@@ -120,7 +120,8 @@ def routes_problem(group, min_roads: int = MIN_ROADS, min_limits: int = MIN_LIMI
   found, count = limit_count(group), group.get("count")
   if len(routes) < min_roads or found < min_limits:
     return f"not whole: {len(routes)} roads, {found} limits"
-  if type(count) is not int or not 0 < count or found > 2 * count:  # a sign is one way's or both ways'
+  # a sign is one way's or both ways', and few are at one place (Dec 2026: 10545 limits of 11515 signs)
+  if type(count) is not int or found > 2 * count or count > 2 * found:
     return f"{found} limits of {count!r} signs"
   return None
 

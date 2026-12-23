@@ -6,6 +6,7 @@ import time
 import argparse
 import asyncio
 import contextlib
+import hmac
 import json
 import uuid
 import logging
@@ -24,7 +25,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.cereal import messaging, log
 from openpilot.top.system.opview_api.stream import bind_host, lan_answer_builder, lan_client, opview_enabled
-from openpilot.top.system.opview_api.pairing import STREAM_PAIRING_PARAM, TOKEN_HEADER, PairingGuard, Refusal
+from openpilot.top.system.opview_api.pairing import STREAM_PAIRING_PARAM, TOKEN_HEADER, PairingGuard, Refusal, pairing_code
 from openpilot.top.system.connection_limit import ConnectionLimit
 from openpilot.top.system.local_host import request_allowed
 from openpilot.top.system.request_deadline import RequestDeadline
@@ -58,6 +59,7 @@ class StreamSession:
     self.identifier = str(uuid.uuid4())
     self.params = Params()
     self.lan = lan_address is not None  # TOP: the opview app on the LAN, not comma connect through athenad
+    self.pairing_token = ""  # TOP: the pairing code it was asked for with, right or not (drop_unpaired)
     # TOP: from the LAN it's only watched: nothing it sends goes into openpilot (testJoystick on a body, any service with
     # raw), whatever it asks for. comma connect, through athenad, as it was
     bridge_services_in = [] if self.lan else body.bridge_services_in
@@ -239,6 +241,7 @@ class ServerState:
     self.streams: dict[str, StreamSession] = {}
     self.stream_lock = asyncio.Lock()
     self.teardown: asyncio.TimerHandle | None = None
+    self.ending: set[asyncio.Task] = set()  # TOP: drop_unpaired's, kept until they're done
 
 
 def schedule_teardown(state: ServerState, delay: float = 5.0):
@@ -262,7 +265,8 @@ def _text_response(text: str, status: int = 200) -> tuple[int, bytes, str]:
 
 
 async def handle_get_stream(state: ServerState, raw_body: bytes, content_type: str,
-                            lan_address: str | None = None, still_wanted: Callable[[], bool] | None = None) -> tuple[int, bytes, str]:
+                            lan_address: str | None = None, still_wanted: Callable[[], bool] | None = None,
+                            pairing_token: str = "") -> tuple[int, bytes, str]:
   if content_type != "application/json":
     return _json_response({"error": "unsupported media type"}, status=415)
 
@@ -296,6 +300,7 @@ async def handle_get_stream(state: ServerState, raw_body: bytes, content_type: s
       return _json_response({"error": "gone", "message": "the request's client is gone or its time is up"}, status=408)
 
     session = StreamSession(body, lan_address)
+    session.pairing_token = pairing_token
     stream_dict[session.identifier] = session
     try:
       answer = await asyncio.wait_for(session.get_answer(), timeout=30)
@@ -334,6 +339,25 @@ async def handle_get_stream(state: ServerState, raw_body: bytes, content_type: s
     session.run_task.add_done_callback(remove_finished_session)
 
   return _json_response({"sdp": answer.sdp, "type": answer.type})
+
+
+def drop_unpaired(state: ServerState, params) -> None:
+  """TOP: the live views from the LAN without the device's pairing code end once OpviewStreamPairing is turned on, or the
+  code is another. It was asked only of new ones, and one from the LAN has no time limit: who was watching went on"""
+  watching = [s for s in state.streams.values() if s.lan and s.run_task is not None and not s.run_task.done()]
+  if not watching or not params.get_bool(STREAM_PAIRING_PARAM):
+    return
+  code = pairing_code(params).encode()
+  for session in watching:
+    if hmac.compare_digest(session.pairing_token.encode(), code):
+      continue
+    cloudlog.warning(f"webrtcd: a live view without the pairing code ended ({session.identifier})")
+    try:
+      session.stream.get_messaging_channel().send(json.dumps({"type": "disconnect", "data": "pairing code required"}))
+    except Exception:
+      pass
+    state.ending.add(task := asyncio.get_running_loop().create_task(session.stop()))
+    task.add_done_callback(state.ending.discard)
 
 
 async def handle_get_schema(state: ServerState, services_param: str) -> tuple[int, bytes, str]:
@@ -443,7 +467,10 @@ class WebrtcdHandler(ConnectionLimit, RequestDeadline):
     if self.server.opview_api is None and self.server.pairing is None:  # the API failed to start
       self.server.pairing = PairingGuard(params)
     guard = self.server.opview_api.pairing if self.server.opview_api is not None else self.server.pairing
-    return guard.check(self.client_address[0], self.headers.get(TOKEN_HEADER) or parse_qs(query).get("token", [""])[0])
+    return guard.check(self.client_address[0], self._pairing_token(query))
+
+  def _pairing_token(self, query: str) -> str:
+    return self.headers.get(TOKEN_HEADER) or parse_qs(query).get("token", [""])[0]
 
   def _dispatch_request(self) -> None:
     assert isinstance(self.server, WebrtcdHTTPServer)
@@ -479,6 +506,10 @@ class WebrtcdHandler(ConnectionLimit, RequestDeadline):
         result = _json_response({"error": "not found"}, status=404)
       elif self.command not in allowed:
         result = _json_response({"error": "method not allowed"}, status=405)
+      elif parsed.path == "/notify" and lan_client(self.client_address[0]):
+        # TOP: for this device's own processes: from the LAN, anyone's messages went to every live view, comma connect's too
+        self.close_connection = True  # its body isn't read
+        result = _json_response({"error": "forbidden"}, status=403)
       elif parsed.path == "/schema":
         services = parse_qs(parsed.query).get("services", [""])[0]
         result = self._run(handle_get_schema(self.server.state, services))
@@ -492,7 +523,8 @@ class WebrtcdHandler(ConnectionLimit, RequestDeadline):
         deadline = time.monotonic() + STREAM_WAIT
         try:
           result = self._run(handle_get_stream(self.server.state, self._read_body(), self.headers.get_content_type(), lan_address,
-                                               still_wanted=lambda: self._still_wanted(deadline)), timeout=STREAM_WAIT)
+                                               still_wanted=lambda: self._still_wanted(deadline),
+                                               pairing_token=self._pairing_token(parsed.query)), timeout=STREAM_WAIT)
         except TimeoutError:
           result = _json_response({"error": "timeout", "message": "no stream session in time"}, status=504)
       else:  # /notify
@@ -615,6 +647,12 @@ def webrtcd_thread(host: str, port: int, follow_opview: bool = False):
       if not shutting_down and not watch_opview_host(host, server.params, request_shutdown):
         loop.call_later(1., check_opview)
     loop.call_later(1., check_opview)
+
+  def check_pairing() -> None:  # TOP
+    if not shutting_down:
+      drop_unpaired(state, server.params)
+      loop.call_later(1., check_pairing)
+  loop.call_later(1., check_pairing)
 
   try:
     loop.run_forever()

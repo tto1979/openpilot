@@ -27,15 +27,23 @@ def pairing_code(params: Params) -> str:
   """The device's 6 digit pairing code, made on first use"""
   code = params.get(PAIRING_PARAM)
   if not code:
-    code = f"{secrets.randbelow(10**6):06d}"
+    code = _new_code()
     params.put(PAIRING_PARAM, code, block=True)
   return str(code)
 
 
+def _new_code() -> str:
+  return f"{secrets.randbelow(10**6):06d}"
+
+
 def reset_pairing_code(params: Params) -> str:
   """A new code: phones paired with the old one have to pair again"""
-  params.remove(PAIRING_PARAM)
-  return pairing_code(params)
+  old = params.get(PAIRING_PARAM)
+  while (code := _new_code()) == old:
+    pass
+  # over the old one, not removed first: another process asking in between would make one of its own
+  params.put(PAIRING_PARAM, code, block=True)
+  return code
 
 
 @dataclass(frozen=True)
@@ -50,7 +58,7 @@ UNPAIRED = Refusal(401, {"error": "pairing code required", "code": "unpaired"})
 
 
 class PairingGuard:
-  """one for all of webrtcd's: the opview API and /stream"""
+  """one for each server: webrtcd's opview API and /stream, the fleet manager's /api/nav"""
   def __init__(self, params: Params, now: Callable[[], float] = time.monotonic):
     self.params = params
     self._now = now

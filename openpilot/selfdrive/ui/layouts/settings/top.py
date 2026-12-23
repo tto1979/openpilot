@@ -7,7 +7,7 @@ import time
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, NOT_SELECTED, CAR_MODEL_DESC, load_car_list, \
   restart_locked, CURVE_SPEED_RESET_BUTTON, CURVE_SPEED_RESET_CONFIRM, CURVE_SPEED_RESET_CONFIRM_BUTTON, CURVE_SPEED_RESET_DESC, \
-  CURVE_SPEED_RESET_TITLE, curve_speed_progress_text, reset_curve_speed, \
+  CURVE_SPEED_RESET_TITLE, curve_speed_progress_text, reset_curve_speed, PAIRING_RESET_CONFIRM, PAIRING_RESET_DESC, PAIRING_RESET_TITLE, \
   apply_toggle, lag_learning_locked, opview_description, opview_locked, driving_model_html, driving_model_options, driving_model_texts, \
   pick_driving_model
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -18,6 +18,7 @@ from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog, alert_dial
 from openpilot.system.ui.widgets.list_view import button_item, toggle_item
 from openpilot.system.ui.widgets.option_dialog import MultiOptionDialog
 from openpilot.system.ui.widgets.scroller_tici import Scroller
+from openpilot.top.system.opview_api.pairing import reset_pairing_code
 
 
 def steering() -> bool:
@@ -60,9 +61,14 @@ class TopLayout(Widget):
     self._curve_reset_btn = button_item(lambda: tr(CURVE_SPEED_RESET_TITLE), lambda: tr(CURVE_SPEED_RESET_BUTTON),
                                         lambda: f"{tr(CURVE_SPEED_RESET_DESC)}<br>{curve_speed_progress_text(self._params)}",
                                         callback=self._curve_reset_prompt, enabled=lambda: ui_state.is_offroad())
+    # TOP: a new opview pairing code, the one shown under Enable opview
+    self._pairing_reset_btn = button_item(lambda: tr(PAIRING_RESET_TITLE), lambda: tr(CURVE_SPEED_RESET_BUTTON), lambda: tr(PAIRING_RESET_DESC),
+                                          callback=self._pairing_reset_prompt)
     items = []
     for param, item in self._toggles.items():
       items.append(item)
+      if param == "OpviewStreamPairing":
+        items.append(self._pairing_reset_btn)
       if param == "CurveSpeedLearning":
         items.append(self._curve_reset_btn)
     self._scroller = Scroller([self._car_btn, self._model_btn, *items], line_separator=True, spacing=0)
@@ -99,6 +105,12 @@ class TopLayout(Widget):
       if result == DialogResult.CONFIRM and ui_state.is_offroad():
         reset_curve_speed(self._params)
     gui_app.push_widget(ConfirmDialog(tr(CURVE_SPEED_RESET_CONFIRM), tr(CURVE_SPEED_RESET_CONFIRM_BUTTON), callback=callback))
+
+  def _pairing_reset_prompt(self):
+    def callback(result: DialogResult):
+      if result == DialogResult.CONFIRM:
+        reset_pairing_code(self._params)
+    gui_app.push_widget(ConfirmDialog(tr(PAIRING_RESET_CONFIRM), tr(CURVE_SPEED_RESET_CONFIRM_BUTTON), callback=callback))
 
   def _toggle_callback(self, param: str, state: bool):
     apply_toggle(self._params, param, state)

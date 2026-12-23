@@ -30,7 +30,7 @@ class TestCheck(OpenpilotTestCase):
   def test_not_whole(self):
     # what it says of itself isn't believed: an empty table took all of 省道's limits away
     for bad in (None, [], {}, whole() | {"routes": {}}, whole() | {"routes": []}, whole() | {"count": 0}, whole() | {"count": "9000"},
-                whole() | {"count": True}, whole(count=5000)):
+                whole() | {"count": True}, whole(count=5000), whole(count=23_000), whole(count=10 ** 9)):
       assert copy_problem(bad, TODAY) is not None, str(bad)[:60]
     few = whole()
     few["routes"] = dict(list(few["routes"].items())[:59])

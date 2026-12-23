@@ -1453,6 +1453,14 @@ msgstr ""
 msgid "Maintain a safe distance from a lead car."
 msgstr ""
 
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Make a new opview pairing code? Every phone has to enter it again."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Make a new pairing code, when someone who shouldn't have it has seen the old one. Every phone has to enter the new one: the opview app, and the navigation page."
+msgstr ""
+
 #: openpilot/system/ui/text.py
 msgid "Manager failed to start"
 msgstr ""
@@ -2022,6 +2030,10 @@ msgstr "Redefinir"
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "Reset Calibration"
 msgstr "Redefinir Calibração"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Reset opview Pairing Code"
+msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "Restart"
@@ -4044,6 +4056,12 @@ msgstr ""
 msgid ""
 "slide to reset\n"
 "learned turn speeds"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
+msgid ""
+"slide to reset\n"
+"opview pairing code"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
