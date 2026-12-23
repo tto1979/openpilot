@@ -1,0 +1,300 @@
+"""TOP: the update of Taiwan's limits: what's downloaded and from where, what's kept when a file can't be had or isn't
+whole, and mapd_manager running it"""
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any, cast
+from unittest import mock
+
+import requests
+
+from openpilot.common.test import OpenpilotTestCase
+from openpilot.top.mapd import tw_limits
+from openpilot.top.mapd.tw_limits import build, sources, update
+from openpilot.top.mapd.tw_limits.sources import SOURCES, DownloadError, Source
+
+
+class Site(BaseHTTPRequestHandler):
+  files: dict[str, tuple[int, bytes]] = {}
+  asked: list[tuple[str, str]] = []
+
+  def do_GET(self):
+    Site.asked.append((self.path, self.headers["User-Agent"]))
+    status, body = Site.files.get(self.path, (404, b"no"))
+    if status == 302:
+      self.send_response(302)
+      self.send_header("Location", body.decode())
+      self.end_headers()
+      return
+    self.send_response(status)
+    self.send_header("Content-Length", str(len(body)))
+    self.end_headers()
+    self.wfile.write(body)
+
+  def log_message(self, format, *args):  # noqa: A002 - its name there
+    pass
+
+
+class TestSources(OpenpilotTestCase):
+  def setUp(self):
+    super().setUp()
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    self.addCleanup(server.server_close)
+    self.addCleanup(server.shutdown)
+    self.root = f"http://127.0.0.1:{server.server_port}"
+    Site.files, Site.asked = {}, []
+    self.session = requests.Session()
+    self.session.trust_env = False
+    self.addCleanup(self.session.close)
+    for name, value in (("RETRY_WAIT_S", 0.), ("DATASET_API", self.root + "/dataset/{}")):
+      patch = mock.patch.object(sources, name, value)
+      patch.start()
+      self.addCleanup(patch.stop)
+
+  def _dataset(self, *files):
+    Site.files["/dataset/7"] = (200, json.dumps({"success": True, "result": {"distribution": [
+      {"resourceDownloadUrl": url, "resourceFormat": kind, "resourceDescription": title} for url, kind, title in files]}}).encode())
+
+  def test_file(self):
+    Site.files |= {"/a": (200, b"x" * 200_000), "/moved": (302, b"/a"), "/empty": (200, b""), "/error": (503, b"busy")}
+    assert sources.get(self.session, self.root + "/a", 1 << 20) == b"x" * 200_000
+    assert sources.get(self.session, self.root + "/moved", 1 << 20) == b"x" * 200_000  # 公路局's
+    assert all("Mozilla" in agent for _, agent in Site.asked)  # not requests' own: the agencies' sites refuse it
+    for path, limit, why in (("/none", 1 << 20, "404"), ("/error", 1 << 20, "503"), ("/empty", 1 << 20, "empty"), ("/a", 100_000, "more than")):
+      Site.asked = []
+      with self.assertRaisesRegex(DownloadError, why) as e:
+        sources.get(self.session, self.root + path, limit)
+      assert not e.exception.offline and len(Site.asked) == sources.TRIES, path
+
+  def test_too_slow(self):
+    Site.files["/a"] = (200, b"x" * 200_000)
+    with mock.patch.object(sources, "FILE_TIMEOUT_S", -1.), self.assertRaisesRegex(DownloadError, "not whole"):
+      sources.get(self.session, self.root + "/a", 1 << 20)
+
+  def test_offline(self):
+    session = mock.MagicMock()
+    for error, offline in ((requests.exceptions.ConnectionError(), True), (requests.exceptions.ConnectTimeout(), True),
+                           (requests.exceptions.SSLError("certificate"), False), (requests.exceptions.ReadTimeout(), False)):
+      session.get.side_effect = error
+      with self.assertRaises(DownloadError) as e:
+        sources.get(session, "https://a", 1)
+      assert e.exception.offline == offline, error
+
+  def test_address(self):
+    # data.gov.tw's, when it has one file like it, https. The last known one otherwise
+    source = Source("cameras", "", "https://old", "7", "50公里")
+    self._dataset(("https://new/30", "CSV", "速限(30公里)"), ("https://new/50", "csv", "速限(50公里)"), ("https://new/50.json", "JSON", "速限(50公里)"))
+    assert sources.address(self.session, source) == "https://new/50"
+    for files in ((), (("http://new/50", "CSV", "50公里"),), (("https://a", "CSV", "50公里"), ("https://b", "CSV", "50公里"))):
+      self._dataset(*files)
+      assert sources.address(self.session, source) == "https://old", files
+    for reply in ((500, b""), (200, b"<html>"), (200, b"{}"), (200, b'{"result": null}'), (200, b"[]")):
+      Site.files["/dataset/7"] = reply
+      assert sources.address(self.session, source) == "https://old", reply
+    Site.asked = []
+    assert sources.address(self.session, Source("freeway", "", "https://old")) == "https://old" and not Site.asked
+
+  def test_old_address(self):
+    # data.gov.tw's address that doesn't work: the last known one
+    source = Source("cameras", "", self.root + "/old", "7")
+    Site.files["/old"] = (200, b"old")
+    with mock.patch.object(sources, "address", lambda session, source: self.root + "/new"):
+      assert sources.download(self.session, source) == b"old"
+      Site.files["/new"] = (200, b"new")
+      assert sources.download(self.session, source) == b"new"
+    with mock.patch.object(sources, "address", lambda session, source: source.url):
+      Site.files["/old"], Site.asked = (404, b""), []
+      with self.assertRaises(DownloadError):
+        sources.download(self.session, source)
+      assert len(Site.asked) == sources.TRIES
+
+  def test_known(self):
+    for key, source in SOURCES.items():
+      assert source.url.startswith("https://") and source.group in tw_limits.GROUPS, key
+    assert {s.group for s in SOURCES.values()} == set(tw_limits.GROUPS) == set(update.READERS)
+
+
+class TestUpdated(OpenpilotTestCase):
+  def _updated(self, fetch=lambda key: b"", current=None, readers=None):
+    readers = {g: (lambda *files, g=g: {"count": 100, "files": len(files), "name": g}) for g in tw_limits.GROUPS} | (readers or {})
+    steps = []
+    with mock.patch.object(update, "READERS", readers):
+      return *update.updated(fetch, current, "2026-12-23", lambda done, total: steps.append((done, total))), steps
+
+  def test_all(self):
+    data, failed, offline, steps = self._updated()
+    assert not failed and not offline and data["version"] == tw_limits.VERSION and data["built"] == "2026-12-23"
+    assert {g: data[g]["files"] for g in tw_limits.GROUPS} == {"provincial": 2, "freeway": 3, "cameras": 1, "taipei": 1}
+    assert all(data[g]["date"] == "2026-12-23" for g in tw_limits.GROUPS)
+    assert steps == [(n, len(SOURCES)) for n in range(len(SOURCES))]
+
+  def test_one_that_fails(self):
+    # its last data is kept, the others are new
+    def fetch(key):
+      if key == "freeway_shapes":
+        raise DownloadError("HTTP 403")
+      return b""
+
+    def bad(*files):
+      raise build.BuildError("columns")
+
+    def crash(*files):
+      raise IndexError
+
+    current = {g: {"count": 100, "date": "2026-11-01"} for g in tw_limits.GROUPS}
+    data, failed, offline, steps = self._updated(fetch, current, {"cameras": bad, "taipei": crash})
+    assert set(failed) == {"freeway", "cameras", "taipei"} and not offline
+    assert data["provincial"]["date"] == data["built"] == "2026-12-23"
+    assert all(data[g] == current[g] for g in failed)
+    assert steps[-1] == (6, 7) and steps == sorted(steps)
+    data, failed, *_ = self._updated(fetch)  # none kept: there wasn't any
+    assert data["freeway"] == {"count": 0}
+
+  def test_not_whole(self):
+    current = {g: {"count": 100, "date": "2026-11-01"} for g in tw_limits.GROUPS} | {"cameras": {"count": 143}}
+    data, failed, *_ = self._updated(current=current)
+    assert set(failed) == {"cameras"} and data["cameras"] == {"count": 143}
+    assert not self._updated(current=current | {"cameras": {"count": 142}})[1]
+
+  def test_nothing(self):
+    def fetch(offline):
+      def fail(key):
+        raise DownloadError("", offline=offline)
+      return fail
+    for offline in (True, False):
+      data, failed, no_connection, _ = self._updated(fetch(offline))
+      assert data is None and len(failed) == 4 and no_connection == offline
+
+    def one(*keys, offline):
+      """these otherwise than offline (True) or not (False)"""
+      def fail(key):
+        if key in keys and offline is None:
+          return b""
+        raise DownloadError("", offline=(key not in keys))
+      return fail
+    # a site that answered, first or last, or a file that came: there is a connection
+    for keys, how in ((("signs",), False), (("taipei",), False), (("signs", "freeway_limits"), None)):
+      assert self._updated(one(*keys, offline=how))[2] is False, keys
+
+
+class FakeParams(dict):
+  def put(self, key, value, block=False):
+    self[key] = value
+
+  def put_bool(self, key, value, block=False):
+    self[key] = value
+
+  def get_bool(self, key):
+    return bool(self.get(key))
+
+  def remove(self, key):
+    self.pop(key, None)
+
+
+class TestMain(OpenpilotTestCase):
+  def _main(self, result, clock=True, write=None):
+    params = FakeParams()
+    with tempfile.TemporaryDirectory() as folder:
+      path = os.path.join(folder, "osm", "tw_limits.json.gz")
+      with mock.patch("openpilot.common.params.Params", lambda: params), mock.patch.object(update, "updated", lambda *args: result), \
+           mock.patch.object(update, "installed_path", lambda: path), mock.patch.object(update, "newest_data", dict), \
+           mock.patch.object(update, "system_time_valid", lambda: clock), mock.patch.object(update, "write_data", write or tw_limits.write_data):
+        update.main()
+      return params[update.STATUS_PARAM], tw_limits.read_data(path)
+
+  def test_status(self):
+    data = {g: {"count": 1} for g in tw_limits.GROUPS} | {"version": tw_limits.VERSION, "built": "2026-12-23"}
+    assert self._main((data, {}, False)) == ({"state": "done", "failed": []}, data)
+    assert self._main((data, {"taipei": "x", "cameras": "y"}, False)) == ({"state": "done", "failed": ["cameras", "taipei"]}, data)
+    assert self._main((None, dict.fromkeys(tw_limits.GROUPS, ""), True))[0]["reason"] == "offline"
+    assert self._main((None, dict.fromkeys(tw_limits.GROUPS, ""), False))[0]["reason"] == "sources"
+    assert self._main((data, {}, False), clock=False) == ({"state": "failed", "reason": "time"}, None)
+    assert self._main((data, {}, False), write=mock.MagicMock(side_effect=OSError)) == ({"state": "failed", "reason": "storage"}, None)
+
+
+class TestRunner(OpenpilotTestCase):
+  def _run(self, runner, code):
+    """runner starts python with this code instead of the update"""
+    popen = update.subprocess.Popen
+    with mock.patch.object(update.subprocess, "Popen", lambda args, **kwargs: popen([args[0], "-c", code], **kwargs)):
+      runner.update(0., "")
+
+  def _wait(self, runner):
+    process = runner.process
+    assert process is not None
+    process.wait(20)
+
+  def test_asked(self):
+    params = FakeParams()
+    runner = update.UpdateRunner(cast(Any, params))
+    runner.update(0., "2026-12-01")
+    assert runner.process is None and params == {"TwLimitsDate": "2026-12-01"}
+    with mock.patch.object(params, "put") as put:  # once
+      runner.update(1., "2026-12-01")
+    put.assert_not_called()
+    params["TwLimitsUpdate"] = True
+    self._run(runner, "")
+    assert not params["TwLimitsUpdate"] and params["TwLimitsStatus"]["state"] == "running" and params["TwLimitsStatus"]["total"] == len(SOURCES)
+    self._wait(runner)
+    params["TwLimitsStatus"] = {"state": "done"}  # the update's
+    runner.update(5., "2026-12-23")
+    assert runner.process is None and params["TwLimitsStatus"] == {"state": "done"} and params["TwLimitsDate"] == "2026-12-23"
+
+  def test_one_at_a_time(self):
+    params = FakeParams(TwLimitsUpdate=True)
+    runner = update.UpdateRunner(cast(Any, params))
+    self._run(runner, "import time; time.sleep(60)")
+    first = runner.process
+    assert first is not None
+    params["TwLimitsUpdate"] = True
+    runner.update(10., "")
+    assert runner.process is first and params["TwLimitsUpdate"]
+    params["TwLimitsUpdate"] = False
+    # stuck: stopped, and the settings say so
+    runner.update(update.TIMEOUT_S + 1., "")
+    assert runner.process is None and first.returncode not in (None, 0) and params["TwLimitsStatus"]["state"] == "failed"
+
+  def test_crashed(self):
+    params = FakeParams(TwLimitsUpdate=True)
+    runner = update.UpdateRunner(cast(Any, params))
+    self._run(runner, "raise SystemExit(3)")
+    self._wait(runner)
+    runner.update(5., "")
+    assert params["TwLimitsStatus"] == {"state": "failed", "reason": "sources"}
+
+  def test_left_running(self):
+    for state, kept in (("running", False), ("done", True)):
+      params = FakeParams(TwLimitsStatus={"state": state})
+      update.UpdateRunner(cast(Any, params))
+      assert ("TwLimitsStatus" in params) == kept
+
+  def test_priority(self):
+    if sys.platform != "linux":
+      self.skipTest("Linux's schedulers")
+    process = update.subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+      update.lower_priority(process.pid)
+      assert os.getpriority(os.PRIO_PROCESS, process.pid) == 19 and os.sched_getscheduler(process.pid) == os.SCHED_OTHER
+    finally:
+      process.kill()
+      process.wait()
+
+  def test_the_module(self):
+    # what the runner starts is there, and is the update: without a clock that's set it says so and ends
+    code = "import runpy, sys, openpilot.common.time_helpers as t; t.system_time_valid = lambda: False; " + \
+           "runpy.run_module('openpilot.top.mapd.tw_limits.update', run_name='__main__')"
+    done = update.subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    assert (self._params().get("TwLimitsStatus") or {}).get("reason") == "time"
+
+  def _params(self):
+    from openpilot.common.params import Params
+    deadline = time.monotonic() + 5.
+    while Params().get("TwLimitsStatus") is None and time.monotonic() < deadline:
+      time.sleep(0.05)
+    return Params()

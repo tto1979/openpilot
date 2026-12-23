@@ -6,7 +6,9 @@ from unittest import mock
 from openpilot.cereal import log
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.top.mapd.live_map_data import osm_map_data
-from openpilot.top.mapd.live_map_data.osm_map_data import OUTPUTS_SETTLE_S, POSITION_STALE_S, OsmMapData
+from openpilot.top.mapd.live_map_data.osm_map_data import OUTPUTS_SETTLE_S, POSITION_STALE_S, TW_LIMITS_GOVERNMENT_FIRST, TW_LIMITS_GOVERNMENT_ONLY, \
+  TW_LIMITS_OSM_ONLY, OsmMapData
+from openpilot.top.mapd.tw_limits import limits as tw_limits
 
 
 def location(valid: bool, lat: float = 25.03, lon: float = 121.56, gps_ok: bool | None = None, speed: float | None = None,
@@ -320,3 +322,123 @@ class TestOsmMapData(OpenpilotTestCase):
     for kw in ({"out_alive": False}, {"out_valid": False}, {"mapd": False}):  # not current: none
       assert not self._tick(data, 103., True, **kw).liveMapDataTOP.roadKnown, kw
     assert not self._tick(data, 103. + POSITION_STALE_S + 0.1, False).liveMapDataTOP.roadKnown
+
+
+M_PER_DEG = tw_limits.M_PER_DEG
+
+
+class TestTwLimits(OpenpilotTestCase):
+  """TOP: Taiwan's limits (top/mapd/tw_limits) on the road mapd has the car on, instead of OSM's"""
+  ROAD = {"line": [[[0, 24900000, 121200000], [20000, round((24.9 + 20000 / M_PER_DEG) * 1e6), 121200000]]],
+          "up": [[1000, 60, 0], [3000, 50, 0]], "down": [[9000, 70, 0]]}
+
+  def _data(self, source: int = TW_LIMITS_GOVERNMENT_FIRST, cameras=()):
+    data = OsmMapData()
+    self.pm, self.out = mock.MagicMock(), mapd_out(40 / 3.6)  # OSM's limit
+    data.tw_limits.load({"built": "2026-12-23", "provincial": {"routes": {"台3": self.ROAD}}, "cameras": {"list": [list(c) for c in cameras]}})
+    vars(data).update(pm=self.pm, params=mock.MagicMock(get=lambda key, **kw: source if key == "TwLimitsSource" else None))
+    refresh = mock.patch.object(data.tw_limits, "refresh")
+    refresh.start()
+    self.addCleanup(refresh.stop)
+    vars(self.out).update(wayRef="3", highwayClass="primary", wayName="中豐路")
+    return data
+
+  def _at(self, data, t: float, m: float, north: float = 15., known: bool = True):
+    """on the road, m along it, north m/s (south below 0). known: the localizer has a speed"""
+    llk = location(True, 24.9 + m / M_PER_DEG, 121.2, speed=abs(north), speed_valid=known)
+    llk.velocityNED = SimpleNamespace(valid=known, value=[north, 0.1, 0.])
+    vars(data).update(sm=FakeSM(llk, out=self.out))
+    with mock.patch.object(osm_map_data.time, "monotonic", return_value=t):
+      data.update_location()
+    data.publish()
+    return self.pm.send.call_args[0][1].liveMapDataTOP
+
+  def _start(self, data, t: float, m: float, **kw):
+    for dt in (OUTPUTS_SETTLE_S, 0.2):
+      self._at(data, t - dt, m, **kw)
+    return self._at(data, t, m, **kw)
+
+  def _kph(self, live):
+    return round(live.speedLimit * 3.6), str(live.speedLimitSource), (round(live.speedLimitAhead * 3.6), round(live.speedLimitAheadDistance))
+
+  def test_government_first(self):
+    data = self._data()
+    self.out.nextSpeedLimit, self.out.nextSpeedLimitDistance = 30 / 3.6, 200.  # OSM's, on this road: not used
+    live = self._start(data, 100., 2500.)
+    assert self._kph(live) == (60, "sign", (50, 500)) and live.speedLimitValid and live.speedLimitAheadValid and live.roadName == "Zhongshan Rd"
+    live = self._at(data, 100.2, 3003.)
+    assert self._kph(live) == (50, "sign", (0, 0)) and not live.speedLimitAheadValid
+    # another road, without the government's: OSM's, both
+    self.out.wayRef = ""
+    assert self._kph(self._at(data, 100.4, 3006.)) == (40, "osm", (30, 200))
+    self.out.speedLimit = 0.
+    assert self._kph(self._at(data, 100.6, 3009.)) == (0, "none", (30, 200))
+
+  def test_direction(self):
+    data = self._data()
+    assert self._kph(self._start(data, 100., 6000., north=-15.))[0] == 70
+
+  def test_only_one(self):
+    data = self._data(TW_LIMITS_GOVERNMENT_ONLY)
+    self.out.nextSpeedLimit, self.out.nextSpeedLimitDistance = 30 / 3.6, 200.
+    assert self._kph(self._start(data, 100., 2500.)) == (60, "sign", (50, 500))
+    self.out.wayRef = ""
+    live = self._at(data, 100.2, 2503.)
+    assert self._kph(live) == (0, "none", (0, 0)) and not live.speedLimitValid and live.roadKnown
+    # and OSM's elsewhere than in Taiwan
+    data.last_position = osm_map_data.Coordinate(35., 139.)
+    assert data.osm_limits
+    data = self._data(TW_LIMITS_OSM_ONLY)
+    self.out.nextSpeedLimit, self.out.nextSpeedLimitDistance = 30 / 3.6, 200.
+    assert self._kph(self._start(data, 100., 2500.)) == (40, "osm", (30, 200))
+
+  def test_street_camera(self):
+    lat, lon = round((24.9 + 1000 / M_PER_DEG) * 1e6), 121200000
+    data = self._data(cameras=[(lat, lon, 50, 0, "", 0, 0, "中豐路100號前")])
+    self.out.wayRef = ""
+    self.out.nextSpeedLimit, self.out.nextSpeedLimitDistance = 30 / 3.6, 200.
+    assert self._kph(self._start(data, 100., 990.)) == (50, "camera", (30, 200))  # what's ahead is OSM's still
+
+  def test_road_not_known(self):
+    # mapd has no road, or not one of this position yet: no limit, not the nearest road's
+    data = self._data()
+    self._start(data, 100., 2500.)
+    self.out.waySelectionType = "fail"
+    self.out.speedLimit = 0.
+    assert self._kph(self._at(data, 100.2, 2503.)) == (0, "none", (0, 0))
+    data = self._data()
+    live = self._at(data, 100., 2500.)  # OUTPUTS_SETTLE_S
+    assert not live.speedLimitValid and self._kph(live)[1] == "none"
+
+  def test_stopped(self):
+    # held as it was moving (HOLD_BELOW_SPEED), its source too; the heading of a stopped GPS isn't taken
+    data = self._data()
+    self._start(data, 100., 2500.)
+    self.out.speedLimit = 20 / 3.6
+    self.out.wayRef = "9"
+    for n in range(10):
+      assert self._kph(self._at(data, 100.2 + 0.2 * n, 2503., north=-0.5))[:2] == (60, "sign")
+      assert data.heading is not None and abs(data.heading) < 5.
+    self.out.wayRef = "3"
+    assert self._kph(self._at(data, 103., 2506., north=5.))[:2] == (60, "sign") and data.heading is not None and abs(data.heading) < 5.
+
+  def test_no_speed(self):
+    # no way to tell which way it goes: OSM's
+    data = self._data()
+    assert self._kph(self._start(data, 100., 2500., known=False))[:2] == (40, "osm")
+
+  def test_position_lost(self):
+    # a tunnel: the way it goes after it isn't known until it moves on
+    data = self._data()
+    self._start(data, 100., 2500.)
+    vars(data).update(sm=FakeSM(location(False), out=self.out))
+    with mock.patch.object(osm_map_data.time, "monotonic", return_value=100. + POSITION_STALE_S + 1.):
+      data.update_location()
+    assert data.heading is None and data.tw_limit.limit == 0.
+
+  def test_settings_once_a_second(self):
+    data = self._data()
+    with mock.patch.object(data.tw_limits, "refresh") as refresh:
+      for n in range(11):
+        self._at(data, 100. + 0.2 * n, 2500.)
+    assert refresh.call_count == 3  # 100, 101, 102

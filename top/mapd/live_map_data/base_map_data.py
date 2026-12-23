@@ -41,6 +41,10 @@ class BaseMapData(ABC):
   def get_current_road_name(self) -> str:
     pass
 
+  def get_speed_limit_source(self) -> str:
+    """TOP: whose limit get_current_speed_limit's is (liveMapDataTOP.speedLimitSource)"""
+    return "osm" if self.get_current_speed_limit() > 0. else "none"
+
   def get_road_known(self) -> bool:
     """TOP: the map has the car on a road, whether or not it has a limit (liveMapDataTOP.roadKnown)"""
     return False
@@ -69,6 +73,7 @@ class BaseMapData(ABC):
 
     live_map_data.speedLimitValid = bool(MAX_SPEED_LIMIT > speed_limit > 0) and current
     live_map_data.speedLimit = speed_limit
+    live_map_data.speedLimitSource = self.get_speed_limit_source() if live_map_data.speedLimitValid else "none"
     live_map_data.speedLimitAheadValid = bool(MAX_SPEED_LIMIT > next_speed_limit > 0) and current
     live_map_data.speedLimitAhead = next_speed_limit
     live_map_data.speedLimitAheadDistance = next_speed_limit_distance

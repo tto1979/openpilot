@@ -1250,6 +1250,11 @@ msgid "Loading..."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "No internet connection"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm.py
 #: top/system/opview_api/osm.py
 msgid "Unable to fetch the list. Check the internet connection."
 msgstr ""
@@ -1300,6 +1305,66 @@ msgid "km/h"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "Taiwan Speed Limit Data"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "Speed limits of freeways, expressways and provincial highways, of fixed speed cameras and of some streets in Taipei, from the government's open data. Updating downloads the newest and uses it, with an internet connection."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "This will download the newest speed limits, about 10 MB."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "Taiwan Map Speed Limits From"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "Gov. First: the government's data, OpenStreetMap's limit on roads it doesn't have (most city streets). Gov. Only: no map speed limit on those roads. OSM Only: the government's data isn't used."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "Gov. First"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "Gov. Only"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "OSM Only"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "provincial highways"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "freeways"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "speed cameras"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "Taipei"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "The device's time isn't set yet"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "The data couldn't be saved"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "Update failed"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 #: top/system/opview_api/osm.py
 msgid "Calculating..."
 msgstr ""
@@ -1336,6 +1401,14 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "m "
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "Updating..."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "not updated: {}"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
@@ -2688,6 +2761,14 @@ msgid "downloaded maps"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "taiwan speed limits"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "taiwan limits from"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "speed limit mode"
 msgstr ""
 
@@ -2715,6 +2796,18 @@ msgstr ""
 msgid ""
 "slide to delete\n"
 "all maps"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "gov. first"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "gov. only"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "osm only"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
@@ -2761,6 +2854,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "select a map country first"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "no internet connection"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py

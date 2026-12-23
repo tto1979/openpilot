@@ -50,6 +50,7 @@ class TestNavigationSettings(OpenpilotTestCase):
          mock.patch.object(tici_osm, "SpeedLimitLayout", mock.MagicMock()), mock.patch.object(tici_osm, "Keyboard", mock.MagicMock()), \
          mock.patch.object(tici_osm, "toggle_item", toggle_item), mock.patch.object(tici_osm, "tr", lambda t: t), \
          mock.patch.object(tici_osm, "text_item", mock.MagicMock()), mock.patch.object(tici_osm, "button_item", mock.MagicMock()), \
+         mock.patch.object(tici_osm, "multiple_button_item", mock.MagicMock()), \
          mock.patch.object(tici_osm, "Scroller", lambda items, **kw: SimpleNamespace(items=items, show_event=lambda: None)), \
          mock.patch("openpilot.selfdrive.ui.layouts.settings.top_common.tr", lambda t: t), \
          mock.patch("openpilot.selfdrive.ui.layouts.settings.top_common.pairing_code", return_value="123456"), \

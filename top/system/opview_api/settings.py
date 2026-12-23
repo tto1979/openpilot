@@ -21,6 +21,8 @@ from typing import Any
 
 from opendbc.car.structs import car
 from openpilot.common.params import Params
+from openpilot.selfdrive.ui.layouts.settings.osm_common import TW_LIMITS_CONFIRM, TW_LIMITS_DESC, TW_LIMITS_SOURCE_DESC, TW_LIMITS_SOURCE_TITLE, \
+  TW_LIMITS_SOURCES, TW_LIMITS_TITLE
 from openpilot.selfdrive.ui.layouts.settings.top_common import CURVE_SPEED_RESET, CURVE_SPEED_RESET_BUTTON, CURVE_SPEED_RESET_CONFIRM, \
   CURVE_SPEED_RESET_CONFIRM_BUTTON, CURVE_SPEED_RESET_DESC, CURVE_SPEED_RESET_TITLE, curve_speed_progress_text, reset_curve_speed
 from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, MAP_ALWAYS_ON_TOGGLE, NAVIGATION_TOGGLE, \
@@ -192,6 +194,10 @@ class SettingsAPI:
                              confirm_button=tr_noop("Start Download")),
       osm.COUNTRY: Setting(osm.COUNTRY, "select_item", tr_noop("Country")),
       osm.STATE: Setting(osm.STATE, "select_item", tr_noop("State")),
+      osm.TW_UPDATE: Setting(osm.TW_UPDATE, "button_item", TW_LIMITS_TITLE, TW_LIMITS_DESC, button=tr_noop("UPDATE"),
+                             confirm=TW_LIMITS_CONFIRM, confirm_button=tr_noop("Start Download")),
+      osm.TW_SOURCE: Setting(osm.TW_SOURCE, "text_spin_button_item", TW_LIMITS_SOURCE_TITLE, TW_LIMITS_SOURCE_DESC,
+                             options=list(TW_LIMITS_SOURCES), default=0),
     }
     param, title, desc, icon = NAVIGATION_TOGGLE
     driving = [Setting(p, "toggle_item", t, d, i) for p, t, d, i in NAV_DRIVING_TOGGLES]  # TOP: right after navigation

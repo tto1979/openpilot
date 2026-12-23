@@ -152,6 +152,17 @@ struct LiveMapDataTOP @0xda96579883444c35 {
   speedLimitAheadDistance @4 :Float32;
   roadName @5 :Text;
   roadKnown @6 :Bool;  # TOP: mapd has the car on a road (a tile loaded, a way chosen), whether or not it has a limit
+  speedLimitSource @7 :SpeedLimitSource;  # TOP: whose speedLimit is
+
+  enum SpeedLimitSource {
+    none @0;
+    osm @1;  # OpenStreetMap's, from mapd
+    # Taiwan's open data (top/mapd/tw_limits)
+    sign @2;  # a 省道's or 快速公路's speed limit signs
+    freeway @3;  # 國道's table of limits
+    camera @4;  # a fixed speed camera's
+    taipei @5;  # 臺北市's table of streets
+  }
 }
 
 struct CarStateTOP @0x80ae746ee2596b11 {

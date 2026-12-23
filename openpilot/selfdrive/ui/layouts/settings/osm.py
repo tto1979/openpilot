@@ -7,8 +7,10 @@ import time
 
 import raylib_nb as rl
 
+from openpilot.cereal import log
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.layouts.settings.osm_common import NATIONS_MENU, US_STATES_MENU, NONE_LOCATION, ALL_STATES, OsmState, \
+  TW_LIMITS_CONFIRM, TW_LIMITS_DESC, TW_LIMITS_SOURCE, TW_LIMITS_SOURCE_DESC, TW_LIMITS_SOURCE_TITLE, TW_LIMITS_SOURCES, TW_LIMITS_TITLE, \
   fetch_locations, format_size
 from openpilot.selfdrive.ui.layouts.settings.speed_limit import SpeedLimitLayout
 from openpilot.selfdrive.ui.layouts.settings.top_common import MAP_ALWAYS_ON_TOGGLE, NAVIGATION_TOGGLE, NAV_DRIVING_TOGGLES, apply_toggle, \
@@ -19,7 +21,7 @@ from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.widgets import Widget, DialogResult
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog, alert_dialog
 from openpilot.system.ui.widgets.keyboard import Keyboard
-from openpilot.system.ui.widgets.list_view import button_item, text_item, toggle_item
+from openpilot.system.ui.widgets.list_view import button_item, multiple_button_item, text_item, toggle_item
 from openpilot.system.ui.widgets.option_dialog import MultiOptionDialog
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 
@@ -77,13 +79,24 @@ class OsmLayout(Widget):
     self._state_btn.action_item.set_value(lambda: self._busy if self._busy == tr("Fetching State list...")
                                           else (self._params.get("OsmStateTitle") or ""))
     self._state_btn.set_visible(lambda: self._params.get("OsmLocationName") == "US")
+    # TOP: Taiwan's speed limits from the government's open data, updated here
+    self._tw_limits_btn = button_item(lambda: tr(TW_LIMITS_TITLE), lambda: tr("UPDATE"), lambda: tr(TW_LIMITS_DESC),
+                                      callback=self._tw_limits_prompt, enabled=lambda: not self._osm.tw_limits_updating())
+    self._tw_limits_btn.action_item.set_value(self._osm.tw_limits_text)
+    self._tw_limits_btn.set_visible(self._osm.tw_limits_shown)
+    self._tw_limits_source = multiple_button_item(lambda: tr(TW_LIMITS_SOURCE_TITLE), lambda: tr(TW_LIMITS_SOURCE_DESC),
+                                                  buttons=[lambda s=s: tr(s) for s in TW_LIMITS_SOURCES], button_width=230,
+                                                  selected_index=self._tw_limits_source_index(),
+                                                  callback=lambda index: self._params.put(TW_LIMITS_SOURCE, index))
+    self._tw_limits_source.set_visible(self._osm.tw_limits_shown)
     self._speed_limit_btn = button_item(lambda: tr("Speed Limit"), lambda: tr("CONFIGURE"),
                                         lambda: tr("Configure speed limit settings including source policy, mode, and offset options."),
                                         callback=lambda: self._show_speed_limit(True))
 
     self._scroller = Scroller([self._navigation, *self._nav_driving.values(), self._map_always_on, self._version, self._delete_btn, self._eta,
                                self._elapsed, self._update_btn,
-                               self._country_btn, self._state_btn, self._speed_limit_btn], line_separator=True, spacing=0)
+                               self._country_btn, self._state_btn, self._tw_limits_btn, self._tw_limits_source,
+                               self._speed_limit_btn], line_separator=True, spacing=0)
 
   # *** state ***
 
@@ -145,6 +158,20 @@ class OsmLayout(Widget):
       self._last_refresh = 0.0
       return
     self._confirm_download(on_confirm=self._start_download)
+
+  def _tw_limits_source_index(self) -> int:
+    index = self._params.get(TW_LIMITS_SOURCE, return_default=True)
+    return index if index in range(len(TW_LIMITS_SOURCES)) else 0
+
+  def _tw_limits_prompt(self):
+    """TOP: starts at once, a metered network asked about first"""
+    device = ui_state.sm["deviceState"]
+    if device.networkType == log.DeviceState.NetworkType.none:
+      self._push(alert_dialog(tr("No internet connection")))
+    elif device.networkMetered:
+      self._confirm_download(tr(TW_LIMITS_CONFIRM), on_confirm=self._osm.update_tw_limits)
+    else:
+      self._osm.update_tw_limits()
 
   def _delete_enabled(self) -> bool:
     # TOP: not with the car on either, as OsmState.delete_maps
@@ -247,6 +274,7 @@ class OsmLayout(Widget):
     self._map_always_on.action_item.set_state(self._params.get_bool(MAP_ALWAYS_ON_TOGGLE[0]))
     for param, item in self._nav_driving.items():
       item.action_item.set_state(self._params.get_bool(param))
+    self._tw_limits_source.action_item.set_selected_button(self._tw_limits_source_index())
     self._scroller.show_event()
 
   def _render(self, rect: rl.Rectangle):
