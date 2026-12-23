@@ -4,16 +4,29 @@ https://github.com/pfeiferj/mapd (MIT, `LICENSE`)
 
 ## TOP: which mapd this is
 
-- `mapd` here is pfeiferj's v2.5.0 (tag `v2.5.0`, commit `427675e50cf69574bd6ed5697a2cc1d03c1496a9`), built from that
+- `mapd` here is pfeiferj's v2.5.0 with TOP's patch (below), `v2.5.0-top1` on the settings page (tag `v2.5.0`, commit `427675e50cf69574bd6ed5697a2cc1d03c1496a9`), built from that
   source for linux-arm64 (static, its Makefile's `build`) by TOP's `mapd build` workflow, on the `mapd-build` branch of
   tto1979/openpilot (`.github/workflows/mapd_build.yml` there): pfeiferj publishes no v2 binaries. Before the binary
   is committed there, its `smoke_test.py` runs it on the arm64 runner as TOP does: over msgq at TOP's commit, a map
   download (`nation.TW`), and a road's limit and name from `mapdOut`. That branch's `manifest.json` has the version,
   source commit, Go version and sha256.
-- sha256 `d343e906c7c8a36493ded236e21c68dd54ab32c0e12e71f356dc1f89d537ee5a`, pinned in two places: `top/mapd/tests/mapd_hash` (checked by
+- sha256 `fc1b10f687a06bc81e7320816a97a0c1736d24af0f7e55252af8f7e76e54113e`, pinned in two places: `top/mapd/tests/mapd_hash` (checked by
   `top/mapd/tests/test_mapd_version.py`) and `MAPD_SHA256` in `top/mapd/mapd_installer.py`. The settings page shows
   the mapd version only while the binary has this hash.
 - Nothing downloads mapd: it comes with the branch.
+
+## TOP: what TOP changed in it
+
+`patches/0001-way-selector.patch` on the `mapd-build` branch (its README): which road the car is on. mapd kept a road by
+the distance to it alone and took the next by its rank (English names, US refs), so the old road's limit stayed after a
+turn off a wide road, on a ramp and on a road alongside. Now a road is left by the heading, at its end, or once the car
+moved over to one alongside (how far it went sideways by its heading, and where the GPS has it).
+
+- Starting, or after 5 s without GPS, `mapdOut` has no road (`waySelectionType` fail, no limit) while roads with other
+  limits fit too: next to a road alongside with a poor GPS this can take half a minute or more.
+- Not told apart: a viaduct and the road under it. Roads 10 m apart with a poor GPS are taken late.
+- The build compares it with mapd's own on random drives over Taiwan's maps (made-up GPS errors) and fails if it's worse.
+  1093 km: a wrong limit 0.9 % of the time (mapd's 1.5 %) with a good GPS, 1.0 % (2.1 %) with a poor one.
 
 ## TOP: how TOP talks to it (v2)
 
@@ -39,9 +52,9 @@ one queue break it. `top/mapd/tests/test_mapd_cereal.py` checks all of it.
 
 ## TOP: updating it
 
-1. Change `MAPD_VERSION` on the `mapd-build` branch (and `MSGQ_COMMIT` if TOP's msgq moved); its workflow builds,
-   smoke-tests and commits `mapd`.
-2. Put that `mapd` here, then run `python top/mapd/update_version.py --new_ver vX.Y.Z`: it writes the version and both
+1. Change `MAPD_VERSION` on the `mapd-build` branch (and `MSGQ_COMMIT` if TOP's msgq moved); its workflow applies TOP's
+   patches (it stops if one doesn't apply: make it again on the new source), builds, tests and commits `mapd`.
+2. Put that `mapd` here, then run `python top/mapd/update_version.py --new_ver vX.Y.Z-topN`: it writes the version and both
    hashes. Update the version, commit and hash above too.
 3. Copy the new release's `cereal/custom/custom.capnp`, `cereal/offline/offline.capnp` and
    `settings/download_menu.json` here (`cereal/`, `download_menu.json`). If `custom.capnp` changed, change
