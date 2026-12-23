@@ -15,7 +15,7 @@ from openpilot.selfdrive.ui.layouts.settings.osm_common import NATIONS_MENU, US_
 from openpilot.selfdrive.ui.layouts.settings.speed_limit import SpeedLimitOffsetType
 from openpilot.selfdrive.ui.layouts.settings.top_common import NAV_DRIVING_TOGGLES, NAVIGATION_TOGGLE, apply_toggle
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigMultiParamToggle, BigParamControl
-from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigConfirmationDialog
+from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigConfirmationDialog, SettingDescriptionDialog
 from openpilot.selfdrive.ui.mici.widgets.top_dialogs import BigMultiOptionDialog, CompactOptionDialog, elide_value
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
@@ -146,6 +146,9 @@ class OsmLayoutMici(NavScroller):
       self._last_refresh = now
       self._osm.refresh()
     self._refresh_values()
+    note = self._osm.tw_limits_ended()  # TOP: what the update didn't get, and why
+    if note and gui_app.get_active_widget() is self:
+      gui_app.push_widget(SettingDescriptionDialog(tr("taiwan speed limits"), note, self._update_icon))
     self._handle_pending()
 
   # *** maps ***

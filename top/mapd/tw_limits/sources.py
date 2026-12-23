@@ -8,6 +8,7 @@ from dataclasses import dataclass
 import requests
 
 from openpilot.common.swaglog import cloudlog
+from openpilot.top.selfdrive.modeld.driving_models import GITHUB_REMOTE_RE
 
 DATASET_API = "https://data.gov.tw/api/v2/rest/dataset/{}"
 HEADERS = {"User-Agent": "openpilot-TOP (Taiwan speed limit data update)"}  # what it is: no browser
@@ -16,6 +17,14 @@ READ_TIMEOUT_S = 30.
 FILE_TIMEOUT_S = 180.  # a whole file, however slowly it comes
 TRIES = 2
 RETRY_WAIT_S = 3.
+
+
+# 公路局's site asks who it takes for a robot to show they're a person (hCaptcha), a device at home too (Dec 2026): 省道's data is
+# also kept on this branch of the repo the device was installed from (GitRemote, as the driving models' list). Its README says how
+COPY_BRANCH = "tw-limits"
+COPY_FILE = "tw_limits.json.gz"
+COPY_GROUP = "provincial"
+COPY_MAX_BYTES = 4 * 1024 * 1024
 
 
 class DownloadError(Exception):
@@ -94,6 +103,11 @@ def get(session: requests.Session, url: str, max_bytes: int) -> bytes:
     if n + 1 < TRIES:
       time.sleep(RETRY_WAIT_S)
   raise error
+
+
+def copy_url(remote: str | None) -> str | None:
+  m = GITHUB_REMOTE_RE.match(remote or "")
+  return f"https://raw.githubusercontent.com/{m[1]}/{m[2]}/{COPY_BRANCH}/{COPY_FILE}" if m else None
 
 
 def address(session: requests.Session, source: Source) -> str:

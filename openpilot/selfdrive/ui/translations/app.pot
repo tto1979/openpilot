@@ -1325,6 +1325,18 @@ msgid "Gov. + OSM: the government's data first, OpenStreetMap's (OSM) limits on 
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "{}: the website doesn't give programs the file now (it asks to show you're a person, for one). Try again later."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "{}: the download failed. Try again later."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "The data of {} stays in use."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "Gov. + OSM"
 msgstr ""
 

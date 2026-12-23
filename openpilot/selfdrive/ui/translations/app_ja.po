@@ -2258,6 +2258,10 @@ msgid "The data couldn't be saved"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "The data of {} stays in use."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "The device's time isn't set yet"
 msgstr ""
 
@@ -4054,6 +4058,14 @@ msgstr[0] "{}時間前"
 msgid "{} minute ago"
 msgid_plural "{} minutes ago"
 msgstr[0] "{}分前"
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "{}: the download failed. Try again later."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "{}: the website doesn't give programs the file now (it asks to show you're a person, for one). Try again later."
+msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py

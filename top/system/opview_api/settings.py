@@ -258,6 +258,8 @@ class SettingsAPI:
       for s in items:
         item: dict[str, Any] = {"key": s.key, "type": s.type, "title": tr(s.title), "description": tr(s.description).replace("\n", "<br>"),
                                 "current_value": self.osm.value(s.key, tr) if s.key in osm.KEYS else self.value(s)}
+        if s.key == osm.TW_UPDATE:
+          item["description"] = self.osm.osm.tw_limits_desc(tr).replace("\n", "<br>")  # with what the last update didn't get, and why
         if s.icon:
           item["icon"] = s.icon
         if s.type == "text_spin_button_item":

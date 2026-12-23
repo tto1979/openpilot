@@ -2321,6 +2321,10 @@ msgid "The data couldn't be saved"
 msgstr "資料無法儲存"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "The data of {} stays in use."
+msgstr "先沿用 {} 的資料。"
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "The device's time isn't set yet"
 msgstr "裝置時間尚未設定"
 
@@ -4221,6 +4225,14 @@ msgid "{} minute ago"
 msgid_plural "{} minutes ago"
 msgstr[0] "{} 分鐘前"
 msgstr[1] "{} 分鐘前"
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "{}: the download failed. Try again later."
+msgstr "{}：下載失敗，請稍後再試。"
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "{}: the website doesn't give programs the file now (it asks to show you're a person, for one). Try again later."
+msgstr "{}：網站現在不給程式下載（例如要求人機驗證），可以晚點再試。"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py

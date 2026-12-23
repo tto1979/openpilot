@@ -17,6 +17,7 @@ import gzip
 import json
 import os
 import zlib
+from typing import BinaryIO
 
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.swaglog import cloudlog
@@ -41,7 +42,7 @@ def in_taiwan(lat: float, lon: float) -> bool:
   return lat0 <= lat <= lat1 and lon0 <= lon <= lon1
 
 
-def read_data(path: str) -> dict | None:
+def read_data(path: str | BinaryIO) -> dict | None:
   """the data in a file, None if it isn't there or isn't the data (cut short, another version's)"""
   try:
     with gzip.open(path, "rb") as f:

@@ -1,5 +1,7 @@
 """TOP: the update of Taiwan's limits: what's downloaded and from where, what's kept when a file can't be had or isn't
 whole, and mapd_manager running it"""
+import datetime
+import gzip
 import json
 import os
 import sys
@@ -16,6 +18,9 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.top.mapd import tw_limits
 from openpilot.top.mapd.tw_limits import build, sources, update
 from openpilot.top.mapd.tw_limits.sources import SOURCES, DownloadError, Source
+
+
+TODAY = datetime.date.today().isoformat()
 
 
 class Site(BaseHTTPRequestHandler):
@@ -39,18 +44,22 @@ class Site(BaseHTTPRequestHandler):
     pass
 
 
+def start_site(test) -> tuple[str, requests.Session]:
+  server = ThreadingHTTPServer(("127.0.0.1", 0), Site)
+  threading.Thread(target=server.serve_forever, daemon=True).start()
+  test.addCleanup(server.server_close)
+  test.addCleanup(server.shutdown)
+  Site.files, Site.asked = {}, []
+  session = requests.Session()
+  session.trust_env = False
+  test.addCleanup(session.close)
+  return f"http://127.0.0.1:{server.server_port}", session
+
+
 class TestSources(OpenpilotTestCase):
   def setUp(self):
     super().setUp()
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Site)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    self.addCleanup(server.server_close)
-    self.addCleanup(server.shutdown)
-    self.root = f"http://127.0.0.1:{server.server_port}"
-    Site.files, Site.asked = {}, []
-    self.session = requests.Session()
-    self.session.trust_env = False
-    self.addCleanup(self.session.close)
+    self.root, self.session = start_site(self)
     for name, value in (("RETRY_WAIT_S", 0.), ("DATASET_API", self.root + "/dataset/{}")):
       patch = mock.patch.object(sources, name, value)
       patch.start()
@@ -208,24 +217,96 @@ class FakeParams(dict):
 
 
 class TestMain(OpenpilotTestCase):
-  def _main(self, result, clock=True, write=None):
+  def _main(self, result, clock=True, write=None, copy=None):
     params = FakeParams()
     with tempfile.TemporaryDirectory() as folder:
       path = os.path.join(folder, "osm", "tw_limits.json.gz")
       with mock.patch("openpilot.common.params.Params", lambda: params), mock.patch.object(update, "updated", lambda *args: result), \
            mock.patch.object(update, "installed_path", lambda: path), mock.patch.object(update, "newest_data", dict), \
-           mock.patch.object(update, "system_time_valid", lambda: clock), mock.patch.object(update, "write_data", write or tw_limits.write_data):
+           mock.patch.object(update, "system_time_valid", lambda: clock), mock.patch.object(update, "write_data", write or tw_limits.write_data), \
+           mock.patch.object(update, "copied", mock.MagicMock(side_effect=copy if copy is AssertionError else None, return_value=copy)):
         update.main()
       return params[update.STATUS_PARAM], tw_limits.read_data(path)
 
   def test_status(self):
-    data = {g: {"count": 1} for g in tw_limits.GROUPS} | {"version": tw_limits.VERSION, "built": "2026-12-23"}
-    assert self._main((data, {}, False)) == ({"state": "done", "failed": []}, data)
-    assert self._main((data, {"taipei": "x", "cameras": "y"}, False)) == ({"state": "done", "failed": ["cameras", "taipei"]}, data)
+    data: dict = {g: {"count": 1} for g in tw_limits.GROUPS} | {"version": tw_limits.VERSION, "built": "2026-12-23"}
+    assert self._main((data, {}, False)) == ({"state": "done", "failed": [], "refused": [], "kept": {}}, data)
+    data["provincial"]["date"] = "2026-11-20"
+    for group in ("freeway", "cameras"):
+      data[group]["date"] = TODAY
+    failed = {"taipei": DownloadError("HTTP 500"), "provincial": DownloadError("a web page", refused=True), "cameras": build.BuildError("columns")}
+    status = self._main((data, failed, False))[0]
+    assert status == {"state": "done", "failed": ["cameras", "provincial", "taipei"], "refused": ["provincial"], "kept": {"provincial": "2026-11-20"}}
+    # 省道's copy instead: not failed, its day told unless it's today's
+    for date, kept in (("2026-12-05", {"provincial": "2026-12-05"}), ("2026-11-01", {"provincial": "2026-11-20"}), (TODAY, {})):
+      copy = {"count": 5, "date": date}
+      status, written = self._main((data, dict(failed), False), copy=copy)
+      assert status == {"state": "done", "failed": ["cameras", "taipei"], "refused": [], "kept": kept}
+      assert written["provincial"] == (copy if date > "2026-11-20" else data["provincial"])
+    # nothing else was new
+    status, written = self._main((None, dict(failed), False), copy={"count": 5, "date": "2026-12-05"})
+    assert status["state"] == "done" and written["provincial"]["count"] == 5
+    status, written = self._main((None, dict(failed), False), copy={"count": 5, "date": ""})  # nor the copy
+    assert status == {"state": "failed", "reason": "sources", "failed": sorted(failed)} and written is None
+    # no copy asked for: 省道 is new, or there's no connection
+    self._main((data, {"taipei": DownloadError("")}, False), copy=AssertionError)
+    self._main((None, dict.fromkeys(tw_limits.GROUPS, ""), True), copy=AssertionError)
     assert self._main((None, dict.fromkeys(tw_limits.GROUPS, ""), True))[0]["reason"] == "offline"
     assert self._main((None, dict.fromkeys(tw_limits.GROUPS, ""), False))[0]["reason"] == "sources"
     assert self._main((data, {}, False), clock=False) == ({"state": "failed", "reason": "time"}, None)
     assert self._main((data, {}, False), write=mock.MagicMock(side_effect=OSError)) == ({"state": "failed", "reason": "storage"}, None)
+
+
+class TestCopy(OpenpilotTestCase):
+  """省道 from the tw-limits branch, when 公路局 doesn't give it"""
+  def setUp(self):
+    super().setUp()
+    self.root, self.session = start_site(self)
+    patch = mock.patch.object(update, "copy_url", lambda remote: remote and self.root + "/copy")
+    patch.start()
+    self.addCleanup(patch.stop)
+
+  def _copy(self, group, version=tw_limits.VERSION):
+    raw = json.dumps({g: {"count": 0} for g in tw_limits.GROUPS} | {"version": version, "built": "", "provincial": group}).encode()
+    Site.files["/copy"] = (200, gzip.compress(raw))
+
+  def test_url(self):
+    for remote in ("https://github.com/me/openpilot.git", "https://github.com/me/openpilot", "git@github.com:me/openpilot.git"):
+      assert sources.copy_url(remote) == "https://raw.githubusercontent.com/me/openpilot/tw-limits/tw_limits.json.gz"
+    assert sources.copy_url(None) is sources.copy_url("") is sources.copy_url("https://gitlab.com/me/openpilot") is None
+    assert sources.COPY_GROUP in tw_limits.GROUPS
+
+  def test_copied(self):
+    good = {"count": 80, "date": "2026-12-05", "routes": {}}
+    current = {"provincial": {"count": 100, "date": "2026-11-20"}}
+    self._copy(good)
+    assert update.copied(self.session, "x", current) == update.copied(self.session, "x", None) == good
+    Site.asked = []
+    assert update.copied(self.session, None, current) is None and not Site.asked  # not installed from GitHub
+    for bad in (good | {"count": 69}, good | {"date": "x"}, good | {"date": None}, good | {"routes": []}, good | {"count": "80"}, {"count": 0}, {}):
+      self._copy(bad)
+      assert update.copied(self.session, "x", current) is None, bad
+    self._copy({"count": 0, "date": "2026-12-05", "routes": {}})
+    assert update.copied(self.session, "x", None) is None
+    self._copy(good, version=tw_limits.VERSION + 1)
+    assert update.copied(self.session, "x", current) is None
+    for reply in ((404, b"Not Found"), (200, b"<html>"), (200, b"x" * 100), (200, gzip.compress(b"[]")), (200, b"x" * (sources.COPY_MAX_BYTES + 1))):
+      Site.files["/copy"] = reply
+      with mock.patch.object(sources, "RETRY_WAIT_S", 0.):
+        assert update.copied(self.session, "x", current) is None, reply[0]
+
+  def test_with_copy(self):
+    def day(provincial, built="2026-12-20"):
+      return {g: {"count": 1, "date": built} for g in tw_limits.GROUPS} | {"version": 1, "built": built, "provincial": {"count": 1, "date": provincial}}
+    copy = {"count": 2, "date": "2026-12-05"}
+    new, old = day("2026-11-20", "2026-12-23"), day("2026-11-20", "2026-12-01")
+    assert update.with_copy(new, old, copy) == new | {"provincial": copy}
+    assert update.with_copy(None, old, copy) == old | {"provincial": copy, "built": "2026-12-05"}
+    alone = update.with_copy(None, None, copy)
+    assert alone == {g: {"count": 0} for g in tw_limits.GROUPS} | {"version": tw_limits.VERSION, "built": "2026-12-05", "provincial": copy}
+    for date in ("2026-12-05", "2026-12-20"):  # no newer one: what's there stays
+      data = day(date)
+      assert update.with_copy(data, old, copy) is data and update.with_copy(None, data, copy) is None
 
 
 class TestRunner(OpenpilotTestCase):

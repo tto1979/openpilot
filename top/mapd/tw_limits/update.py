@@ -6,6 +6,7 @@ TwLimitsStatus, for the settings on the device and in the app.
 With --ship, on a computer: the data shipped with this branch, made anew (python -m openpilot.top.mapd.tw_limits.update --ship).
 """
 import datetime
+import io
 import os
 import subprocess
 import sys
@@ -17,7 +18,7 @@ import requests
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.time_helpers import system_time_valid
 from openpilot.top.mapd.tw_limits import GROUPS, SHIPPED_PATH, VERSION, build, installed_path, newest_data, read_data, write_data
-from openpilot.top.mapd.tw_limits.sources import SOURCES, DownloadError, download
+from openpilot.top.mapd.tw_limits.sources import COPY_GROUP, COPY_MAX_BYTES, SOURCES, DownloadError, copy_url, download, get
 
 if TYPE_CHECKING:
   from openpilot.common.params import Params
@@ -33,9 +34,12 @@ READERS: dict[str, Callable[..., dict]] = {"provincial": build.provincial, "free
                                            "taipei": build.taipei}
 
 
-def updated(fetch: Callable[[str], bytes], current: dict | None, today: str, step: Callable[[int, int], None]) -> tuple[dict | None, dict[str, str], bool]:
+def updated(fetch: Callable[[str], bytes], current: dict | None, today: str,
+            step: Callable[[int, int], None]) -> tuple[dict | None, dict[str, Exception], bool]:
   """(the data, why each group that has no new one hasn't, whether there was no connection at all). None if nothing is new"""
-  groups, failed, offline = {}, {}, True
+  groups: dict[str, dict] = {}
+  failed: dict[str, Exception] = {}
+  offline = True
   done = 0
   for group in GROUPS:
     keys = [key for key, source in SOURCES.items() if source.group == group]
@@ -53,17 +57,47 @@ def updated(fetch: Callable[[str], bytes], current: dict | None, today: str, ste
       groups[group] = new | {"date": today}
     except (DownloadError, build.BuildError) as e:
       offline = offline and isinstance(e, DownloadError) and e.offline
-      failed[group] = str(e)
+      failed[group] = e
     except Exception as e:  # a file it can't read is no reason to stop the others
       cloudlog.exception(f"tw_limits: {group}")
       offline = False
-      failed[group] = f"{type(e).__name__}: {e}"
+      failed[group] = e
     if group in failed:
-      cloudlog.warning(f"tw_limits: {group} not updated: {failed[group]}")
+      cloudlog.warning(f"tw_limits: {group} not updated: {type(failed[group]).__name__}: {failed[group]}")
       done = sum(source.group in GROUPS[:GROUPS.index(group) + 1] for source in SOURCES.values())
   if not groups:
     return None, failed, offline
   return {g: (current or {}).get(g, {"count": 0}) for g in GROUPS} | groups | {"version": VERSION, "built": today}, failed, False
+
+
+def copied(session: requests.Session, remote: str | None, current: dict | None) -> dict | None:
+  """COPY_GROUP as it's kept on the repo's tw-limits branch, None if it can't be had"""
+  url = copy_url(remote)
+  if url is None:
+    return None
+  try:
+    data = read_data(io.BytesIO(get(session, url, COPY_MAX_BYTES)))
+  except DownloadError as e:
+    cloudlog.warning(f"tw_limits: no copy of {COPY_GROUP}: {e}")
+    return None
+  group = (data or {}).get(COPY_GROUP, {})
+  try:
+    datetime.date.fromisoformat(group["date"])
+    whole = group["count"] >= max(MIN_SHARE * (current or {}).get(COPY_GROUP, {}).get("count", 0), 1) and isinstance(group["routes"], dict)
+  except (KeyError, TypeError, ValueError):
+    whole = False
+  if not whole:
+    cloudlog.warning(f"tw_limits: the copy of {COPY_GROUP} can't be used")
+    return None
+  return group
+
+
+def with_copy(data: dict | None, current: dict | None, copy: dict) -> dict | None:
+  """updated()'s data (None: nothing new) with the copy in it, if it's newer than what's there"""
+  base: dict = data or current or {g: {"count": 0} for g in GROUPS} | {"version": VERSION, "built": ""}
+  if copy["date"] <= str(base[COPY_GROUP].get("date", "")):
+    return data
+  return base | {COPY_GROUP: copy, "built": max(str(base.get("built", "")), copy["date"])}
 
 
 def ship() -> int:
@@ -88,9 +122,15 @@ def main() -> None:
   if not today:
     status("failed", reason="time")
     return
+  current = newest_data()
   with requests.Session() as session:
-    data, failed, offline = updated(lambda key: download(session, SOURCES[key]), newest_data(), today,
+    data, failed, offline = updated(lambda key: download(session, SOURCES[key]), current, today,
                                     lambda done, total: status("running", done=done, total=total))
+    copy = copied(session, params.get("GitRemote"), current) if COPY_GROUP in failed and not offline else None
+  if copy is not None:
+    data = with_copy(data, current, copy)
+    if data is not None:
+      del failed[COPY_GROUP]  # newer or not, it's the newest to be had
   if data is None:
     status("failed", reason="offline" if offline else "sources", failed=sorted(failed))
     return
@@ -102,7 +142,8 @@ def main() -> None:
     status("failed", reason="storage")
     return
   cloudlog.warning(f"tw_limits: updated, {({g: data[g]['count'] for g in GROUPS})}, not {sorted(failed)}")
-  status("done", failed=sorted(failed))
+  status("done", failed=sorted(failed), refused=sorted(g for g, e in failed.items() if isinstance(e, DownloadError) and e.refused),
+         kept={g: data[g]["date"] for g in GROUPS if data[g].get("date", today) != today})
 
 
 def lower_priority(pid: int) -> None:

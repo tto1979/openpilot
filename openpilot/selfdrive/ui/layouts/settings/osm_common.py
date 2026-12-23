@@ -41,6 +41,9 @@ TW_LIMITS_GROUPS = {"provincial": tr_noop("provincial highways"), "freeway": tr_
                     "taipei": tr_noop("Taipei")}
 TW_LIMITS_REASONS = {"offline": tr_noop("No internet connection"), "time": tr_noop("The device's time isn't set yet"),
                      "storage": tr_noop("The data couldn't be saved"), "sources": tr_noop("Update failed")}
+TW_LIMITS_REFUSED = tr_noop("{}: the website doesn't give programs the file now (it asks to show you're a person, for one). Try again later.")
+TW_LIMITS_FAILED = tr_noop("{}: the download failed. Try again later.")
+TW_LIMITS_KEPT = tr_noop("The data of {} stays in use.")
 
 
 def fetch_locations(menu: str, first: tuple[str, str], path: str = DOWNLOAD_MENU) -> list[tuple[str, str]]:
@@ -83,6 +86,7 @@ class OsmState:
     self.download_start: float | None = None
     self._rate_history: list[float] = []
     self._size_thread: threading.Thread | None = None
+    self._tw_limits_was_updating = False
 
   # *** download progress ***
 
@@ -177,8 +181,34 @@ class OsmState:
     if status.get("state") == "failed":
       reason = tr(TW_LIMITS_REASONS.get(str(status.get("reason")), TW_LIMITS_REASONS["sources"]))
       return f"{reason} ({date})" if date else reason
-    failed = [tr(TW_LIMITS_GROUPS[g]) for g in status.get("failed") or [] if g in TW_LIMITS_GROUPS]
-    return f"{date} ({tr(tr_noop('not updated: {}')).format(', '.join(failed))})" if failed else date
+    failed = [g for g in status.get("failed") or [] if g in TW_LIMITS_GROUPS]
+    kept = {g: day for g, day in (status.get("kept") or {}).items() if g in TW_LIMITS_GROUPS}  # older data than date, failed or not
+    if len(kept) == 1 and set(failed) <= set(kept):
+      return "".join(f"{date} ({tr(TW_LIMITS_GROUPS[g])} {day})" for g, day in kept.items())
+    names = ", ".join(tr(TW_LIMITS_GROUPS[g]) for g in failed)
+    return f"{date} ({tr(tr_noop('not updated: {}')).format(names)})" if failed else date
+
+  def tw_limits_note(self, tr: Callable[[str], str] = tr) -> str:
+    """what the last update didn't get: why, and what's in use instead. "" if nothing"""
+    status = self.tw_limits_status()
+    if self.tw_limits_updating() or status.get("state") != "done":
+      return ""
+    notes = []
+    for g in status.get("failed") or []:
+      if g in TW_LIMITS_GROUPS:
+        note = tr(TW_LIMITS_REFUSED if g in (status.get("refused") or []) else TW_LIMITS_FAILED).format(tr(TW_LIMITS_GROUPS[g]))
+        kept = (status.get("kept") or {}).get(g)
+        notes.append(f"{note} {tr(TW_LIMITS_KEPT).format(kept)}" if kept else note)
+    return "\n".join(notes)
+
+  def tw_limits_desc(self, tr: Callable[[str], str] = tr) -> str:
+    note = self.tw_limits_note(tr)
+    return f"{tr(TW_LIMITS_DESC)}\n\n{note}" if note else tr(TW_LIMITS_DESC)
+
+  def tw_limits_ended(self, tr: Callable[[str], str] = tr) -> str:
+    """asked every frame by the settings: what to tell once as an update ends that didn't get all"""
+    was, self._tw_limits_was_updating = self._tw_limits_was_updating, self.tw_limits_updating()
+    return self.tw_limits_note(tr) if was else ""
 
   def update_tw_limits(self):
     self.params.put_bool(TW_LIMITS_UPDATE, True)

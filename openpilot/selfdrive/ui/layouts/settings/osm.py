@@ -10,7 +10,7 @@ import raylib_nb as rl
 from openpilot.cereal import log
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.layouts.settings.osm_common import NATIONS_MENU, US_STATES_MENU, NONE_LOCATION, ALL_STATES, OsmState, \
-  TW_LIMITS_CONFIRM, TW_LIMITS_DESC, TW_LIMITS_SOURCE, TW_LIMITS_SOURCE_DESC, TW_LIMITS_SOURCE_TITLE, TW_LIMITS_SOURCES, TW_LIMITS_TITLE, \
+  TW_LIMITS_CONFIRM, TW_LIMITS_SOURCE, TW_LIMITS_SOURCE_DESC, TW_LIMITS_SOURCE_TITLE, TW_LIMITS_SOURCES, TW_LIMITS_TITLE, \
   fetch_locations, format_size
 from openpilot.selfdrive.ui.layouts.settings.speed_limit import SpeedLimitLayout
 from openpilot.selfdrive.ui.layouts.settings.top_common import MAP_ALWAYS_ON_TOGGLE, NAVIGATION_TOGGLE, NAV_DRIVING_TOGGLES, apply_toggle, \
@@ -80,7 +80,8 @@ class OsmLayout(Widget):
                                           else (self._params.get("OsmStateTitle") or ""))
     self._state_btn.set_visible(lambda: self._params.get("OsmLocationName") == "US")
     # TOP: Taiwan's speed limits from the government's open data, updated here
-    self._tw_limits_btn = button_item(lambda: tr(TW_LIMITS_TITLE), lambda: tr("UPDATE"), lambda: tr(TW_LIMITS_DESC),
+    self._tw_limits_btn = button_item(lambda: tr(TW_LIMITS_TITLE), lambda: tr("UPDATE"),
+                                      lambda: self._osm.tw_limits_desc().replace("\n", "<br>"),
                                       callback=self._tw_limits_prompt, enabled=lambda: not self._osm.tw_limits_updating())
     self._tw_limits_btn.action_item.set_value(self._osm.tw_limits_text)
     self._tw_limits_btn.set_visible(self._osm.tw_limits_shown)
@@ -119,6 +120,9 @@ class OsmLayout(Widget):
     if now - self._last_refresh >= (REFRESH_FAST if self._downloading() else REFRESH_SLOW):
       self._last_refresh = now
       self._osm.refresh()
+    note = self._osm.tw_limits_ended()  # TOP: what the update didn't get, and why
+    if note and not self._dialog_open():
+      self._push(alert_dialog(note))
     self._handle_pending()
 
   # *** actions ***
