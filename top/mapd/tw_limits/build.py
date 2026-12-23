@@ -7,13 +7,12 @@ import io
 import itertools
 import math
 import re
-import xml.etree.ElementTree as ET
 from collections.abc import Iterable
 
 from openpilot.top.mapd.tw_limits import in_taiwan
 
-# fewer isn't the whole file (Dec 2026: 95 roads, 11613 signs, 30125 posts, 10 freeways, 1729 cameras)
-MIN_COUNTS = {"roads": 60, "signs": 8000, "posts": 20000, "freeways": 8, "cameras": 1000, "streets": 5}
+# fewer isn't the whole file (Dec 2026: 95 roads, 11622 signs, 30089 posts, 10 freeways, 1729 cameras)
+MIN_COUNTS = {"roads": 60, "signs": 8000, "posts": 20000, "freeways": 8, "freeway_posts": 5000, "cameras": 1000, "streets": 5}
 
 M_PER_DEG = 111_320.
 SUFFIXES = "甲乙丙丁戊己庚辛壬癸"
@@ -30,9 +29,18 @@ NOT_FOR_CARS = re.compile(r"大貨車|大型車|大客車|聯結車|公車|客�
 NOT_THERE = re.compile(r"工區|施工工地|臨時|可變|未使用|無設施")
 SAME_PLACE_M = 50.  # signs this close, the same way, are one place's: for different vehicles or lanes
 EXPRESSWAYS = range(61, 89)  # 快速公路: 台61 to 台88
-# an expressway's own limit isn't this low: such a sign between higher ones is a ramp's or the side road's, only some say so
+# an expressway's own limit isn't this low, nor does it go down more than 20 km/h at once (公路局's 通車情形與速限統計表 says
+# so): such a sign is a ramp's or the side road's, only some say so
 EXPRESSWAY_LOW = 50
 EXPRESSWAY_HIGH = 60
+EXPRESSWAY_STEP = 20
+# another road's sign this much lower than the ones before and after it (within BETWEEN_M) is the slow lane's, or a stretch's
+# own, and few say which. Against OSM's limits (Dec 2026, 220 km of such signs): on a divided road (a sign in the middle of
+# it, 中央) the road's limit is right for 3 to 20 times as many km as the sign's, but for a sign of SLOW_LANE_MAX and more
+# that's in the middle itself; on others about as many
+LOWER = 20
+BETWEEN_M = 3000.
+SLOW_LANE_MAX = 40
 
 
 class BuildError(Exception):
@@ -186,46 +194,47 @@ def for_a_car(note: str) -> bool:
   return "慢車道" not in note or "快車道" in note
 
 
-def one_way_signs(signs: list[tuple[int, int]], up: bool, expressway: bool) -> list[list[int]]:
-  """the signs (m, limit) one way along the road, in the order they're passed, as [m, limit, other]. `other`: the limit it
-  may be instead, taken only when OSM has that one there too:
+def one_way_signs(signs: list[tuple[int, int, bool]], up: bool, expressway: bool) -> list[list[int]]:
+  """the signs (m, limit, in the middle of the road) one way along the road, in the order they're passed, as [m, limit,
+  other]. `other`: the limit it may be instead, taken only when OSM has that one there too:
   - signs at one place: the highest is a car's (大型車's or the slow lane's is the lower one)
-  - an expressway's low sign between higher ones: a ramp's or the side road's, the expressway keeps its limit
-  - a low sign (40 or less) between two of 60 and more on another road: its limit, or the slow lane's only"""
-  places: list[list[int]] = []
-  for m, limit in sorted(signs, key=lambda s: (s[0] if up else -s[0], s[1])):
+  - an expressway's low sign: a ramp's or the side road's, the expressway keeps its limit
+  - another road's low sign between higher ones: the road's limit on a divided road, its own on others (LOWER)"""
+  places: list[tuple[int, int, int, bool]] = []
+  for m, limit, middle in sorted(signs, key=lambda s: (s[0] if up else -s[0], s[1])):
     if places and abs(m - places[-1][0]) <= SAME_PLACE_M:
-      place = places[-1]
-      place[1], place[2] = max(place[1], limit), min(place[2], limit)
+      first, highest, lowest, highest_middle = places[-1]
+      places[-1] = (first, max(highest, limit), min(lowest, limit), middle if limit > highest else highest_middle)
     else:
-      places.append([m, limit, limit])
+      places.append((m, limit, limit, middle))
   out: list[list[int]] = []
-  road = 0  # the road's limit so far
-  for i, (m, limit, lowest) in enumerate(places):
+  road, road_middle = 0, False  # the road's limit so far, and whether its sign is in the middle
+  for i, (m, limit, lowest, middle) in enumerate(places):
     if expressway:
-      if limit <= EXPRESSWAY_LOW and (road >= EXPRESSWAY_HIGH or not road):
+      if (limit <= EXPRESSWAY_LOW and (road >= EXPRESSWAY_HIGH or not road)) or road - limit > EXPRESSWAY_STEP:
         if road:
           out.append([m, road, limit])
         continue  # before its first sign: not known which it is
       out.append([m, limit, 0])
     else:
-      following = places[i + 1][1] if i + 1 < len(places) else 0
-      if limit <= 40 and road >= 60 and following >= 60:
-        out.append([m, limit, road])
+      after = next((p for p in places[i + 1:] if p[1] >= limit + LOWER), None)
+      if road >= limit + LOWER and after is not None and abs(after[0] - m) <= BETWEEN_M:
+        slow_lane = middle or road_middle or after[3] if limit <= SLOW_LANE_MAX else not middle and (road_middle or after[3])
+        out.append([m, road, limit] if slow_lane else [m, limit, road])
         continue
       out.append([m, limit, lowest if lowest != limit else 0])
-    road = limit
+    road, road_middle = limit, middle
   return out
 
 
 def provincial(signs_raw: bytes, posts_raw: bytes) -> dict:
   """省道速限圖資 (105021) and 省道里程坐標 (7040)"""
-  columns = ("公路編號", "起點樁號", "坐標-N-WGS84", "坐標-E-WGS84", "牌面內容", "備註", "牌面方向", "現況", "性質")
+  columns = ("公路編號", "起點樁號", "坐標-N-WGS84", "坐標-E-WGS84", "牌面內容", "備註", "牌面方向", "現況", "性質", "設置位置")
   signs, posts = read_csv(signs_raw, columns), read_csv(posts_raw, columns[:4])
   if not any(row["性質"] == "限5" for row in signs):
     raise BuildError("no speed limit signs")
   points: dict[str, list[Point]] = {}
-  placed: dict[str, dict[bool, list[tuple[int, int]]]] = {}
+  placed: dict[str, dict[bool, list[tuple[int, int, bool]]]] = {}
 
   def place(row) -> tuple[str, int, Point] | None:
     route, m = provincial_route(row["公路編號"]), kilometre(row["起點樁號"])
@@ -246,7 +255,7 @@ def provincial(signs_raw: bytes, posts_raw: bytes) -> dict:
     route, m, point = found
     points.setdefault(route, []).append(point)
     for up in ways:
-      placed.setdefault(route, {True: [], False: []})[up].append((m, limit))
+      placed.setdefault(route, {True: [], False: []})[up].append((m, limit, row["設置位置"] == "中央"))
     used += 1
 
   routes = {}
@@ -304,28 +313,8 @@ def freeway_ranges(text: str, limit: int) -> list[tuple[bool, int, int, int]]:
   return whole + parts
 
 
-def _tag(element: ET.Element) -> str:
-  return element.tag.rsplit("}", 1)[-1]
-
-
-def _records(raw: bytes, name: str) -> list[dict[str, str]]:
-  """every <name>'s fields, those inside others too (RoadSection, SectionMile), without the namespaces"""
-  try:
-    root = ET.fromstring(raw)
-  except ET.ParseError as e:
-    raise BuildError(f"not XML: {e}") from None
-  return [{_tag(child): (child.text or "").strip() for child in record.iter() if child is not record}
-          for record in root.iter() if _tag(record) == name]
-
-
-def freeway_road_id(text: str) -> str | None:
-  """國1 of 高公局's RoadID 000010, 國3甲 of 000031. The elevated 國道1號 (00001A) goes by 國1's kilometres and limits"""
-  m = re.fullmatch(r"0*([1-9]\d?)(\d)", text or "")
-  return f"國{int(m[1])}{('' if m[2] == '0' else SUFFIXES[int(m[2]) - 1])}" if m and len(text) == 6 else None
-
-
-def freeway(limits_raw: bytes, sections_raw: bytes, shapes_raw: bytes) -> dict:
-  """國道各主要路段速限表 (40476), and 高公局's Section.xml and SectionShape.xml for where the kilometres are"""
+def freeway(limits_raw: bytes, posts_raw: bytes) -> dict:
+  """國道各主要路段速限表 (40476), and the kilometre posts (指45) of 國道交通標誌位置 (98447) for where the kilometres are"""
   ranges: dict[str, list[tuple[bool, int, int, int]]] = {}
   for row in read_csv(limits_raw, ("路線", "路段", "速限")):
     if row["路線"].startswith("註"):
@@ -335,37 +324,23 @@ def freeway(limits_raw: bytes, sections_raw: bytes, shapes_raw: bytes) -> dict:
       raise BuildError(f"{row}")
     ranges.setdefault(route, []).extend(freeway_ranges(row["路段"], limit))
 
-  shapes = {}
-  for shape in _records(shapes_raw, "SectionShape"):
-    m = next(filter(None, (re.search(r"LINESTRING\s*\(([^()]*)\)", text) for text in shape.values())), None)
-    pairs = [p.split() for p in m[1].split(",")] if m else []
-    line = [pos for p in pairs if len(p) >= 2 and (pos := position(p[1], p[0])) is not None]
-    if 1 < len(line) == len(pairs):
-      shapes[shape.get("SectionID", "")] = line
-  points: dict[str, dict[bool, list[Point]]] = {}
-  for section in _records(sections_raw, "Section"):
-    route, line = freeway_road_id(section.get("RoadID", "")), shapes.get(section.get("SectionID", ""))
-    first, last = kilometre(section.get("StartKM", "")), kilometre(section.get("EndKM", ""))
-    if route is None or line is None or first is None or last is None or first == last:
-      continue
-    along = [0.]
-    for a, b in itertools.pairwise(line):
-      along.append(along[-1] + metres(a, b))
-    # its own length is its kilometres': another place's shape, or part of its own (國道2甲's), isn't
-    if not 0.8 <= along[-1] / abs(last - first) <= 1.25:
-      continue
-    points.setdefault(route, {True: [], False: []})[last > first] += \
-      [(first + d / along[-1] * (last - first), lat, lon) for d, (lat, lon) in zip(along, line, strict=True)]
+  # both carriageways': the two posts of a kilometre are one point between them (MERGE_M). The elevated 國道1號's
+  # (國道1號高架路段) are left out: beside 國1, by its kilometres and limits
+  points: dict[str, list[Point]] = {}
+  for row in read_csv(posts_raw, ("國道編號", "坐標X-WGS84", "坐標Y-WGS84", "性質", "牌面內容")):
+    route, m = freeway_route(row["國道編號"]), kilometre(row["牌面內容"])
+    pos = position(row["坐標Y-WGS84"], row["坐標X-WGS84"])
+    if row["性質"] == "指45" and route in ranges and m is not None and pos:
+      points.setdefault(route, []).append((float(m), *pos))
 
   routes = {}
   for route, rules in ranges.items():
-    # one carriageway's: the two next to each other would make a zigzag. All of it is a freeway: straight for km, no gaps
-    line = road_line(max(points.get(route, {}).values(), key=len, default=[]), math.inf)
+    line = road_line(points.get(route, []), math.inf)  # straight for km, no gaps: a freeway all of it
     if not line:
       continue  # OSM's limits there
     routes[route] = {"line": line, "up": range_signs(rules, True), "down": range_signs(rules, False)}
-  check_counts(freeways=len(routes))
-  return {"routes": routes, "count": sum(len(r) for r in ranges.values())}
+  check_counts(freeways=len(routes), freeway_posts=sum(len(p) for p in points.values()))
+  return {"routes": routes, "count": sum(len(p) for p in points.values())}
 
 
 def range_signs(ranges: list[tuple[bool, int, int, int]], up: bool) -> list[list[int]]:
@@ -438,7 +413,7 @@ _NUMERALS = "一二三四五六七八九十"
 def taipei_streets(text: str) -> list[str]:
   """the streets a 路段 names whole (with their 段), as OSM names them; none for part of one (its ends, its curves)"""
   text = halfwidth(text).replace(" ", "")
-  text = re.sub(r"\((?:陽金公路|直線段|高架段)\)", "", text)  # a whole one's other name, or kind
+  text = re.sub(r"\((?:以上[^()]*|直線段|高架段)\)", "", text).removeprefix("含")  # whole streets' kind, or other name
   out: list[str] = []
   street = ""
   for part in filter(None, re.split(r"[、,，]", text)):

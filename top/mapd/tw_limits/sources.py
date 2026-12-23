@@ -45,8 +45,7 @@ SOURCES = {
   "freeway_limits": Source("freeway", "交通部高速公路局 國道各主要路段速限表",
                            "https://www.freeway.gov.tw/Upload/DownloadFiles/" +
                            "%e5%9c%8b%e9%81%93%e5%90%84%e4%b8%bb%e8%a6%81%e8%b7%af%e6%ae%b5%e9%80%9f%e9%99%90.csv", "40476"),
-  "freeway_sections": Source("freeway", "交通部高速公路局 路段基本資訊", "https://tisvcloud.freeway.gov.tw/history/motc20/Section.xml"),
-  "freeway_shapes": Source("freeway", "交通部高速公路局 路段線型圖資", "https://tisvcloud.freeway.gov.tw/history/motc20/SectionShape.xml"),
+  "freeway_posts": Source("freeway", "交通部高速公路局 國道交通標誌位置", "https://www.freeway.gov.tw/UserFiles/國道交通標誌位.csv", "98447"),
   "cameras": Source("cameras", "內政部警政署 測速執法設置點",
                     "https://opdadm.moi.gov.tw/api/v1/no-auth/resource/api/dataset/EA5E6FCD-B82D-43B7-A5CF-E9893253187E/resource/" +
                     "1E0C74CB-1ECD-4919-966F-A2D9CFA27C91/download", "7320"),

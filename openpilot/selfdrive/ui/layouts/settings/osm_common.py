@@ -31,7 +31,7 @@ TW_LIMITS_UPDATE = "TwLimitsUpdate"
 TW_LIMITS_TITLE = tr_noop("Taiwan Speed Limit Data")
 TW_LIMITS_DESC = tr_noop("Speed limits of freeways, expressways and provincial highways, of fixed speed cameras and of some streets in Taipei, " +
                          "from the government's open data. Updating downloads the newest and uses it, with an internet connection.")
-TW_LIMITS_CONFIRM = tr_noop("This will download the newest speed limits, about 10 MB.")
+TW_LIMITS_CONFIRM = tr_noop("This will download the newest speed limits, about 12 MB.")
 TW_LIMITS_SOURCE = "TwLimitsSource"
 TW_LIMITS_SOURCE_TITLE = tr_noop("Taiwan Map Speed Limits From")
 TW_LIMITS_SOURCES = [tr_noop("Gov. First"), tr_noop("Gov. Only"), tr_noop("OSM Only")]  # OsmMapData's TW_LIMITS_*

@@ -1,45 +1,39 @@
-"""tw branch only: how 高公局's posts (95016) and signs (98447) files are written: their columns and a few lines"""
-import io
-import zipfile
-
-import requests
+"""tw branch only: 國道's table of limits against the speed limit signs of 高公局's own signs file, by the kilometre they stand at"""
+import collections
+import sys
+from pathlib import Path
 
 from openpilot.top.mapd.tw_limits import build
-from openpilot.top.mapd.tw_limits.sources import DATASET_API, HEADERS
+from openpilot.top.mapd.tw_limits.limits import TwLimits
 
-
-def show(name: str, raw: bytes) -> None:
-  if raw[:2] == b"PK":
-    with zipfile.ZipFile(io.BytesIO(raw)) as z:
-      for info in z.infolist():
-        print("   ", repr(info.filename), info.file_size)
-        if info.file_size:
-          show(info.filename, z.read(info))
-    return
-  text = build.decode(raw)
-  if "<kml" in text[:2000]:
-    print("      Folders", text.count("<Folder"), "Placemarks", text.count("<Placemark"), "Points", text.count("<Point"))
-    i = text.find("<Placemark")
-    print("     ", text[:500].replace("\n", " "), "...", text[i:i + 1600].replace("\n", " "))
-    return
-  lines = text.splitlines()
-  print("     ", len(lines), "lines", *[line[:300] for line in lines[:4]], sep="\n      ")
-  limits = [line for line in lines if "速限" in line or "限5" in line]
-  print("      with 速限 or 限5:", len(limits), *[line[:300] for line in limits[:6]], sep="\n      ")
+FILES = Path(sys.argv[1])
 
 
 def main() -> None:
-  for dataset in ("95016", "98447"):
-    reply = requests.get(DATASET_API.format(dataset), headers=HEADERS, timeout=(10, 30))
-    for file in reply.json()["result"]["distribution"]:
-      url = file["resourceDownloadUrl"]
-      try:
-        found = requests.get(url, headers=HEADERS, timeout=(10, 60))
-        print("==", dataset, file["resourceDescription"], file["resourceFormat"], found.status_code, len(found.content), url)
-        if found.ok:
-          show(file["resourceDescription"], found.content)
-      except (requests.exceptions.RequestException, build.BuildError, zipfile.BadZipFile) as e:
-        print("==", dataset, type(e).__name__, str(e)[:300])
+  posts = (FILES / "freeway_posts").read_bytes()
+  data = TwLimits()
+  data.load({"freeway": build.freeway((FILES / "freeway_limits").read_bytes(), posts)})
+  rows = build.read_csv(posts, ("國道編號",))
+  print("== roads", collections.Counter(r["國道編號"] for r in rows if r["性質"] == "指45"))
+  print("== ways", collections.Counter(r["方向與備註"][:6] for r in rows if r["性質"] == "限5").most_common(30))
+  table: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
+  apart: dict[str, list] = collections.defaultdict(list)
+  for r in rows:
+    route, limit, pos = build.freeway_route(r["國道編號"]), build.limit_in(r["牌面內容"]), build.position(r["坐標Y-WGS84"], r["坐標X-WGS84"])
+    way = r["方向與備註"][:1]
+    if r["性質"] != "限5" or route not in data.roads or not limit or pos is None or way not in ("南", "北", "東", "西"):
+      continue
+    up = way in ("南", "東")
+    m, offset, _ = data.roads[route].locate(*pos)
+    segment, _ = data.roads[route].at(m if up else -m, up)
+    ours = segment.limit if segment is not None else 0
+    table[route][ours, limit] += 1
+    if limit != ours and limit >= 60:
+      apart[route].append((round(m / 1000, 1), way, limit, ours, r["方向與備註"][:14], round(offset)))
+  for route, counter in table.items():
+    line = data.roads[route]
+    print("==", route, line.pieces, "(table, sign):", counter.most_common(14))
+    print("   ", sorted(apart[route])[:45])
 
 
 if __name__ == "__main__":

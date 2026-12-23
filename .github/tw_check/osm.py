@@ -115,6 +115,8 @@ def main() -> None:
     print("   (OSM, government):", differ[kind].most_common(20))
   print("== streets with a camera's or Taipei's limit:", camera_ways)
   print("== Taipei's streets in OSM:", {s: names[s] for s in found.streets})
+  like = ("建國", "新生", "基隆路高", "環東", "環河", "水源", "洲美", "堤頂", "仰德", "信義快")
+  print("== names like them:", {n: c for n, c in names.most_common() if n.startswith(like) and ("高架" in n or "快速" in n or "大道" in n)})
   print("== 30 km/h and more apart:", *examples, sep="\n   ")
 
 

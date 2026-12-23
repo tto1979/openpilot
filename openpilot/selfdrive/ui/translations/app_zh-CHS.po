@@ -2328,8 +2328,8 @@ msgstr ""
 "确认您将删除所有地图档？"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
-msgid "This will download the newest speed limits, about 10 MB."
-msgstr "将下载最新的限速资料，约 10 MB。"
+msgid "This will download the newest speed limits, about 12 MB."
+msgstr "将下载最新的限速资料，约 12 MB。"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
 #: top/system/opview_api/settings.py

@@ -129,14 +129,14 @@ class TestUpdated(OpenpilotTestCase):
   def test_all(self):
     data, failed, offline, steps = self._updated()
     assert not failed and not offline and data["version"] == tw_limits.VERSION and data["built"] == "2026-12-23"
-    assert {g: data[g]["files"] for g in tw_limits.GROUPS} == {"provincial": 2, "freeway": 3, "cameras": 1, "taipei": 1}
+    assert {g: data[g]["files"] for g in tw_limits.GROUPS} == {"provincial": 2, "freeway": 2, "cameras": 1, "taipei": 1}
     assert all(data[g]["date"] == "2026-12-23" for g in tw_limits.GROUPS)
     assert steps == [(n, len(SOURCES)) for n in range(len(SOURCES))]
 
   def test_one_that_fails(self):
     # its last data is kept, the others are new
     def fetch(key):
-      if key == "freeway_shapes":
+      if key == "freeway_posts":
         raise DownloadError("HTTP 403")
       return b""
 
@@ -151,7 +151,7 @@ class TestUpdated(OpenpilotTestCase):
     assert set(failed) == {"freeway", "cameras", "taipei"} and not offline
     assert data["provincial"]["date"] == data["built"] == "2026-12-23"
     assert all(data[g] == current[g] for g in failed)
-    assert steps[-1] == (6, 7) and steps == sorted(steps)
+    assert steps[-1] == (5, 6) and steps == sorted(steps)
     data, failed, *_ = self._updated(fetch)  # none kept: there wasn't any
     assert data["freeway"] == {"count": 0}
 

@@ -91,7 +91,7 @@ class TestPages(OpenpilotTestCase):
         page._tw_limits_prompt()
         assert start.called == starts and [d.kind for d in dialogs] == ([asks] if asks else [])
         if asks == "confirm":
-          assert "10 MB" in dialogs[0].text and "metered" in dialogs[0].text
+          assert "12 MB" in dialogs[0].text and "metered" in dialogs[0].text
           dialogs[0].callback(tici_osm.DialogResult.CONFIRM)
           start.assert_called_once()
 
@@ -135,7 +135,7 @@ class TestApp(OpenpilotTestCase):
     self.params.put("TwLimitsDate", "2026-12-23", block=True)
     items = self._items()
     button, source = items[TW_LIMITS_UPDATE], items[TW_LIMITS_SOURCE]
-    assert button["type"] == "button_item" and button["current_value"] == "2026-12-23" and button["enabled"] and "10 MB" in button["confirm"]
+    assert button["type"] == "button_item" and button["current_value"] == "2026-12-23" and button["enabled"] and "12 MB" in button["confirm"]
     assert source["type"] == "text_spin_button_item" and source["options"] == TW_LIMITS_SOURCES and source["current_value"] == 0
     assert opview_osm.TW_UPDATE in opview_osm.KEYS and opview_osm.TW_SOURCE not in opview_osm.KEYS
 

@@ -5,7 +5,7 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.top.mapd.tw_limits import build
 from openpilot.top.mapd.tw_limits.build import BOTH_WAYS, BOTH_WAYS_UNKNOWN, BuildError
 
-SIGN_COLUMNS = ("公路編號", "坐標-E-WGS84", "坐標-N-WGS84", "起點樁號", "性質", "牌面內容", "現況", "備註", "牌面方向")
+SIGN_COLUMNS = ("公路編號", "坐標-E-WGS84", "坐標-N-WGS84", "起點樁號", "性質", "牌面內容", "現況", "備註", "牌面方向", "設置位置")
 ANY_COUNT = mock.patch.dict(build.MIN_COUNTS, dict.fromkeys(build.MIN_COUNTS, 0))
 
 
@@ -27,8 +27,8 @@ def post(m, route="台3", pos=None):
   return route, f"{lon:.7f}", f"{lat:.7f}", km(m)
 
 
-def sign(m, limit, way="順向", note="", route="台3", state="良好", kind="限5"):
-  return *post(m, route), kind, limit, state, note, way
+def sign(m, limit, way="順向", note="", route="台3", state="良好", kind="限5", place="右側"):
+  return *post(m, route), kind, limit, state, note, way, place
 
 
 def provincial(signs, posts=None, route="台3"):
@@ -50,10 +50,9 @@ class TestText(OpenpilotTestCase):
       assert build.provincial_route(text) == route
     for text in ("台16臨29", "市道110", "", "台"):
       assert build.provincial_route(text) is None
-    for text, route in (("國道1號", "國1"), ("國道3甲", "國3甲"), ("國道3號甲線", "國3甲"), ("國道10號", "國10")):
+    for text, route in (("國道1號", "國1"), ("國道3甲", "國3甲"), ("國道3號甲線", "國3甲"), ("國道10號", "國10"),
+                        ("國道1號高架路段", None), ("快速公路", None)):
       assert build.freeway_route(text) == route
-    for text, route in (("000010", "國1"), ("000031", "國3甲"), ("000100", "國10"), ("00001A", None), ("", None)):
-      assert build.freeway_road_id(text) == route
 
   def test_tables(self):
     for encoding in ("cp950", "utf-8", "utf-8-sig"):
@@ -92,9 +91,31 @@ class TestSigns(OpenpilotTestCase):
     # before the first one of the expressway: not known. Between: the expressway's, or the sign's if OSM has that
     assert provincial(signs, route="台64")["up"] == [[1000, 80, 0], [3000, 80, 40], [4000, 80, 0], [5000, 80, 50], [5500, 80, 50], [7000, 60, 0]]
 
+  def test_expressway_steps(self):
+    # it never goes down more than 20 at once (公路局's table says so): 台84's 60 between 90 and 90 is a ramp's
+    signs = [sign(m, limit, route="台84") for m, limit in ((1000, 90), (3000, 60), (8000, 90), (9000, 70), (9500, 50))]
+    assert provincial(signs, route="台84")["up"] == [[1000, 90, 0], [3000, 90, 60], [8000, 90, 0], [9000, 70, 0], [9500, 70, 50]]
+
   def test_low_between_high(self):
-    signs = [sign(m, limit) for m, limit in ((1000, 60), (2000, 40), (3000, 60), (4000, 40), (5000, 50), (6000, 40))]
-    assert provincial(signs)["up"] == [[1000, 60, 0], [2000, 40, 60], [3000, 60, 0], [4000, 40, 0], [5000, 50, 0], [6000, 40, 0]]
+    def up(*signs):
+      return provincial([sign(m, limit, place=place) for m, limit, place in signs])["up"]
+    middle, side = "中央", "右側"
+    # a divided road's signs in its middle, the slow lane's at its side (台1 at 橋頭): the road's limit
+    assert up((1000, 60, middle), (1500, 30, side), (1700, 30, side), (2000, 60, side)) == [[1000, 60, 0], [1500, 60, 30], [1700, 60, 30], [2000, 60, 0]]
+    assert up((1000, 60, side), (1500, 40, side), (2000, 70, middle)) == [[1000, 60, 0], [1500, 60, 40], [2000, 70, 0]]
+    assert up((1000, 60, side), (1500, 40, middle), (2000, 60, side)) == [[1000, 60, 0], [1500, 60, 40], [2000, 60, 0]]
+    # a mountain road, without one in the middle: the bend's own
+    assert up((1000, 50, side), (1500, 30, side), (2000, 50, side)) == [[1000, 50, 0], [1500, 30, 50], [2000, 50, 0]]
+    # 50 in the middle between 70s is the road's own stretch; at the side it's the slow lane's
+    assert up((1000, 70, middle), (1500, 50, middle), (2000, 70, middle)) == [[1000, 70, 0], [1500, 50, 70], [2000, 70, 0]]
+    assert up((1000, 70, middle), (1500, 50, side), (2000, 70, middle)) == [[1000, 70, 0], [1500, 70, 50], [2000, 70, 0]]
+    # lower for good, a long way, or by 10 only: the road's
+    for signs in (((1000, 60, middle), (1500, 40, side), (2000, 40, side)), ((1000, 60, middle), (1500, 40, side), (4600, 60, middle)),
+                  ((1000, 60, middle), (1500, 50, side), (2000, 60, middle)), ((1500, 30, side), (2000, 60, middle))):
+      assert up(*signs) == [[m, limit, 0] for m, limit, _ in signs], signs
+    # the other way it's passed in the other order
+    down = [sign(m, limit, "逆向", place=place) for m, limit, place in ((3000, 60, middle), (2500, 30, side), (2000, 60, middle))]
+    assert provincial(down)["down"] == [[3000, 60, 0], [2500, 60, 30], [2000, 60, 0]]
 
   def test_line(self):
     # straight: its ends are enough. A post placed 5 km off, and one of another kilometre, are left out
@@ -109,13 +130,13 @@ class TestSigns(OpenpilotTestCase):
     road = provincial([sign(1000, 60)], posts)
     assert [(p[0][0], p[-1][0]) for p in road["line"]] == [(0, 3000), (6000, 9000)]
     # nor a sign placed off it: it says nothing about the signs next to it
-    far = (*post(4500, pos=(23.3, 120.6)), "限5", 80, "良好", "", "順向")
+    far = (*post(4500, pos=(23.3, 120.6)), "限5", 80, "良好", "", "順向", "右側")
     assert provincial([sign(1000, 60), far], posts)["up"] == [[1000, 60, 0]]
 
   def test_line_through_both_sides(self):
     # signs on the road's two sides at one place: one point, not a line across it
     _, lon = at(1000)
-    side = [(*post(m, pos=(at(m)[0], lon + dx)), "限5", 50, "良好", "", way) for m, dx, way in ((1000, 2e-4, "順向"), (1005, -2e-4, "逆向"))]
+    side = [(*post(m, pos=(at(m)[0], lon + dx)), "限5", 50, "良好", "", way, "右側") for m, dx, way in ((1000, 2e-4, "順向"), (1005, -2e-4, "逆向"))]
     points = [p for piece in provincial(side)["line"] for p in piece]
     assert all(abs(p[2] - 120500000) < 20 for p in points)
 
@@ -127,23 +148,18 @@ class TestSigns(OpenpilotTestCase):
       build.provincial(csv_file(SIGN_COLUMNS, [sign(1000, 60, kind="警4")]), posts)
 
 
-def section_files(roads: dict[str, int]) -> tuple[bytes, bytes]:
-  """高公局's Section.xml and SectionShape.xml: straight roads north, in 5 km sections, both carriageways"""
-  sections, shapes = [], []
-  for i, (road, length) in enumerate(roads.items()):
-    for m in range(0, length, 5000):
-      for way in ("S", "N"):
-        ends = (m, min(m + 5000, length))
-        ends = ends if way == "S" else ends[::-1]
-        name = f"{road}{way}{m}"
-        sections.append(f"<Section><SectionID>{name}</SectionID><RoadID>{road}</RoadID><RoadSection><Start>a</Start><End>b</End></RoadSection>" +
-                        f"<SectionMile><StartKM>{km(ends[0])}</StartKM><EndKM>{km(ends[1])}</EndKM></SectionMile></Section>")
-        line = ",".join(f"{120.5 + i * 0.1 + (3e-4 if way == 'N' else 0)} {at(e)[0]}" for e in (ends[0], sum(ends) / 2, ends[1]))
-        shapes.append(f"<SectionShape><SectionID>{name}</SectionID><Geometry>LINESTRING({line})</Geometry></SectionShape>")
+POST_COLUMNS = ("國道編號", "隸屬縣市", "坐標X-WGS84", "坐標Y-WGS84", "公告樁號", "性質", "牌面內容", "方向與備註")
 
-  def xml(name, items):
-    return f'<?xml version="1.0" encoding="utf-8"?><{name}List xmlns="http://ptx.transportdata.tw/"><{name}s>{"".join(items)}</{name}s></{name}List>'.encode()
-  return xml("Section", sections), xml("SectionShape", shapes)
+
+def freeway_posts(roads: dict[str, tuple[int, int]]) -> bytes:
+  """高公局's signs file: straight roads north, a post every 100 m on each carriageway, and other signs"""
+  rows: list[tuple] = []
+  for i, (road, (first, last)) in enumerate(roads.items()):
+    for m in range(first, last + 1, 100):
+      for way, aside in (("南下", 0.), ("北上", 3e-4)):
+        rows.append((road, "", f"{120.5 + i * 0.1 + aside:.7f}", f"{at(m)[0]:.7f}", m, "指45", f"{m // 1000:03d}K+{m % 1000:03d}", way))
+    rows.append((road, "", "120.9", "23.5", "", "限5", "100", "南下"))
+  return csv_file(POST_COLUMNS, rows)
 
 
 FREEWAY_ROWS = [("國道1號", "大安溪橋(北向15K處、南向15K+600處)以北", 100), ("國道1號", "大安溪橋(北向15K處、南向15K+600處)至楠梓交流道(35K)", 110),
@@ -153,21 +169,23 @@ FREEWAY_ROWS = [("國道1號", "大安溪橋(北向15K處、南向15K+600處)以
 
 
 class TestFreeway(OpenpilotTestCase):
-  def _freeway(self, rows=None, roads=None):
-    files = section_files(roads or {"000010": 40000, "000031": 6000, "000080": 15000, "00001A": 20000})
+  ROADS = {"國道1號": (0, 40000), "國道3甲": (0, 6000), "國道8號": (0, 15000), "國道1號高架路段": (14000, 30000), "國道9號": (0, 1000)}
+
+  def _freeway(self, rows=None):
     with ANY_COUNT:
-      return build.freeway(csv_file(("路線", "路段", "速限"), rows or FREEWAY_ROWS), *files)["routes"]
+      return build.freeway(csv_file(("路線", "路段", "速限"), rows or FREEWAY_ROWS), freeway_posts(self.ROADS))["routes"]
 
   def test_ranges(self):
     routes = self._freeway()
     end = build.END_M
+    assert set(routes) == {"國1", "國3甲", "國8"}
     assert routes["國1"]["up"] == [[0, 100, 0], [15600, 110, 0], [35000, 100, 0], [37000, 80, 0], [38000, 60, 0]]
     assert routes["國1"]["down"] == [[end, 60, 0], [38000, 80, 0], [37000, 100, 0], [35000, 110, 0], [15000, 100, 0]]
     assert routes["國3甲"]["up"] == [[0, 80, 0]]
     assert routes["國3甲"]["down"] == [[end, 80, 0], [4200, 70, 0], [3800, 80, 0]]  # its part, westbound only
     assert routes["國8"]["up"] == [[0, 80, 0], [4000, 100, 0]]
-    # one carriageway's line, not both as a zigzag
-    assert routes["國1"]["line"] == [[[0, 23000000, 120500000], [40000, round(at(40000)[0] * 1e6), 120500000]]]
+    # between the two carriageways, not from one to the other as a zigzag; no 國道1號高架路段's
+    assert routes["國1"]["line"] == [[[0, 23000000, 120500150], [40000, round(at(40000)[0] * 1e6), 120500150]]]
 
   def test_part_of_a_range(self):
     # a part's own limit in the row of a range that isn't the whole road
@@ -184,21 +202,16 @@ class TestFreeway(OpenpilotTestCase):
       with self.assertRaises(BuildError):
         self._freeway([*FREEWAY_ROWS, row])
 
-  def test_shapes_that_are_not_its(self):
-    # a section whose shape's length isn't its kilometres' isn't used, nor a road without any
-    sections, shapes = section_files({"000010": 40000, "000080": 15000})
-    rows = csv_file(("路線", "路段", "速限"), FREEWAY_ROWS)
-    end, middle, nearer, near = (f" {at(m)[0]}".encode() for m in (15000, 12500, 11000, 10500))
-    assert end in shapes and middle in shapes
-    short = shapes.replace(end, nearer).replace(middle, near)  # both carriageways'
+  def test_files_that_are_not_it(self):
+    rows, posts = csv_file(("路線", "路段", "速限"), FREEWAY_ROWS), freeway_posts(self.ROADS)
     with ANY_COUNT:
-      assert set(build.freeway(rows, sections, shapes)["routes"]) == {"國1", "國8"}
-      assert build.freeway(rows, sections, short)["routes"]["國8"]["line"][0][-1][0] == 10000
-      for bad in (b"<html>", b""):
+      # a road without posts: OSM's limits there
+      assert set(build.freeway(rows, freeway_posts({"國道1號": (0, 40000)}))["routes"]) == {"國1"}
+      for bad in ((b"<html>", posts), (rows, b"<html>"), (rows, b""), (posts, rows)):
         with self.assertRaises(BuildError):
-          build.freeway(rows, bad, shapes)
+          build.freeway(*bad)
     with self.assertRaises(BuildError):  # not all of them
-      build.freeway(rows, sections, shapes)
+      build.freeway(rows, posts)
 
 
 class TestCameras(OpenpilotTestCase):
@@ -229,7 +242,7 @@ class TestCameras(OpenpilotTestCase):
 
 class TestTaipei(OpenpilotTestCase):
   def test_streets(self):
-    for text, streets in (("仰德大道、格致路、陽明路一段、竹子湖路（陽金公路）", ["仰德大道", "格致路", "陽明路一段", "竹子湖路"]),
+    for text, streets in (("含仰德大道、格致路、陽明路一段、竹子湖路(以上路名統稱陽金公路)", ["仰德大道", "格致路", "陽明路一段", "竹子湖路"]),
                           ("承德路五、六、七段", ["承德路五段", "承德路六段", "承德路七段"]),
                           ("市民大道平面道路一段至三段", ["市民大道一段", "市民大道二段", "市民大道三段"]), ("建國高架道路", ["建國高架道路"]),
                           # part of a street: not the whole one's limit
@@ -239,7 +252,7 @@ class TestTaipei(OpenpilotTestCase):
 
   def test_limits(self):
     columns = ("縣市別代碼", "類別", "路段", "速限", "備註")
-    rows = [("63", "山區道路", "仰德大道、格致路", "40公里/小時", ""), ("63", "", "建國高架道路", "70", ""),
+    rows = [("63", "山區道路", "仰德大道、格致路", "40(公里/小時)", ""), ("63", "", "建國高架道路", "70(公里/小時)", ""),
             ("63", "", "環東大道(高架段)", "直線段80、曲線段60", "")]
     with ANY_COUNT:
       assert build.taipei(csv_file(columns, rows))["streets"] == {"仰德大道": 40, "格致路": 40, "建國高架道路": 70}

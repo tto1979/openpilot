@@ -3,7 +3,6 @@ answer, certificate and format, the files kept as artifacts"""
 import subprocess
 import sys
 import time
-import xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -24,13 +23,6 @@ def chain(host: str) -> None:
 
 
 def head(key: str, raw: bytes) -> None:
-  if key in ("freeway_sections", "freeway_shapes"):
-    root = ET.fromstring(raw)
-    name = "Section" if key == "freeway_sections" else "SectionShape"
-    records = [r for r in root.iter() if r.tag.rsplit("}", 1)[-1] == name]
-    print("   ", root.tag, len(records), "records")
-    print("   ", ET.tostring(records[0], encoding="unicode")[:900])
-    return
   lines = build.decode(raw).splitlines()
   print("   ", len(lines), "lines")
   for line in lines if key == "taipei" else lines[:4]:
