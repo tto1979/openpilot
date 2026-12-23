@@ -636,10 +636,10 @@ index df697c1..2bd7ddf 100644
  	return nil
 diff --git a/way_level.go b/way_level.go
 new file mode 100644
-index 0000000..d2c0b4f
+index 0000000..38226ea
 --- /dev/null
 +++ b/way_level.go
-@@ -0,0 +1,308 @@
+@@ -0,0 +1,321 @@
 +package main
 +
 +import (
@@ -695,7 +695,7 @@ index 0000000..d2c0b4f
 +		return surfaceHeight + 1
 +	case strings.Contains(name, "快速道路"), strings.Contains(name, "快速公路"), strings.Contains(name, "高速公路"):
 +		return surfaceHeight + 1
-+	case way.WayRef() == "63" || way.WayRef() == "台63": // 中投公路, a primary road in OSM
++	case strings.Contains(name, "中投公路"): // 台63, a primary road in OSM, as the street under it with its number (墩煌路)
 +		return surfaceHeight + 1
 +	}
 +	return surfaceHeight
@@ -799,7 +799,11 @@ index 0000000..d2c0b4f
 +		return *current, false
 +	}
 +	best, bestLikelihood := candidate{}, 0.
-+	for _, c := range chooseFrom(current, offline, fix, want) {
++	found := chooseFrom(current, offline, fix, want)
++	if want == custom.RoadLevel_surface {
++		found = nextUnder(found)
++	}
++	for _, c := range found {
 +		if likelihood := c.likelihoodUnder(fix); likelihood > bestLikelihood {
 +			best, bestLikelihood = c, likelihood
 +		}
@@ -826,6 +830,15 @@ index 0000000..d2c0b4f
 +	}
 +	on, own := maps.OnWayResult{OnWay: true, Distance: d, IsForward: current.OnWay.IsForward}, height(&current.Way)
 +	return between(otherLevels(&current.Way, on, offline, fix), want, own, own)
++}
++
++// nextUnder are the highest of them: from 國1's viaduct 國1, not a street nearer to it. Chosen again: the ones under that.
++func nextUnder(found []candidate) []candidate {
++	highest := 0
++	for i := range found {
++		highest = max(highest, height(found[i].way))
++	}
++	return between(found, custom.RoadLevel_elevated, highest-1, 0)
 +}
 +
 +// onChosenLevel leaves out the roads on the other level, for a car the GPS came back for.
@@ -1178,10 +1191,10 @@ index 0000000..122f94d
 +}
 diff --git a/way_level_test.go b/way_level_test.go
 new file mode 100644
-index 0000000..29258ab
+index 0000000..664867d
 --- /dev/null
 +++ b/way_level_test.go
-@@ -0,0 +1,477 @@
+@@ -0,0 +1,495 @@
 +package main
 +
 +import (
@@ -1261,6 +1274,7 @@ index 0000000..29258ab
 +		{"國1's viaduct over 國1", r("五股楊梅高架道路", offline.HighwayClass_motorway, "1"), r("中山高速公路", offline.HighwayClass_motorway, "1")},
 +		{"國1 over a street", r("中山高速公路", offline.HighwayClass_motorway, "1"), r("", offline.HighwayClass_unclassified, "")},
 +		{"台63 over 中投東路", r("中投公路", offline.HighwayClass_primary, "63"), r("中投東路一段", offline.HighwayClass_residential, "")},
++		{"台63 over 墩煌路, with its number", r("中投公路", offline.HighwayClass_primary, "63"), r("墩煌路二段", offline.HighwayClass_primary, "63")},
 +		{"a motorway without a name", r("", offline.HighwayClass_motorway, "5"), r("", offline.HighwayClass_secondary, "191")},
 +		{"a viaduct by its name", r("新生高架道路", offline.HighwayClass_primary, ""), r("新生北路一段", offline.HighwayClass_primary, "")},
 +		{"an expressway by its name", r("水源快速道路", offline.HighwayClass_unknown, ""), r("汀州路", offline.HighwayClass_unknown, "")},
@@ -1414,7 +1428,7 @@ index 0000000..29258ab
 +	fix := newGpsFix(location, d.now)
 +	for chosen, want := range map[custom.RoadLevel]bool{none: true, elevated: false} {
 +		d.selector.levels.chosen = chosen
-+		if _, _, ok := d.selector.likeliest(&ways[0], d.tile, &fix); ok != want {
++		if _, _, ok := d.selector.likeliest(&CurrentWay{Way: ways[0]}, d.tile, &fix); ok != want {
 +			t.Errorf("chosen %v: another road %v", chosen, ok)
 +		}
 +	}
@@ -1590,6 +1604,23 @@ index 0000000..29258ab
 +		d.to(place{-1400, y}, 80).wantLevel("before", c.level, false)
 +		d.choose(c.choose).to(place{-1390, y}, 80).wantNow("chosen", c.want)
 +	}
++	// from 國1's viaduct with a street nearer than 國1: 國1, and the street when it's said again
++	for _, first := range []int{0, -1} {
++		near := []maps.Way{ways[0], ways[1], classed(t, road{3, "", 100, 2, false, []place{{-2000, -13}, {3000, -13}}}, offline.HighwayClass_tertiary, "")}
++		d := onRoads(t, place{-1500, -15}, first, near...)
++		d.accuracy = 8
++		d.to(place{-1400, -15}, 80)
++		if first < 0 {
++			d.current, d.selector.settling = CurrentWay{}, nil // not known which
++		}
++		d.choose(surface).to(place{-1398, -15}, 80).wantNow("one level down", 2)
++		d.choose(surface).to(place{-1396, -15}, 80).wantNow("two", 3)
++		d.choose(surface).to(place{-1394, -15}, 80).wantNow("no more", 3)
++		d.choose(elevated).to(place{-1392, -15}, 80)
++		if d.current.Way.ID() == 3 {
++			t.Error("not up again")
++		}
++	}
 +}
 +
 +func TestLevelOut(t *testing.T) {
@@ -1660,7 +1691,7 @@ index 0000000..29258ab
 +	}
 +}
 diff --git a/way_select.go b/way_select.go
-index a9cf0db..69da252 100644
+index a9cf0db..52b2732 100644
 --- a/way_select.go
 +++ b/way_select.go
 @@ -67,6 +67,7 @@ type WaySelector struct {
@@ -1697,7 +1728,7 @@ index a9cf0db..69da252 100644
  	}
 -	if best, doubt, ok := likeliest(&current.Way, offline, &fix); ok {
 -		return s.take(best, doubt, &current.Way, &fix), nil
-+	if best, doubt, ok := s.likeliest(&current.Way, offline, fix); ok {
++	if best, doubt, ok := s.likeliest(&current, offline, fix); ok {
 +		return s.take(best, doubt, &current.Way, fix), nil
  	}
 -	return s.extend(current, &fix)
@@ -1710,29 +1741,56 @@ index a9cf0db..69da252 100644
  }
  
  // take goes on another road; from is the one left, whose other roads can still be the one.
-@@ -288,7 +298,7 @@ func (s *WaySelector) turned(current CurrentWay, on maps.OnWayResult, off float6
+@@ -247,6 +257,14 @@ func atEnd(way *maps.Way, on maps.OnWayResult) bool {
+ 	return on.Distance.LinePosition.Pos.Equals(end) && !start.Equals(end)
+ }
+ 
++// endsWith tells a road that ends at the node where the current one does, in the directions of travel: past that node
++// it's no better, and the two would take turns until the road that goes on from there fits.
++func endsWith(c *candidate, current *CurrentWay) bool {
++	start, end := c.way.GetStartEnd(c.on.IsForward)
++	_, last := current.Way.GetStartEnd(current.OnWay.IsForward)
++	return end.Equals(last) && !start.Equals(end)
++}
++
+ // continuation is the same road past its end. The trail goes on: a ramp may leave where the main road's ways meet.
+ func (s *WaySelector) continuation(current CurrentWay, offline *maps.Offline, fix *gpsFix) (CurrentWay, bool) {
+ 	name := current.Way.Name()
+@@ -255,7 +273,7 @@ func (s *WaySelector) continuation(current CurrentWay, offline *maps.Offline, fi
+ 	}
+ 	best, bestLikelihood, total := candidate{}, 0., 0.
+ 	for _, c := range candidates(offline, fix, 2) {
+-		if sameWay(c.way, &current.Way) || !shareNode(c.way, &current.Way) {
++		if sameWay(c.way, &current.Way) || !shareNode(c.way, &current.Way) || endsWith(&c, &current) {
+ 			continue
+ 		}
+ 		likelihood := c.likelihood(fix)
+@@ -288,7 +306,7 @@ func (s *WaySelector) turned(current CurrentWay, on maps.OnWayResult, off float6
  		s.forget()
  		return selected(current.Way, on, fix, custom.WaySelectionType_possible)
  	}
 -	if best, doubt, ok := likeliest(&current.Way, offline, fix); ok {
-+	if best, doubt, ok := s.likeliest(&current.Way, offline, fix); ok {
++	if best, doubt, ok := s.likeliest(&current, offline, fix); ok {
  		return s.take(best, doubt, &current.Way, fix)
  	}
  	return kept(current, on, custom.WaySelectionType_extended)
-@@ -357,10 +367,10 @@ func (c *candidate) likelihood(fix *gpsFix) float64 {
+@@ -357,10 +375,13 @@ func (c *candidate) likelihood(fix *gpsFix) float64 {
  }
  
  // likeliest is the road that fits, the ones the last road leads to first, and the likelihood of it being another.
 -func likeliest(last *maps.Way, offline *maps.Offline, fix *gpsFix) (candidate, float64, bool) {
-+func (s *WaySelector) likeliest(last *maps.Way, offline *maps.Offline, fix *gpsFix) (candidate, float64, bool) {
++func (s *WaySelector) likeliest(current *CurrentWay, offline *maps.Offline, fix *gpsFix) (candidate, float64, bool) {
++	last := &current.Way
++	d, err := last.DistanceFrom(fix.pos)
++	ended := err == nil && atEnd(last, maps.OnWayResult{Distance: d, IsForward: current.OnWay.IsForward})
  	best, bestLikelihood, total := candidate{}, 0., 0.
  	for _, c := range candidates(offline, fix, 0) {
 -		if sameWay(c.way, last) {
-+		if sameWay(c.way, last) || s.notChosen(last, c.way) {
++		if sameWay(c.way, last) || s.notChosen(last, c.way) || ended && endsWith(&c, current) {
  			continue
  		}
  		likelihood := c.likelihood(fix)
-@@ -392,6 +402,9 @@ func (s *WaySelector) movedOver(way *maps.Way, on maps.OnWayResult, off float64,
+@@ -392,6 +413,9 @@ func (s *WaySelector) movedOver(way *maps.Way, on maps.OnWayResult, off float64,
  		}
  		others++
  		odds := s.odds(way, &c, from, offset, fix)
@@ -1742,7 +1800,7 @@ index a9cf0db..69da252 100644
  		if odds > bestOdds && s.reachable(way, c.way, offline, fix) {
  			best, bestOdds = c, odds
  		}
-@@ -511,7 +524,7 @@ func (s *WaySelector) settle(offline *maps.Offline, fix *gpsFix) (CurrentWay, er
+@@ -511,7 +535,7 @@ func (s *WaySelector) settle(offline *maps.Offline, fix *gpsFix) (CurrentWay, er
  	if !fix.moving {
  		return none, fmt.Errorf("no current way: the heading isn't known at %.1f m/s", fix.speed)
  	}
@@ -1752,7 +1810,7 @@ index a9cf0db..69da252 100644
  		s.settling = map[string]*settlingWay{}
  	}
 diff --git a/way_select_test.go b/way_select_test.go
-index 8b6151b..adf18d6 100644
+index 8b6151b..07180ec 100644
 --- a/way_select_test.go
 +++ b/way_select_test.go
 @@ -441,7 +441,7 @@ func TestLikeliest(t *testing.T) {
@@ -1760,7 +1818,74 @@ index 8b6151b..adf18d6 100644
  		location.SetSpeed(10)
  		fix := newGpsFix(location, d.now)
 -		best, doubt, ok := likeliest(&way, d.tile, &fix)
-+		best, doubt, ok := d.selector.likeliest(&way, d.tile, &fix)
++		best, doubt, ok := d.selector.likeliest(&CurrentWay{Way: way}, d.tile, &fix)
  		if !ok || best.way.ID() != c.want || doubt <= 0 || doubt >= 0.5 {
  			t.Errorf("%s: road %v, doubt %.2f", c.what, best.way, doubt)
  		}
+@@ -648,3 +648,66 @@ func BenchmarkSelector(b *testing.B) {
+ 		i++
+ 	}
+ }
++
++func TestSelectorRoadsMeeting(t *testing.T) {
++	// two roads of one name end at one node, a third goes on from it in a bend: that one, not from one to the other and
++	// back while the car has yet to turn
++	for _, bend := range []float64{0, 60, 150, 250} {
++		d := newDrive(t, place{-300, -2},
++			road{1, mainRoad, 60, 2, true, []place{{-900, 0}, {-60, 0}, {0, 0}}},
++			road{2, mainRoad, 40, 1, true, []place{{-900, -9}, {-60, -9}, {0, 0}}},
++			road{3, mainRoad, 60, 2, true, []place{{0, 0}, {300, bend}}},
++		).onFirst()
++		last, changes := d.current.Way.ID(), []int64{}
++		drive := func(p place) {
++			from := d.at
++			for i := 1.; i <= 20; i++ {
++				d.to(place{from.x + (p.x-from.x)*i/20, from.y + (p.y-from.y)*i/20}, 20)
++				if id := d.current.Way.ID(); id != last {
++					last, changes = id, append(changes, id)
++				}
++			}
++		}
++		drive(place{-2, -2})
++		drive(place{8, -2}) // on to where the lane bends
++		drive(place{8 + 60*300/math.Hypot(300, bend), -2 + 60*bend/math.Hypot(300, bend)})
++		if len(changes) != 1 || last != 3 {
++			t.Errorf("bend %.0f: roads %v, want only 3", bend, changes)
++		}
++	}
++}
++
++func TestLikeliestAtTheEnd(t *testing.T) {
++	ring := road{2, "", 30, 2, true, nil} // from its node at {-30, 0} around to it again
++	for i := range 25 {
++		a := math.Pi + float64(i%24)*math.Pi/12
++		ring.nodes = append(ring.nodes, place{30 * math.Cos(a), 30 * math.Sin(a)})
++	}
++	alongside := road{2, mainRoad, 40, 1, true, []place{{-900, -9}, {-400, -9}, {-350, -50}, {-80, -50}, {0, 0}}}
++	for _, c := range []struct {
++		what    string
++		ends    place
++		other   road
++		at      place
++		heading float32
++		want    bool
++	}{
++		{"past the node where both end", place{0, 0}, alongside, place{1, 1}, 58, false},
++		{"on the one that ends there too, the end still ahead", place{0, 0}, alongside, place{-250, -50}, 90, true},
++		{"onto the roundabout that starts and ends there", ring.nodes[0], ring, place{-29, -5}, 170, true},
++	} {
++		last := road{1, mainRoad, 60, 2, true, []place{{-900, 0}, c.ends}}
++		d := newDrive(t, c.at, c.other)
++		pos := c.at.position()
++		location := selectionFix(t, pos.Lat(), pos.Lon(), c.heading)
++		location.SetSpeed(10)
++		fix := newGpsFix(location, d.now)
++		if len(candidates(d.tile, &fix, 0)) != 1 {
++			t.Fatalf("%s: not near the other road", c.what)
++		}
++		current := CurrentWay{Way: last.way(t), OnWay: maps.OnWayResult{IsForward: true}}
++		if _, _, ok := d.selector.likeliest(&current, d.tile, &fix); ok != c.want {
++			t.Errorf("%s: taken %v", c.what, ok)
++		}
++	}
++}
