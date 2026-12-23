@@ -166,11 +166,31 @@ class TestC4Remaining(OpenpilotTestCase):
     # the time left under C4's map: "21 min" in every language, C3's was translated
     instruction = SimpleNamespace(maneuverModifier="right", maneuverDistance=350., timeRemaining=1260., distanceRemaining=15400.)
     panel = cast(Any, SimpleNamespace(routing=True, map_ready=False, _texture=None, _accent=None, _draw_status=mock.Mock(),
-                                      road_level=mock.Mock(), _eta_label=mock.Mock()))
+                                      road_level=mock.Mock(shown=False), _eta_label=mock.Mock()))
     state = SimpleNamespace(sm={"navInstruction": instruction}, is_metric=True)
+    per_size = [0.]
     for language, text in (("zh-CHT", "21 分鐘 · 15.4 km"), ("zh-CHS", "21 分钟 · 15.4 km"), ("en", "21 min · 15.4 km")):
       translations, _ = load_translations(TRANSLATIONS_DIR.joinpath(f"app_{language}.po"))
       with mock.patch.multiple(mici_nav, ui_state=state, gui_label=mock.Mock(), tr=lambda t, table=translations: table.get(t) or t), \
-           mock.patch.multiple(mici_nav.rl, draw_rectangle_rec=mock.Mock(), draw_line_ex=mock.Mock(), draw_circle_v=mock.Mock()):
-        mici_nav.NavigationPanel._render(panel, rl.Rectangle(275, 0, 261, 240))
+           mock.patch.multiple(mici_nav.rl, draw_rectangle_rec=mock.Mock(), draw_line_ex=mock.Mock(), draw_circle_v=mock.Mock()), \
+           mock.patch.object(mici_nav.gui_app, "font", lambda weight: None), \
+           mock.patch.object(mici_nav, "measure_text_cached", lambda font, t, size: SimpleNamespace(x=size * per_size[0])):
+        panel._eta_label.text = text
+        for per_size[0], size in ((7., mici_nav.ETA_SIZE), (8., 30), (20., mici_nav.ETA_MIN_SIZE)):  # fits, smaller to fit in 243 px, scrolls
+          mici_nav.NavigationPanel._render(panel, rl.Rectangle(275, 0, 261, 240))
+          panel._eta_label.set_font_size.assert_called_with(size)
       panel._eta_label.set_text.assert_called_with(text)
+
+  def test_status_beside_the_switch(self):
+    # without the map's frames what's waited for is told in its place: the switch was drawn over it
+    panel = cast(Any, SimpleNamespace(routing=False, map_ready=False, _texture=None, _draw_status=mock.Mock(), road_level=RoadLevelSwitch(**C4_SIZE)))
+    for level, left in (("none", 0), ("either", C4_SIZE["margin"] + C4_SIZE["width"])):
+      state = SimpleNamespace(sm=FakeSM(level))
+      state.sm["navInstruction"] = SimpleNamespace()
+      with mock.patch.multiple(mici_nav, ui_state=state, gui_label=mock.Mock()), \
+           mock.patch.multiple(rlv, ui_state=state, gui_label=mock.Mock(), measure_text_cached=lambda *a: SimpleNamespace(x=0)), \
+           mock.patch.object(rlv.gui_app, "font", lambda weight: None), \
+           mock.patch.multiple(rl, draw_rectangle_rec=mock.Mock(), draw_rectangle_rounded=mock.Mock()):
+        mici_nav.NavigationPanel._render(panel, rl.Rectangle(275, 0, 261, 240))
+      area = panel._draw_status.call_args.args[0]
+      assert (area.x, area.x + area.width) == (275 + 8 + left, 275 + 261 - 8)

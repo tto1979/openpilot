@@ -12,6 +12,7 @@ from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app, MousePos
 from openpilot.system.ui.lib.multilang import tr, tr_noop
+from openpilot.system.ui.lib.tr_filled import tr_date
 from openpilot.system.ui.widgets.scroller import NavScroller
 
 UPDATER_TIMEOUT = 10.0  # seconds to wait for updater to respond
@@ -23,7 +24,7 @@ def _split_description(desc: str) -> tuple[str, str, str, str] | None:
   if len(parts) != 4:
     return None
   version, branch, commit, date = parts
-  return version, branch, commit, date
+  return version, branch, commit, tr_date(date)
 
 
 class UpdaterState(IntEnum):

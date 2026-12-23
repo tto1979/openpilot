@@ -19,6 +19,7 @@ AlertStatus = log.SelfdriveState.AlertStatus
 ALERT_MARGIN = 20
 ALERT_TITLE_LETTER_SPACING = -0.02
 ALERT_TITLE_MIN_FONT = 64
+ALERT_TITLE_MIN_FONT_CJK = 44  # TOP: Chinese is readable smaller, and one character left for a second line isn't (Openpilot 暫時失效)
 
 ALERT_FONT_SMALL = 66 - 50
 ALERT_FONT_BIG = 88 - 40
@@ -260,7 +261,8 @@ class AlertRenderer(Widget):
     # (Chinese has no spaces but wraps anywhere: TOP)
     if '\n' not in alert_text1 and (' ' in alert_text1 or not alert_text1.isascii()):
       font = gui_app.font(FontWeight.DISPLAY)
-      while font_size > ALERT_TITLE_MIN_FONT and \
+      min_font_size = ALERT_TITLE_MIN_FONT if alert_text1.isascii() else ALERT_TITLE_MIN_FONT_CJK
+      while font_size > min_font_size and \
             measure_text_cached(font, alert_text1, font_size, font_size * ALERT_TITLE_LETTER_SPACING).x > alert_layout.text_rect.width:
         font_size -= 2
 

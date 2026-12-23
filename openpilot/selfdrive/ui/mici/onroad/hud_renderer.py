@@ -21,6 +21,7 @@ KM_TO_MILE = 0.621371
 CRUISE_DISABLED_CHAR = '–'
 
 SET_SPEED_PERSISTENCE = 2.5  # seconds
+MIN_TOP_LEFT_SIZE = 20  # TOP
 WHEEL_SIZE = 52
 WHEEL_WHITE = rl.Color(255, 255, 255, 255)
 WHEEL_GREEN = rl.Color(0, 255, 64, 255)
@@ -177,7 +178,7 @@ class HudRenderer(Widget):
   def _render(self, rect: rl.Rectangle) -> None:
     """Render HUD elements to the screen."""
 
-    self._torque_bar.render(rect)
+    self._torque_bar.render(self._torque_bar_rect(rect))
 
     if self.is_cruise_set:
       self._draw_set_speed(rect)
@@ -234,6 +235,20 @@ class HudRenderer(Widget):
                         rl.Rectangle(pos_x, pos_y, wheel_txt.width, wheel_txt.height),
                         rl.Vector2(wheel_txt.width / 2, wheel_txt.height / 2), rotation, rl.Color(255, 255, 255, int(alpha * engaged)))
 
+  def _top_left_width(self, rect: rl.Rectangle) -> float | None:
+    """TOP: the room for the set speed and the personality, left of what TopHudRendererMici has at the top right. None: any"""
+    return None
+
+  def _torque_bar_rect(self, rect: rl.Rectangle) -> rl.Rectangle:
+    return rect
+
+  @staticmethod
+  def _fit(font: rl.Font, text: str, size: int, width: float | None) -> int:
+    """TOP: the font size, smaller if the text doesn't fit in the width"""
+    while width is not None and size > MIN_TOP_LEFT_SIZE and measure_text_cached(font, text, size).x > width:
+      size -= 2
+    return size
+
   def _draw_set_speed(self, rect: rl.Rectangle) -> None:
     """Draw the MAX speed indicator box."""
     visible = 0 < rl.get_time() - self._set_speed_changed_time < SET_SPEED_PERSISTENCE and self._can_draw_top_icons
@@ -242,9 +257,14 @@ class HudRenderer(Widget):
     personality_alpha = self._personality_alpha_filter.update(visible and self._show_personality)
     self._set_speed_alpha = max(alpha, personality_alpha)
 
+    width = self._top_left_width(rect) if max(alpha, personality_alpha) > 1e-2 else None  # TOP
     if personality_alpha > 1e-2:
-      _draw_text(self._font_bold, tr(self._personality), rl.Vector2(rect.x + 17, rect.y + 6), FONT_SIZES.personality, personality_alpha, rect)
-      _draw_text(self._font_semi_bold, tr("driving personality"), rl.Vector2(rect.x + 17, rect.y + 88), FONT_SIZES.max_speed, personality_alpha, rect)
+      name, label = tr(self._personality), tr("driving personality")
+      size = self._fit(self._font_bold, name, FONT_SIZES.personality, width)
+      _draw_text(self._font_bold, name, rl.Vector2(rect.x + 17, rect.y + 6), size, personality_alpha, rect)
+      label_size = self._fit(self._font_semi_bold, label, FONT_SIZES.max_speed, width)
+      if width is None or measure_text_cached(self._font_semi_bold, label, label_size).x <= width:  # TOP: the name alone, else
+        _draw_text(self._font_semi_bold, label, rl.Vector2(rect.x + 17, rect.y + 88 - FONT_SIZES.personality + size), label_size, personality_alpha, rect)
     if alpha < 1e-2:
       return
 
@@ -256,8 +276,9 @@ class HudRenderer(Widget):
       set_speed *= KM_TO_MILE
 
     set_speed_text = CRUISE_DISABLED_CHAR if not self.is_cruise_set else str(round(set_speed))
-    _draw_text(self._font_display, set_speed_text, rl.Vector2(x + 13 + 4, y + 3 - 8 - 3 + 4), FONT_SIZES.set_speed, alpha, rect)
-    _draw_text(self._font_semi_bold, tr("MAX"), rl.Vector2(x + 25, y + FONT_SIZES.set_speed - 7 + 4), FONT_SIZES.max_speed, alpha, rect)
+    size = self._fit(self._font_display, set_speed_text, FONT_SIZES.set_speed, width)
+    _draw_text(self._font_display, set_speed_text, rl.Vector2(x + 13 + 4, y + 3 - 8 - 3 + 4), size, alpha, rect)
+    _draw_text(self._font_semi_bold, tr("MAX"), rl.Vector2(x + 25, y + size - 7 + 4), FONT_SIZES.max_speed, alpha, rect)
 
   def _draw_current_speed(self, rect: rl.Rectangle) -> None:
     """Draw the current vehicle speed and unit."""

@@ -15,26 +15,50 @@ OFFROAD_ALERTS_FILE = os.path.join("openpilot", "selfdrive", "selfdrived", "aler
 EVENTS_FILE = os.path.join("openpilot", "selfdrive", "selfdrived", "events.py")
 # TOP: the fleet manager's pages, in the phone's language: tr() in its .py files and {{ tr("...") }} in its templates
 FLEETMANAGER_DIR = os.path.join("openpilot", "system", "fleetmanager")
+# what events.py's *_alert functions call the texts they make
+SHOWN_NAMES = ("text", "title", "msg", "message", "angles", "vals", "alert_2_str")
 TEMPLATE_TR_RE = re.compile(r'tr\("((?:[^"\\]|\\.)*)"\)')
 
 
 def alert_texts() -> list[tuple[str, str]]:
-  """(text, file) of the offroad alerts and of the onroad alerts' literal text1/text2 in events.py"""
+  """(text, file) of the offroad alerts and of the onroad alerts' literal texts in events.py"""
   texts = []
   with open(os.path.join(BASEDIR, OFFROAD_ALERTS_FILE), encoding='utf-8') as f:
     texts += [(alert.get("text", ""), OFFROAD_ALERTS_FILE) for alert in json.load(f).values()]
 
   with open(os.path.join(BASEDIR, EVENTS_FILE), encoding='utf-8') as f:
     tree = ast.parse(f.read())
-  for node in ast.walk(tree):
-    if not isinstance(node, ast.Call):
-      continue
-    name = node.func.id if isinstance(node.func, ast.Name) else node.func.attr if isinstance(node.func, ast.Attribute) else ""
-    if name.endswith("Alert"):
-      texts += [(arg.value, EVENTS_FILE) for arg in node.args[:2] if isinstance(arg, ast.Constant) and isinstance(arg.value, str)]
+  texts += [(node.value, EVENTS_FILE) for node in shown_nodes(tree) if isinstance(node, ast.Constant) and isinstance(node.value, str)]
 
   # already-Chinese TOP texts need no translation
   return [(text, file) for text, file in texts if text.strip() and text.isascii()]
+
+
+def alert_templates() -> list[str]:
+  """events.py's texts with values in them, f"" there: "Drive above {} to engage" (alert_renderer.py's ALERT_TEMPLATES)"""
+  with open(os.path.join(BASEDIR, EVENTS_FILE), encoding='utf-8') as f:
+    tree = ast.parse(f.read())
+  templates = []
+  for node in shown_nodes(tree):
+    if isinstance(node, ast.JoinedStr):
+      text = "".join(str(part.value) if isinstance(part, ast.Constant) else "{}" for part in node.values)
+      if text.isascii() or not any(ord(c) >= 0x2E80 for c in text):  # already-Chinese TOP texts need no translation
+        templates.append(text)
+  return templates
+
+
+def shown_nodes(tree: ast.AST) -> list[ast.expr]:
+  """what events.py's alerts show: text1 and text2 of its *Alert(...) and *_alert(...) calls, and what the *_alert functions
+  assign first (text = "...", title = "...")"""
+  nodes: list[ast.expr] = []
+  for node in ast.walk(tree):
+    if isinstance(node, ast.Call):
+      name = node.func.id if isinstance(node.func, ast.Name) else node.func.attr if isinstance(node.func, ast.Attribute) else ""
+      if name.lower().endswith("alert"):
+        nodes += [*node.args[:2], *(k.value for k in node.keywords if k.arg in ("alert_text_1", "alert_text_2"))]
+    elif isinstance(node, ast.FunctionDef) and node.name.endswith("_alert"):
+      nodes += [n.value for n in ast.walk(node) if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id in SHOWN_NAMES for t in n.targets)]
+  return nodes
 
 
 def template_texts() -> list[tuple[str, str]]:
@@ -59,13 +83,15 @@ def add_alert_texts(entries: list[POEntry]) -> None:
       seen[text].source_refs.append(f"{file}:1")
 
 
-def update_translations():
+def source_files() -> list[str]:
+  """the .py files whose tr(), trn() and tr_noop() texts go into the .po files"""
   files = []
   for root, _, filenames in chain(os.walk(SYSTEM_UI_DIR),
                                   os.walk(os.path.join(str(UI_DIR), "widgets")),
                                   os.walk(os.path.join(str(UI_DIR), "layouts")),
                                   os.walk(os.path.join(str(UI_DIR), "onroad")),
                                   os.walk(os.path.join(str(UI_DIR), "mici")),  # TOP: C4's UI
+                                  os.walk(os.path.join(str(UI_DIR), "lib")), os.walk(os.path.join(str(UI_DIR), "body")),  # TOP
                                   os.walk(os.path.join(BASEDIR, "top", "system", "opview_api")),  # TOP: opview app API
                                   os.walk(os.path.join(BASEDIR, FLEETMANAGER_DIR))):  # TOP: the fleet manager
     if os.sep + "tests" in root:
@@ -73,11 +99,19 @@ def update_translations():
     for filename in filenames:
       if filename.endswith(".py"):
         files.append(os.path.relpath(os.path.join(root, filename), BASEDIR))
+  return files
 
-  # Extract translatable strings and generate .pot template
-  entries = extract_strings(files, BASEDIR)
+
+def source_entries() -> list[POEntry]:
+  """every text to translate, as the sources have them now"""
+  entries = extract_strings(source_files(), BASEDIR)
   add_alert_texts(entries)
-  generate_pot(entries, POT_FILE)
+  return entries
+
+
+def update_translations():
+  # Extract translatable strings and generate .pot template
+  generate_pot(source_entries(), POT_FILE)
 
   # Generate/update translation files for each language
   for name in multilang.languages.values():

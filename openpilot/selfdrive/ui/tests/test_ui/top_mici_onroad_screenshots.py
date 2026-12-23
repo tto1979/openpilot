@@ -27,6 +27,9 @@ SCENES = [
   ("onroad_alert_small", True, "alert_small"),
   ("onroad_alert_mid", True, "alert_mid"),
   ("onroad_alert_full", True, "alert_full"),
+  ("onroad_alert_values", True, "alert_values"),
+  ("onroad_nav_waiting", True, "nav_waiting"),
+  ("onroad_nav_route", True, "nav_route"),
 ]
 
 # selfdriveState alertText1, alertText2, alertSize, alertStatus
@@ -34,6 +37,7 @@ ALERTS = {
   "alert_small": ("Press Set to Engage", "", "small", "normal"),
   "alert_mid": ("TAKE CONTROL IMMEDIATELY", "Stock AEB: Risk of Collision", "mid", "critical"),
   "alert_full": ("DISENGAGE IMMEDIATELY", "Driver Unresponsive", "full", "critical"),
+  "alert_values": ("Openpilot 暫時失效", "Drive above 40 km/h to engage", "mid", "normal"),  # one with a value in it, as events.py makes it
 }
 
 
@@ -88,6 +92,10 @@ def build_messages(scenario: str) -> dict:
   lmd.speedLimitAheadValid = True
   lmd.speedLimitAhead = 60 / 3.6
   m("topControlsState").alkaActive = scenario == "alka"
+  nav = m("navInstruction")
+  if scenario == "nav_route":
+    lmd.roadLevel = "either"  # 高架 / 平面 to choose from
+    nav.maneuverModifier, nav.maneuverDistance, nav.timeRemaining, nav.distanceRemaining = "right", 350, 1260, 15400
   return msgs
 
 
@@ -95,8 +103,8 @@ def render_scene(name: str, metric: bool, scenario: str):
   from openpilot.selfdrive.ui.mici.onroad.augmented_road_view import AugmentedRoadView
 
   params = Params()
-  params.put_bool("IsMetric", metric)
-  params.put("SpeedLimitMode", 2)
+  params.put_bool("IsMetric", metric, block=True)
+  params.put("SpeedLimitMode", 2, block=True)
 
   view = AugmentedRoadView()
   view._model_renderer.set_visible(False)  # no camera or model data, HUD only
@@ -115,8 +123,10 @@ def render_scene(name: str, metric: bool, scenario: str):
       sm.data[service] = getattr(msg, service)
       sm.recv_frame[service] = sm.frame
       sm.updated[service] = sm.alive[service] = sm.valid[service] = sm.seen[service] = True
+    sm.alive["navInstruction"] = scenario == "nav_route"
     ui_state._update_state()
     ui_state._update_status()
+    ui_state.navigation_enabled = ui_state.nav_destination_set = scenario.startswith("nav_")
 
   ui_state.update_params()
   ui_state.has_longitudinal_control = True

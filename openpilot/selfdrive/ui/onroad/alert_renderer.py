@@ -6,8 +6,9 @@ from opendbc.car.structs import car
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.common.hardware import COMMA_HARDWARE
 from openpilot.system.ui.lib.application import gui_app, FontWeight, TextAlignment, TextAlignmentVertical
-from openpilot.system.ui.lib.multilang import tr
+from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.lib.text_measure import measure_text_cached
+from openpilot.system.ui.lib.tr_filled import tr_filled
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.label import Label
 
@@ -37,6 +38,23 @@ ALERT_COLORS = {
   AlertStatus.userPrompt: rl.Color(0xDA, 0x6F, 0x25, 0xF1),  # #DA6F25 with alpha 0xF1
   AlertStatus.critical: rl.Color(0xC9, 0x22, 0x31, 0xF1),    # #C92231 with alpha 0xF1
 }
+
+
+# TOP: events.py's alerts with values in them, each f"" there as a template (test_c4_translations.py checks they're all here)
+ALERT_TEMPLATES = (
+  tr_noop("Drive above {} to engage"),
+  tr_noop("Steer Assist Unavailable Below {}"),
+  tr_noop("{}% full"),
+  tr_noop("{}% used"),
+  tr_noop("{}% frames dropped"),
+  tr_noop("Speed Error: {} m/s"),
+  tr_noop("Remount Device (Pitch: {}°, Yaw: {}°)"),
+  tr_noop("Angle offset too high (Offset: {}°)"),
+  tr_noop("Steering rack geometry may be off (Ratio: {})"),
+  tr_noop("Check tires, pressure, or alignment (Factor: {})"),
+  tr_noop("Gas: {}%, Steer: {}%"),
+  tr_noop("Driving Personality: {}"),
+)
 
 
 @dataclass
@@ -103,8 +121,8 @@ def get_alert(sm: messaging.SubMaster) -> Alert | None:
 
   # Return current alert
   # TOP: events.py texts are in the .po files (update_translations.py)
-  return Alert(text1=tr(ss.alertText1), text2=tr(ss.alertText2), size=ss.alertSize.raw, status=ss.alertStatus.raw,
-               visual_alert=ss.alertHudVisual, alert_type=ss.alertType)
+  return Alert(text1=tr_filled(ss.alertText1, ALERT_TEMPLATES), text2=tr_filled(ss.alertText2, ALERT_TEMPLATES), size=ss.alertSize.raw,
+               status=ss.alertStatus.raw, visual_alert=ss.alertHudVisual, alert_type=ss.alertType)
 
 
 class AlertRenderer(Widget):

@@ -10,12 +10,14 @@ from openpilot.selfdrive.navigation.renderer import EGO, ROUTE_INTENSITY, SIZE
 from openpilot.selfdrive.ui.onroad.cameraview import CONNECTION_RETRY_INTERVAL
 from openpilot.selfdrive.ui.onroad.road_level import C4_SIZE, RoadLevelSwitch
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.system.ui.lib.application import FontWeight, TextAlignmentVertical
+from openpilot.system.ui.lib.application import FontWeight, TextAlignmentVertical, gui_app
 from openpilot.system.ui.lib.multilang import tr
+from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.label import UnifiedLabel, gui_label
 
 PANEL_WIDTH = 261
+ETA_SIZE, ETA_MIN_SIZE = 34, 28
 STALE_SECONDS = 3
 MARKER_MARGIN = 18  # pixels kept below the ego so its marker stays visible
 
@@ -41,7 +43,7 @@ class NavigationPanel(Widget):
     self._last_connect = 0.0
     self._frame_time = 0.0
     self._texture = None
-    self._eta_label = UnifiedLabel('', 34, FontWeight.BOLD, rl.WHITE, scroll=True)
+    self._eta_label = UnifiedLabel('', ETA_SIZE, FontWeight.BOLD, rl.WHITE, scroll=True)
     self._accent = rl.Color(155, 230, 185, 255)
     self._muted = rl.Color(162, 175, 185, 255)
     self.road_level = RoadLevelSwitch(**C4_SIZE)  # TOP: on the map; taps: augmented_road_view.py
@@ -72,13 +74,14 @@ class NavigationPanel(Widget):
 
   def _draw_status(self, rect):
     """What the map is waiting on, in place of the map."""
+    # TOP: translated
     statuses = (
-      ('GPS fix', latest_gps_source(ui_state.sm) is not None),
-      ('Route', self.routing),
-      ('Map frames', self.map_ready),
+      (tr('GPS fix'), latest_gps_source(ui_state.sm) is not None),
+      (tr('Route'), self.routing),
+      (tr('Map frames'), self.map_ready),
     )
     for i, (name, ok) in enumerate(statuses):
-      gui_label(rl.Rectangle(rect.x + 10, rect.y + 12 + i * 28, rect.width - 20, 26), f'{name}: {"yes" if ok else "no"}', 22,
+      gui_label(rl.Rectangle(rect.x + 10, rect.y + 12 + i * 28, rect.width - 20, 26), f'{name}: {tr("yes") if ok else tr("no")}', 22,
                 self._accent if ok else self._muted, FontWeight.MEDIUM, alignment_vertical=TextAlignmentVertical.TOP)
 
   def _render(self, rect):
@@ -101,7 +104,7 @@ class NavigationPanel(Widget):
       gui_label(rl.Rectangle(x+64, y+11, rect.width-72, 40), format_distance(max(0, instruction.maneuverDistance)), 34, rl.WHITE, FontWeight.BOLD,
                 alignment_vertical=TextAlignmentVertical.TOP)
     else:
-      gui_label(rl.Rectangle(x+12, y+18, rect.width-24, 30), 'Waiting for route', 26, rl.WHITE, FontWeight.BOLD,
+      gui_label(rl.Rectangle(x+12, y+18, rect.width-24, 30), tr('Waiting for route'), 26, rl.WHITE, FontWeight.BOLD,
                 alignment_vertical=TextAlignmentVertical.TOP)
     map_rect = rl.Rectangle(x+8, y+61, rect.width-16, rect.height-111)
     rl.draw_rectangle_rec(map_rect, rl.BLACK)
@@ -111,14 +114,21 @@ class NavigationPanel(Widget):
       source = rl.Rectangle((SIZE - width) // 2, min(SIZE - height, max(0, EGO[1] + MARKER_MARGIN - height)), width, height)
       target = rl.Rectangle(map_rect.x + (map_rect.width - width) / 2, map_rect.y + map_rect.height - height, width, height)
       rl.draw_texture_pro(self._texture, source, target, rl.Vector2(0, 0), 0, rl.WHITE)
+      self.road_level.draw(map_rect)
     else:
-      self._draw_status(map_rect)
-    self.road_level.draw(map_rect)
+      # TOP: beside the switch, which is over the map otherwise
+      self.road_level.draw(map_rect)
+      left = self.road_level.right if self.road_level.shown else 0
+      self._draw_status(rl.Rectangle(map_rect.x + left, map_rect.y, map_rect.width - left, map_rect.height))
     if self.routing:
       seconds = max(0, instruction.timeRemaining)
       remaining = max(0, instruction.distanceRemaining)
       # TOP: translated, as on C3 (top_navigation.REMAINING_TEXT)
       self._eta_label.set_text(tr("{minutes} min · {distance}").format(minutes=max(1, round(seconds / 60)), distance=format_distance(remaining)))
+      size = ETA_SIZE  # TOP: a little smaller before it has to scroll
+      while size > ETA_MIN_SIZE and measure_text_cached(gui_app.font(FontWeight.BOLD), self._eta_label.text, size).x > rect.width - 18:
+        size -= 1
+      self._eta_label.set_font_size(size)
       self._eta_label.render(rl.Rectangle(x+9, y+rect.height-45, rect.width-18, 40))
 
   def _unload_texture(self):

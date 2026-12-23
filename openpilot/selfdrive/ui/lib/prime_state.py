@@ -11,6 +11,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.system.athena.registration import UNREGISTERED_DONGLE_ID
 from openpilot.selfdrive.ui.lib.api_helpers import get_token
 from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
+from openpilot.system.ui.lib.multilang import tr
 
 
 class PrimeType(IntEnum):
@@ -216,9 +217,9 @@ class PrimeState:
   def get_pairing_account(self) -> str:
     with self._lock:
       if not self._pairing_provider:
-        return "unknown"
+        return tr("unknown")
       elif self._pairing_provider == Provider.GITHUB or not self._pairing_email:
-        return f"{self._pairing_provider} account"
+        return tr("{} account").format(self._pairing_provider)
       return self._pairing_email
 
   def __del__(self):

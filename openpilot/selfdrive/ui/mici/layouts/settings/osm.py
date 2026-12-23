@@ -130,8 +130,8 @@ class OsmLayoutMici(NavScroller):
       self._update_btn.set_value(self._busy)
     else:
       self._update_btn.set_value(self._osm.status_text() or (tr("not downloaded") if self._params.get("OsmLocationName") else tr("select a country")))
-    self._country_btn.set_value(elide_value(self._params.get("OsmLocationTitle") or tr("none")))
-    self._state_btn.set_value(elide_value(self._params.get("OsmStateTitle") or tr("all")))
+    self._country_btn.set_value(elide_value(tr(self._params.get("OsmLocationTitle") or "") or tr("none")))
+    self._state_btn.set_value(elide_value(tr(self._params.get("OsmStateTitle") or "") or tr("all")))
     self._delete_btn.set_value(format_size(self._osm.maps_size))
     self._tw_limits_btn.set_value(self._osm.tw_limits_text())
     source = self._params.get("SpeedLimitPolicy", return_default=True) or 0
@@ -248,7 +248,8 @@ class OsmLayoutMici(NavScroller):
       # runs after the picker is popped, the slider gets its own show_event
       self._download_prompt()
 
-    dlg = CompactOptionDialog(titles, current if current in titles else titles[0], right_btn_callback=on_confirm)
+    dlg = CompactOptionDialog(titles, current if current in titles else titles[0], right_btn_callback=on_confirm,
+                              display={titles[0]: tr(titles[0])})  # == None ==, All States
     gui_app.push_widget(dlg)
 
   # *** speed limit ***

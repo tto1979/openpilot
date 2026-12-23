@@ -73,11 +73,11 @@ class OsmLayout(Widget):
     self._country_btn = button_item(lambda: tr("Country"), lambda: tr("SELECT"), callback=lambda: self._select_location("country"),
                                     enabled=lambda: not self._busy and not self._downloading())
     self._country_btn.action_item.set_value(lambda: self._busy if self._busy == tr("Fetching Country list...")
-                                            else (self._params.get("OsmLocationTitle") or ""))
+                                            else tr(self._params.get("OsmLocationTitle") or ""))
     self._state_btn = button_item(lambda: tr("State"), lambda: tr("SELECT"), callback=lambda: self._select_location("state"),
                                   enabled=lambda: not self._busy and not self._downloading())
     self._state_btn.action_item.set_value(lambda: self._busy if self._busy == tr("Fetching State list...")
-                                          else (self._params.get("OsmStateTitle") or ""))
+                                          else tr(self._params.get("OsmStateTitle") or ""))
     self._state_btn.set_visible(lambda: self._params.get("OsmLocationName") == "US")
     # TOP: Taiwan's speed limits from the government's open data, updated here
     self._tw_limits_btn = button_item(lambda: tr(TW_LIMITS_TITLE), lambda: tr("UPDATE"),
@@ -259,7 +259,8 @@ class OsmLayout(Widget):
       self._confirm_download(on_confirm=self._start_download)
 
     title = tr("Select Country") if kind == "country" else tr("Select State")
-    self._dialog = MultiOptionDialog(title, titles, current if current in titles else "", callback=on_select)
+    self._dialog = MultiOptionDialog(title, titles, current if current in titles else "", callback=on_select,
+                                     display={titles[0]: tr(titles[0])})  # == None ==, All States
     self._push(self._dialog)
 
   # *** layout ***

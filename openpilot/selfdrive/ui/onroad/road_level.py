@@ -42,6 +42,15 @@ class RoadLevelSwitch:
     self._boxes: dict[str, rl.Rectangle] = {}  # as drawn, none while it isn't
     self._tapped: tuple[str, float] | None = None
 
+  @property
+  def shown(self) -> bool:
+    return bool(self._boxes)
+
+  @property
+  def right(self) -> float:
+    """where the map's left edge is clear of it"""
+    return self._margin + self._width
+
   def hide(self) -> None:
     self._boxes = {}
 

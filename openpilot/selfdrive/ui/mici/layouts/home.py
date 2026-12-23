@@ -15,6 +15,7 @@ from openpilot.system.ui.lib.application import gui_app, FontWeight, MousePos, T
 from openpilot.selfdrive.ui.ui_state import ui_state, ChestnutState
 from openpilot.common.version import RELEASE_BRANCHES
 from openpilot.system.ui.lib.multilang import tr
+from openpilot.system.ui.lib.tr_filled import tr_date
 
 HEAD_BUTTON_FONT_SIZE = 40
 HOME_PADDING = 8
@@ -233,7 +234,7 @@ class MiciHomeLayout(Widget):
     try:
       # GitCommitDate format from get_commit_date(): '%ct %ci' e.g. "'1708012345 2024-02-15 ...'"
       unix_ts = int(commit_date_raw.strip("'").split()[0])
-      date_str = datetime.datetime.fromtimestamp(unix_ts).strftime("%b %d")
+      date_str = tr_date(datetime.datetime.fromtimestamp(unix_ts).strftime("%b %d"))
     except (ValueError, IndexError, TypeError, AttributeError):
       date_str = ""
 

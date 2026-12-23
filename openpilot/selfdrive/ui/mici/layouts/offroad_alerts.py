@@ -23,6 +23,7 @@ from openpilot.system.ui.widgets.label import UnifiedLabel
 from openpilot.system.ui.widgets.scroller import NavScroller
 from openpilot.system.ui.lib.application import gui_app, FontWeight, TextAlignment, TextAlignmentVertical
 from openpilot.system.ui.lib.multilang import tr
+from openpilot.system.ui.lib.tr_filled import tr_date
 
 REFRESH_INTERVAL = 5.0  # seconds
 
@@ -380,7 +381,7 @@ class MiciOffroadAlerts(NavScroller):
       if update_available:
         # format: "version / branch / commit / date"
         parts = (pending_params["UpdaterNewDescription"] or "").split(" / ")
-        version = tr("openpilot {} ({}) is ready to install. ").format(parts[0], parts[3]) if len(parts) > 3 else ""
+        version = tr("openpilot {} ({}) is ready to install. ").format(parts[0], tr_date(parts[3])) if len(parts) > 3 else ""
         update_alert_data.text = tr("Update available. {}Tap to update. Read the release notes at blog.comma.ai.").format(version)
         update_alert_data.visible = True
         active_count += 1

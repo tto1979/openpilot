@@ -60,6 +60,10 @@ msgstr "<br><br>Калібрування затримки кермування �
 msgid "<h4>End-to-End Longitudinal Control</h4><br>Let the driving model control the gas and brakes. openpilot will drive as it thinks a human would, including stopping for red lights and stop signs. Since the driving model decides the speed to drive, the set speed will only act as an upper bound. Mistakes should be expected.<br>"
 msgstr ""
 
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "== None =="
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "A driver assistance system is not a self-driving car."
 msgstr ""
@@ -95,6 +99,14 @@ msgstr ""
 #: openpilot/system/ui/widgets/network.py
 msgid "APN Setting"
 msgstr "Налаштування APN"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "AT command timed out"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Abnormal tire stiffness"
+msgstr ""
 
 #: openpilot/system/fleetmanager/templates/about.html
 msgid "About"
@@ -151,6 +163,10 @@ msgstr "Агресивн."
 msgid "Agree"
 msgstr "Погодитися"
 
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "All States (~4.8 GB)"
+msgstr ""
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/network_layout.py
 msgid "Allow cellular data roaming."
 msgstr ""
@@ -170,6 +186,14 @@ msgstr "Постійний моніторинг водія"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 msgid "An alpha version of openpilot longitudinal control can be tested, along with Experimental mode, on non-release branches."
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Angle offset too high (Offset: {}°)"
+msgstr ""
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Apr"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
@@ -206,6 +230,10 @@ msgstr ""
 msgid "Assist: Adjusts the vehicle's cruise speed based on the current road's speed limit when operating the +/- buttons."
 msgstr ""
 
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Aug"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Automatic Brake Hold"
 msgstr ""
@@ -231,6 +259,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "Begin Training"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Big Model Failed"
 msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
@@ -320,6 +352,10 @@ msgid "Calibrating"
 msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
+msgid "Calibration Incomplete"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
 msgid "Calibration Invalid"
 msgstr ""
 
@@ -404,6 +440,10 @@ msgstr "Зміна цього параметра призведе до пере�
 msgid "Check the lane is clear. Once started, openpilot won't stop for other cars."
 msgstr ""
 
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Check tires, pressure, or alignment (Factor: {})"
+msgstr ""
+
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "Chestnut USB link is slow. Check the USB cable. The current speed is %1."
 msgstr ""
@@ -445,6 +485,10 @@ msgstr "Закрити"
 msgid "Combined"
 msgstr ""
 
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Communication Issue Between Processes"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Compiling"
 msgstr ""
@@ -455,6 +499,10 @@ msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Confirm Lane Change"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "Confirmation code required but not provided"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
@@ -553,6 +601,10 @@ msgstr ""
 msgid "Database Update"
 msgstr ""
 
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Dec"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/onboarding.py
 msgid "Decline"
 msgstr "Відхилити"
@@ -578,6 +630,10 @@ msgstr "Розробник"
 msgid "Device"
 msgstr "Пристрій"
 
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Device Remount Detected: Recalibrating"
+msgstr ""
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "Device must be registered with the comma.ai backend to pair."
 msgstr ""
@@ -592,6 +648,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Disable Steering Delay Learning"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Disable your car's stock LKAS to engage"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
@@ -663,6 +723,10 @@ msgstr ""
 msgid "Downloading {}%"
 msgstr ""
 
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Drive above {} to engage"
+msgstr ""
+
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Drive to Calibrate"
 msgstr ""
@@ -693,6 +757,10 @@ msgstr ""
 #: top/system/opview_api/settings.py
 msgid "Driving Personality"
 msgstr "Стиль водіння"
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Driving Personality: {}"
+msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Driving Screen Off"
@@ -816,6 +884,10 @@ msgid ""
 "Disable to use your car's stock driver assistance."
 msgstr ""
 
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Enable your car's LKAS to engage"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Enabled the Stop And Go feature and get auto hold."
 msgstr ""
@@ -907,6 +979,10 @@ msgstr ""
 msgid "Excessive Actuation"
 msgstr ""
 
+#: openpilot/system/ui/text.py
+msgid "Exit"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 #: top/system/opview_api/settings.py
 msgid "Experimental Mode"
@@ -939,6 +1015,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Failed, trying again later: {}"
+msgstr ""
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Feb"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
@@ -1056,8 +1136,13 @@ msgstr ""
 msgid "GOOD"
 msgstr "ДОБРА"
 
+#: openpilot/selfdrive/ui/mici/onroad/navigation.py
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "GPS fix"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Gas: {}%, Steer: {}%"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/software.py
@@ -1198,6 +1283,10 @@ msgstr "Встановити оновлення"
 msgid "Invalid LKAS setting"
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "Invalid activation code format"
+msgstr ""
+
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "It can assist with steering, accelerating, and braking."
 msgstr ""
@@ -1218,12 +1307,24 @@ msgstr ""
 msgid "It works with an attentive driver, not without one. You must be ready to take over at all times."
 msgstr ""
 
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Jan"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/developer.py
 msgid "Joystick Debug Mode"
 msgstr "Режим зневадження джойстика"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Joystick Mode"
+msgstr ""
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Jul"
+msgstr ""
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Jun"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/initial_cruise_speed.py
@@ -1248,6 +1349,7 @@ msgid ""
 "Always on with NNFF Torque Control, which uses the fixed delay. Changing this setting will restart openpilot."
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/onroad/top_hud.py
 #: openpilot/selfdrive/ui/onroad/top_hud.py
 msgid "LIMIT"
 msgstr ""
@@ -1347,6 +1449,10 @@ msgstr ""
 msgid "Maintain a safe distance from a lead car."
 msgstr ""
 
+#: openpilot/system/ui/text.py
+msgid "Manager failed to start"
+msgstr ""
+
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "Map"
 msgstr ""
@@ -1369,9 +1475,17 @@ msgstr ""
 msgid "Map Only"
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/onroad/navigation.py
+msgid "Map frames"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
 #: top/system/opview_api/settings.py
 msgid "Mapd Version"
+msgstr ""
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Mar"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/initial_cruise_speed.py
@@ -1388,6 +1502,10 @@ msgstr ""
 #: openpilot/selfdrive/ui/widgets/setup.py
 msgid "Maximize your training data uploads to improve openpilot's driving models."
 msgstr "Максимізуйте завантаження навчальних даних, щоб поліпшити моделі openpilot."
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "May"
+msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/network_layout.py
 msgid "Metered prevents large uploads on this Wi-Fi connection. Default uses the network's detected setting."
@@ -1521,6 +1639,14 @@ msgstr ""
 msgid "Not available while driving."
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "Not enough memory on the eUICC to install this profile."
+msgstr ""
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Nov"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/sidebar.py
 msgid "OFFLINE"
 msgstr "ОФЛАЙН"
@@ -1541,6 +1667,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "OSM Only"
+msgstr ""
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Oct"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
@@ -1686,6 +1816,10 @@ msgstr ""
 msgid "Poor driver visibility. Ensure the device has a clear view of the driver, which can be checked in the device settings. Extreme lighting conditions or unconventional mounting positions may also trigger this alert."
 msgstr ""
 
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Posenet Speed Invalid"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "Power Off"
 msgstr "Вимкнути"
@@ -1720,6 +1854,22 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "Preview the cabin camera to ensure that driver monitoring has good visibility. (vehicle must be off)"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Process Not Running"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "Profile installation failed. The QR code may have already been used."
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "Profile installation failed: no result from eUICC"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "Profile nickname must be 64 bytes or less"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/widgets/qr.py
@@ -1769,6 +1919,7 @@ msgid "Ready"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
+#: openpilot/system/ui/text.py
 msgid "Reboot"
 msgstr "Перезавантажити"
 
@@ -1839,6 +1990,10 @@ msgstr "Віддалені знімки"
 msgid "Remount Detected: Recalibrating"
 msgstr ""
 
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Remount Device (Pitch: {}°, Yaw: {}°)"
+msgstr ""
+
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "Remount if your face is blocked, or driver monitoring has difficulty tracking your face."
 msgstr ""
@@ -1886,6 +2041,7 @@ msgstr "Переглянути посібник з навчання"
 msgid "Review the rules, features, and limitations of openpilot"
 msgstr "Перегляньте правила, функції та обмеження openpilot"
 
+#: openpilot/selfdrive/ui/mici/onroad/navigation.py
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "Route"
 msgstr ""
@@ -1976,6 +2132,10 @@ msgstr ""
 msgid "Selfdrive Process Lagging: Reboot Your Device"
 msgstr ""
 
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Sep"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "Serial"
 msgstr "Серійний номер"
@@ -2034,6 +2194,10 @@ msgstr "Програма"
 
 #: openpilot/system/fleetmanager/templates/about.html
 msgid "Special thanks to:"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Speed Error: {} m/s"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
@@ -2106,6 +2270,10 @@ msgstr ""
 msgid "Stay engaged while the driver is distracted."
 msgstr ""
 
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Steer Assist Unavailable Below {}"
+msgstr ""
+
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Steer Left"
 msgstr ""
@@ -2115,7 +2283,19 @@ msgid "Steer Right"
 msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
+msgid "Steer ratio mismatch"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
 msgid "Steering Pressed"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Steering misalignment detected"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Steering rack geometry may be off (Ratio: {})"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
@@ -2148,12 +2328,24 @@ msgid "Surface"
 msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
+msgid "Switch to Traffic-Aware Cruise Control to engage"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "System Lagging"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
 msgid "System Overheated"
 msgstr ""
 
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
 msgid "System Unresponsive"
 msgstr "Система не реагує"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "System time is not set; TLS certificate validation requires a valid clock"
+msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
 msgid "T.O.P"
@@ -2249,6 +2441,14 @@ msgstr ""
 msgid "The Lead Car Indicator"
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "The SM-DP+ server is temporarily unavailable. Try again later."
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "The SM-DP+ server refused this request."
+msgstr ""
+
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "The car model forced in TOP's settings isn't the car this one's firmware says it is (%1). openpilot drove with the forced model's tuning and limits. Pick the right model, or [-Not selected-] to let openpilot recognize the car, then reboot."
 msgstr ""
@@ -2259,6 +2459,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "The data of {} stays in use."
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "The device is not compatible with this eSIM profile."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
@@ -2279,6 +2483,26 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "These are usually located on the steering wheel or on a control lever near the steering column."
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "This eSIM profile download has already been completed."
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "This eSIM profile has been revoked by the carrier."
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "This eSIM profile has expired. Please request a new QR code."
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "This eSIM profile is already installed on another device. Please use a new QR code."
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "This eSIM profile is already installed on this device."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
@@ -2331,6 +2555,10 @@ msgstr ""
 
 #: openpilot/system/fleetmanager/templates/layout.html
 msgid "Toggle Dark Mode"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Toggle stock LKAS on or off to engage"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
@@ -2534,6 +2762,7 @@ msgstr ""
 msgid "Waiting for Wi-Fi"
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/onroad/navigation.py
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "Waiting for route"
 msgstr ""
@@ -3340,6 +3569,7 @@ msgstr ""
 msgid "nickname"
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/onroad/navigation.py
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "no"
 msgstr ""
@@ -3466,6 +3696,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "openpilot cannot:"
+msgstr ""
+
+#: openpilot/system/ui/text.py
+msgid "openpilot failed to build"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
@@ -3633,6 +3867,18 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "record & upload mic audio"
+msgstr ""
+
+#: openpilot/system/ui/spinner.py
+msgid "registering device"
+msgstr ""
+
+#: openpilot/system/ui/spinner.py
+msgid "registering device - serial: {}, IMEI: {}"
+msgstr ""
+
+#: openpilot/system/ui/spinner.py
+msgid "registering device - serial: {}, waiting for the modem"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
@@ -3921,6 +4167,10 @@ msgstr ""
 msgid "turn exceeds limit"
 msgstr ""
 
+#: openpilot/selfdrive/ui/body/layouts/onroad.py
+msgid "turn on ignition to use"
+msgstr ""
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "turn the car off to flash the panda"
 msgstr ""
@@ -3939,6 +4189,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/software.py
 msgid "uninstall openpilot"
+msgstr ""
+
+#: openpilot/selfdrive/ui/lib/prime_state.py
+msgid "unknown"
 msgstr ""
 
 #: openpilot/system/fleetmanager/fleet_manager.py
@@ -4035,6 +4289,7 @@ msgstr ""
 msgid "wrong password"
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/onroad/navigation.py
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "yes"
 msgstr ""
@@ -4044,12 +4299,20 @@ msgstr ""
 msgid "{minutes} min · {distance}"
 msgstr ""
 
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "{month} {day}"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/home.py
 msgid "{} ALERT"
 msgid_plural "{} ALERTS"
 msgstr[0] "{} СПОВІЩЕННЯ"
 msgstr[1] "{} СПОВІЩЕННЯ"
 msgstr[2] "{} СПОВІЩЕНЬ"
+
+#: openpilot/selfdrive/ui/lib/prime_state.py
+msgid "{} account"
+msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/software.py
 msgid "{} day ago"
@@ -4071,6 +4334,18 @@ msgid_plural "{} minutes ago"
 msgstr[0] "{} хвилину тому"
 msgstr[1] "{} хвилини тому"
 msgstr[2] "{} хвилин тому"
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "{}% frames dropped"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "{}% full"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "{}% used"
+msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "{}: the download failed. Try again later."

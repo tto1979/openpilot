@@ -17,6 +17,7 @@ from openpilot.selfdrive.ui.onroad.top_state import TopOnroadState, AssistState,
   nearbyint
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.system.ui.lib.application import gui_app, FontWeight
+from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 
 MARGIN = 14
@@ -32,6 +33,13 @@ BLACK = rl.Color(0, 0, 0, 255)
 GREEN = rl.Color(0, 255, 0, 255)
 OVERRIDE_GREY = rl.Color(0x91, 0x9b, 0x95, 0xf1)
 ALKA_TEAL = rl.Color(0x6f, 0xc0, 0xc9, 230)
+
+CHIP_GAP = 22             # from the sign: clear of the offset bubble on its top left corner
+CHIP_GAP_ASSIST = 44      # and of the assist arrow
+TOP_LEFT_X, TOP_LEFT_GAP = 17, 8  # the set speed's left edge (HudRenderer), what's kept clear right of it
+# the camera beside the navigation panel (536 - PANEL_WIDTH), and its torque bar: clear of the steering wheel left of it
+NARROW_WIDTH = 400
+NARROW_TORQUE_BAR_WIDTH = 200
 
 EDGE_WIDTH = 26
 BLINKER_COLOR = rl.Color(0, 255, 0, 200)
@@ -76,7 +84,39 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
     # alerts cover the top of the screen
     if self._can_draw_top_icons and self.is_cruise_available:
       sign_rect = self._draw_speed_limit(rect)
-      self._draw_scc_chips(rect, sign_rect)
+      # beside the navigation panel the set speed takes their place for the moment it's shown, as the driver's face does
+      if not (self._narrow(rect) and self.drawing_top_icons()):
+        self._draw_scc_chips(rect, sign_rect)
+
+  # *** where things are ***
+
+  @staticmethod
+  def _narrow(rect: rl.Rectangle) -> bool:
+    return rect.width < NARROW_WIDTH
+
+  def _sign_shown(self) -> bool:
+    return self.is_cruise_available and (self.speed_limit_assist_state == AssistState.preActive or ui_state.speed_limit_mode != SPEED_LIMIT_MODE_OFF)
+
+  @staticmethod
+  def _sign_rect(rect: rl.Rectangle) -> rl.Rectangle:
+    width = SIGN_SIZE if ui_state.is_metric else SIGN_WIDTH_IMPERIAL
+    return rl.Rectangle(rect.x + rect.width - MARGIN - width, rect.y + MARGIN, width, SIGN_SIZE)
+
+  def _chips_right(self, rect: rl.Rectangle, sign_rect: "rl.Rectangle | None") -> float:
+    if sign_rect is None:
+      return rect.x + rect.width - MARGIN
+    return sign_rect.x - (CHIP_GAP_ASSIST if self.speed_limit_assist_state == AssistState.preActive else CHIP_GAP)
+
+  def _top_left_width(self, rect: rl.Rectangle) -> float:
+    left = self._chips_right(rect, self._sign_rect(rect) if self._sign_shown() else None)
+    if not self._narrow(rect) and (self.scc_vision_enabled or self.scc_map_enabled or self.scc_nav_enabled):
+      left -= CHIP_WIDTH
+    return left - rect.x - TOP_LEFT_X - TOP_LEFT_GAP
+
+  def _torque_bar_rect(self, rect: rl.Rectangle) -> rl.Rectangle:
+    if not self._narrow(rect):
+      return rect
+    return rl.Rectangle(rect.x + (rect.width - NARROW_TORQUE_BAR_WIDTH) / 2, rect.y, NARROW_TORQUE_BAR_WIDTH, rect.height)
 
   # *** helpers ***
 
@@ -114,8 +154,8 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
   # *** speed limit ***
 
   def _draw_speed_limit(self, rect: rl.Rectangle) -> "rl.Rectangle | None":
-    width = SIGN_SIZE if ui_state.is_metric else SIGN_WIDTH_IMPERIAL
-    sign_rect = rl.Rectangle(rect.x + rect.width - MARGIN - width, rect.y + MARGIN, width, SIGN_SIZE)
+    sign_rect = self._sign_rect(rect)
+    width = sign_rect.width
 
     if self.speed_limit_assist_state == AssistState.preActive:
       self._speed_limit_assist_frame += 1
@@ -146,8 +186,9 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
       rl.draw_rectangle_rounded(sign_rect, 0.3, 8, rl.WHITE)
       inner = rl.Rectangle(sign_rect.x + 3, sign_rect.y + 3, sign_rect.width - 6, sign_rect.height - 6)
       rl.draw_rectangle_rounded_lines_ex(inner, 0.3, 8, 2, BLACK)
-      label_w = measure_text_cached(self._font_semi_bold, "LIMIT", 12).x
-      rl.draw_text_ex(self._font_semi_bold, "LIMIT", rl.Vector2(inner.x + inner.width - label_w - 3, inner.y + 3), 12, 0, BLACK)
+      label = tr("LIMIT")
+      label_w = measure_text_cached(self._font_semi_bold, label, 12).x
+      rl.draw_text_ex(self._font_semi_bold, label, rl.Vector2(inner.x + inner.width - label_w - 3, inner.y + 3), 12, 0, BLACK)
       self._text_in_rect(self._font_bold, text, 22 if len(text) >= 3 else 26, rl.Rectangle(inner.x, inner.y + 14, inner.width, inner.height - 14),
                          text_color)
 
@@ -188,11 +229,7 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
   # *** smart cruise control ***
 
   def _draw_scc_chips(self, rect: rl.Rectangle, sign_rect: "rl.Rectangle | None") -> None:
-    if sign_rect is None:
-      right = rect.x + rect.width - MARGIN
-    else:
-      # clear of the offset bubble on the sign's top left corner and the assist arrow
-      right = sign_rect.x - (44 if self.speed_limit_assist_state == AssistState.preActive else 22)
+    right = self._chips_right(rect, sign_rect)
     y = rect.y + MARGIN
     chips = (("V-TSC", self.scc_vision_enabled, self.scc_vision_active, "_scc_vision_frame"),
              ("M-TSC", self.scc_map_enabled, self.scc_map_active, "_scc_map_frame"),

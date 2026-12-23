@@ -22,8 +22,8 @@ MAP_PATH = os.path.expanduser("~/.comma/media/0/osm/offline/") if PC else "/data
 DOWNLOAD_MENU = os.path.join(MAPD_BIN_DIR, "download_menu.json")
 NATIONS_MENU = "nation"
 US_STATES_MENU = "us_state"
-NONE_LOCATION = ("== None ==", "")
-ALL_STATES = ("All States (~4.8 GB)", "All")
+NONE_LOCATION = (tr_noop("== None =="), "")
+ALL_STATES = (tr_noop("All States (~4.8 GB)"), "All")  # both shown with tr(): the params have them as they are
 
 # TOP: Taiwan's speed limits from the government's open data (top/mapd/tw_limits), with Taiwan's maps picked: updating
 # them, and whose limits are used there (TwLimitsSource). mapd_manager does the update

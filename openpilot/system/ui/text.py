@@ -4,6 +4,7 @@ import sys
 import raylib_nb as rl
 from openpilot.common.hardware import HARDWARE, PC
 from openpilot.system.ui.lib.application import gui_app
+from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.lib.scroll_panel import GuiScrollPanel
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import Widget
@@ -22,6 +23,9 @@ else:
   FONT_SIZE = 25
   LINE_HEIGHT = 25
   BUTTON_SIZE = rl.Vector2(150, 80)
+
+# TOP: the first lines build.py and manager.py show errors with, translated here
+TITLES = (tr_noop("openpilot failed to build"), tr_noop("Manager failed to start"))
 
 DEMO_TEXT = """This is a sample text that will be wrapped and scrolled if necessary.
             The text is long enough to demonstrate scrolling and word wrapping.""" * 30
@@ -64,7 +68,7 @@ class TextWindow(Widget):
     self._scroll_panel = GuiScrollPanel()
     self._scroll_panel._offset_filter_y.x = -max(self._content_rect.height - self._textarea_rect.height, 0)
 
-    button_text = "Exit" if PC else "Reboot"
+    button_text = tr("Exit") if PC else tr("Reboot")
     self._button = Button(button_text, click_callback=self._on_button_clicked, button_style=ButtonStyle.TRANSPARENT_WHITE_BORDER, font_size=FONT_SIZE)
 
   @staticmethod
@@ -90,6 +94,7 @@ class TextWindow(Widget):
 if __name__ == "__main__":
   text = sys.argv[1] if len(sys.argv) > 1 else DEMO_TEXT
   gui_app.init_window("Text Viewer")
-  text_window = TextWindow(text)
+  title, *rest = text.split("\n")
+  text_window = TextWindow("\n".join([tr(title) if title in TITLES else title, *rest]))
   for _ in gui_app.render():
     text_window.render(rl.Rectangle(0, 0, gui_app.width, gui_app.height))

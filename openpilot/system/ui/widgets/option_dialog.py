@@ -18,7 +18,9 @@ LIST_ITEM_SPACING = 25
 
 
 class MultiOptionDialog(Widget):
-  def __init__(self, title, options, current="", option_font_weight=FontWeight.MEDIUM, callback: Callable[[DialogResult], None] | None = None):
+  def __init__(self, title, options, current="", option_font_weight=FontWeight.MEDIUM, callback: Callable[[DialogResult], None] | None = None,
+               display: dict[str, str] | None = None):
+    """TOP: `display`: the text shown for an option, where it isn't the option"""
     super().__init__()
     self.title = title
     self.options = options
@@ -27,7 +29,7 @@ class MultiOptionDialog(Widget):
     self._callback = callback
 
     # Create scroller with option buttons
-    self.option_buttons = [Button(option, click_callback=lambda opt=option: self._on_option_clicked(opt),
+    self.option_buttons = [Button((display or {}).get(option, option), click_callback=lambda opt=option: self._on_option_clicked(opt),
                                   font_weight=option_font_weight,
                                   text_alignment=TextAlignment.LEFT, button_style=ButtonStyle.NORMAL,
                                   text_padding=50, elide_right=True) for option in options]

@@ -10,6 +10,7 @@ from openpilot.selfdrive.ui.widgets.setup import SetupWidget
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.lib.application import gui_app, FontWeight, MousePos, TextAlignment
 from openpilot.system.ui.lib.multilang import tr, trn
+from openpilot.system.ui.lib.tr_filled import tr_description
 from openpilot.system.ui.widgets.label import gui_label
 from openpilot.system.ui.widgets import Widget
 
@@ -237,4 +238,4 @@ class HomeLayout(Widget):
   def _get_version_text(self) -> str:
     brand = "openpilot"
     description = self.params.get("UpdaterCurrentDescription")
-    return f"{brand} {description}" if description else brand
+    return f"{brand} {tr_description(description)}" if description else brand

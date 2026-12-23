@@ -18,7 +18,7 @@ msgstr " 您的设备朝向 {:.1f}° {} 与 {:.1f}° {}。"
 
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "%1"
-msgstr ""
+msgstr "%1"
 
 #: openpilot/selfdrive/ui/layouts/sidebar.py
 msgid "--"
@@ -60,6 +60,10 @@ msgstr "<br><br>转向延迟校准已完成 {}%。"
 msgid "<h4>End-to-End Longitudinal Control</h4><br>Let the driving model control the gas and brakes. openpilot will drive as it thinks a human would, including stopping for red lights and stop signs. Since the driving model decides the speed to drive, the set speed will only act as an upper bound. Mistakes should be expected.<br>"
 msgstr "<h4>端到端纵向控制</h4><br>由驾驶模型控制油门与刹车。openpilot 会按它认为人类会怎么开的方式驾驶，包括在红灯与停车标志前停车。由于车速由驾驶模型决定，设定速度只会作为上限。可能会出错。<br>"
 
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "== None =="
+msgstr "== 无 =="
+
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "A driver assistance system is not a self-driving car."
 msgstr "驾驶辅助系统不是自动驾驶汽车。"
@@ -71,6 +75,8 @@ msgstr "openpilot 启用时，屏幕周围会出现绿色边框。"
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "ACC +/- long press reverse"
 msgstr ""
+"ACC +/-\n"
+"反转长按"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "ACC +/-: Long Press Reverse"
@@ -78,7 +84,7 @@ msgstr "ACC +/-: 反转长按数值"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/firehose.py
 msgid "ACTIVE"
-msgstr ""
+msgstr "已启用"
 
 #: openpilot/selfdrive/ui/layouts/settings/developer.py
 msgid "ADB (Android Debug Bridge) allows connecting to your device over USB or over the network. See https://docs.comma.ai/how-to/connect-to-comma for more info."
@@ -96,17 +102,25 @@ msgstr "前方"
 msgid "APN Setting"
 msgstr "APN 设置"
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "AT command timed out"
+msgstr "调制解调器没有响应（AT 指令超时）"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Abnormal tire stiffness"
+msgstr "轮胎刚性异常"
+
 #: openpilot/system/fleetmanager/templates/about.html
 msgid "About"
-msgstr ""
+msgstr "关于"
 
 #: openpilot/system/fleetmanager/templates/index.html
 msgid "About Fleet Manager"
-msgstr ""
+msgstr "关于 Fleet Manager"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "Above 20 mph (32 km/h), signal and nudge the wheel to initiate."
-msgstr ""
+msgstr "时速 32 公里（20 mph）以上，打方向灯并轻推方向盘即可开始。"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 #: top/system/opview_api/settings.py
@@ -115,11 +129,11 @@ msgstr "个性化加速模式"
 
 #: openpilot/system/fleetmanager/templates/index.html
 msgid "Access Error Logs"
-msgstr ""
+msgstr "查看错误日志"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "Access the device remotely using your SSH keys."
-msgstr ""
+msgstr "使用您的 SSH 密钥远程访问设备。"
 
 #: openpilot/selfdrive/ui/widgets/offroad_alerts.py
 msgid "Acknowledge Excessive Actuation"
@@ -135,7 +149,7 @@ msgstr "调整最高速度"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "Adjust the max speed using your cruise control buttons."
-msgstr ""
+msgstr "使用定速按键调整最高车速。"
 
 #: openpilot/system/ui/widgets/network.py
 msgid "Advanced"
@@ -151,9 +165,13 @@ msgstr "激进"
 msgid "Agree"
 msgstr "同意"
 
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "All States (~4.8 GB)"
+msgstr "全部的州（约 4.8 GB）"
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/network_layout.py
 msgid "Allow cellular data roaming."
-msgstr ""
+msgstr "允许移动数据漫游。"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "Alongside this path, lane lines are displayed in white and road edges are displayed in red."
@@ -171,6 +189,14 @@ msgstr "始终启用驾驶员监控"
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 msgid "An alpha version of openpilot longitudinal control can be tested, along with Experimental mode, on non-release branches."
 msgstr "在非正式版分支上，可测试 alpha 版 openpilot 纵向控制与实验模式。"
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Angle offset too high (Offset: {}°)"
+msgstr "方向盘角度偏移过大（{}°）"
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Apr"
+msgstr "4 月"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "Are you sure you want to flash the Panda firmware?"
@@ -206,6 +232,10 @@ msgstr "辅助"
 msgid "Assist: Adjusts the vehicle's cruise speed based on the current road's speed limit when operating the +/- buttons."
 msgstr "辅助：操作 +/- 按钮时，依目前道路的速限调整巡航速度。"
 
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Aug"
+msgstr "8 月"
+
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Automatic Brake Hold"
 msgstr "自动煞停维持"
@@ -234,12 +264,16 @@ msgid "Begin Training"
 msgstr "开始训练"
 
 #: openpilot/selfdrive/selfdrived/events.py
+msgid "Big Model Failed"
+msgstr "大模型运行失败"
+
+#: openpilot/selfdrive/selfdrived/events.py
 msgid "Big Model Failed "
-msgstr ""
+msgstr "大模型加载失败"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Big Model Loading"
-msgstr ""
+msgstr "大模型加载中"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Blinker Lane Change"
@@ -247,7 +281,7 @@ msgstr "开启方向灯自动变换车道"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Bookmark Saved"
-msgstr ""
+msgstr "已加入书签"
 
 #: openpilot/selfdrive/ui/widgets/pairing_dialog.py
 msgid "Bookmark connect.comma.ai to your home screen to use it like an app"
@@ -259,15 +293,15 @@ msgstr "在踩下刹车踏板或按下车上的取消键之前，转向与前车
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "CAN Bus Disconnected"
-msgstr ""
+msgstr "CAN 总线断线"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "CAN Bus Disconnected: Check Connections"
-msgstr ""
+msgstr "CAN 总线断线：请检查连接"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "CAN Bus Disconnected: Likely Faulty Cable"
-msgstr ""
+msgstr "CAN 总线断线：线缆可能故障"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "CHANGE"
@@ -317,15 +351,19 @@ msgstr "正在计算..."
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Calibrating"
-msgstr ""
+msgstr "校准中"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Calibration Incomplete"
+msgstr "校准尚未完成"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Calibration Invalid"
-msgstr ""
+msgstr "校准无效"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Camera Malfunction"
-msgstr ""
+msgstr "摄像头故障"
 
 #: openpilot/system/ui/widgets/confirm_dialog.py
 #: openpilot/system/ui/widgets/keyboard.py
@@ -336,7 +374,7 @@ msgstr "取消"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Cancel Pressed"
-msgstr ""
+msgstr "已按下取消"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
@@ -350,7 +388,7 @@ msgstr "车型"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Car Not Ready"
-msgstr ""
+msgstr "车辆尚未就绪"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
@@ -359,7 +397,7 @@ msgstr "仅车辆"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Car in Blindspot"
-msgstr ""
+msgstr "盲点有车"
 
 #: openpilot/selfdrive/ui/layouts/settings/top.py
 msgid "Car list is not available."
@@ -409,31 +447,35 @@ msgstr "若车辆通电，更改此设置将重启 openpilot。"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "Check the lane is clear. Once started, openpilot won't stop for other cars."
-msgstr ""
+msgstr "请确认车道净空。一旦开始，openpilot 不会因其他车辆而停止。"
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Check tires, pressure, or alignment (Factor: {})"
+msgstr "请检查轮胎、胎压或四轮定位（系数：{}）"
 
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "Chestnut USB link is slow. Check the USB cable. The current speed is %1."
-msgstr ""
+msgstr "Chestnut USB 连接速度过慢。请检查 USB 线。目前速度为 %1。"
 
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "Chestnut detected! Switch to the nightly-chestnut branch to use chestnut-class models."
-msgstr ""
+msgstr "检测到 Chestnut！请切换到 nightly-chestnut 分支以使用 chestnut 等级的模型。"
 
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "Chestnut model error. Restart the car to retry."
-msgstr ""
+msgstr "Chestnut 模型错误。请重新发动车辆再试一次。"
 
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "Chestnut not detected. Check USB and 12V connections, then restart the car."
-msgstr ""
+msgstr "未检测到 Chestnut。请检查 USB 与 12V 连接，然后重新发动车辆。"
 
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "Chestnut overheated. Ensure good airflow."
-msgstr ""
+msgstr "Chestnut 过热。请确保通风良好。"
 
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "Chestnut update failed. Check the USB cable."
-msgstr ""
+msgstr "Chestnut 更新失败。请检查 USB 线。"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 msgid "Choose where the speed limit comes from: the car, OpenStreetMaps or both."
@@ -452,6 +494,10 @@ msgstr "关闭"
 msgid "Combined"
 msgstr "合并"
 
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Communication Issue Between Processes"
+msgstr "程序之间通信异常"
+
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Compiling"
 msgstr "编译中"
@@ -462,7 +508,11 @@ msgstr "设定速限相关选项，包括来源政策、运作模式和偏移值
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Confirm Lane Change"
-msgstr ""
+msgstr "确认变换车道"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "Confirmation code required but not provided"
+msgstr "需要确认码，但没有提供"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "Congratulations! You have completed openpilot training."
@@ -470,7 +520,7 @@ msgstr "恭喜！您已完成 openpilot 训练。"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/firehose.py
 msgid "Connect it to a good USB-C adapter and Wi-Fi."
-msgstr ""
+msgstr "请接上质量良好的 USB-C 充电器并连上 Wi‑Fi。"
 
 #: openpilot/selfdrive/ui/widgets/footage_dialog.py
 msgid "Connect the device to Wi-Fi (or your phone's hotspot) to open the page."
@@ -478,11 +528,11 @@ msgstr "请将设备连上 Wi-Fi（或手机热点）以打开网页。"
 
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "Connect to internet to check for updates. TOP won't automatically start until it connects to internet to check for updates."
-msgstr ""
+msgstr "请连上网络以检查更新。TOP 连上网络并检查更新之前，不会自动启动。"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Contact comma.ai/support"
-msgstr ""
+msgstr "请联系 comma.ai/support"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
 msgid "Continue on Metered"
@@ -490,11 +540,11 @@ msgstr "继续使用按量计费网路"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "Control the car with a joystick for debugging."
-msgstr ""
+msgstr "以摇杆控制车辆，用于调试。"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Controls Mismatch"
-msgstr ""
+msgstr "控制不一致"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
 #: top/system/opview_api/settings.py
@@ -503,23 +553,23 @@ msgstr "国家"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Cruise Canceled"
-msgstr ""
+msgstr "定速已取消"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Cruise Fault: Restart the Car"
-msgstr ""
+msgstr "定速故障：请重新发动车辆"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Cruise Fault: Restart the car to engage"
-msgstr ""
+msgstr "定速故障：请重新发动车辆以启用"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Cruise Is Off"
-msgstr ""
+msgstr "定速未开启"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Cruise was on at startup"
-msgstr ""
+msgstr "发动时定速已开启"
 
 #: openpilot/selfdrive/ui/layouts/settings/software.py
 msgid "Current Version"
@@ -532,7 +582,7 @@ msgstr "删除"
 
 #: openpilot/selfdrive/ui/mici/onroad/cabin_camera_dialog.py
 msgid "DISENGAGE IMMEDIATELY"
-msgstr ""
+msgstr "请立即解除"
 
 #: openpilot/selfdrive/ui/layouts/settings/software.py
 msgid "DOWNLOAD"
@@ -540,25 +590,29 @@ msgstr "下载"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Dashcam Mode"
-msgstr ""
+msgstr "行车记录器模式"
 
 #: openpilot/system/fleetmanager/templates/footage.html
 #: openpilot/system/fleetmanager/templates/layout.html
 msgid "Dashcam Routes"
-msgstr ""
+msgstr "行车记录"
 
 #: openpilot/system/fleetmanager/templates/route.html
 msgid "Dashcam Segments"
-msgstr ""
+msgstr "行车片段"
 
 #: openpilot/system/fleetmanager/templates/route.html
 msgid "Dashcam Segments (one per minute)"
-msgstr ""
+msgstr "行车片段（每分钟一段）"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
 #: top/system/opview_api/settings.py
 msgid "Database Update"
 msgstr "资料库更新"
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Dec"
+msgstr "12 月"
 
 #: openpilot/selfdrive/ui/layouts/onboarding.py
 msgid "Decline"
@@ -585,25 +639,33 @@ msgstr "开发者"
 msgid "Device"
 msgstr "设备"
 
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Device Remount Detected: Recalibrating"
+msgstr "设备位置有变动：重新校准中"
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "Device must be registered with the comma.ai backend to pair."
-msgstr ""
+msgstr "设备必须先在 comma.ai 后台注册才能配对。"
 
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "Device not registered. This device failed to register with comma.ai, so it won't connect or upload to comma.ai servers and receives no support. If you purchased it at comma.ai/shop, open a ticket at comma.ai/support."
-msgstr ""
+msgstr "设备未注册。此设备无法在 comma.ai 注册，因此不会连接或上传到 comma.ai 服务器，也无法获得支持。若您是在 comma.ai/shop 购买，请到 comma.ai/support 提出支持请求。"
 
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "Device overheated. The system is cooling down before starting. Current internal component temperature: %1."
-msgstr ""
+msgstr "设备过热。系统正在降温，之后才会启动。目前内部组件温度：%1。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Disable Steering Delay Learning"
 msgstr "关闭转向延迟学习"
 
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Disable your car's stock LKAS to engage"
+msgstr "请关闭原厂 LKAS 后再启用"
+
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "Disengage at any time by pressing the brake or your car's cancel button."
-msgstr ""
+msgstr "随时踩刹车或按下车辆的取消按键即可解除。"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 #: top/system/opview_api/settings.py
@@ -628,7 +690,7 @@ msgstr "脱离以重置校准"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "Disengage to {}"
-msgstr ""
+msgstr "请先解除 openpilot 再{}"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 #: top/system/opview_api/settings.py
@@ -670,9 +732,13 @@ msgstr "下载地图"
 msgid "Downloading {}%"
 msgstr "下载中 {}%"
 
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Drive above {} to engage"
+msgstr "车速超过 {} 才能启用"
+
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Drive to Calibrate"
-msgstr ""
+msgstr "请行驶以进行校准"
 
 #: openpilot/selfdrive/selfdrived/events.py
 #: openpilot/selfdrive/ui/layouts/training_guide.py
@@ -686,7 +752,7 @@ msgstr "驾驶员监控"
 
 #: openpilot/selfdrive/ui/mici/onroad/cabin_camera_dialog.py
 msgid "Driver Unresponsive"
-msgstr ""
+msgstr "驾驶员没有响应"
 
 #: openpilot/selfdrive/ui/layouts/settings/top.py
 msgid "Driving Model"
@@ -694,12 +760,16 @@ msgstr "驾驶模型"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Driving Model Lagging"
-msgstr ""
+msgstr "驾驶模型延迟"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 #: top/system/opview_api/settings.py
 msgid "Driving Personality"
 msgstr "驾驶风格"
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Driving Personality: {}"
+msgstr "驾驶风格：{}"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Driving Screen Off"
@@ -744,7 +814,7 @@ msgstr "变换车道时进行边缘侦测"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Electronic Stability Control Active"
-msgstr ""
+msgstr "车身稳定系统正在介入"
 
 #: openpilot/selfdrive/ui/onroad/road_level.py
 msgid "Elevated"
@@ -822,6 +892,12 @@ msgid ""
 "Enable to use openpilot driver assistance.\n"
 "Disable to use your car's stock driver assistance."
 msgstr ""
+"开启以使用 openpilot 驾驶辅助。\n"
+"关闭则使用车辆原厂的驾驶辅助。"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Enable your car's LKAS to engage"
+msgstr "请开启原厂 LKAS 后再启用"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Enabled the Stop And Go feature and get auto hold."
@@ -837,7 +913,7 @@ msgstr "启用此功能后，当档位进到P档时将自动解锁车门。仅�
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "Enabling this will switch to openpilot longitudinal control."
-msgstr ""
+msgstr "开启后会切换为 openpilot 纵向控制。"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "Engage openpilot"
@@ -845,7 +921,7 @@ msgstr "启用 openpilot"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "Engage openpilot with your cruise control buttons."
-msgstr ""
+msgstr "使用定速按键启用 openpilot。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Enhance BSM function for some Toyota vehicles that openpilot currently does not support."
@@ -853,7 +929,7 @@ msgstr "修正部分Toyota车款的盲点侦测讯号以开启openpilot支援。
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
 msgid "Ensure you're connected to the internet and try again."
-msgstr ""
+msgstr "请确认网络连接后再试。"
 
 #: openpilot/system/ui/widgets/network.py
 msgid "Enter APN"
@@ -899,20 +975,24 @@ msgstr "错误日志"
 
 #: openpilot/system/fleetmanager/templates/error_log.html
 msgid "Error Log of"
-msgstr ""
+msgstr "错误日志："
 
 #: openpilot/system/fleetmanager/templates/error_logs.html
 #: openpilot/system/fleetmanager/templates/layout.html
 msgid "Error Logs"
-msgstr ""
+msgstr "错误日志"
 
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "Excessive %1 actuation. This was detected on your last drive. Please contact comma.ai/support and share your device's Dongle ID for troubleshooting."
-msgstr ""
+msgstr "%1动作幅度过大。这是在上一趟行程中检测到的。请联系 comma.ai/support，并提供设备的 Dongle ID 以便排除问题。"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Excessive Actuation"
-msgstr ""
+msgstr "动作幅度过大"
+
+#: openpilot/system/ui/text.py
+msgid "Exit"
+msgstr "退出"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 #: top/system/opview_api/settings.py
@@ -939,6 +1019,8 @@ msgstr "失败"
 #: openpilot/selfdrive/ui/mici/layouts/settings/software.py
 msgid "Failed to get available branches. Ensure you're connected to the internet and try again."
 msgstr ""
+"无法获取可用的分支。\n"
+"请确认网络连接后再试。"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "Failed!"
@@ -947,6 +1029,10 @@ msgstr "失败！"
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Failed, trying again later: {}"
 msgstr "失败，稍后重试：{}"
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Feb"
+msgstr "2 月"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
 #: top/system/opview_api/osm.py
@@ -968,7 +1054,7 @@ msgstr "完成训练"
 
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "Finish setup. Pair your device with comma connect to view recent drives and bookmarked routes."
-msgstr ""
+msgstr "完成设置。将设备与 comma connect 配对，即可查看最近的行程与加入书签的路线。"
 
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
 msgid "Firehose"
@@ -981,11 +1067,11 @@ msgstr "Firehose 模式"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/firehose.py
 msgid "Firehose Mode can also work while you're driving if connected to a hotspot or unlimited SIM card."
-msgstr ""
+msgstr "若连上热点或不限流量的 SIM 卡，Firehose 模式在行驶时也能运作。"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/firehose.py
 msgid "Firehose Mode maximizes your training data uploads to improve openpilot."
-msgstr ""
+msgstr "Firehose 模式会尽量上传训练数据，以改善 openpilot。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Fix Toyota BSM Signal"
@@ -1019,7 +1105,7 @@ msgstr "刷新中"
 
 #: openpilot/system/fleetmanager/templates/index.html
 msgid "Fleet Manager"
-msgstr ""
+msgstr "Fleet Manager"
 
 #: openpilot/selfdrive/ui/layouts/settings/firehose.py
 msgid ""
@@ -1055,7 +1141,7 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/firehose.py
 msgid "For maximum effectiveness, bring your device inside weekly."
-msgstr ""
+msgstr "为达最佳效果，请每周将设备带进室内。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Force a car model instead of fingerprinting. Select [-Not selected-] to go back to automatic detection. Reboot the device to apply."
@@ -1077,9 +1163,14 @@ msgstr "要清除已学的弯道速度吗？"
 msgid "GOOD"
 msgstr "良好"
 
+#: openpilot/selfdrive/ui/mici/onroad/navigation.py
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "GPS fix"
 msgstr "GPS 定位"
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Gas: {}%, Steer: {}%"
+msgstr "油门：{}%，转向：{}%"
 
 #: openpilot/selfdrive/ui/layouts/settings/software.py
 msgid "Go Offroad"
@@ -1108,10 +1199,12 @@ msgstr "只用政府资料"
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "Grant SSH access to all public keys in your GitHub settings. Only enter your own username."
 msgstr ""
+"授权 GitHub 设置中所有公钥的 SSH 访问。\n"
+"请只输入您自己的用户名。"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Harness Relay Malfunction"
-msgstr ""
+msgstr "线束继电器故障"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "Help improve driver monitoring by including your driving data in the training data set."
@@ -1123,7 +1216,7 @@ msgstr "隐藏网络"
 
 #: openpilot/system/fleetmanager/templates/index.html
 msgid "Home"
-msgstr ""
+msgstr "首页"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "How much Learn Turn Speeds has learned. Reset forgets it: curves at 2.0 m/s² again until it learns. Only with the car off."
@@ -1155,7 +1248,7 @@ msgstr "我会保持目视前方道路。"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/firehose.py
 msgid "INACTIVE: connect to an unmetered network"
-msgstr ""
+msgstr "未启用：请连上不限流量的网络"
 
 #: openpilot/selfdrive/ui/layouts/settings/software.py
 msgid "INSTALL"
@@ -1167,7 +1260,7 @@ msgstr "IP 地址"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "If it does not have a clear view of the driver, unplug and remount."
-msgstr ""
+msgstr "若无法清楚看到驾驶员，请拔下后重新安装。"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "If no triangle is present, your car may be using its stock ACC system, and some openpilot features may not be available."
@@ -1191,7 +1284,7 @@ msgstr "时速超过 20 mph（32 km/h）时，openpilot 可以执行变换车道
 
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "Immediately connect to the internet to check for updates. If you do not connect to the internet, TOP won't engage in %1"
-msgstr ""
+msgstr "请立即连上网络以检查更新。若未连上网络，TOP 将在 %1后无法启用"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "Improve Driver Monitoring"
@@ -1217,15 +1310,19 @@ msgstr "安装更新"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Invalid LKAS setting"
-msgstr ""
+msgstr "LKAS 设置无效"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "Invalid activation code format"
+msgstr "启用码格式不正确"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "It can assist with steering, accelerating, and braking."
-msgstr ""
+msgstr "它可以辅助转向、加速与刹车。"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "It can slow for curves, stop for stop signs, stop for red lights, and more."
-msgstr ""
+msgstr "它可以在弯道减速、在停车标志与红灯前停车等。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "It failed in openpilot twice and isn't loaded again. Pick it again to retry."
@@ -1237,7 +1334,11 @@ msgstr "编译失败两次，不再编译。重新选择它即可再试一次。
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "It works with an attentive driver, not without one. You must be ready to take over at all times."
-msgstr ""
+msgstr "它需要专心的驾驶员，不能没有驾驶员。您必须随时准备接管。"
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Jan"
+msgstr "1 月"
 
 #: openpilot/selfdrive/ui/layouts/settings/developer.py
 msgid "Joystick Debug Mode"
@@ -1245,11 +1346,19 @@ msgstr "摇杆调试模式"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Joystick Mode"
-msgstr ""
+msgstr "摇杆模式"
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Jul"
+msgstr "7 月"
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Jun"
+msgstr "6 月"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/initial_cruise_speed.py
 msgid "KPH"
-msgstr ""
+msgstr "KPH"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "Keep in mind that it is not capable of checking if a lane change is safe. This is your job."
@@ -1271,17 +1380,18 @@ msgstr ""
 "使用固定的默认转向延迟，不在行驶中学习车辆的转向延迟。适用于方向盘较紧的车辆：学到的延迟会偏长，转向可能晃动。\n"
 "使用 NNFF 扭力控制时固定打开（NNFF 使用固定延迟）。变更此设置会重新启动 openpilot。"
 
+#: openpilot/selfdrive/ui/mici/onroad/top_hud.py
 #: openpilot/selfdrive/ui/onroad/top_hud.py
 msgid "LIMIT"
 msgstr "速限"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "LKAS Fault: Restart the Car"
-msgstr ""
+msgstr "LKAS 故障：请重新发动车辆"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "LKAS Fault: Restart the car to engage"
-msgstr ""
+msgstr "LKAS 故障：请重新发动车辆以启用"
 
 #: openpilot/selfdrive/ui/layouts/settings/top.py
 #: openpilot/selfdrive/ui/widgets/ssh_key.py
@@ -1325,6 +1435,11 @@ msgid ""
 "These are alpha features. Expect mistakes.\n"
 "The path colors show acceleration and braking."
 msgstr ""
+"让驾驶模型控制油门与刹车。\n"
+"包含在红灯与停车标志前停车。\n"
+"设置车速是上限，不是目标车速。\n"
+"这些是 alpha 功能，可能会出错。\n"
+"路径颜色显示加速与刹车。"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "Let's review the functionality and limitations of openpilot before getting started."
@@ -1349,7 +1464,7 @@ msgstr "纵向操作模式"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Low Memory: Reboot Your Device"
-msgstr ""
+msgstr "内存不足：请重启设备"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 #: openpilot/selfdrive/ui/mici/onroad/hud_renderer.py
@@ -1360,7 +1475,7 @@ msgstr "最大"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/initial_cruise_speed.py
 msgid "MPH"
-msgstr ""
+msgstr "MPH"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "Maintain a maximum speed."
@@ -1369,6 +1484,10 @@ msgstr "维持最高速度。"
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "Maintain a safe distance from a lead car."
 msgstr "与前车保持安全距离。"
+
+#: openpilot/system/ui/text.py
+msgid "Manager failed to start"
+msgstr "管理程序启动失败"
 
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "Map"
@@ -1392,10 +1511,18 @@ msgstr "地图优先"
 msgid "Map Only"
 msgstr "仅地图"
 
+#: openpilot/selfdrive/ui/mici/onroad/navigation.py
+msgid "Map frames"
+msgstr "地图画面"
+
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
 #: top/system/opview_api/settings.py
 msgid "Mapd Version"
 msgstr "Mapd 版本"
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Mar"
+msgstr "3 月"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/initial_cruise_speed.py
 msgid ""
@@ -1403,6 +1530,9 @@ msgid ""
 "If you are already driving faster, your current speed is used.\n"
 "Resume restores the previous max speed."
 msgstr ""
+"启用 openpilot 时的最高车速。\n"
+"若目前车速已较快，则使用目前车速。\n"
+"按 Resume 会恢复先前的最高车速。"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 msgid "Max speed when engaging openpilot. If you are already driving faster, your current speed is used. Resume restores the previous max speed. Changes apply the next time you engage."
@@ -1412,25 +1542,34 @@ msgstr "启用 openpilot 时的最高速度。若您当前车速已较快，则�
 msgid "Maximize your training data uploads to improve openpilot's driving models."
 msgstr "最大化上传训练数据，以改进 openpilot 的驾驶模型。"
 
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "May"
+msgstr "5 月"
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/network_layout.py
 msgid "Metered prevents large uploads on this Wi-Fi connection. Default uses the network's detected setting."
 msgstr ""
+"计量会阻止在此 Wi‑Fi 连接上传大型文件。\n"
+"默认则使用网络检测到的设置。"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Model uncertain at this speed"
-msgstr ""
+msgstr "此车速下模型判断不确定"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/driving.py
 msgid "Monitor the driver even when openpilot is not engaged."
-msgstr ""
+msgstr "即使 openpilot 未启用，也持续监控驾驶员。"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/firehose.py
 msgid "More data means bigger models, which means better driving."
-msgstr ""
+msgstr "数据越多，模型就越大，驾驶表现就越好。"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "Mount the device within 4° left or right and 5° up or 9° down. openpilot calibrates continuously; resetting is rarely needed. Resetting clears learned calibration."
 msgstr ""
+"设备请安装在左右 4° 以内、向上 5° 或向下 9° 以内。\n"
+"openpilot 会持续校准，很少需要重置。\n"
+"重置会清除已学习的校准数据。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Mute the engage and disengage sounds, also when the car's cruise control turns openpilot off. Alerts are still shown, and warnings, prompts and the brake hold sound still play. Can be changed while driving."
@@ -1446,7 +1585,7 @@ msgstr "开启 NNFF 控制器"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "NNFF torque control"
-msgstr ""
+msgstr "NNFF 控制器"
 
 #: openpilot/selfdrive/ui/layouts/sidebar.py
 msgid "NO"
@@ -1454,13 +1593,13 @@ msgstr "否"
 
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "NVMe drive not mounted."
-msgstr ""
+msgstr "NVMe 硬盘未挂载。"
 
 #: openpilot/system/fleetmanager/templates/footage.html
 #: openpilot/system/fleetmanager/templates/index.html
 #: openpilot/system/fleetmanager/templates/layout.html
 msgid "Navigation"
-msgstr ""
+msgstr "导航"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "Navigation & DashCam"
@@ -1488,7 +1627,7 @@ msgstr "网络"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "Next, we'll confirm comma four can see you."
-msgstr ""
+msgstr "接下来，我们会确认 comma four 看得到您。"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "No"
@@ -1544,6 +1683,14 @@ msgstr "建议使用普通模式。运动模式下 TOP 会提供积极的加速�
 msgid "Not available while driving."
 msgstr "行驶中无法使用。"
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "Not enough memory on the eUICC to install this profile."
+msgstr "eSIM 芯片空间不足，无法安装这个配置文件。"
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Nov"
+msgstr "11 月"
+
 #: openpilot/selfdrive/ui/layouts/sidebar.py
 msgid "OFFLINE"
 msgstr "离线"
@@ -1566,6 +1713,10 @@ msgstr "导航地图"
 msgid "OSM Only"
 msgstr "只用 OSM"
 
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Oct"
+msgstr "10 月"
+
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
 msgid "Off"
@@ -1587,11 +1738,11 @@ msgstr "偏移量"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "On certain supported cars, openpilot controls your speed."
-msgstr ""
+msgstr "在部分支持的车辆上，openpilot 会控制车速。"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "On this car, openpilot defaults to the stock system's built-in ACC."
-msgstr ""
+msgstr "在这台车上，openpilot 默认使用原厂内置的 ACC。"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "Once initiated, openpilot will change lanes regardless if another vehicle is present."
@@ -1603,7 +1754,7 @@ msgstr "切换 连线/离线 模式"
 
 #: openpilot/system/fleetmanager/templates/error.html
 msgid "Oops"
-msgstr ""
+msgstr "糟糕"
 
 #: openpilot/selfdrive/ui/widgets/setup.py
 msgid "Open"
@@ -1615,10 +1766,13 @@ msgid ""
 "\n"
 "%1"
 msgstr ""
+"OpenStreetMap 数据库已过期。若要继续使用 OpenStreetMap 数据进行速度控制与显示道路名称，必须下载新的地图。\n"
+"\n"
+"%1"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Out of Storage"
-msgstr ""
+msgstr "存储空间不足"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "PAIR"
@@ -1630,7 +1784,7 @@ msgstr "PANDA"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "PAY ATTENTION"
-msgstr ""
+msgstr "请注意路况"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "PREVIEW"
@@ -1695,19 +1849,23 @@ msgstr "请连接 Wi‑Fi 以完成初始配对"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "Please connect to Wi-Fi to complete initial pairing."
-msgstr ""
+msgstr "请连接至 Wi‑Fi 以完成初始配对。"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "Please connect to Wi-Fi to fetch your key."
-msgstr ""
+msgstr "请连接至 Wi‑Fi 以获取您的密钥。"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/software.py
 msgid "Please connect to Wi-Fi to update."
-msgstr ""
+msgstr "请连接至 Wi‑Fi 以进行更新。"
 
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "Poor driver visibility. Ensure the device has a clear view of the driver, which can be checked in the device settings. Extreme lighting conditions or unconventional mounting positions may also trigger this alert."
-msgstr ""
+msgstr "驾驶员识别不佳。请确认设备能清楚看到驾驶员，可在设备设置中检查。极端的光线条件或非常规的安装位置也可能触发此警示。"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Posenet Speed Invalid"
+msgstr "模型估计的车速异常"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "Power Off"
@@ -1719,11 +1877,11 @@ msgstr "按下巡航控制的 + 或 - 键，即可调整左上角显示的最高
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Press Resume"
-msgstr ""
+msgstr "请按 Resume"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Press Set to Engage"
-msgstr ""
+msgstr "按 Set 以启用"
 
 #: openpilot/system/ui/widgets/network.py
 msgid "Prevent large data uploads when on a metered Wi-Fi connection"
@@ -1735,15 +1893,33 @@ msgstr "在计量制蜂窝网络时避免大量上传"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/network_layout.py
 msgid "Prevent large uploads over the cellular connection."
-msgstr ""
+msgstr "阻止通过移动网络上传大型文件。"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "Preview the cabin camera to check driver monitoring visibility. The vehicle must be off."
 msgstr ""
+"预览车内摄像头，检查驾驶员监控的视野。\n"
+"车辆必须熄火。"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "Preview the cabin camera to ensure that driver monitoring has good visibility. (vehicle must be off)"
 msgstr "预览车内摄像头以确保驾驶员监控视野良好。（车辆必须熄火）"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Process Not Running"
+msgstr "有程序没有运行"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "Profile installation failed. The QR code may have already been used."
+msgstr "配置文件安装失败，这个二维码可能已经用过了。"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "Profile installation failed: no result from eUICC"
+msgstr "配置文件安装失败：eSIM 芯片没有响应"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "Profile nickname must be 64 bytes or less"
+msgstr "配置文件名称太长（最多 64 字节，约 21 个汉字）"
 
 #: openpilot/selfdrive/ui/mici/widgets/qr.py
 #: openpilot/selfdrive/ui/widgets/pairing_dialog.py
@@ -1777,7 +1953,7 @@ msgstr "查看"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Radar Temporarily Unavailable"
-msgstr ""
+msgstr "雷达暂时无法使用"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "React to unsafe situations like close vehicle cut-ins or road hazards."
@@ -1792,6 +1968,7 @@ msgid "Ready"
 msgstr "准备完成"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
+#: openpilot/system/ui/text.py
 msgid "Reboot"
 msgstr "重启"
 
@@ -1835,6 +2012,8 @@ msgid ""
 "Record microphone audio while driving.\n"
 "Audio is included in dashcam videos in comma connect."
 msgstr ""
+"行驶时录制麦克风音频。\n"
+"音频会包含在 comma connect 的行车记录视频中。"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "Regulatory"
@@ -1860,15 +2039,19 @@ msgstr "远程快照"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Remount Detected: Recalibrating"
-msgstr ""
+msgstr "检测到重新安装：重新校准中"
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Remount Device (Pitch: {}°, Yaw: {}°)"
+msgstr "请重新安装设备（俯仰：{}°，偏航：{}°）"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "Remount if your face is blocked, or driver monitoring has difficulty tracking your face."
-msgstr ""
+msgstr "若脸部被遮挡，或驾驶员监控难以追踪您的脸，请重新安装。"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/software.py
 msgid "Remove openpilot from this device."
-msgstr ""
+msgstr "从此设备移除 openpilot。"
 
 #: openpilot/selfdrive/ui/widgets/ssh_key.py
 msgid "Request timed out"
@@ -1892,14 +2075,16 @@ msgid ""
 "Restart the car to retry,\n"
 "small model is still available"
 msgstr ""
+"请重新发动车辆再试一次，\n"
+"仍可使用小模型"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Reverse"
-msgstr ""
+msgstr "倒车"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Reverse Gear"
-msgstr ""
+msgstr "倒挡"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "Review Training Guide"
@@ -1909,17 +2094,18 @@ msgstr "查看训练指南"
 msgid "Review the rules, features, and limitations of openpilot"
 msgstr "查看 openpilot 的规则、功能与限制"
 
+#: openpilot/selfdrive/ui/mici/onroad/navigation.py
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "Route"
 msgstr "路线"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "Run lateral maneuvers for testing steering control."
-msgstr ""
+msgstr "运行横向操作以测试转向控制。"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "Run longitudinal maneuvers for testing gas and brake control."
-msgstr ""
+msgstr "运行纵向操作以测试油门与刹车控制。"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
 #: openpilot/selfdrive/ui/layouts/settings/software.py
@@ -1953,7 +2139,7 @@ msgstr "搜寻州/省"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Security Key Not Available"
-msgstr ""
+msgstr "无法获取安全密钥"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "See other cars during a lane change."
@@ -1961,7 +2147,7 @@ msgstr "在变换车道时看见其他车辆。"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "See your car's manual for info and limits that may apply."
-msgstr ""
+msgstr "相关信息与可能的限制，请参阅车辆使用手册。"
 
 #: openpilot/system/ui/widgets/option_dialog.py
 msgid "Select"
@@ -1989,7 +2175,7 @@ msgstr "选择语言"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/software.py
 msgid "Select the software branch to download on the next update check."
-msgstr ""
+msgstr "选择下次检查更新时要下载的软件分支。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top.py
 msgid "Select your car"
@@ -1997,7 +2183,11 @@ msgstr "选择您的车款"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Selfdrive Process Lagging: Reboot Your Device"
-msgstr ""
+msgstr "Selfdrive 进程延迟：请重启设备"
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Sep"
+msgstr "9 月"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "Serial"
@@ -2006,6 +2196,8 @@ msgstr "序列号"
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/network_layout.py
 msgid "Set the access point name required by your cellular carrier. Leave blank for automatic configuration."
 msgstr ""
+"设置运营商要求的接入点名称（APN）。\n"
+"留空则自动设置。"
 
 #: openpilot/selfdrive/ui/widgets/footage_dialog.py
 msgid "Set the navigation destination, and watch or download the recordings of the device's cameras"
@@ -2013,11 +2205,11 @@ msgstr "设置导航目的地，观看或下载设备镜头的行车记录影像
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/network_layout.py
 msgid "Share the device's internet connection through a Wi-Fi hotspot."
-msgstr ""
+msgstr "通过 Wi‑Fi 热点分享设备的网络连接。"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "Sharing your data with comma helps improve openpilot for everyone."
-msgstr ""
+msgstr "与 comma 分享数据，有助于为所有人改善 openpilot。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Shortly before a left or right turn of the navigation route, below 50 km/h, turning on the matching blinker asks the driving model to make the turn. Not with a car in the blind spot on that side, nor while the car stops first (a red light): once it moves off again. Needs a GPS fix. How well it turns depends on the driving model: keep your hands on the wheel and try it slowly first."
@@ -2025,7 +2217,7 @@ msgstr "接近导航路线的左转或右转、车速低于 50 km/h 时，打同
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "Show touch locations and the UI frame rate."
-msgstr ""
+msgstr "显示触摸位置与 UI 刷新率。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Shows the map on the right of the driving screen without a destination too; navigation doesn't need to be on. Double tap the right third of the driving screen to hide or show it: it stays that way for the next drive, and setting a destination shows it again. Needs a GPS fix and a map: Mapbox (comma prime or your own token, with internet) or the offline maps downloaded here. comma 3/3X only."
@@ -2033,7 +2225,7 @@ msgstr "没有设置目的地时，也在驾驶画面右侧显示地图，不需
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Sleep Detected"
-msgstr ""
+msgstr "检测到打瞌睡"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Slow down for the navigation route's turns ahead: 23 km/h for a left or right turn, 16 km/h for a sharp one, 8 km/h for a U-turn and 19 km/h for a roundabout, braking gently from far enough before. Needs navigation with a destination, a GPS fix (not in a tunnel) and openpilot controlling the speed; the gas pedal overrides it. Shows N-TSC on the driving screen."
@@ -2041,7 +2233,7 @@ msgstr "依导航路线前方的转弯减速：左右转 23 km/h、急转弯 16 
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Slow down to engage"
-msgstr ""
+msgstr "请减速以启用"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Smooth Stops"
@@ -2057,7 +2249,11 @@ msgstr "软件"
 
 #: openpilot/system/fleetmanager/templates/about.html
 msgid "Special thanks to:"
-msgstr ""
+msgstr "特别感谢："
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Speed Error: {} m/s"
+msgstr "车速误差：{} m/s"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
 #: top/system/opview_api/settings.py
@@ -2081,7 +2277,7 @@ msgstr "速限来源"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Speed Too High"
-msgstr ""
+msgstr "车速过高"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "Speed limits of freeways, expressways and provincial highways, of fixed speed cameras and of some streets in Taipei, from the government's open data. Updating downloads the newest and uses it, with an internet connection."
@@ -2089,7 +2285,7 @@ msgstr "台湾国道、快速公路、省道、固定式测速照相点，以及
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Speed too low"
-msgstr ""
+msgstr "车速过低"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 #: top/system/opview_api/settings.py
@@ -2109,6 +2305,10 @@ msgid ""
 "Relaxed leaves more space.\n"
 "Use the steering wheel distance button on supported cars."
 msgstr ""
+"建议使用标准。\n"
+"激进会跟得较近，油门与刹车较重。\n"
+"从容会保持较大距离。\n"
+"支持的车辆可用方向盘上的车距按键切换。"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 #: top/system/opview_api/settings.py
@@ -2129,17 +2329,33 @@ msgstr "州/省份"
 msgid "Stay engaged while the driver is distracted."
 msgstr "在驾驶员分心时维持启用。"
 
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Steer Assist Unavailable Below {}"
+msgstr "车速低于 {} 无法辅助转向"
+
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Steer Left"
-msgstr ""
+msgstr "请向左转"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Steer Right"
-msgstr ""
+msgstr "请向右转"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Steer ratio mismatch"
+msgstr "转向比不符"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Steering Pressed"
-msgstr ""
+msgstr "方向盘受力"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Steering misalignment detected"
+msgstr "检测到方向盘没有对正"
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Steering rack geometry may be off (Ratio: {})"
+msgstr "转向机构可能有偏差（转向比：{}）"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 #: top/system/opview_api/settings.py
@@ -2148,11 +2364,11 @@ msgstr "预设"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Stock AEB: Risk of Collision"
-msgstr ""
+msgstr "原厂 AEB：有碰撞风险"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Stock LKAS: Lane Departure Detected"
-msgstr ""
+msgstr "原厂 LKAS：检测到偏离车道"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Stock Model"
@@ -2171,12 +2387,24 @@ msgid "Surface"
 msgstr "平面"
 
 #: openpilot/selfdrive/selfdrived/events.py
+msgid "Switch to Traffic-Aware Cruise Control to engage"
+msgstr "请切换到 TACC 主动巡航后再启用"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "System Lagging"
+msgstr "系统延迟"
+
+#: openpilot/selfdrive/selfdrived/events.py
 msgid "System Overheated"
-msgstr ""
+msgstr "系统过热"
 
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
 msgid "System Unresponsive"
 msgstr "系统无响应"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "System time is not set; TLS certificate validation requires a valid clock"
+msgstr "系统时间还没设置，无法验证安全连接"
 
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
 msgid "T.O.P"
@@ -2192,11 +2420,11 @@ msgstr "温度"
 
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "TOP detected a change in the device's mounting position. Ensure the device is fully seated in the mount and the mount is firmly secured to the windshield."
-msgstr ""
+msgstr "TOP 检测到设备的安装位置改变。请确认设备已完全卡入支架，且支架已牢固地粘在挡风玻璃上。"
 
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "TOP was unable to identify your car. Your car is either unsupported or its ECUs are not recognized. Please submit a pull request to add the firmware versions to the proper vehicle. Need help? Join discord.comma.ai."
-msgstr ""
+msgstr "TOP 无法识别您的车辆。您的车辆可能不受支持，或其 ECU 无法识别。请提交 pull request，将固件版本加入对应的车型。需要协助？请加入 discord.comma.ai。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid ""
@@ -2213,6 +2441,8 @@ msgstr "TSS-P 纵向控制调校"
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "TSS-P longitudinal tuning"
 msgstr ""
+"TSS-P\n"
+"纵向调校"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "Taipei"
@@ -2274,9 +2504,17 @@ msgstr "行驶路径"
 msgid "The Lead Car Indicator"
 msgstr "前车指示"
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "The SM-DP+ server is temporarily unavailable. Try again later."
+msgstr "运营商的 eSIM 服务器暂时无法使用，请稍后再试。"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "The SM-DP+ server refused this request."
+msgstr "运营商的 eSIM 服务器拒绝了这个请求。"
+
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "The car model forced in TOP's settings isn't the car this one's firmware says it is (%1). openpilot drove with the forced model's tuning and limits. Pick the right model, or [-Not selected-] to let openpilot recognize the car, then reboot."
-msgstr ""
+msgstr "TOP 设置中强制指定的车型，与这台车固件显示的车型（%1）不符。openpilot 是以强制指定车型的调校与限制行驶的。请选择正确的车型，或选 [-Not selected-] 让 openpilot 自动识别，然后重启。"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "The data couldn't be saved"
@@ -2285,6 +2523,10 @@ msgstr "资料无法保存"
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "The data of {} stays in use."
 msgstr "先沿用 {} 的数据。"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "The device is not compatible with this eSIM profile."
+msgstr "设备不支持这个 eSIM 配置文件。"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "The device's time isn't set yet"
@@ -2305,6 +2547,26 @@ msgstr "依次打转向灯并轻推方向盘，openpilot 就会变换车道。"
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "These are usually located on the steering wheel or on a control lever near the steering column."
 msgstr "这些按键通常位于方向盘上，或转向柱旁的控制杆上。"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "This eSIM profile download has already been completed."
+msgstr "这个 eSIM 配置文件已经下载过了。"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "This eSIM profile has been revoked by the carrier."
+msgstr "这个 eSIM 配置文件已被运营商注销。"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "This eSIM profile has expired. Please request a new QR code."
+msgstr "这个 eSIM 配置文件已过期，请重新获取二维码。"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "This eSIM profile is already installed on another device. Please use a new QR code."
+msgstr "这个 eSIM 配置文件已安装在其他设备上，请使用新的二维码。"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "This eSIM profile is already installed on this device."
+msgstr "这个 eSIM 配置文件已经安装在这台设备上。"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "This guide can be replayed at any time from the device settings."
@@ -2362,7 +2624,11 @@ msgstr "想进一步了解 openpilot，请访问 github.com/commaai/openpilot，
 
 #: openpilot/system/fleetmanager/templates/layout.html
 msgid "Toggle Dark Mode"
-msgstr ""
+msgstr "切换深色模式"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Toggle stock LKAS on or off to engage"
+msgstr "请切换原厂 LKAS 的开关后再启用"
 
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
 #: top/system/opview_api/settings.py
@@ -2371,11 +2637,11 @@ msgstr "切换"
 
 #: openpilot/selfdrive/ui/mici/onroad/cabin_camera_dialog.py
 msgid "Touch Steering Wheel"
-msgstr ""
+msgstr "请握住方向盘"
 
 #: openpilot/selfdrive/ui/mici/onroad/cabin_camera_dialog.py
 msgid "Touch Steering Wheel: No Face Detected"
-msgstr ""
+msgstr "请握住方向盘：未检测到人脸"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "Turn the car off to flash the Panda."
@@ -2392,6 +2658,9 @@ msgstr "在行驶画面显示转弯指示和路线地图。目的地在手机上
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "Turn-by-turn navigation with a route map. Set a destination at http://[device IP]:8082/nav, from the topview app or comma connect. Turns opview on."
 msgstr ""
+"附路线地图的逐向导航。\n"
+"可在 http://[设备 IP]:8082/nav、topview App 或 comma connect 设置目的地。\n"
+"会一并开启 opview。"
 
 #: openpilot/selfdrive/ui/layouts/settings/developer.py
 msgid "UI Debug Mode"
@@ -2422,11 +2691,11 @@ msgstr "未知"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Unknown Vehicle Variant"
-msgstr ""
+msgstr "未知的车型版本"
 
 #: openpilot/selfdrive/ui/mici/layouts/offroad_alerts.py
 msgid "Update available. {}Tap to update. Read the release notes at blog.comma.ai."
-msgstr ""
+msgstr "有可用更新。{}点一下即可更新。版本说明请见 blog.comma.ai。"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "Update failed"
@@ -2434,7 +2703,7 @@ msgstr "更新失败"
 
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "Update failed. Ensure the software is correctly installed. Uninstall and re-install if this error persists, or reflash the device at flash.comma.ai."
-msgstr ""
+msgstr "更新失败。请确认软件安装正确。若错误持续发生，请卸载后重新安装，或到 flash.comma.ai 重新刷写设备。"
 
 #: openpilot/selfdrive/ui/layouts/settings/software.py
 msgid "Updates are only downloaded while the car is off."
@@ -2450,7 +2719,7 @@ msgstr "立即升级"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "Upload cabin camera data to help improve driver monitoring."
-msgstr ""
+msgstr "上传车内摄像头数据，协助改善驾驶员监控。"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 msgid "Upload data from the cabin camera and help improve the driver monitoring algorithm."
@@ -2462,11 +2731,11 @@ msgstr "上传车内摄像头数据，帮助改进驾驶员监控算法。"
 
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "Uploads ignored. Uploads are being ignored due to a potential safety policy violation. Contact comma.ai/support if you believe this was made in error."
-msgstr ""
+msgstr "上传已被忽略。由于可能违反安全政策，上传的数据目前被忽略。若您认为这是误判，请联系 comma.ai/support。"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "Use Android Debug Bridge (ADB) over USB or the network."
-msgstr ""
+msgstr "通过 USB 或网络使用 Android Debug Bridge（ADB）。"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 #: top/system/opview_api/settings.py
@@ -2488,6 +2757,8 @@ msgstr ""
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "Use alpha openpilot longitudinal control instead of stock ACC. This may disable Automatic Emergency Braking (AEB)."
 msgstr ""
+"以 alpha 版 openpilot 纵向控制取代原厂 ACC。\n"
+"这可能会停用自动紧急刹车（AEB）。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Use map data to estimate the appropriate speed to drive through turns ahead."
@@ -2517,23 +2788,23 @@ msgstr "查看"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Vehicle Sensors Calibrating"
-msgstr ""
+msgstr "车辆传感器校准中"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Vehicle Sensors Invalid"
-msgstr ""
+msgstr "车辆传感器无效"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Vehicle Steering Time Limit"
-msgstr ""
+msgstr "车辆转向时间限制"
 
 #: openpilot/system/fleetmanager/templates/index.html
 msgid "View Dashcam Footage"
-msgstr ""
+msgstr "查看行车影像"
 
 #: openpilot/system/fleetmanager/templates/footage.html
 msgid "View Footage"
-msgstr ""
+msgstr "观看影像"
 
 #: openpilot/selfdrive/ui/layouts/settings/software.py
 msgid "View the error log for debugging purposes when openpilot crashes."
@@ -2549,11 +2820,11 @@ msgstr "镜头和地图转弯减速改用你自己过弯的横向加速度，依
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "WARNING: This branch is not tested"
-msgstr ""
+msgstr "警告：此分支未经测试"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "WARNING: alpha longitudinal control may disable Automatic Emergency Braking (AEB)"
-msgstr ""
+msgstr "警告：alpha 纵向控制可能会停用自动紧急刹车（AEB）"
 
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "Waiting for GPS to plan the route"
@@ -2567,6 +2838,7 @@ msgstr "等待 GPS 定位更新地图"
 msgid "Waiting for Wi-Fi"
 msgstr "等待 Wi-Fi"
 
+#: openpilot/selfdrive/ui/mici/onroad/navigation.py
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "Waiting for route"
 msgstr "等待路线"
@@ -2580,6 +2852,8 @@ msgid ""
 "Warn when you drift across a detected lane line.\n"
 "Only above 31 mph (50 km/h), with no turn signal."
 msgstr ""
+"偏离检测到的车道线时发出警示。\n"
+"仅在时速 50 公里（31 mph）以上且未打方向灯时。"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
@@ -2639,7 +2913,7 @@ msgstr "在舒适的车速下准备好启用 openpilot 时，请开启巡航控�
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "While engaged, you can override the accelerator and steering at any time."
-msgstr ""
+msgstr "启用期间，您可以随时自行操作油门与方向盘。"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "While openpilot is engaged, disengage at any time by pressing the brake pedal or your car's cancel button."
@@ -2676,7 +2950,7 @@ msgstr "确认，删除所有地图档。"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "You must accept the Terms & Conditions to use openpilot."
-msgstr ""
+msgstr "您必须接受条款与细则才能使用 openpilot。"
 
 #: openpilot/selfdrive/ui/layouts/onboarding.py
 msgid "You must accept the Terms and Conditions in order to use openpilot."
@@ -2704,82 +2978,86 @@ msgstr "您可以随时在设置中更改此偏好。是否要分享您的数据
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/driving.py
 msgid "acceleration personality"
-msgstr ""
+msgstr "加速模式"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid ""
 "accept\n"
 "terms"
 msgstr ""
+"接受\n"
+"条款"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/prime.py
 msgid "account"
-msgstr ""
+msgstr "账号"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/firehose.py
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
 msgid "active"
-msgstr ""
+msgstr "已启用"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
 msgid "add profile"
-msgstr ""
+msgstr "添加配置文件"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/driving.py
 msgid "aggressive"
-msgstr ""
+msgstr "激进"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "all"
-msgstr ""
+msgstr "全部"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "allow data uploading"
-msgstr ""
+msgstr "允许上传数据"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "alpha longitudinal"
-msgstr ""
+msgstr "alpha 纵向控制"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/driving.py
 msgid "always-on driver monitor"
-msgstr ""
+msgstr "始终监控驾驶员"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/network_layout.py
 msgid "apn settings"
-msgstr ""
+msgstr "APN 设置"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "assist"
-msgstr ""
+msgstr "辅助"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "auto detect"
-msgstr ""
+msgstr "自动检测"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "automatic brake hold"
-msgstr ""
+msgstr "自动驻车"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "back"
-msgstr ""
+msgstr "返回"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "blinker lane change"
 msgstr ""
+"方向灯\n"
+"自动变换车道"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/software.py
 msgid "branch"
-msgstr ""
+msgstr "分支"
 
 #: openpilot/system/fleetmanager/fleet_manager.py
 msgid "busy with other videos, try again"
-msgstr ""
+msgstr "正在处理其他视频，请稍后再试"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "cabin camera data"
-msgstr ""
+msgstr "车内摄像头数据"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
@@ -2790,41 +3068,43 @@ msgstr "相机启动中"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "car first"
-msgstr ""
+msgstr "车辆优先"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "car list not available"
-msgstr ""
+msgstr "无法获取车型清单"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "car model"
-msgstr ""
+msgstr "车型"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "car only"
-msgstr ""
+msgstr "仅用车辆数据"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/network_layout.py
 msgid "cellular metered"
-msgstr ""
+msgstr "移动网络计量"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid ""
 "changing\n"
 "lanes"
 msgstr ""
+"变换\n"
+"车道"
 
 #: openpilot/selfdrive/ui/mici/onroad/augmented_road_view.py
 msgid "check alerts"
-msgstr ""
+msgstr "请查看警示"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/software.py
 msgid "check for update"
-msgstr ""
+msgstr "检查更新"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "check the internet connection"
-msgstr ""
+msgstr "请检查网络连接"
 
 #: openpilot/selfdrive/ui/layouts/settings/software.py
 #: openpilot/selfdrive/ui/mici/layouts/settings/software.py
@@ -2836,14 +3116,16 @@ msgid ""
 "claim\n"
 "prime trial"
 msgstr ""
+"领取\n"
+"prime 试用"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "claim prime trial"
-msgstr ""
+msgstr "领取 prime 试用"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "combined"
-msgstr ""
+msgstr "合并"
 
 #: openpilot/selfdrive/ui/widgets/prime.py
 msgid "comma prime"
@@ -2851,44 +3133,50 @@ msgstr "comma prime"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/wifi_ui.py
 msgid "connect"
-msgstr ""
+msgstr "连接"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/prime.py
 msgid "connect lets you review recent driving footage and bookmark events."
-msgstr ""
+msgstr "connect 可让您查看最近的行车影像并为事件加上书签。"
 
 #: openpilot/selfdrive/ui/mici/widgets/top_dialogs.py
 msgid "connect to Wi-Fi or your phone's hotspot first"
 msgstr ""
+"请先连上 Wi‑Fi\n"
+"或手机热点"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/firehose.py
 msgid ""
 "connect to an\n"
 "unmetered network"
 msgstr ""
+"请连上\n"
+"不限流量的网络"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/wifi_ui.py
 msgid "connected"
-msgstr ""
+msgstr "已连接"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/__init__.py
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/wifi_ui.py
 msgid "connecting..."
-msgstr ""
+msgstr "连接中..."
 
 #: openpilot/system/fleetmanager/templates/route.html
 msgid "current segment:"
-msgstr ""
+msgstr "目前片段："
 
 #: openpilot/system/fleetmanager/templates/route.html
 msgid "current view:"
-msgstr ""
+msgstr "目前摄像头："
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid ""
 "decline &\n"
 "uninstall"
 msgstr ""
+"拒绝并\n"
+"卸载"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/network_layout.py
 #: openpilot/system/ui/widgets/network.py
@@ -2897,39 +3185,41 @@ msgstr "默认"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "deleting..."
-msgstr ""
+msgstr "删除中..."
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/settings.py
 msgid "developer"
-msgstr ""
+msgstr "开发者"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/settings.py
 msgid "device"
-msgstr ""
+msgstr "设备"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "device ID"
-msgstr ""
+msgstr "设备 ID"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "disable steering delay learning"
 msgstr ""
+"关闭转向\n"
+"延迟学习"
 
 #: openpilot/selfdrive/ui/mici/layouts/offroad_alerts.py
 msgid "dismiss"
-msgstr ""
+msgstr "关闭"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "do you want to share video data for training?"
-msgstr ""
+msgstr "要分享影像数据用于训练吗？"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "door auto lock"
-msgstr ""
+msgstr "车门自动上锁"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "door auto unlock"
-msgstr ""
+msgstr "车门自动解锁"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "down"
@@ -2937,19 +3227,19 @@ msgstr "下"
 
 #: openpilot/system/fleetmanager/templates/route.html
 msgid "download full route rlog (.zip)"
-msgstr ""
+msgstr "下载整趟行程的 rlog（.zip）"
 
 #: openpilot/system/fleetmanager/templates/route.html
 msgid "download full route {}"
-msgstr ""
+msgstr "下载整趟行程的 {}"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/software.py
 msgid "download update"
-msgstr ""
+msgstr "下载更新"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "downloaded maps"
-msgstr ""
+msgstr "已下载地图"
 
 #: openpilot/selfdrive/ui/layouts/settings/software.py
 #: openpilot/selfdrive/ui/mici/layouts/settings/software.py
@@ -2961,126 +3251,136 @@ msgid ""
 "driver\n"
 "camera preview"
 msgstr ""
+"车内摄像头\n"
+"预览"
 
 #: openpilot/selfdrive/ui/mici/onroad/cabin_camera_dialog.py
 msgid "driver detected"
-msgstr ""
+msgstr "已检测到驾驶员"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid ""
 "driver monitoring\n"
 "check"
 msgstr ""
+"驾驶员监控\n"
+"检查"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/settings.py
 msgid "driving"
-msgstr ""
+msgstr "驾驶"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "driving model"
-msgstr ""
+msgstr "驾驶模型"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/driving.py
 #: openpilot/selfdrive/ui/mici/onroad/hud_renderer.py
 msgid "driving personality"
-msgstr ""
+msgstr "驾驶风格"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "driving screen off"
-msgstr ""
+msgstr "上路关闭屏幕"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "dynamic follow distance"
-msgstr ""
+msgstr "动态跟车距离"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/driving.py
 msgid "eco"
-msgstr ""
+msgstr "节能"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/network_layout.py
 msgid "edit"
-msgstr ""
+msgstr "编辑"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "enable ADB"
-msgstr ""
+msgstr "启用 ADB"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "enable SSH"
-msgstr ""
+msgstr "启用 SSH"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid ""
 "enable alpha\n"
 "longitudinal"
 msgstr ""
+"启用 alpha\n"
+"纵向控制"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/driving.py
 msgid "enable openpilot"
-msgstr ""
+msgstr "启用 openpilot"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/network_layout.py
 msgid "enable roaming"
-msgstr ""
+msgstr "启用漫游"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/network_layout.py
 msgid "enable tethering"
-msgstr ""
+msgstr "启用网络共享"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "enabling alpha longitudinal"
-msgstr ""
+msgstr "正在启用 alpha 纵向控制"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid ""
 "engaging\n"
 "openpilot"
 msgstr ""
+"启用\n"
+"openpilot"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/network_layout.py
 msgid "enter APN..."
-msgstr ""
+msgstr "输入 APN..."
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "enter GitHub username..."
-msgstr ""
+msgstr "输入 GitHub 用户名..."
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
 msgid "enter a nickname..."
-msgstr ""
+msgstr "输入别名..."
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/network_layout.py
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/wifi_ui.py
 msgid "enter password..."
-msgstr ""
+msgstr "输入密码..."
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "error log"
-msgstr ""
+msgstr "错误记录"
 
 #: openpilot/system/fleetmanager/fleet_manager.py
 msgid "error log not found"
-msgstr ""
+msgstr "找不到错误日志"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/__init__.py
 msgid "esim"
-msgstr ""
+msgstr "eSIM"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
 msgid "esim error"
-msgstr ""
+msgstr "eSIM 错误"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/driving.py
 msgid "experimental mode"
-msgstr ""
+msgstr "实验模式"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "experimental mode in stop and go"
 msgstr ""
+"SNG 时\n"
+"开启实验模式"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "failed"
-msgstr ""
+msgstr "失败"
 
 #: openpilot/selfdrive/ui/layouts/settings/software.py
 msgid "failed to check for update"
@@ -3088,7 +3388,7 @@ msgstr "检查更新失败"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/software.py
 msgid "failed to update"
-msgstr ""
+msgstr "更新失败"
 
 #: openpilot/selfdrive/ui/layouts/settings/software.py
 #: openpilot/selfdrive/ui/mici/layouts/settings/software.py
@@ -3097,39 +3397,41 @@ msgstr "正在完成更新..."
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/prime.py
 msgid "finish setup"
-msgstr ""
+msgstr "完成设置"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/settings.py
 msgid "firehose"
-msgstr ""
+msgstr "Firehose"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/firehose.py
 msgid "firehose mode"
-msgstr ""
+msgstr "Firehose 模式"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "fix toyota BSM signal"
 msgstr ""
+"修正 Toyota\n"
+"盲点信号"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "fixed"
-msgstr ""
+msgstr "固定"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "flash panda"
-msgstr ""
+msgstr "刷写 panda"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "flashed"
-msgstr ""
+msgstr "已刷写"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "flashed, rebooting..."
-msgstr ""
+msgstr "已刷写，重启中..."
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "flashing..."
-msgstr ""
+msgstr "刷写中..."
 
 #: openpilot/system/ui/widgets/network.py
 msgid "for \"{}\""
@@ -3137,11 +3439,11 @@ msgstr "用于“{}”"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "force offroad mode"
-msgstr ""
+msgstr "强制停车模式"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/wifi_ui.py
 msgid "forgetting..."
-msgstr ""
+msgstr "正在忘记..."
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "freeways"
@@ -3161,37 +3463,39 @@ msgstr "只用政府资料"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
 msgid "hold QR code to camera"
-msgstr ""
+msgstr "将二维码对准摄像头"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "info"
-msgstr ""
+msgstr "信息"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/initial_cruise_speed.py
 msgid "initial max speed"
-msgstr ""
+msgstr "初始最高车速"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/software.py
 msgid "install now"
-msgstr ""
+msgstr "立即安装"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
 msgid "installing profile"
-msgstr ""
+msgstr "正在安装配置文件"
 
 #: openpilot/system/fleetmanager/fleet_manager.py
 msgid "internal error, see the device's log"
-msgstr ""
+msgstr "内部错误，请查看设备的日志"
 
 #: openpilot/system/fleetmanager/fleet_manager.py
 msgid "invalid segment"
-msgstr ""
+msgstr "无效的片段"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid ""
 "joystick debug\n"
 "mode"
 msgstr ""
+"摇杆\n"
+"调试模式"
 
 #: openpilot/selfdrive/ui/onroad/top_state.py
 msgid "km"
@@ -3206,35 +3510,35 @@ msgstr "km/h"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/initial_cruise_speed.py
 msgid "kph"
-msgstr ""
+msgstr "km/h"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "lane centering correction"
-msgstr ""
+msgstr "车道居中修正"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/driving.py
 msgid "lane departure warnings"
-msgstr ""
+msgstr "车道偏离警示"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "language"
-msgstr ""
+msgstr "语言"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "lateral always on"
-msgstr ""
+msgstr "全时车道维持"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "lateral maneuver mode"
-msgstr ""
+msgstr "横向操作模式"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "learn turn speeds"
-msgstr ""
+msgstr "学习弯道速度"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "learned turn speeds"
-msgstr ""
+msgstr "弯道学习"
 
 #: openpilot/system/ui/widgets/network.py
 msgid "leave blank for automatic configuration"
@@ -3250,27 +3554,27 @@ msgstr "加载中"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "loading list..."
-msgstr ""
+msgstr "正在加载清单..."
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/__init__.py
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "loading..."
-msgstr ""
+msgstr "加载中..."
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "local file server"
-msgstr ""
+msgstr "文件服务器"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "longitudinal maneuver mode"
-msgstr ""
+msgstr "纵向操作模式"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 #: openpilot/selfdrive/ui/mici/onroad/cabin_camera_dialog.py
 msgid "looking for driver"
-msgstr ""
+msgstr "正在寻找驾驶员"
 
 #: openpilot/selfdrive/ui/onroad/top_state.py
 msgid "m"
@@ -3285,38 +3589,40 @@ msgid ""
 "make sure comma\n"
 "four can see your face"
 msgstr ""
+"请确认 comma four\n"
+"看得到您的脸"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/prime.py
 msgid "manage prime"
-msgstr ""
+msgstr "管理 prime"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "map country"
-msgstr ""
+msgstr "地图国家"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "map first"
-msgstr ""
+msgstr "地图优先"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "map only"
-msgstr ""
+msgstr "仅用地图数据"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "map state"
-msgstr ""
+msgstr "地图区域"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "map turn control"
-msgstr ""
+msgstr "地图弯道减速"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "mapd version"
-msgstr ""
+msgstr "Mapd 版本"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/settings.py
 msgid "maps"
-msgstr ""
+msgstr "地图"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/network_layout.py
 #: openpilot/system/ui/widgets/network.py
@@ -3341,27 +3647,33 @@ msgid ""
 "navigation\n"
 "& dashcam"
 msgstr ""
+"导航与\n"
+"行车记录"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "navigation (alpha)"
-msgstr ""
+msgstr "导航（alpha）"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "navigation turn control (alpha)"
 msgstr ""
+"导航转弯减速\n"
+"(alpha)"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "navigation turns (alpha)"
 msgstr ""
+"导航转弯\n"
+"(alpha)"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/settings.py
 msgid "network"
-msgstr ""
+msgstr "网络"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/network_layout.py
 msgid "network usage"
-msgstr ""
+msgstr "网络用量"
 
 #: openpilot/selfdrive/ui/layouts/settings/software.py
 msgid "never"
@@ -3369,31 +3681,32 @@ msgstr "从不"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "next"
-msgstr ""
+msgstr "下一步"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
 msgid "nickname"
-msgstr ""
+msgstr "别名"
 
+#: openpilot/selfdrive/ui/mici/onroad/navigation.py
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "no"
 msgstr "无"
 
 #: openpilot/selfdrive/ui/mici/layouts/offroad_alerts.py
 msgid "no alerts"
-msgstr ""
+msgstr "没有警示"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "no error log"
-msgstr ""
+msgstr "没有错误记录"
 
 #: openpilot/system/fleetmanager/fleet_manager.py
 msgid "no error logs found at: {}"
-msgstr ""
+msgstr "在 {} 找不到错误日志"
 
 #: openpilot/system/fleetmanager/fleet_manager.py
 msgid "no finished rlogs in route: {}"
-msgstr ""
+msgstr "此行程没有已完成的 rlog：{}"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "no internet connection"
@@ -3405,55 +3718,55 @@ msgstr "没有地图来源"
 
 #: openpilot/system/fleetmanager/templates/footage.html
 msgid "no preview"
-msgstr ""
+msgstr "无预览"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/__init__.py
 msgid "no sim"
-msgstr ""
+msgstr "没有 SIM 卡"
 
 #: openpilot/system/fleetmanager/fleet_manager.py
 msgid "no {} footage in route: {}"
-msgstr ""
+msgstr "行程中没有 {} 影像：{}"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "no, don't upload"
-msgstr ""
+msgstr "不，不要上传"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "none"
-msgstr ""
+msgstr "无"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/driving.py
 msgid "normal"
-msgstr ""
+msgstr "一般"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "not a self-driving car"
-msgstr ""
+msgstr "不是自动驾驶汽车"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
 msgid "not an LPA code"
-msgstr ""
+msgstr "不是 LPA 代码"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/__init__.py
 msgid "not connected"
-msgstr ""
+msgstr "未连接"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "not downloaded"
-msgstr ""
+msgstr "未下载"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/wifi_ui.py
 msgid "not in range"
-msgstr ""
+msgstr "不在范围内"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "not set"
-msgstr ""
+msgstr "未设置"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/prime.py
 msgid "not subscribed"
-msgstr ""
+msgstr "未订阅"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "not updated: {}"
@@ -3465,15 +3778,15 @@ msgstr "现在"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/__init__.py
 msgid "obtaining IP..."
-msgstr ""
+msgstr "正在获取 IP..."
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "off"
-msgstr ""
+msgstr "关闭"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "openpilot Canceled"
-msgstr ""
+msgstr "openpilot 已取消"
 
 #: openpilot/selfdrive/ui/layouts/settings/developer.py
 msgid "openpilot Longitudinal Control (Alpha)"
@@ -3485,7 +3798,7 @@ msgstr "openpilot 无法使用"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "openpilot adaptive cruise control"
-msgstr ""
+msgstr "openpilot 主动式定速巡航"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "openpilot can detect 2 cars simultaneously. The second triangle will appear when a cut-in is detected."
@@ -3493,19 +3806,23 @@ msgstr "openpilot 可同时检测 2 辆车。检测到有车切入时，会出�
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "openpilot can perform assisted lane changes."
-msgstr ""
+msgstr "openpilot 可以辅助变换车道。"
 
 #: openpilot/selfdrive/ui/mici/onroad/augmented_road_view.py
 msgid "openpilot can't start"
-msgstr ""
+msgstr "openpilot 无法启动"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "openpilot cannot:"
 msgstr "openpilot 无法："
 
+#: openpilot/system/ui/text.py
+msgid "openpilot failed to build"
+msgstr "openpilot 编译失败"
+
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "openpilot is a driver assistance system."
-msgstr ""
+msgstr "openpilot 是驾驶辅助系统。"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "openpilot is an advanced driver assistance system."
@@ -3521,11 +3838,11 @@ msgstr "openpilot 通过车上的巡航控制按键操作。"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "openpilot is not a self-driving car. You are fully responsible for driving the car."
-msgstr ""
+msgstr "openpilot 不是自动驾驶汽车。您必须对驾驶车辆负完全责任。"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/firehose.py
 msgid "openpilot learns to drive by watching humans, like you, drive."
-msgstr ""
+msgstr "openpilot 通过观察像您一样的人类驾驶来学习开车。"
 
 #: openpilot/selfdrive/ui/layouts/settings/firehose.py
 msgid ""
@@ -3551,11 +3868,11 @@ msgstr "openpilot 要求设备安装在左右 4°、上 5° 或下 9° 以内。
 
 #: openpilot/selfdrive/ui/mici/onroad/augmented_road_view.py
 msgid "openpilot starting"
-msgstr ""
+msgstr "openpilot 启动中"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "openpilot uses the cabin camera to monitor driver attentiveness."
-msgstr ""
+msgstr "openpilot 使用车内摄像头监控驾驶员是否专心。"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "openpilot uses the road-facing camera to plan the best path to drive."
@@ -3563,23 +3880,27 @@ msgstr "openpilot 使用道路摄像头规划最佳行驶路径。"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "openpilot uses your set speed as a maximum, not a target speed to drive."
-msgstr ""
+msgstr "openpilot 将您的设置车速当作上限，而不是目标车速。"
 
 #: openpilot/selfdrive/ui/mici/layouts/offroad_alerts.py
 msgid "openpilot {} ({}) is ready to install. "
-msgstr ""
+msgstr "openpilot {}（{}）可以安装了。"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "opview pairing code"
 msgstr ""
+"opview\n"
+"配对码"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "opview phone display"
 msgstr ""
+"opview\n"
+"手机显示"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "or go to https://comma.ai/terms"
-msgstr ""
+msgstr "或前往 https://comma.ai/terms"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "osm only"
@@ -3587,67 +3908,69 @@ msgstr "只用 OSM"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "pair to connect"
-msgstr ""
+msgstr "配对 connect"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid ""
 "pair to connect\n"
 "to view"
 msgstr ""
+"配对 connect\n"
+"即可查看"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "paired"
-msgstr ""
+msgstr "已配对"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "pairing code"
-msgstr ""
+msgstr "配对码"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "paramsd Temporary Error"
-msgstr ""
+msgstr "paramsd 暂时错误"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "percent"
-msgstr ""
+msgstr "百分比"
 
 #: openpilot/selfdrive/ui/mici/widgets/top_dialogs.py
 msgid "phone on the same network"
-msgstr ""
+msgstr "手机需在同一个网络"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
 msgid "please wait"
-msgstr ""
+msgstr "请稍候"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
 msgid "please wait..."
-msgstr ""
+msgstr "请稍候..."
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "power off"
-msgstr ""
+msgstr "关机"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/prime.py
 msgid "prime"
-msgstr ""
+msgstr "prime"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/prime.py
 msgid "prime adds 24/7 LTE to device and 1 year of cloud storage in connect."
-msgstr ""
+msgstr "prime 为设备提供全天候 LTE 连接，以及 connect 一年的云存储。"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/prime.py
 msgid "prime also includes commacare extended device warranty."
-msgstr ""
+msgstr "prime 也包含 commacare 延长保修。"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/prime.py
 msgid "prime lets you view live video and GPS location remotely in connect."
-msgstr ""
+msgstr "prime 让您在 connect 远程观看实时影像与 GPS 位置。"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/prime.py
 msgid "prime lite"
-msgstr ""
+msgstr "prime lite"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "provincial highways"
@@ -3655,53 +3978,71 @@ msgstr "省道"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "quiet drive"
-msgstr ""
+msgstr "安静模式"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "read more about openpilot limitations"
-msgstr ""
+msgstr "进一步了解 openpilot 的限制"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "reboot"
-msgstr ""
+msgstr "重启"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "record & upload cabin camera"
 msgstr ""
+"录制上传\n"
+"车内摄像头"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "record & upload mic audio"
 msgstr ""
+"录制上传\n"
+"麦克风音频"
+
+#: openpilot/system/ui/spinner.py
+msgid "registering device"
+msgstr "正在注册设备"
+
+#: openpilot/system/ui/spinner.py
+msgid "registering device - serial: {}, IMEI: {}"
+msgstr "正在注册设备 - 序列号：{}，IMEI：{}"
+
+#: openpilot/system/ui/spinner.py
+msgid "registering device - serial: {}, waiting for the modem"
+msgstr "正在注册设备 - 序列号：{}，等待调制解调器"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "regulatory info"
-msgstr ""
+msgstr "法规信息"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "reinstall firmware"
-msgstr ""
+msgstr "重新安装固件"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/driving.py
 msgid "relaxed"
-msgstr ""
+msgstr "从容"
 
 #: openpilot/selfdrive/ui/mici/layouts/home.py
 msgid "release"
-msgstr ""
+msgstr "release"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "reset"
-msgstr ""
+msgstr "重置"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "reset calibration"
-msgstr ""
+msgstr "重置校准"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid ""
 "review\n"
 "training guide"
 msgstr ""
+"查看\n"
+"训练指南"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "right"
@@ -3709,15 +4050,17 @@ msgstr "右"
 
 #: openpilot/system/fleetmanager/fleet_manager.py
 msgid "rlog not found (or still recording): {}"
-msgstr ""
+msgstr "找不到 rlog（或仍在录制）：{}"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "road edge detection"
 msgstr ""
+"变换车道\n"
+"边缘检测"
 
 #: openpilot/system/fleetmanager/fleet_manager.py
 msgid "route not found"
-msgstr ""
+msgstr "找不到行程"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "s"
@@ -3725,114 +4068,130 @@ msgstr "秒"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
 msgid "scan QR code"
-msgstr ""
+msgstr "扫描二维码"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/prime.py
 msgid "scan QR code or visit connect.comma.ai"
-msgstr ""
+msgstr "扫描二维码或前往 connect.comma.ai"
 
 #: openpilot/selfdrive/ui/mici/widgets/top_dialogs.py
 msgid "scan for navigation & dashcam"
 msgstr ""
+"扫描以使用\n"
+"导航与行车记录"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/prime.py
 msgid "scan to claim trial"
-msgstr ""
+msgstr "扫描以领取试用"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/prime.py
 msgid ""
 "scan to manage\n"
 "prime status"
 msgstr ""
+"扫描以管理\n"
+"prime 状态"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/prime.py
 msgid ""
 "scan to open\n"
 "device prime settings"
 msgstr ""
+"扫描以打开\n"
+"设备的 prime 设置"
 
 #: openpilot/selfdrive/ui/mici/widgets/dialog.py
 msgid "scroll for details"
-msgstr ""
+msgstr "滚动查看详情"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "scroll to continue"
-msgstr ""
+msgstr "滚动以继续"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/wifi_ui.py
 msgid "searching for networks"
-msgstr ""
+msgstr "正在搜索网络"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "select a country"
-msgstr ""
+msgstr "请选择国家"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "select a map country first"
-msgstr ""
+msgstr "请先选择地图国家"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "serial"
-msgstr ""
+msgstr "序列号"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/__init__.py
 msgid "sim"
-msgstr ""
+msgstr "SIM"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/__init__.py
 msgid "sim (...{})"
-msgstr ""
+msgstr "SIM（...{}）"
 
 #: openpilot/selfdrive/ui/mici/layouts/offroad_alerts.py
 msgid ""
 "slide to\n"
 "uninstall"
 msgstr ""
+"滑动以\n"
+"卸载"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid ""
 "slide to\n"
 "{}"
 msgstr ""
+"滑动以\n"
+"{}"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
 msgid "slide to delete"
-msgstr ""
+msgstr "滑动以删除"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid ""
 "slide to delete\n"
 "all maps"
 msgstr ""
+"滑动以删除\n"
+"所有地图"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "slide to download"
-msgstr ""
+msgstr "滑动以下载"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid ""
 "slide to download\n"
 "on metered network"
 msgstr ""
+"滑动以在计量网络\n"
+"下载"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/wifi_ui.py
 msgid "slide to forget"
-msgstr ""
+msgstr "滑动以忘记"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid ""
 "slide to reset\n"
 "learned turn speeds"
 msgstr ""
+"滑动以重置\n"
+"已学弯道速度"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "smooth stops"
-msgstr ""
+msgstr "平滑停车"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/settings.py
 msgid "software"
-msgstr ""
+msgstr "软件"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "speed cameras"
@@ -3840,67 +4199,67 @@ msgstr "测速照相"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "speed limit mode"
-msgstr ""
+msgstr "限速模式"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "speed limit offset"
-msgstr ""
+msgstr "限速容许值"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "speed limit offset type"
-msgstr ""
+msgstr "容许值类型"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "speed limit source"
-msgstr ""
+msgstr "限速来源"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/driving.py
 msgid "sport"
-msgstr ""
+msgstr "运动"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "ssh keys"
-msgstr ""
+msgstr "SSH 密钥"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/driving.py
 msgid "standard"
-msgstr ""
+msgstr "标准"
 
 #: openpilot/selfdrive/ui/mici/onroad/augmented_road_view.py
 msgid "start the car"
-msgstr ""
+msgstr "请发动车辆"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/__init__.py
 msgid "starting"
-msgstr ""
+msgstr "启动中"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/wifi_ui.py
 msgid "starting..."
-msgstr ""
+msgstr "启动中..."
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/prime.py
 msgid "status"
-msgstr ""
+msgstr "状态"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/driving.py
 msgid "stock"
-msgstr ""
+msgstr "原厂"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "stop and go"
-msgstr ""
+msgstr "Stop And Go"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "swipe for QR code"
-msgstr ""
+msgstr "滑动查看二维码"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
 msgid "switch"
-msgstr ""
+msgstr "切换"
 
 #: openpilot/selfdrive/ui/mici/onroad/augmented_road_view.py
 msgid "system booting"
-msgstr ""
+msgstr "系统开机中"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "taiwan limits from"
@@ -3912,11 +4271,11 @@ msgstr "台湾限速"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "take control"
-msgstr ""
+msgstr "请接管驾驶"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/software.py
 msgid "target branch"
-msgstr ""
+msgstr "目标分支"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
@@ -3924,68 +4283,84 @@ msgid ""
 "terms &\n"
 "conditions"
 msgstr ""
+"条款与\n"
+"细则"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/wifi_ui.py
 msgid "tethering"
-msgstr ""
+msgstr "网络共享"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/network_layout.py
 msgid "tethering password"
-msgstr ""
+msgstr "网络共享密码"
 
 #: openpilot/selfdrive/ui/mici/onroad/augmented_road_view.py
 msgid "to use openpilot"
-msgstr ""
+msgstr "以使用 openpilot"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/settings.py
 msgid "top"
-msgstr ""
+msgstr "TOP"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "toyota drive mode button"
 msgstr ""
+"Toyota\n"
+"驾驶模式按键"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "toyota stock longitudinal"
 msgstr ""
+"Toyota\n"
+"原厂纵向控制"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/prime.py
 msgid ""
 "try prime for\n"
 "30 days"
 msgstr ""
+"免费试用\n"
+"prime 30 天"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "turn exceeds limit"
-msgstr ""
+msgstr "弯道超出限制"
+
+#: openpilot/selfdrive/ui/body/layouts/onroad.py
+msgid "turn on ignition to use"
+msgstr "请接通车辆电源后使用"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "turn the car off to flash the panda"
-msgstr ""
+msgstr "请熄火后再刷写 panda"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "ui debug mode"
-msgstr ""
+msgstr "UI 调试模式"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "unable to fetch the list"
-msgstr ""
+msgstr "无法获取清单"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/software.py
 msgid "uninstall"
-msgstr ""
+msgstr "卸载"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/software.py
 msgid "uninstall openpilot"
-msgstr ""
+msgstr "卸载 openpilot"
+
+#: openpilot/selfdrive/ui/lib/prime_state.py
+msgid "unknown"
+msgstr "未知"
 
 #: openpilot/system/fleetmanager/fleet_manager.py
 msgid "unknown camera: {}"
-msgstr ""
+msgstr "未知的摄像头：{}"
 
 #: openpilot/system/fleetmanager/fleet_manager.py
 msgid "unknown time"
-msgstr ""
+msgstr "时间不明"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/network_layout.py
 #: openpilot/system/ui/widgets/network.py
@@ -3994,7 +4369,7 @@ msgstr "不限流量"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/wifi_ui.py
 msgid "unsupported"
-msgstr ""
+msgstr "不支持"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "up"
@@ -4002,7 +4377,7 @@ msgstr "上"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/software.py
 msgid "up to date"
-msgstr ""
+msgstr "已是最新版本"
 
 #: openpilot/selfdrive/ui/layouts/settings/software.py
 msgid "up to date, last checked never"
@@ -4018,40 +4393,44 @@ msgstr "有可用更新"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "update maps"
-msgstr ""
+msgstr "更新地图"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/software.py
 msgid ""
 "updater failed\n"
 "to respond"
 msgstr ""
+"更新程序\n"
+"没有响应"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/prime.py
 msgid ""
 "upgrade\n"
 "to prime"
 msgstr ""
+"升级\n"
+"prime"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/prime.py
 msgid "upgrade to prime"
-msgstr ""
+msgstr "升级 prime"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/firehose.py
 msgid "uploaded segments:"
-msgstr ""
+msgstr "已上传片段："
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "use metric units"
-msgstr ""
+msgstr "使用公制单位"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/software.py
 msgid "version"
-msgstr ""
+msgstr "版本"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "vision turn control"
-msgstr ""
+msgstr "视觉弯道减速"
 
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "waiting for GPS"
@@ -4059,20 +4438,21 @@ msgstr "等待 GPS 定位"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "warning"
-msgstr ""
+msgstr "警告"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "welcome to openpilot"
-msgstr ""
+msgstr "欢迎使用 openpilot"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/__init__.py
 msgid "wi-fi"
-msgstr ""
+msgstr "Wi‑Fi"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/wifi_ui.py
 msgid "wrong password"
-msgstr ""
+msgstr "密码错误"
 
+#: openpilot/selfdrive/ui/mici/onroad/navigation.py
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "yes"
 msgstr "有"
@@ -4082,11 +4462,19 @@ msgstr "有"
 msgid "{minutes} min · {distance}"
 msgstr "{minutes} 分钟 · {distance}"
 
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "{month} {day}"
+msgstr "{month} {day} 日"
+
 #: openpilot/selfdrive/ui/layouts/home.py
 msgid "{} ALERT"
 msgid_plural "{} ALERTS"
 msgstr[0] "{} 条警报"
 msgstr[1] "{} 条警报"
+
+#: openpilot/selfdrive/ui/lib/prime_state.py
+msgid "{} account"
+msgstr "{} 账号"
 
 #: openpilot/selfdrive/ui/layouts/settings/software.py
 msgid "{} day ago"
@@ -4105,6 +4493,18 @@ msgid "{} minute ago"
 msgid_plural "{} minutes ago"
 msgstr[0] "{} 分钟前"
 msgstr[1] "{} 分钟前"
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "{}% frames dropped"
+msgstr "丢失 {}% 的画面"
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "{}% full"
+msgstr "已使用 {}%"
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "{}% used"
+msgstr "已使用 {}%"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "{}: the download failed. Try again later."

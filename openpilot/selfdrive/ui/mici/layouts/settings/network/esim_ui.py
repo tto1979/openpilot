@@ -10,7 +10,7 @@ from openpilot.common import qrcode
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.mici.onroad.cabin_camera_dialog import CabinCameraView
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.system.ui.lib.multilang import tr
+from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.widgets.nav_widget import NavWidget
 
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, LABEL_COLOR
@@ -22,6 +22,26 @@ from openpilot.system.ui.lib.cellular_manager import CellularManager
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.label import UnifiedLabel, gui_label
 from openpilot.system.ui.widgets.scroller import NavRawScrollPanel, NavScroller
+
+# TOP: lpa.py's errors, shown with tr() (test_c4_translations.py checks its messages are all here)
+ESIM_ERRORS = (
+  tr_noop("This eSIM profile is already installed on this device."),
+  tr_noop("Not enough memory on the eUICC to install this profile."),
+  tr_noop("Profile installation failed. The QR code may have already been used."),
+  tr_noop("This eSIM profile is already installed on another device. Please use a new QR code."),
+  tr_noop("This eSIM profile has expired. Please request a new QR code."),
+  tr_noop("The SM-DP+ server refused this request."),
+  tr_noop("This eSIM profile has been revoked by the carrier."),
+  tr_noop("This eSIM profile download has already been completed."),
+  tr_noop("The device is not compatible with this eSIM profile."),
+  tr_noop("The SM-DP+ server is temporarily unavailable. Try again later."),
+  tr_noop("Profile nickname must be 64 bytes or less"),
+  tr_noop("Invalid activation code format"),
+  tr_noop("Confirmation code required but not provided"),
+  tr_noop("Profile installation failed: no result from eUICC"),
+  tr_noop("System time is not set; TLS certificate validation requires a valid clock"),
+  tr_noop("AT command timed out"),
+)
 
 
 class ProfileActionButton(Widget):
@@ -296,7 +316,7 @@ class EsimErrorDialog(NavRawScrollPanel):
   def __init__(self, error: str):
     super().__init__()
     self._title = UnifiedLabel(tr("esim error"), font_size=64, font_weight=FontWeight.BOLD)
-    self._error = UnifiedLabel(error, font_size=36, elide=False)
+    self._error = UnifiedLabel(tr(error), font_size=36, elide=False)
 
   def _render(self, rect: rl.Rectangle):
     width = int(rect.width - 80)

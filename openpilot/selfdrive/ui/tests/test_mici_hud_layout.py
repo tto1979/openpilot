@@ -1,0 +1,98 @@
+"""TOP: the comma four's HUD: nothing at the top or the bottom of the camera is drawn over something else, with and without the
+navigation panel, which leaves it 275 px of 536 (the set speed was under the V-TSC / M-TSC chips and the speed limit sign)"""
+import itertools
+from types import SimpleNamespace
+from typing import Any, cast
+from unittest import mock
+
+import raylib_nb as rl
+
+from openpilot.common.test import OpenpilotTestCase
+from openpilot.selfdrive.ui.mici.onroad import SIDE_PANEL_WIDTH, hud_renderer, top_hud
+from openpilot.selfdrive.ui.mici.onroad import navigation as nav
+from openpilot.selfdrive.ui.mici.onroad.augmented_road_view import LEFT_COLUMN_WIDTH
+from openpilot.selfdrive.ui.mici.onroad.torque_bar import TORQUE_ANGLE_SPAN
+from openpilot.selfdrive.ui.mici.onroad.top_hud import TopHudRendererMici
+from openpilot.selfdrive.ui.onroad.top_state import SPEED_LIMIT_MODE_OFF, SPEED_LIMIT_MODE_WARNING, AssistState
+
+WIDTH, HEIGHT = 536, 240
+WIDE = rl.Rectangle(SIDE_PANEL_WIDTH, 0, WIDTH - SIDE_PANEL_WIDTH, HEIGHT)
+BESIDE_MAP = rl.Rectangle(0, 0, WIDTH - nav.PANEL_WIDTH, HEIGHT)
+
+
+def measure(font, text, size, spacing=0):
+  """no narrower than the fonts': 1.16 (FONT_SCALE), a Chinese character a whole one, others 0.55 of it"""
+  return SimpleNamespace(x=1.16 * size * sum(1. if ord(c) >= 0x2E80 else 0.55 for c in text), y=1.16 * size)
+
+
+def overlap(a: rl.Rectangle, b: rl.Rectangle) -> bool:
+  return a.x < b.x + b.width and b.x < a.x + a.width and a.y < b.y + b.height and b.y < a.y + a.height
+
+
+class TestHudLayout(OpenpilotTestCase):
+  def _draw(self, rect, metric, assist, mode, set_speed_shown, personality=None):
+    """what's drawn at the top: (texts at the left, the sign with its bubble and arrow, the chips)"""
+    hud = cast(Any, TopHudRendererMici.__new__(TopHudRendererMici))
+
+    def alpha(on):
+      return mock.Mock(update=mock.Mock(return_value=1. if on else 0.))
+    hud.__dict__.update(
+      _font_bold=None, _font_semi_bold=None, _font_display=None, _font_medium=None, _personality=personality or "", _show_personality=personality is not None,
+      _set_speed_changed_time=0, _can_draw_top_icons=True, _status=mock.Mock(weight=mock.Mock(return_value=0.)), is_cruise_set=True, is_cruise_available=True,
+      _set_speed_alpha_filter=alpha(set_speed_shown and personality is None), _personality_alpha_filter=alpha(set_speed_shown and personality is not None),
+      _set_speed_alpha=0., set_speed=110., _torque_bar=mock.Mock(), _draw_model_source=mock.Mock(), _draw_edges=mock.Mock(),
+      speed_limit_assist_state=AssistState.preActive if assist else AssistState.inactive, scc_vision_enabled=True, scc_map_enabled=True, scc_nav_enabled=True)
+    texts, chips = [], []
+    state = SimpleNamespace(is_metric=metric, speed_limit_mode=mode)
+    with mock.patch.multiple(top_hud, ui_state=state):
+      sign = hud._sign_rect(rect)
+    assert sign.width == (top_hud.SIGN_SIZE if metric else top_hud.SIGN_WIDTH_IMPERIAL)
+    beside = 33 if assist else 14  # the arrow, or the bubble
+    group = rl.Rectangle(sign.x - beside, sign.y - 12, sign.width + beside, sign.height + 12)
+    hud._draw_speed_limit = lambda r: sign if hud._sign_shown() else None
+
+    def draw_chips(r, sign_rect):
+      right = hud._chips_right(r, sign_rect)
+      chips.extend(rl.Rectangle(right - top_hud.CHIP_WIDTH, r.y + top_hud.MARGIN + i * (top_hud.CHIP_HEIGHT + 6), top_hud.CHIP_WIDTH, top_hud.CHIP_HEIGHT)
+                   for i in range(3))
+    hud._draw_scc_chips = draw_chips
+
+    def draw_text(font, text, pos, size, alpha, clip):
+      m = measure(font, text, size)
+      texts.append(rl.Rectangle(pos.x, pos.y, m.x, m.y))
+    with mock.patch.multiple(hud_renderer, ui_state=state, _draw_text=draw_text, measure_text_cached=measure, tr=lambda t: t), \
+         mock.patch.multiple(top_hud, ui_state=state), mock.patch.object(hud_renderer.rl, "get_time", lambda: 1.):
+      hud._render(rect)
+      shown = hud._sign_shown()
+    return texts, group if shown else None, chips, hud._torque_bar.render.call_args.args[0]
+
+  def test_top(self):
+    for rect, metric, assist, mode, shown, name in itertools.product(
+        (WIDE, BESIDE_MAP), (True, False), (False, True), (SPEED_LIMIT_MODE_OFF, SPEED_LIMIT_MODE_WARNING), (False, True), (None, "aggressive", "積極")):
+      case = (rect.width, metric, assist, mode, shown, name)
+      texts, sign, chips, _ = self._draw(rect, metric, assist, mode, shown, name)
+      assert bool(texts) == shown, case
+      # the set speed fills the narrow camera's top for its 2.5 s: the chips are back after them
+      assert bool(chips) == (rect is WIDE or not shown), case
+      for box in texts:
+        assert box.x + box.width <= rect.x + rect.width, case
+        assert sign is None or not overlap(box, sign), case
+        assert not any(overlap(box, chip) for chip in chips), case
+      assert sign is None or not any(overlap(chip, sign) for chip in chips), case
+
+  def test_readable(self):
+    # made smaller only as much as it has to be
+    sizes = {}
+    for rect in (WIDE, BESIDE_MAP):
+      texts, *_ = self._draw(rect, True, False, SPEED_LIMIT_MODE_WARNING, True)
+      sizes[rect.width] = round(texts[0].height / 1.16)
+    assert sizes[WIDE.width] == hud_renderer.FONT_SIZES.set_speed and sizes[BESIDE_MAP.width] >= 64
+
+  def test_torque_bar_clear_of_the_wheel(self):
+    wheel_right = BESIDE_MAP.x + (LEFT_COLUMN_WIDTH + hud_renderer.WHEEL_SIZE) / 2
+    *_, bar = self._draw(BESIDE_MAP, True, False, SPEED_LIMIT_MODE_WARNING, False)
+    half = 1200 * 3.1416 / 180 * TORQUE_ANGLE_SPAN * bar.width / (WIDTH - SIDE_PANEL_WIDTH) / 2 + 7  # and its round end
+    center = bar.x + bar.width / 2
+    assert center == BESIDE_MAP.x + BESIDE_MAP.width / 2 and center - half > wheel_right
+    *_, bar = self._draw(WIDE, True, False, SPEED_LIMIT_MODE_WARNING, False)
+    assert (bar.x, bar.width) == (WIDE.x, WIDE.width)  # upstream's without the panel

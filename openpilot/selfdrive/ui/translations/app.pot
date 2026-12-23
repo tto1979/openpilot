@@ -2,6 +2,87 @@ msgid ""
 msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 
+#: openpilot/system/ui/spinner.py
+msgid "registering device"
+msgstr ""
+
+#: openpilot/system/ui/spinner.py
+msgid "registering device - serial: {}, IMEI: {}"
+msgstr ""
+
+#: openpilot/system/ui/spinner.py
+msgid "registering device - serial: {}, waiting for the modem"
+msgstr ""
+
+#: openpilot/system/ui/text.py
+msgid "openpilot failed to build"
+msgstr ""
+
+#: openpilot/system/ui/text.py
+msgid "Manager failed to start"
+msgstr ""
+
+#: openpilot/system/ui/text.py
+msgid "Exit"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+#: openpilot/system/ui/text.py
+msgid "Reboot"
+msgstr ""
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Jan"
+msgstr ""
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Feb"
+msgstr ""
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Mar"
+msgstr ""
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Apr"
+msgstr ""
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "May"
+msgstr ""
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Jun"
+msgstr ""
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Jul"
+msgstr ""
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Aug"
+msgstr ""
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Sep"
+msgstr ""
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Oct"
+msgstr ""
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Nov"
+msgstr ""
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "Dec"
+msgstr ""
+
+#: openpilot/system/ui/lib/tr_filled.py
+msgid "{month} {day}"
+msgstr ""
+
 #: openpilot/system/ui/widgets/confirm_dialog.py
 #: openpilot/system/ui/widgets/html_render.py
 msgid "OK"
@@ -1337,6 +1418,14 @@ msgid "The data of {} stays in use."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "== None =="
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "All States (~4.8 GB)"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "Gov. + OSM"
 msgstr ""
 
@@ -1775,10 +1864,6 @@ msgid "Are you sure you want to reboot?"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
-msgid "Reboot"
-msgstr ""
-
-#: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "Are you sure you want to power off?"
 msgstr ""
 
@@ -2120,6 +2205,54 @@ msgid "An alpha version of openpilot longitudinal control can be tested, along w
 msgstr ""
 
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Drive above {} to engage"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Steer Assist Unavailable Below {}"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "{}% full"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "{}% used"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "{}% frames dropped"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Speed Error: {} m/s"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Remount Device (Pitch: {}°, Yaw: {}°)"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Angle offset too high (Offset: {}°)"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Steering rack geometry may be off (Ratio: {})"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Check tires, pressure, or alignment (Factor: {})"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Gas: {}%, Steer: {}%"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Driving Personality: {}"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
 msgid "openpilot Unavailable"
 msgstr ""
 
@@ -2146,14 +2279,17 @@ msgstr ""
 msgid "camera starting"
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/onroad/navigation.py
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "Waiting for route"
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/onroad/navigation.py
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "GPS fix"
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/onroad/navigation.py
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "Route"
 msgstr ""
@@ -2166,10 +2302,12 @@ msgstr ""
 msgid "No GPS: estimated by car speed"
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/onroad/navigation.py
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "yes"
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/onroad/navigation.py
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "no"
 msgstr ""
@@ -2231,6 +2369,7 @@ msgstr ""
 msgid "SPEED"
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/onroad/top_hud.py
 #: openpilot/selfdrive/ui/onroad/top_hud.py
 msgid "LIMIT"
 msgstr ""
@@ -3205,6 +3344,70 @@ msgid "unsupported"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "This eSIM profile is already installed on this device."
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "Not enough memory on the eUICC to install this profile."
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "Profile installation failed. The QR code may have already been used."
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "This eSIM profile is already installed on another device. Please use a new QR code."
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "This eSIM profile has expired. Please request a new QR code."
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "The SM-DP+ server refused this request."
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "This eSIM profile has been revoked by the carrier."
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "This eSIM profile download has already been completed."
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "The device is not compatible with this eSIM profile."
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "The SM-DP+ server is temporarily unavailable. Try again later."
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "Profile nickname must be 64 bytes or less"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "Invalid activation code format"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "Confirmation code required but not provided"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "Profile installation failed: no result from eUICC"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "System time is not set; TLS certificate validation requires a valid clock"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
+msgid "AT command timed out"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
 msgid "installing profile"
 msgstr ""
 
@@ -3591,6 +3794,10 @@ msgstr ""
 msgid "driver detected"
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/onroad/navigation.py
+msgid "Map frames"
+msgstr ""
+
 #: openpilot/selfdrive/ui/mici/widgets/dialog.py
 msgid "scroll for details"
 msgstr ""
@@ -3605,6 +3812,18 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/widgets/top_dialogs.py
 msgid "phone on the same network"
+msgstr ""
+
+#: openpilot/selfdrive/ui/lib/prime_state.py
+msgid "unknown"
+msgstr ""
+
+#: openpilot/selfdrive/ui/lib/prime_state.py
+msgid "{} account"
+msgstr ""
+
+#: openpilot/selfdrive/ui/body/layouts/onroad.py
+msgid "turn on ignition to use"
 msgstr ""
 
 #: top/system/opview_api/osm.py
@@ -3760,11 +3979,51 @@ msgid "Finish setup. Pair your device with comma connect to view recent drives a
 msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
+msgid "Steering misalignment detected"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Steer ratio mismatch"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Abnormal tire stiffness"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Toggle stock LKAS on or off to engage"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Switch to Traffic-Aware Cruise Control to engage"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Enable your car's LKAS to engage"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Disable your car's stock LKAS to engage"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
 msgid "WARNING: This branch is not tested"
 msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Out of Storage"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Posenet Speed Invalid"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Process Not Running"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Communication Issue Between Processes"
 msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
@@ -3793,6 +4052,10 @@ msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Big Model Loading"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Big Model Failed"
 msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
@@ -3862,7 +4125,15 @@ msgid "Excessive Actuation"
 msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
+msgid "Device Remount Detected: Recalibrating"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
 msgid "Remount Detected: Recalibrating"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "System Lagging"
 msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
@@ -4005,6 +4276,10 @@ msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "turn exceeds limit"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Calibration Incomplete"
 msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py

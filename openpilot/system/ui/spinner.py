@@ -4,7 +4,9 @@ import select
 import sys
 
 from openpilot.system.ui.lib.application import gui_app
+from openpilot.system.ui.lib.multilang import tr_noop
 from openpilot.system.ui.lib.text_measure import measure_text_cached
+from openpilot.system.ui.lib.tr_filled import tr_filled
 from openpilot.system.ui.text import wrap_text
 from openpilot.system.ui.widgets import Widget
 
@@ -26,6 +28,12 @@ MARGIN_H = 100
 FONT_SIZE = 96
 LINE_HEIGHT = 104
 DARKGRAY = rl.Color(55, 55, 55, 255)
+# TOP: what registration.py shows, translated here
+SPINNER_TEXTS = (
+  tr_noop("registering device"),
+  tr_noop("registering device - serial: {}, IMEI: {}"),
+  tr_noop("registering device - serial: {}, waiting for the modem"),
+)
 
 
 def clamp(value, min_value, max_value):
@@ -47,7 +55,7 @@ class Spinner(Widget):
       self._wrapped_lines = []
     else:
       self._progress = None
-      self._wrapped_lines = wrap_text(text, FONT_SIZE, gui_app.width - MARGIN_H)
+      self._wrapped_lines = wrap_text(tr_filled(text, SPINNER_TEXTS), FONT_SIZE, gui_app.width - MARGIN_H)
 
   def _render(self, rect: rl.Rectangle):
     if self._wrapped_lines:
