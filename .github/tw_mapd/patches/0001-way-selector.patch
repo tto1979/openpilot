@@ -1,0 +1,1726 @@
+diff --git a/main.go b/main.go
+index b5ef03c..97d1fc9 100644
+--- a/main.go
++++ b/main.go
+@@ -111,7 +111,7 @@ func (state *State) updatePositionAt(location log.GpsLocationData, lastMapLoadAt
+ 		}
+ 	}
+ 
+-	state.CurrentWay, err = GetCurrentWay(state.CurrentWay, state.NextWays, &state.Data, location)
++	state.CurrentWay, err = state.Selector.Select(state.CurrentWay, &state.Data, location, mapLoadTime)
+ 	if err != nil {
+ 		slog.Debug("could not get current way", "error", err)
+ 	}
+diff --git a/state.go b/state.go
+index 370915e..df697c1 100644
+--- a/state.go
++++ b/state.go
+@@ -17,6 +17,7 @@ type State struct {
+ 	Data                      maps.Offline
+ 	Car                       CarState
+ 	CurrentWay                CurrentWay
++	Selector                  WaySelector
+ 	SpeedLimit                SpeedLimitState
+ 	NextWays                  []maps.NextWayResult
+ 	Path                      Path
+diff --git a/way_select.go b/way_select.go
+new file mode 100644
+index 0000000..a9cf0db
+--- /dev/null
++++ b/way_select.go
+@@ -0,0 +1,585 @@
++package main
++
++import (
++	"fmt"
++	"math"
++	"time"
++
++	"pfeifer.dev/mapd/cereal/custom"
++	"pfeifer.dev/mapd/cereal/log"
++	"pfeifer.dev/mapd/maps"
++	m "pfeifer.dev/mapd/math"
++	ms "pfeifer.dev/mapd/settings"
++)
++
++// TOP: how WaySelector takes a road and leaves it. Degrees, meters, seconds, meters per second.
++const (
++	headingSpeed    = 2.0                    // under it the GPS bearing isn't the heading: the road is kept, none is taken by it
++	keepHeading     = 35.0                   // the road is left once the heading is further off it than this
++	takeHeading     = 30.0                   // a road is taken only with the heading this close to it
++	turnTime        = 300 * time.Millisecond // the heading's change is looked at over this long
++	turnRate        = 25.0                   // degrees a second: still turning, a U-turn's heading fits the road crossing for a moment
++	uTurnHeading    = 180 - keepHeading
++	keepDistance    = 25.0 // the road is kept at least this far from its center line, while the heading fits
++	movedTime       = time.Second
++	movedFixes      = 3   // and this many fixes one after another, at 1 Hz (qcom)
++	movedOdds       = 4.0 // log odds of being on a road alongside before it's taken
++	trailTime       = 8 * time.Second
++	trailDistance   = 130.0 // a slow car takes longer than trailTime to leave a road
++	recentTime      = 30 * time.Second
++	driftTime       = 30.0  // the GPS error changes over about this long
++	mapError        = 1.4   // of a road's center line
++	headingError    = 0.025 // radians, of a fix: over the distance to the next one, 10 times as far at 1 Hz (qcom)
++	laneWidth       = 3.7
++	headingSpread   = 12.0 // degrees, of the heading to the road's direction
++	unknownAccuracy = 6.0  // qcom GPS (comma 3X) gives none
++	maxFixGap       = 5 * time.Second
++	settledShare    = 0.95 // of the likelihood, for a limit without knowing the road the car came from
++	maxLinkLength   = 400.0
++	apartPrior      = 0.05  // of a road the last one doesn't lead to, to one it does
++	otherNamePrior  = 0.6   // of a road with another name than the last one's
++	leavingPrior    = 0.03  // of leaving a road where it goes on by the same name
++	nearMargin      = 0.001 // degrees around a road's box, about 100 m
++)
++
++// WaySelector takes the road the car is on, and keeps it until it's left. TOP: GetCurrentWay kept a road by the distance
++// alone and took the next by its rank (English names, US refs): after a right turn the old road's limit stayed for 30 m,
++// a ramp or a road alongside had the main road's, and a bend's nodes picked the road again.
++//
++// How sure a road was when it was taken is kept: where two ways of one name part, the place alone moves the car over to
++// the other, not so on a road it's known to be on.
++//
++// A road is left by a turn (the heading), by its end, or to a road alongside once the car moved over to it: how far it
++// went sideways, from its heading, and where the GPS has it, against the GPS error that changes slowly. Without a road
++// it came from (a start, after a tunnel), one is taken only when the ones that fit have the same limit or one clearly
++// fits best: a wrong one would be kept.
++type WaySelector struct {
++	lastFix     time.Time
++	turnSince   time.Time // the heading is off the road since the last look, at turnHeading
++	turnHeading float64
++	sideways    float64 // driven to the right of the road, from the heading
++	variance    float64 // of sideways
++	driven      float64
++	trail       []trailPoint
++	doubt       float64 // likelihood that another road was the one, when this one was taken
++	recent      []recentWay
++	challenger  maps.Way
++	since       time.Time
++	fits        int
++	settling    map[string]*settlingWay
++}
++
++type trailPoint struct {
++	time                               time.Time
++	sideways, variance, driven, offset float64
++}
++
++type recentWay struct {
++	way  maps.Way
++	left time.Time
++}
++
++type settlingWay struct {
++	since, seen time.Time
++	sum, count  float64
++}
++
++type gpsFix struct {
++	location log.GpsLocationData
++	pos      m.Position
++	time     time.Time
++	elapsed  float64
++	heading  float64
++	speed    float64
++	accuracy float64
++	moving   bool
++}
++
++// candidate is a road near the car, with the car's place across it (to the right of its center line).
++type candidate struct {
++	way    *maps.Way
++	on     maps.OnWayResult
++	offset float64
++	off    float64 // the heading's difference to the road
++}
++
++func newGpsFix(location log.GpsLocationData, now time.Time) gpsFix {
++	accuracy := float64(location.HorizontalAccuracy())
++	if accuracy <= 0 {
++		accuracy = unknownAccuracy
++	}
++	speed := float64(location.Speed())
++	return gpsFix{
++		location: location,
++		pos:      m.PosFromLocation(location),
++		time:     now,
++		heading:  float64(location.BearingDeg()),
++		speed:    speed,
++		accuracy: accuracy,
++		moving:   speed >= headingSpeed,
++	}
++}
++
++// spread is the GPS error's standard deviation across a road.
++func (f *gpsFix) spread() float64 {
++	return max(f.accuracy, 2) / 1.5
++}
++
++// headingOff is the heading's angle to the right of the road's direction of travel, -180 to 180 degrees.
++func (f *gpsFix) headingOff(d maps.DistanceResult, forward bool) float64 {
++	vec := d.LineStart.VectorTo(d.LineEnd)
++	bearing := vec.Bearing() * ms.ToDegrees
++	if !forward {
++		bearing += 180
++	}
++	return math.Mod(f.heading-bearing+900, 360) - 180
++}
++
++// offsetFrom is the distance to the road's center line, positive to its right in the direction of travel.
++func (f *gpsFix) offsetFrom(d maps.DistanceResult, forward bool) float64 {
++	from, to := d.LineStart, d.LineEnd
++	if !forward {
++		from, to = to, from
++	}
++	scale := math.Cos(from.LatRad())
++	road, car := to.Subtract(from), f.pos.Subtract(from)
++	if road.Lon()*scale*car.Lat()-road.Lat()*car.Lon()*scale > 0 {
++		return -float64(d.Distance)
++	}
++	return float64(d.Distance)
++}
++
++// Select gives the road the car is on at this fix, from the one it was on.
++func (s *WaySelector) Select(current CurrentWay, offline *maps.Offline, location log.GpsLocationData, now time.Time) (CurrentWay, error) {
++	fix := newGpsFix(location, now)
++	known := current.Way.Nodes.Len() > 1
++	if !s.lastFix.IsZero() {
++		gap := now.Sub(s.lastFix)
++		if gap < 0 || gap > maxFixGap {
++			s.forget()
++			known = false
++		} else {
++			fix.elapsed = gap.Seconds()
++		}
++	}
++	s.lastFix = now
++
++	if current.Way.Nodes.Len() > 1 {
++		if next, ok := s.follow(current, offline, &fix); ok {
++			s.settling = nil
++			return next, nil
++		}
++	}
++	if !known {
++		return s.settle(offline, &fix)
++	}
++	if best, doubt, ok := likeliest(&current.Way, offline, &fix); ok {
++		return s.take(best, doubt, &current.Way, &fix), nil
++	}
++	return s.extend(current, &fix)
++}
++
++func (s *WaySelector) forget() {
++	*s = WaySelector{lastFix: s.lastFix}
++}
++
++// take goes on another road; from is the one left, whose other roads can still be the one.
++func (s *WaySelector) take(c candidate, doubt float64, from *maps.Way, fix *gpsFix) CurrentWay {
++	s.forget()
++	s.doubt = doubt
++	if from != nil {
++		s.recent = []recentWay{{*from, fix.time}}
++	}
++	return selected(*c.way, c.on, fix, custom.WaySelectionType_possible)
++}
++
++func selected(way maps.Way, on maps.OnWayResult, fix *gpsFix, source custom.WaySelectionType) CurrentWay {
++	start, end := way.GetStartEnd(on.IsForward)
++	return CurrentWay{Way: way, Distance: on.Distance, OnWay: on, StartPosition: start, EndPosition: end, ConfidenceCounter: 1, LastChangeTime: fix.time, StableDistance: on.Distance.Distance, SelectionType: source}
++}
++
++func kept(current CurrentWay, on maps.OnWayResult, source custom.WaySelectionType) CurrentWay {
++	start, end := current.Way.GetStartEnd(on.IsForward)
++	current.Distance, current.OnWay, current.StartPosition, current.EndPosition = on.Distance, on, start, end
++	current.SelectionType = source
++	if source == custom.WaySelectionType_current {
++		current.ConfidenceCounter++
++		current.StableDistance = on.Distance.Distance
++	}
++	return current
++}
++
++// follow keeps the road, or gives the one it was left for; not ok when it was left and that one isn't known.
++func (s *WaySelector) follow(current CurrentWay, offline *maps.Offline, fix *gpsFix) (CurrentWay, bool) {
++	way := &current.Way
++	d, err := way.DistanceFrom(fix.pos)
++	if err != nil || float64(d.Distance) > keepWithin(way, fix) {
++		return current, false
++	}
++	on := maps.OnWayResult{OnWay: true, Distance: d, IsForward: current.OnWay.IsForward}
++	if !fix.moving {
++		return kept(current, on, custom.WaySelectionType_current), true
++	}
++	if atEnd(way, on) {
++		return s.continuation(current, offline, fix)
++	}
++	off := fix.headingOff(d, on.IsForward)
++	if math.Abs(off) > keepHeading {
++		return s.turned(current, on, off, offline, fix), true
++	}
++	s.turnSince = time.Time{}
++	if moved, ok := s.movedOver(way, on, off, offline, fix); ok {
++		return s.take(moved, math.Exp(-movedOdds), way, fix), true
++	}
++	return kept(current, on, custom.WaySelectionType_current), true
++}
++
++func keepWithin(way *maps.Way, fix *gpsFix) float64 {
++	matched := (max(fix.accuracy, 5) + float64(way.Width())) * float64(way.DistanceMultiplier())
++	wider := min(max(fix.accuracy-8, 0)/2, 6)
++	return max(keepDistance, matched) + wider
++}
++
++// atEnd tells the road's end in the direction of travel. Not a node along it (GetCurrentWay took each for the end), nor
++// the node a roundabout starts and ends at.
++func atEnd(way *maps.Way, on maps.OnWayResult) bool {
++	start, end := way.GetStartEnd(on.IsForward)
++	return on.Distance.LinePosition.Pos.Equals(end) && !start.Equals(end)
++}
++
++// continuation is the same road past its end. The trail goes on: a ramp may leave where the main road's ways meet.
++func (s *WaySelector) continuation(current CurrentWay, offline *maps.Offline, fix *gpsFix) (CurrentWay, bool) {
++	name := current.Way.Name()
++	if name == "" {
++		return current, false
++	}
++	best, bestLikelihood, total := candidate{}, 0., 0.
++	for _, c := range candidates(offline, fix, 2) {
++		if sameWay(c.way, &current.Way) || !shareNode(c.way, &current.Way) {
++			continue
++		}
++		likelihood := c.likelihood(fix)
++		if c.way.Name() != name {
++			total += likelihood * leavingPrior
++			continue
++		}
++		total += likelihood
++		if likelihood > bestLikelihood {
++			best, bestLikelihood = c, likelihood
++		}
++	}
++	if best.way == nil {
++		return current, false
++	}
++	s.doubt = 1 - (1-s.doubt)*bestLikelihood/total
++	s.recent = append(s.recent, recentWay{current.Way, fix.time})
++	s.turnSince, s.since = time.Time{}, time.Time{}
++	return selected(*best.way, best.on, fix, custom.WaySelectionType_predicted), true
++}
++
++// turned is the road the car turned onto, once it's done turning.
++func (s *WaySelector) turned(current CurrentWay, on maps.OnWayResult, off float64, offline *maps.Offline, fix *gpsFix) CurrentWay {
++	s.trail, s.since = nil, time.Time{}
++	if s.turning(fix) {
++		return kept(current, on, custom.WaySelectionType_extended)
++	}
++	if math.Abs(off) >= uTurnHeading && !current.Way.OneWay() {
++		on.IsForward = !on.IsForward
++		s.forget()
++		return selected(current.Way, on, fix, custom.WaySelectionType_possible)
++	}
++	if best, doubt, ok := likeliest(&current.Way, offline, fix); ok {
++		return s.take(best, doubt, &current.Way, fix)
++	}
++	return kept(current, on, custom.WaySelectionType_extended)
++}
++
++func (s *WaySelector) turning(fix *gpsFix) bool {
++	looked := fix.time.Sub(s.turnSince)
++	if !s.turnSince.IsZero() && looked < turnTime {
++		return true
++	}
++	change := math.Abs(math.Mod(fix.heading-s.turnHeading+540, 360) - 180)
++	turning := s.turnSince.IsZero() || change > turnRate*looked.Seconds()
++	s.turnSince, s.turnHeading = fix.time, fix.heading
++	return turning
++}
++
++// extend keeps a road the car left for none: up to twice its matching distance, as GetCurrentWay.
++func (s *WaySelector) extend(current CurrentWay, fix *gpsFix) (CurrentWay, error) {
++	on, err := current.Way.OnWay(fix.location, 2)
++	if err == nil && on.OnWay {
++		return kept(current, on, custom.WaySelectionType_extended), nil
++	}
++	s.forget()
++	return CurrentWay{SelectionType: custom.WaySelectionType_fail}, fmt.Errorf("could not find a current way, distance from last way=%f", on.Distance.Distance)
++}
++
++// candidates are the roads the car may be on: near it, along its heading and in a direction they allow.
++func candidates(offline *maps.Offline, fix *gpsFix, multiplier float32) []candidate {
++	found := []candidate{}
++	for i := range offline.Ways.Len() {
++		way := offline.Ways.AtPtr(i)
++		box := way.Box()
++		box = box.Overlap(nearMargin)
++		if !box.PosInside(fix.pos) {
++			continue
++		}
++		within := multiplier
++		if within == 0 {
++			within = way.DistanceMultiplier()
++		}
++		on, err := way.OnWay(fix.location, within)
++		if err != nil || !on.OnWay {
++			continue
++		}
++		off := fix.headingOff(on.Distance, on.IsForward)
++		if fix.moving && math.Abs(off) > takeHeading {
++			continue
++		}
++		found = append(found, candidate{way, on, fix.offsetFrom(on.Distance, on.IsForward), off})
++	}
++	return found
++}
++
++// likelihood of the fix with the car in one of the road's lanes.
++func (c *candidate) likelihood(fix *gpsFix) float64 {
++	spread, sum := math.Hypot(fix.spread(), mapError), 0.
++	lanes := laneCenters(c.way)
++	for _, lane := range lanes {
++		sum += gaussian(c.offset-lane, spread)
++	}
++	sum /= float64(len(lanes))
++	if fix.moving {
++		sum *= gaussian(c.off, headingSpread)
++	}
++	return sum + 1e-12
++}
++
++// likeliest is the road that fits, the ones the last road leads to first, and the likelihood of it being another.
++func likeliest(last *maps.Way, offline *maps.Offline, fix *gpsFix) (candidate, float64, bool) {
++	best, bestLikelihood, total := candidate{}, 0., 0.
++	for _, c := range candidates(offline, fix, 0) {
++		if sameWay(c.way, last) {
++			continue
++		}
++		likelihood := c.likelihood(fix)
++		if !shareNode(c.way, last) {
++			likelihood *= apartPrior
++		}
++		if name := last.Name(); name == "" || name != c.way.Name() {
++			likelihood *= otherNamePrior
++		}
++		total += likelihood
++		if likelihood > bestLikelihood {
++			best, bestLikelihood = c, likelihood
++		}
++	}
++	if best.way == nil {
++		return best, 0, false
++	}
++	return best, 1 - bestLikelihood/total, true
++}
++
++// movedOver is the road alongside the car moved over to: movedOdds likelier than this one for movedTime.
++func (s *WaySelector) movedOver(way *maps.Way, on maps.OnWayResult, off float64, offline *maps.Offline, fix *gpsFix) (candidate, bool) {
++	offset := fix.offsetFrom(on.Distance, on.IsForward)
++	from := s.addTrail(fix, off, offset)
++	best, bestOdds, others := candidate{}, movedOdds, 0
++	for _, c := range candidates(offline, fix, 2) {
++		if sameWay(c.way, way) {
++			continue
++		}
++		others++
++		odds := s.odds(way, &c, from, offset, fix)
++		if odds > bestOdds && s.reachable(way, c.way, offline, fix) {
++			best, bestOdds = c, odds
++		}
++	}
++	if others == 0 {
++		s.doubt = 0
++	}
++	if best.way == nil {
++		s.since = time.Time{}
++		return best, false
++	}
++	if s.since.IsZero() || !sameWay(best.way, &s.challenger) {
++		s.challenger, s.since, s.fits = *best.way, fix.time, 0
++	}
++	s.fits++
++	return best, fix.time.Sub(s.since) >= movedTime && s.fits >= movedFixes
++}
++
++// addTrail adds the fix to the trail and gives the oldest point still in it.
++func (s *WaySelector) addTrail(fix *gpsFix, off, offset float64) trailPoint {
++	step := fix.speed * fix.elapsed
++	s.driven += step
++	s.sideways += step * math.Sin(off*ms.ToRadians)
++	s.variance += step * step * headingError * headingError
++	s.trail = append(s.trail, trailPoint{fix.time, s.sideways, s.variance, s.driven, offset})
++	for len(s.trail) > 1 && fix.time.Sub(s.trail[0].time) > trailTime && s.driven-s.trail[0].driven > trailDistance {
++		s.trail = s.trail[1:]
++	}
++	for len(s.recent) > 0 && fix.time.Sub(s.recent[0].left) > recentTime {
++		s.recent = s.recent[1:]
++	}
++	return s.trail[0]
++}
++
++// odds is the log likelihood ratio of the car being in a lane of the other road to being in one of this road, having
++// been in one of this road at the trail's start: by the distance it went sideways, and the GPS error each place means
++// (its size, and its change since then). Or on the other one all along, as likely as when this one was taken.
++func (s *WaySelector) odds(way *maps.Way, other *candidate, from trailPoint, offset float64, fix *gpsFix) float64 {
++	went, wentError := s.sideways-from.sideways, math.Sqrt(mapError*mapError+s.variance-from.variance)
++	age := fix.time.Sub(from.time).Seconds()
++	spread := math.Hypot(fix.spread(), mapError)
++	change := math.Hypot(fix.spread()*math.Sqrt(2*(1-math.Exp(-age/driftTime))), mapError)
++	otherCenter := offset - other.offset
++	starts := laneCenters(way)
++	likelihood := func(center float64, lanes []float64) float64 {
++		sum := 0.
++		for _, start := range starts {
++			for _, lane := range lanes {
++				place := center + lane
++				errorThen, errorNow := from.offset-start, offset-place
++				sum += gaussian(went-(place-start), wentError) * gaussian((errorThen+errorNow)/2, spread) * gaussian(errorNow-errorThen, change)
++			}
++		}
++		return sum/float64(len(lanes)) + 1e-12
++	}
++	others := laneCenters(other.way)
++	already := 0. // on the other one since the trail's start, this one taken for it
++	for _, lane := range others {
++		already += gaussian(offset-otherCenter-lane, spread) * gaussian(0, wentError) * gaussian(0, change)
++	}
++	already *= float64(len(starts)) / float64(len(others))
++	return math.Log(((1-s.doubt)*likelihood(otherCenter, others) + s.doubt*already) / ((1 - s.doubt) * likelihood(0, starts)))
++}
++
++func gaussian(x, spread float64) float64 {
++	return math.Exp(-0.5*x*x/spread/spread) / spread
++}
++
++// laneCenters are the lanes' distances to the right of the road's center line; a two-way road's own half.
++func laneCenters(way *maps.Way) []float64 {
++	lanes := way.Lanes()
++	if lanes == 0 {
++		lanes = 2
++	}
++	first := 0.5 - float64(lanes)/2
++	if !way.OneWay() {
++		lanes, first = max(lanes/2, 1), 0.5
++	}
++	centers := make([]float64, lanes)
++	for i := range centers {
++		centers[i] = (first + float64(i)) * laneWidth
++	}
++	return centers
++}
++
++// reachable tells whether a road leaves this one or one just driven, or is a short link away.
++func (s *WaySelector) reachable(way, other *maps.Way, offline *maps.Offline, fix *gpsFix) bool {
++	from := []*maps.Way{way}
++	for i := range s.recent {
++		from = append(from, &s.recent[i].way)
++	}
++	for _, w := range from {
++		if shareNode(w, other) {
++			return true
++		}
++	}
++	for i := range offline.Ways.Len() {
++		link := offline.Ways.AtPtr(i)
++		box := link.Box()
++		box = box.Overlap(3 * nearMargin)
++		if !box.PosInside(fix.pos) || link.Distance() > maxLinkLength || !shareNode(link, other) {
++			continue
++		}
++		for _, w := range from {
++			if shareNode(w, link) {
++				return true
++			}
++		}
++	}
++	return false
++}
++
++// settle takes a road without one the car came from: when settledShare of the likelihood has the same limit, by the
++// place across each road averaged since it started to fit (the GPS error averages out). None until then.
++func (s *WaySelector) settle(offline *maps.Offline, fix *gpsFix) (CurrentWay, error) {
++	none := CurrentWay{SelectionType: custom.WaySelectionType_fail}
++	if !fix.moving {
++		return none, fmt.Errorf("no current way: the heading isn't known at %.1f m/s", fix.speed)
++	}
++	found := candidates(offline, fix, 2)
++	if s.settling == nil {
++		s.settling = map[string]*settlingWay{}
++	}
++	best, bestLikelihood, total := candidate{}, 0., 0.
++	limits := map[float64]float64{}
++	for _, c := range found {
++		likelihood := s.settlingLikelihood(&c, fix)
++		limits[c.limit()] += likelihood
++		total += likelihood
++		if likelihood > bestLikelihood {
++			best, bestLikelihood = c, likelihood
++		}
++	}
++	for key, w := range s.settling {
++		if fix.time.Sub(w.seen) > maxFixGap {
++			delete(s.settling, key)
++		}
++	}
++	if best.way == nil {
++		return none, fmt.Errorf("could not find a current way")
++	}
++	if limits[best.limit()] < settledShare*total {
++		return none, fmt.Errorf("%d roads fit, not known which", len(found))
++	}
++	return s.take(best, 1-bestLikelihood/total, nil, fix), nil
++}
++
++func (c *candidate) limit() float64 {
++	return c.way.EffectiveMaxSpeed(c.on.IsForward)
++}
++
++func (s *WaySelector) settlingLikelihood(c *candidate, fix *gpsFix) float64 {
++	key := fmt.Sprintf("%s/%s/%.1f/%d", c.way.WayName(), c.way.WayRef(), c.limit(), c.way.HighwayClass())
++	w := s.settling[key]
++	if w == nil {
++		w = &settlingWay{since: fix.time}
++		s.settling[key] = w
++	}
++	w.seen = fix.time
++	w.sum += c.offset
++	w.count++
++	age := fix.time.Sub(w.since).Seconds()
++	spread := math.Hypot(fix.spread()*math.Sqrt(2*driftTime/(2*driftTime+age)), mapError)
++	sum := 0.
++	lanes := laneCenters(c.way)
++	for _, lane := range lanes {
++		sum += gaussian(w.sum/w.count-lane, spread)
++	}
++	return sum / float64(len(lanes)) * gaussian(c.off, headingSpread)
++}
++
++// sameWay compares the ids, and the ends when there are none (maps mapd v1 made).
++func sameWay(a, b *maps.Way) bool {
++	if a.ID() != b.ID() || a.ID() != 0 {
++		return a.ID() == b.ID()
++	}
++	n := a.Nodes.Len()
++	return n == b.Nodes.Len() && n > 0 && a.Nodes.At(0) == b.Nodes.At(0) && a.Nodes.At(n-1) == b.Nodes.At(n-1)
++}
++
++func shareNode(a, b *maps.Way) bool {
++	for i := range a.Nodes.Len() {
++		node := a.Nodes.At(i)
++		for j := range b.Nodes.Len() {
++			if node == b.Nodes.At(j) {
++				return true
++			}
++		}
++	}
++	return false
++}
+diff --git a/way_select_routes_test.go b/way_select_routes_test.go
+new file mode 100644
+index 0000000..50f3fbe
+--- /dev/null
++++ b/way_select_routes_test.go
+@@ -0,0 +1,448 @@
++package main
++
++import (
++	"fmt"
++	"io/fs"
++	"math"
++	"math/rand"
++	"os"
++	"path/filepath"
++	"slices"
++	"strings"
++	"testing"
++	"time"
++
++	"capnproto.org/go/capnp/v3"
++	"pfeifer.dev/mapd/cereal/log"
++	"pfeifer.dev/mapd/cereal/offline"
++	"pfeifer.dev/mapd/maps"
++	m "pfeifer.dev/mapd/math"
++	ms "pfeifer.dev/mapd/settings"
++)
++
++// TOP: WaySelector against GetCurrentWay on random drives over real roads: MAPD_ROUTES is a folder of offline maps
++// (TOP's build downloads Taiwan's). Fails when the selector gives a wrong limit longer than GetCurrentWay does, or drops
++// to a lower road's limit more often. The roads driven, and so the right limits, are known; the GPS error is made up.
++
++const (
++	routeTiles  = 12
++	routesATile = 20
++	routeLength = 5000.
++	routeStep   = 0.5
++)
++
++type routePoint struct {
++	x, y, heading, speed, limit float64
++	way                         int64
++}
++
++type routeGPS struct {
++	name             string
++	spread, accuracy float64
++	every            int // ticks of 0.1 s
++}
++
++type routeScore struct {
++	seconds, wrong, none, low float64
++	drops                     int
++}
++
++// flat puts a tile's coordinates on a plane in meters.
++type flat struct{ lat, lon, scale float64 }
++
++func (f flat) xy(p m.Position) (float64, float64) {
++	return (p.Lon() - f.lon) * ms.ToRadians * ms.R * f.scale, (p.Lat() - f.lat) * ms.ToRadians * ms.R
++}
++
++func (f flat) position(x, y float64) m.Position {
++	return m.NewPosition(f.lat+y/ms.R*ms.ToDegrees, f.lon+x/(ms.R*f.scale)*ms.ToDegrees)
++}
++
++type network struct {
++	ways []*maps.Way
++	at   map[m.Position][][2]int // the ways through a node: way, node
++	flat flat
++}
++
++func readNetwork(path string) (*network, error) {
++	data, err := os.ReadFile(path)
++	if err != nil {
++		return nil, err
++	}
++	tile := maps.ReadOffline(data)
++	if !tile.Loaded {
++		return nil, fmt.Errorf("%s isn't a tile", path)
++	}
++	box := tile.Box()
++	lat := (box.MinPos.Lat() + box.MaxPos.Lat()) / 2
++	n := &network{at: map[m.Position][][2]int{}, flat: flat{lat, (box.MinPos.Lon() + box.MaxPos.Lon()) / 2, math.Cos(lat * ms.ToRadians)}}
++	for i := range tile.Ways.Len() {
++		way := tile.Ways.AtPtr(i)
++		n.ways = append(n.ways, way)
++		for j := range way.Nodes.Len() {
++			node := way.Nodes.At(j)
++			n.at[node] = append(n.at[node], [2]int{i, j})
++		}
++	}
++	return n, nil
++}
++
++func (n *network) heading(way, from, to int) float64 {
++	a, b := n.ways[way].Nodes.At(from), n.ways[way].Nodes.At(to)
++	vec := a.VectorTo(b)
++	return vec.Bearing() * ms.ToDegrees
++}
++
++func apart(a, b float64) float64 {
++	return math.Abs(math.Mod(a-b+900, 360) - 180)
++}
++
++type leg struct{ way, from, to int }
++
++// walk drives the roads from a random one, on along the same road mostly, turning now and then.
++func (n *network) walk(r *rand.Rand) []leg {
++	way := r.Intn(len(n.ways))
++	for n.ways[way].Nodes.Len() < 2 || n.ways[way].MaxSpeed() <= 0 {
++		way = r.Intn(len(n.ways))
++	}
++	at, step := 0, 1
++	if !n.ways[way].OneWay() && r.Intn(2) == 0 {
++		at, step = n.ways[way].Nodes.Len()-1, -1
++	}
++	legs, length := []leg{}, 0.
++	for length < routeLength {
++		next := at + step
++		if next < 0 || next >= n.ways[way].Nodes.Len() {
++			return legs
++		}
++		legs = append(legs, leg{way, at, next})
++		a, b := n.ways[way].Nodes.At(at), n.ways[way].Nodes.At(next)
++		length += float64(a.DistanceTo(b))
++		heading := n.heading(way, at, next)
++		at = next
++		last := at+step < 0 || at+step >= n.ways[way].Nodes.Len()
++		if !last && r.Float64() > 0.12 {
++			continue
++		}
++		if w, i, s, ok := n.turnOff(r, way, b, heading, last); ok {
++			way, at, step = w, i, s
++		} else if last {
++			return legs
++		}
++	}
++	return legs
++}
++
++func (n *network) turnOff(r *rand.Rand, way int, node m.Position, heading float64, last bool) (int, int, int, bool) {
++	var options, same [][3]int
++	for _, ref := range n.at[node] {
++		other := n.ways[ref[0]]
++		if ref[0] == way {
++			continue
++		}
++		for _, step := range []int{1, -1} {
++			to := ref[1] + step
++			if to < 0 || to >= other.Nodes.Len() || (step < 0 && other.OneWay()) || apart(n.heading(ref[0], ref[1], to), heading) > 110 {
++				continue
++			}
++			o := [3]int{ref[0], ref[1], step}
++			options = append(options, o)
++			if other.Name() == n.ways[way].Name() {
++				same = append(same, o)
++			}
++		}
++	}
++	if last && len(same) > 0 && r.Float64() < 0.75 {
++		options = same
++	}
++	if len(options) == 0 {
++		return 0, 0, 0, false
++	}
++	o := options[r.Intn(len(options))]
++	return o[0], o[1], o[2], true
++}
++
++// path is the car's: in a lane to the right of the center line, corners rounded, slower in them.
++func (n *network) path(legs []leg, r *rand.Rand) []routePoint {
++	raw := []routePoint{}
++	lane, on := 0., -1
++	for _, l := range legs {
++		way := n.ways[l.way]
++		if l.way != on {
++			lanes := laneCenters(way)
++			lane, on = lanes[r.Intn(len(lanes))], l.way
++		}
++		ax, ay := n.flat.xy(way.Nodes.At(l.from))
++		bx, by := n.flat.xy(way.Nodes.At(l.to))
++		length := math.Hypot(bx-ax, by-ay)
++		if length == 0 {
++			continue
++		}
++		dx, dy := (bx-ax)/length, (by-ay)/length
++		limit := way.EffectiveMaxSpeed(l.to > l.from)
++		for d := 0.; d < length; d += routeStep {
++			raw = append(raw, routePoint{x: ax + dx*d + dy*lane, y: ay + dy*d - dx*lane, limit: limit, way: way.ID()})
++		}
++	}
++	return rounded(raw)
++}
++
++func rounded(raw []routePoint) []routePoint {
++	const half = 18 // of 0.5 m steps: 9 m before and after
++	points := slices.Clone(raw)
++	for i := range points {
++		w := min(half, i, len(raw)-1-i)
++		x, y := 0., 0.
++		for _, p := range raw[i-w : i+w+1] {
++			x, y = x+p.x, y+p.y
++		}
++		points[i].x, points[i].y = x/float64(2*w+1), y/float64(2*w+1)
++	}
++	for i := range points {
++		a, b := points[max(i-3, 0)], points[min(i+3, len(points)-1)]
++		points[i].heading = math.Mod(math.Atan2(b.x-a.x, b.y-a.y)*ms.ToDegrees+360, 360)
++	}
++	for i := range points {
++		limit := points[i].limit
++		if limit <= 0 {
++			limit = 40 / 3.6
++		}
++		bend := apart(points[max(i-10, 0)].heading, points[min(i+10, len(points)-1)].heading) * ms.ToRadians / 10
++		points[i].speed = min(limit*0.95, math.Sqrt(2.5/max(bend, 1e-3)))
++	}
++	for i := len(points) - 2; i >= 0; i-- { // braking 2 m/s^2, then pulling away
++		points[i].speed = min(points[i].speed, math.Sqrt(points[i+1].speed*points[i+1].speed+4*routeStep))
++	}
++	for i := 1; i < len(points); i++ {
++		points[i].speed = max(min(points[i].speed, math.Sqrt(points[i-1].speed*points[i-1].speed+3*routeStep)), 1)
++	}
++	return points
++}
++
++// around is a tile of the roads near the path only, written and read as mapd's: GetCurrentWay and NextWays go over all.
++func (n *network) around(points []routePoint) (*maps.Offline, error) {
++	low, high := points[0], points[0]
++	for _, p := range points {
++		low.x, low.y, high.x, high.y = min(low.x, p.x), min(low.y, p.y), max(high.x, p.x), max(high.y, p.y)
++	}
++	box := m.Box{MinPos: n.flat.position(low.x-600, low.y-600), MaxPos: n.flat.position(high.x+600, high.y+600)}
++	near := []*maps.Way{}
++	for _, way := range n.ways {
++		b := way.Box()
++		if box.Overlapping(b) {
++			near = append(near, way)
++		}
++	}
++	msg, seg, err := capnp.NewMessage(capnp.MultiSegment(nil))
++	if err != nil {
++		return nil, err
++	}
++	root, err := offline.NewRootOffline(seg)
++	if err != nil {
++		return nil, err
++	}
++	root.SetMinLat(box.MinPos.Lat())
++	root.SetMinLon(box.MinPos.Lon())
++	root.SetMaxLat(box.MaxPos.Lat())
++	root.SetMaxLon(box.MaxPos.Lon())
++	list, err := root.NewWays(int32(len(near)))
++	if err != nil {
++		return nil, err
++	}
++	for i, way := range near {
++		if err := list.Set(i, way.Way); err != nil {
++			return nil, err
++		}
++	}
++	data, err := msg.MarshalPacked()
++	if err != nil {
++		return nil, err
++	}
++	tile := maps.ReadOffline(data)
++	if !tile.Loaded {
++		return nil, fmt.Errorf("the roads around the path can't be read back")
++	}
++	return &tile, nil
++}
++
++type selectRoad func(location log.GpsLocationData, now time.Time) CurrentWay
++
++func getCurrentWayRoads(tile *maps.Offline) selectRoad {
++	var current CurrentWay
++	var next []maps.NextWayResult
++	return func(location log.GpsLocationData, _ time.Time) CurrentWay {
++		current, _ = GetCurrentWay(current, next, tile, location)
++		next, _ = NextWays(location, current, tile, current.OnWay.IsForward)
++		return current
++	}
++}
++
++func selectorRoads(tile *maps.Offline) selectRoad {
++	var current CurrentWay
++	var selector WaySelector
++	return func(location log.GpsLocationData, now time.Time) CurrentWay {
++		current, _ = selector.Select(current, tile, location, now)
++		return current
++	}
++}
++
++func score(t *testing.T, f flat, points []routePoint, gps routeGPS, seed int64, roadAt selectRoad) routeScore {
++	t.Helper()
++	const tick = 0.1
++	r := rand.New(rand.NewSource(seed))
++	keep := math.Exp(-tick / driftTime)
++	ex, ey := r.NormFloat64()*gps.spread, r.NormFloat64()*gps.spread
++	s, along, limit, lowFor := routeScore{}, 0., 0., 0.
++	for i := 0; ; i++ {
++		at := int(along / routeStep)
++		if at >= len(points) {
++			return s
++		}
++		p := points[at]
++		ex = ex*keep + r.NormFloat64()*gps.spread*math.Sqrt(1-keep*keep)
++		ey = ey*keep + r.NormFloat64()*gps.spread*math.Sqrt(1-keep*keep)
++		if i%gps.every == 0 {
++			pos := f.position(p.x+ex+r.NormFloat64()*0.3, p.y+ey+r.NormFloat64()*0.3)
++			location := routeFix(t, pos, p, gps, r)
++			current := roadAt(location, time.Unix(1000, 0).Add(time.Duration(i)*100*time.Millisecond))
++			limit = current.EffectiveMaxSpeed()
++		}
++		along += p.speed * tick
++		s.seconds += tick
++		switch {
++		case math.Abs(limit-p.limit) < 0.1:
++			lowFor = 0
++		case limit == 0:
++			s.none += tick
++			lowFor = 0
++		default:
++			s.wrong += tick
++			if limit < p.limit-2 && lowest(points, at, 200) > limit+2 { // a road's the car isn't near taking, or leaving
++				s.low += tick
++				lowFor += tick
++				if lowFor >= 1 && lowFor < 1+tick {
++					s.drops++
++				}
++			} else {
++				lowFor = 0
++			}
++		}
++	}
++}
++
++// lowest is the lowest limit driven within meters of there, past the ones without.
++func lowest(points []routePoint, at int, meters float64) float64 {
++	around, low := int(meters/routeStep), math.MaxFloat64
++	for i := max(at-around, 0); i < min(at+around, len(points)); i += 10 {
++		if points[i].limit > 0 {
++			low = min(low, points[i].limit)
++		}
++	}
++	return low
++}
++
++func routeFix(t *testing.T, pos m.Position, p routePoint, gps routeGPS, r *rand.Rand) log.GpsLocationData {
++	t.Helper()
++	_, seg, err := capnp.NewMessage(capnp.SingleSegment(nil))
++	if err != nil {
++		t.Fatal(err)
++	}
++	location, err := log.NewRootGpsLocationData(seg)
++	if err != nil {
++		t.Fatal(err)
++	}
++	location.SetLatitude(pos.Lat())
++	location.SetLongitude(pos.Lon())
++	location.SetBearingDeg(float32(math.Mod(p.heading+r.NormFloat64()*(0.8+6/p.speed)+360, 360)))
++	location.SetSpeed(float32(p.speed))
++	location.SetHorizontalAccuracy(float32(gps.accuracy))
++	return location
++}
++
++func (s *routeScore) add(other routeScore) {
++	s.seconds += other.seconds
++	s.wrong += other.wrong
++	s.none += other.none
++	s.low += other.low
++	s.drops += other.drops
++}
++
++func (s *routeScore) String() string {
++	return fmt.Sprintf("wrong limit %.2f%% of the time, none %.2f%%, %d drops to a lower road's (%.0f s) in %.1f h",
++		100*s.wrong/s.seconds, 100*s.none/s.seconds, s.drops, s.low, s.seconds/3600)
++}
++
++func biggestTiles(t *testing.T, root string) []string {
++	t.Helper()
++	sizes := map[string]int64{}
++	tiles := []string{}
++	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
++		if err != nil || entry.IsDir() || strings.HasSuffix(path, ".part") {
++			return err
++		}
++		info, err := entry.Info()
++		if err == nil {
++			sizes[path] = info.Size()
++			tiles = append(tiles, path)
++		}
++		return err
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	slices.SortFunc(tiles, func(a, b string) int {
++		if sizes[a] != sizes[b] {
++			return int(sizes[b] - sizes[a])
++		}
++		return strings.Compare(a, b)
++	})
++	return tiles[:min(len(tiles), routeTiles)]
++}
++
++func TestSelectorRoutes(t *testing.T) {
++	root := os.Getenv("MAPD_ROUTES")
++	if root == "" {
++		t.Skip("MAPD_ROUTES: a folder of offline maps")
++	}
++	previous := ms.Settings.DefaultLaneWidth
++	t.Cleanup(func() { ms.Settings.DefaultLaneWidth = previous })
++	ms.Settings.DefaultLaneWidth = laneWidth
++	receivers := []routeGPS{{"ublox, open sky", 1.5, 2, 1}, {"ublox, between buildings", 4, 6, 1}, {"qcom, between buildings", 4, 0, 10}}
++	totals := make([][2]routeScore, len(receivers))
++	kilometers := 0.
++	for tileIndex, path := range biggestTiles(t, root) {
++		n, err := readNetwork(path)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if len(n.ways) == 0 {
++			continue
++		}
++		r := rand.New(rand.NewSource(int64(tileIndex)))
++		for route := 0; route < routesATile; {
++			points := n.path(n.walk(r), r)
++			if float64(len(points))*routeStep < routeLength/3 {
++				continue
++			}
++			route++
++			kilometers += float64(len(points)) * routeStep / 1000
++			tile, err := n.around(points)
++			if err != nil {
++				t.Fatal(err)
++			}
++			for g, gps := range receivers {
++				seed := int64(tileIndex*1000 + route)
++				totals[g][0].add(score(t, n.flat, points, gps, seed, getCurrentWayRoads(tile)))
++				totals[g][1].add(score(t, n.flat, points, gps, seed, selectorRoads(tile)))
++			}
++		}
++	}
++	t.Logf("%.0f km of random drives", kilometers)
++	for g, gps := range receivers {
++		before, after := totals[g][0], totals[g][1]
++		t.Logf("%s\n  GetCurrentWay: %s\n  WaySelector:   %s", gps.name, before.String(), after.String())
++		if after.wrong > before.wrong || after.drops > before.drops+2 { // a drop or two is chance
++			t.Errorf("%s: WaySelector is worse", gps.name)
++		}
++	}
++}
+diff --git a/way_select_test.go b/way_select_test.go
+new file mode 100644
+index 0000000..8b6151b
+--- /dev/null
++++ b/way_select_test.go
+@@ -0,0 +1,650 @@
++package main
++
++import (
++	"math"
++	"testing"
++	"time"
++
++	"capnproto.org/go/capnp/v3"
++	"pfeifer.dev/mapd/cereal/custom"
++	"pfeifer.dev/mapd/cereal/log"
++	"pfeifer.dev/mapd/cereal/offline"
++	"pfeifer.dev/mapd/maps"
++	m "pfeifer.dev/mapd/math"
++	ms "pfeifer.dev/mapd/settings"
++)
++
++// place is meters east and north of a point in Taipei.
++type place struct{ x, y float64 }
++
++func (p place) position() m.Position {
++	return m.NewPosition(25.03+p.y/ms.R*ms.ToDegrees, 121.5+p.x/(ms.R*math.Cos(25.03*ms.ToRadians))*ms.ToDegrees)
++}
++
++type road struct {
++	id     int64
++	name   string
++	kph    float64
++	lanes  uint8
++	oneWay bool
++	nodes  []place
++}
++
++func (r road) way(t testing.TB) maps.Way {
++	t.Helper()
++	_, seg, err := capnp.NewMessage(capnp.SingleSegment(nil))
++	if err != nil {
++		t.Fatal(err)
++	}
++	raw, err := offline.NewRootWay(seg)
++	if err != nil {
++		t.Fatal(err)
++	}
++	raw.SetId(r.id)
++	raw.SetMaxSpeed(r.kph / 3.6)
++	raw.SetLanes(r.lanes)
++	raw.SetOneWay(r.oneWay)
++	if err := raw.SetName(r.name); err != nil {
++		t.Fatal(err)
++	}
++	low, high := r.nodes[0], r.nodes[0]
++	for _, n := range r.nodes {
++		low, high = place{min(low.x, n.x), min(low.y, n.y)}, place{max(high.x, n.x), max(high.y, n.y)}
++	}
++	lowest, highest := low.position(), high.position()
++	raw.SetMinLat(lowest.Lat())
++	raw.SetMinLon(lowest.Lon())
++	raw.SetMaxLat(highest.Lat())
++	raw.SetMaxLon(highest.Lon())
++	w := maps.NewWay(raw)
++	w.Nodes.Init(func(i int) m.Position { return r.nodes[i].position() }, len(r.nodes))
++	return w
++}
++
++// drive is a car on a straight-line path: a GPS fix ten times a second, off by error.
++type drive struct {
++	t        *testing.T
++	tile     *maps.Offline
++	selector WaySelector
++	current  CurrentWay
++	at       place
++	heading  float64
++	now      time.Time
++	error    place
++	accuracy float32
++	every    int // ticks of 0.1 s between fixes
++	ticks    int
++	seen     map[int64]int
++}
++
++func newDrive(t *testing.T, at place, roads ...road) *drive {
++	t.Helper()
++	previous := ms.Settings.DefaultLaneWidth
++	t.Cleanup(func() { ms.Settings.DefaultLaneWidth = previous })
++	ms.Settings.DefaultLaneWidth = 3.7
++	ways := make([]maps.Way, len(roads))
++	for i, r := range roads {
++		ways[i] = r.way(t)
++	}
++	return &drive{t: t, tile: selectionTile(ways...), at: at, heading: 90, now: time.Unix(1000, 0), accuracy: 3, every: 1, seen: map[int64]int{}}
++}
++
++func (d *drive) fix(kph float64) {
++	pos := place{d.at.x + d.error.x, d.at.y + d.error.y}.position()
++	location := selectionFix(d.t, pos.Lat(), pos.Lon(), float32(math.Mod(d.heading+360, 360)))
++	ms.Settings.DefaultLaneWidth = 3.7
++	location.SetHorizontalAccuracy(d.accuracy)
++	location.SetSpeed(float32(kph / 3.6))
++	d.current, _ = d.selector.Select(d.current, d.tile, location, d.now)
++	d.seen[d.current.Way.ID()]++
++}
++
++// to drives straight there; the roads it was on are counted in seen from its start.
++func (d *drive) to(p place, kph float64) *drive {
++	d.seen = map[int64]int{}
++	dx, dy := p.x-d.at.x, p.y-d.at.y
++	d.heading = math.Atan2(dx, dy) * ms.ToDegrees
++	from, steps := d.at, int(math.Hypot(dx, dy)/(kph/36)+0.5)
++	for i := 1; i <= steps; i++ {
++		f := float64(i) / float64(steps)
++		d.at = place{from.x + dx*f, from.y + dy*f}
++		d.now = d.now.Add(100 * time.Millisecond)
++		d.ticks++
++		if d.ticks%d.every == 0 {
++			d.fix(kph)
++		}
++	}
++	return d
++}
++
++// turn is an arc to the right (negative: left) at 20 km/h, 9 m from its center.
++func (d *drive) turn(degrees float64) *drive {
++	step := 20. / 36 / 9 * ms.ToDegrees
++	seen := map[int64]int{}
++	for left := math.Abs(degrees); left > 0; left -= step {
++		heading := d.heading + math.Copysign(min(step, left), degrees)
++		h := heading * ms.ToRadians
++		d.to(place{d.at.x + 20./36*math.Sin(h), d.at.y + 20./36*math.Cos(h)}, 20)
++		d.heading = heading
++		for id, n := range d.seen {
++			seen[id] += n
++		}
++	}
++	d.seen = seen
++	return d
++}
++
++// onFirst puts the car on the tile's first road, known from before.
++func (d *drive) onFirst() *drive {
++	d.current = CurrentWay{Way: d.tile.Ways.At(0), OnWay: maps.OnWayResult{OnWay: true, IsForward: true}}
++	return d
++}
++
++func (d *drive) wantOnly(what string, ids ...int64) {
++	d.t.Helper()
++	for id, n := range d.seen {
++		found := false
++		for _, want := range ids {
++			found = found || id == want
++		}
++		if !found {
++			d.t.Errorf("%s: on road %d for %d fixes, want only %v", what, id, n, ids)
++		}
++	}
++}
++
++func (d *drive) wantNow(what string, id int64) {
++	d.t.Helper()
++	if d.current.Way.ID() != id {
++		d.t.Errorf("%s: on road %d (%v), want %d", what, d.current.Way.ID(), d.current.SelectionType, id)
++	}
++}
++
++const (
++	sideStreet = "民生街"
++	mainRoad   = "中華路"
++)
++
++func crossing() []road {
++	return []road{
++		{1, "中山路一段", 60, 4, false, []place{{-600, 0}, {0, 0}, {600, 0}}},
++		{2, sideStreet, 40, 2, false, []place{{0, 300}, {0, 0}, {0, -300}}},
++	}
++}
++
++func alongside(apart float64) []road {
++	return []road{
++		{1, mainRoad, 70, 3, true, []place{{-900, 0}, {0, 0}, {2000, 0}}},
++		{2, "中華路側車道", 50, 2, true, []place{{-900, -apart}, {90, -apart}, {2000, -apart}}},
++		{3, "", 50, 1, true, []place{{0, 0}, {45, -apart / 2}, {90, -apart}}},
++	}
++}
++
++func TestSelectorTurn(t *testing.T) {
++	for _, every := range []int{1, 10} { // GPS at 10 Hz (ublox) and 1 Hz (qcom)
++		d := newDrive(t, place{-200, -4}, crossing()...)
++		d.every = every
++		d.to(place{-12, -4}, 40).wantOnly("before the turn", 1)
++		d.turn(90)
++		after := map[int]float64{1: 10, 10: 20}[every]
++		d.to(place{d.at.x, d.at.y - after}, 25)
++		d.wantNow("just after a right turn", 2)
++		if d.current.OnWay.IsForward != true || d.current.EndPosition != (place{0, -300}).position() {
++			t.Error("the road taken by a turn isn't in the direction of travel")
++		}
++		d.to(place{d.at.x, -250}, 40).wantOnly("on the new road", 2)
++	}
++}
++
++func TestSelectorUTurn(t *testing.T) {
++	d := newDrive(t, place{-200, -2}, crossing()...)
++	d.to(place{-9, -2}, 40)
++	d.turn(-180).wantOnly("turning around at a road crossing", 1)
++	d.to(place{-40, d.at.y}, 40)
++	for d.at.x > -200 {
++		d.to(place{d.at.x - 1.2, d.at.y}, 40).wantOnly("back on the same road", 1)
++		if d.current.OnWay.IsForward || d.current.SelectionType != custom.WaySelectionType_current {
++			t.Fatalf("after the U-turn: forward %v, %v", d.current.OnWay.IsForward, d.current.SelectionType)
++		}
++	}
++	one := crossing()
++	one[0].oneWay = true
++	d = newDrive(t, place{-200, 0}, one[0])
++	d.to(place{-100, 0}, 40)
++	d.turn(-180).to(place{d.at.x - 100, d.at.y}, 40)
++	if d.current.OnWay.Distance.Distance > 0 && !d.current.OnWay.IsForward {
++		t.Error("backward on a one-way road")
++	}
++}
++
++func TestSelectorBend(t *testing.T) {
++	bend := road{1, "中山高速公路", 100, 3, true, nil}
++	for i := range 41 {
++		a := float64(i) * 25 / 800
++		bend.nodes = append(bend.nodes, place{800 * math.Sin(a), 800 - 800*math.Cos(a)})
++	}
++	ramp := road{2, "", 40, 1, true, []place{bend.nodes[10], {bend.nodes[14].x + 9, bend.nodes[14].y - 9}, {bend.nodes[20].x + 60, bend.nodes[20].y - 60}}}
++	for _, side := range []float64{-3.7, 3.7} {
++		d := newDrive(t, place{0, 0}, bend, ramp)
++		d.onFirst()
++		for i := range 300 {
++			a := (5 + float64(i)*2.8) / 800
++			d.at, d.heading = place{(800 + side) * math.Sin(a), 800 - (800+side)*math.Cos(a)}, 90-a*ms.ToDegrees
++			d.now = d.now.Add(100 * time.Millisecond)
++			d.fix(100)
++			if d.current.Way.ID() != 1 || d.current.SelectionType != custom.WaySelectionType_current {
++				t.Fatalf("%.1f m off the center: road %d (%v) at a bend's node", side, d.current.Way.ID(), d.current.SelectionType)
++			}
++		}
++	}
++}
++
++func TestSelectorRoadAlongside(t *testing.T) {
++	for _, apart := range []float64{13, 16, 20} {
++		for _, off := range []float64{-7, 0, 7} { // the GPS error, the same all along
++			d := newDrive(t, place{-400, -3.7}, alongside(apart)...)
++			d.accuracy = 6
++			d.onFirst()
++			d.error = place{0, off}
++			d.to(place{900, -3.7}, 65).wantOnly("on the main road all along", 1)
++		}
++		d := newDrive(t, place{-300, -3.7}, alongside(apart)...)
++		d.onFirst()
++		d.to(place{0, -3.7}, 60).wantOnly("before the link", 1)
++		d.to(place{90, -apart}, 50)
++		d.to(place{120, -apart}, 50)
++		if id := d.current.Way.ID(); id == 1 {
++			t.Errorf("%.0f m apart: still on the main road 30 m into the road alongside", apart)
++		}
++		d.to(place{900, -apart}, 50)
++		d.wantNow("on the road alongside", 2)
++	}
++}
++
++func TestSelectorRoadToTheLeft(t *testing.T) {
++	roads := alongside(16)
++	for i := range roads {
++		for j := range roads[i].nodes {
++			roads[i].nodes[j].y *= -1
++		}
++	}
++	d := newDrive(t, place{-300, 3.7}, roads...).onFirst()
++	d.to(place{0, 3.7}, 60).to(place{90, 16}, 50).to(place{130, 16}, 50)
++	if d.current.Way.ID() == 1 {
++		t.Error("still on the main road past a link to the left")
++	}
++	d.to(place{900, 16}, 50).wantNow("on the road to the left", 2)
++}
++
++func TestSelectorUnconnectedRoad(t *testing.T) {
++	d := newDrive(t, place{-300, -3.7}, alongside(16)[:2]...).onFirst() // a viaduct, no link to it here
++	d.to(place{0, -3.7}, 60)
++	d.to(place{90, -14}, 50).to(place{400, -14}, 50).wantOnly("no way onto the road alongside", 1)
++}
++
++func TestSelectorShortLink(t *testing.T) {
++	roads := alongside(13)
++	roads[1].nodes = []place{{-900, -13}, {28, -13}, {2000, -13}}
++	roads[2].nodes = []place{{0, 0}, {28, -13}}
++	d := newDrive(t, place{-300, -3.7}, roads...).onFirst()
++	d.every = 10
++	d.to(place{4, -3.7}, 60).to(place{30, -13}, 50).to(place{120, -13}, 50)
++	d.wantNow("past a link shorter than two GPS fixes", 2)
++}
++
++func TestSelectorGPSDrift(t *testing.T) {
++	d := newDrive(t, place{-200, -2}, crossing()[1:]...)
++	d.tile = selectionTile(road{1, "中正路", 50, 2, false, []place{{-600, 0}, {600, 0}}}.way(t))
++	d.onFirst().to(place{-150, -2}, 40)
++	for _, off := range []float64{-13, 20} {
++		d.error = place{0, off}
++		d.to(place{d.at.x + 50, -2}, 40)
++		if d.current.SelectionType != custom.WaySelectionType_current {
++			t.Errorf("%v on a road alone with the GPS %.0f m off", d.current.SelectionType, off)
++		}
++	}
++}
++
++func TestLaneCenters(t *testing.T) {
++	for _, c := range []struct {
++		lanes  uint8
++		oneWay bool
++		want   []float64
++	}{
++		{0, true, []float64{-1.85, 1.85}},
++		{3, true, []float64{-3.7, 0, 3.7}},
++		{0, false, []float64{1.85}},
++		{1, false, []float64{1.85}},
++		{4, false, []float64{1.85, 5.55}},
++	} {
++		w := road{1, "", 50, c.lanes, c.oneWay, []place{{0, 0}, {1, 0}}}.way(t)
++		got := laneCenters(&w)
++		if len(got) != len(c.want) {
++			t.Fatalf("%d lanes, one way %v: %v", c.lanes, c.oneWay, got)
++		}
++		for i := range got {
++			if math.Abs(got[i]-c.want[i]) > 1e-6 {
++				t.Errorf("%d lanes, one way %v: %v, want %v", c.lanes, c.oneWay, got, c.want)
++			}
++		}
++	}
++}
++
++func TestSelectorLaneChanges(t *testing.T) {
++	d := newDrive(t, place{-400, 3.7}, alongside(16)...)
++	d.onFirst()
++	d.error = place{0, -4}
++	d.accuracy = 6
++	d.to(place{0, 3.7}, 60)
++	d.to(place{130, -3.7}, 60).wantOnly("changing two lanes at the link", 1)
++	d.to(place{900, -3.7}, 60).wantOnly("after it", 1)
++}
++
++func motorway(split ...float64) []road {
++	roads := []road{{2, "", 50, 1, true, []place{{0, 0}, {60, -5}, {160, -14}, {260, -22}, {900, -22}}}}
++	from := -1200.
++	for i, to := range append(split, 1500) {
++		nodes := []place{{from, 0}, {to, 0}}
++		if from < 0 && to > 0 {
++			nodes = []place{{from, 0}, {0, 0}, {to, 0}}
++		}
++		roads = append(roads, road{int64(10 + i), "中山高速公路", 100, 3, true, nodes})
++		from = to
++	}
++	return roads
++}
++
++func TestSelectorRamp(t *testing.T) {
++	// the main road's ways meeting at the ramp and 60 m after it, or not at all: the trail and the roads driven go on
++	for _, split := range [][]float64{nil, {0}, {0, 60}, {110}} {
++		d := newDrive(t, place{-400, -3.7}, motorway(split...)...)
++		d.to(place{-1, -3.7}, 90).wantOnly("on the motorway", 10)
++		d.to(place{60, -6.5}, 85)
++		d.to(place{160, -14}, 75)
++		d.to(place{190, -16.4}, 75)
++		d.wantNow("on the ramp", 2)
++		d.to(place{800, -22}, 60).wantOnly("on the ramp", 2)
++
++		d = newDrive(t, place{-400, 0}, motorway(split...)...)
++		d.to(place{20, 0}, 100)
++		d.to(place{130, -3.7}, 100)
++		d.to(place{1200, -3.7}, 100)
++		if d.seen[2] > 0 {
++			t.Error("on the ramp past it")
++		}
++	}
++}
++
++// parting is a road going on as two of its name, 9 m apart 60 m on.
++func parting() []road {
++	return []road{
++		{1, mainRoad, 60, 2, true, []place{{-900, 0}, {0, 0}}},
++		{2, mainRoad, 60, 1, true, []place{{0, 0}, {60, 4.5}, {900, 4.5}}},
++		{3, mainRoad, 40, 1, true, []place{{0, 0}, {60, -4.5}, {900, -4.5}}},
++		{4, sideStreet, 30, 2, false, []place{{0, 0}, {60, -30}, {90, -300}}},
++	}
++}
++
++func TestSelectorParting(t *testing.T) {
++	for id, y := range map[int64]float64{2: 4.5, 3: -4.5} {
++		for _, off := range []float64{-2.5, 0, 2.5} {
++			d := newDrive(t, place{-300, 0}, parting()...)
++			d.error.y = off
++			d.to(place{-10, 0}, 50)
++			if d.selector.doubt != 0 {
++				t.Errorf("doubt %.2f on a road without another near", d.selector.doubt)
++			}
++			d.to(place{0, 0}, 50).to(place{60, y}, 50).to(place{100, y}, 50)
++			d.wantNow("40 m past where the road parted", id)
++			d.to(place{600, y}, 50).wantOnly("on it", id)
++		}
++	}
++}
++
++func TestSelectorWrongRoadTaken(t *testing.T) {
++	// two roads the same way 9 m apart off a street, the GPS between them while turning onto one: the other taken, then left
++	d := newDrive(t, place{-1.85, 150},
++		road{1, sideStreet, 40, 2, false, []place{{0, -200}, {0, 0}, {0, 9}, {0, 300}}},
++		road{2, mainRoad, 60, 1, true, []place{{-900, 0}, {0, 0}, {900, 0}}},
++		road{3, "中華路輔道", 40, 1, true, []place{{-900, 9}, {0, 9}, {900, 9}}})
++	d.heading = 180
++	d.to(place{-1.85, 9}, 40).wantNow("down the street", 1)
++	d.error = place{0, 5.5}
++	d.turn(-90)
++	d.at.y = 0
++	d.to(place{d.at.x + 12, 0}, 25)
++	d.wantNow("the one nearer the GPS", 3)
++	d.error = place{}
++	d.to(place{d.at.x + 200, 0}, 40)
++	d.wantNow("the GPS back on the car", 2)
++}
++
++func TestLikeliest(t *testing.T) {
++	last := road{1, sideStreet, 40, 2, false, []place{{0, -200}, {0, 0}, {0, 200}}}
++	connected := road{2, mainRoad, 60, 2, false, []place{{-900, 0}, {0, 0}, {900, 0}}}
++	viaduct := road{3, "建國高架道路", 80, 1, true, []place{{-900, -4}, {900, -4}}}
++	named := road{4, sideStreet, 40, 2, false, []place{{-900, 0}, {0, 0}, {900, 0}}}
++	at := place{40, -4}
++	for _, c := range []struct {
++		what  string
++		roads []road
++		want  int64
++	}{
++		{"the road the last one leads to, a viaduct over its lane", []road{viaduct, connected}, 2},
++		{"the last one's name", []road{connected, named}, 4},
++		{"the last one's name, listed first", []road{named, connected}, 4},
++	} {
++		d := newDrive(t, at, c.roads...)
++		way := last.way(t)
++		pos := at.position()
++		location := selectionFix(t, pos.Lat(), pos.Lon(), 90)
++		ms.Settings.DefaultLaneWidth = 3.7
++		location.SetSpeed(10)
++		fix := newGpsFix(location, d.now)
++		best, doubt, ok := likeliest(&way, d.tile, &fix)
++		if !ok || best.way.ID() != c.want || doubt <= 0 || doubt >= 0.5 {
++			t.Errorf("%s: road %v, doubt %.2f", c.what, best.way, doubt)
++		}
++	}
++}
++
++func TestSelectorPastRamp(t *testing.T) {
++	d := newDrive(t, place{-400, -3.7}, motorway(0)...)
++	d.to(place{-20, -3.7}, 90)
++	d.to(place{5, -3.7}, 90).wantNow("on past the ramp", 11)
++	if d.selector.doubt <= 0 || d.selector.doubt > 0.1 {
++		t.Errorf("doubt %.3f where a ramp leaves", d.selector.doubt)
++	}
++	if driven := d.selector.driven - d.selector.trail[0].driven; driven < 100 {
++		t.Errorf("the trail starts again where the road's ways meet: %.0f m", driven)
++	}
++	d.to(place{1300, -3.7}, 90).wantNow("far past it", 11)
++	if d.selector.doubt != 0 {
++		t.Errorf("doubt %.3f with no other road near", d.selector.doubt)
++	}
++}
++
++func TestSelectorTakesThreeFixes(t *testing.T) {
++	d := newDrive(t, place{-400, -3.7}, motorway()...)
++	d.every = 10
++	d.to(place{0, -3.7}, 90)
++	first, taken := 0, 0
++	for _, to := range []place{{60, -6.5}, {160, -14}, {260, -22}, {400, -22}} {
++		for from, k := d.at, 1; k <= 20 && taken == 0; k++ {
++			f := float64(k) / 20
++			d.to(place{from.x + (to.x-from.x)*f, from.y + (to.y-from.y)*f}, 80)
++			if first == 0 && !d.selector.since.IsZero() {
++				first = d.ticks / d.every
++			}
++			if d.current.Way.ID() == 2 {
++				taken = d.ticks / d.every
++			}
++		}
++	}
++	if taken == 0 || taken-first < movedFixes-1 {
++		t.Errorf("the ramp taken at fix %d, first likelier at fix %d", taken, first)
++	}
++}
++
++func TestSelectorStart(t *testing.T) {
++	d := newDrive(t, place{-400, -7}, alongside(13)...)
++	d.to(place{-100, -7}, 50).wantOnly("between two roads with other limits", 0)
++	if d.current.SelectionType != custom.WaySelectionType_fail || d.current.EffectiveMaxSpeed() != 0 {
++		t.Error("a limit without knowing the road")
++	}
++	d.selector = WaySelector{}
++	d.to(place{-60, -3}, 50)
++	d.to(place{300, -3}, 50)
++	d.wantNow("clearly on one of them", 1)
++
++	same := alongside(13)
++	same[1].kph = 70
++	d = newDrive(t, place{-400, -7}, same[:2]...)
++	d.to(place{-300, -7}, 50)
++	if d.current.EffectiveMaxSpeed() == 0 {
++		t.Error("no limit between two roads with the same one")
++	}
++
++	d = newDrive(t, place{-30, 3}, crossing()[1])
++	d.to(place{30, 3}, 40).wantOnly("only a road crossing", 0)
++
++	d = newDrive(t, place{-400, 0}, crossing()...)
++	d.heading = 90
++	d.fix(0)
++	d.wantNow("standing still, the heading not known", 0)
++	d.to(place{-390, 0}, 30)
++	d.wantNow("the only road along the heading", 1)
++}
++
++func TestSelectorAfterTunnel(t *testing.T) {
++	other := alongside(13)[:2]
++	for i := range other {
++		other[i].id += 10
++		for j := range other[i].nodes {
++			other[i].nodes[j].y += 200
++		}
++	}
++	d := newDrive(t, place{-400, -3.7}, append(alongside(13), other...)...)
++	d.to(place{-100, -3.7}, 60).wantNow("before", 1)
++	d.at, d.now = place{300, -3.7}, d.now.Add(20*time.Second)
++	d.to(place{400, -3.7}, 60).wantOnly("the same road after it", 1)
++	d.at, d.now = place{800, -40}, d.now.Add(20*time.Second)
++	d.to(place{900, -40}, 60).wantOnly("no road there: not the one before", 0)
++	d.at, d.now = place{300, -3.7}, d.now.Add(20*time.Second)
++	d.to(place{400, -3.7}, 60).wantNow("back on it", 1)
++	d.at, d.now = place{800, 193}, d.now.Add(20*time.Second)
++	d.to(place{900, 193}, 60).wantOnly("between two others", 0)
++}
++
++func TestSelectorStopped(t *testing.T) {
++	split := []road{
++		{1, "中山路一段", 60, 4, false, []place{{-600, 0}, {0, 0}}},
++		{3, "中山路二段", 60, 4, false, []place{{0, 0}, {600, 0}}},
++		{2, sideStreet, 40, 2, false, []place{{0, 300}, {0, 0}, {0, -300}}},
++	}
++	d := newDrive(t, place{-200, -4}, split...)
++	d.to(place{2, -4}, 40)
++	on := d.current.Way.ID()
++	d.seen = map[int64]int{}
++	for i := range 200 { // the bearing standing still is noise
++		d.heading = float64(i / 20 * 37)
++		d.now = d.now.Add(100 * time.Millisecond)
++		d.fix(2)
++	}
++	d.wantOnly("stopped at a crossing", on)
++}
++
++func TestSelectorRoundabout(t *testing.T) {
++	ring := road{2, "", 30, 2, true, nil}
++	for i := range 24 {
++		a := math.Pi + float64(i)*math.Pi/12
++		ring.nodes = append(ring.nodes, place{30 * math.Cos(a), 30 * math.Sin(a)})
++	}
++	ring.nodes = append(ring.nodes, ring.nodes[0])
++	d := newDrive(t, place{}, ring, road{1, "光復路", 60, 2, false, []place{{-500, 0}, ring.nodes[0]}},
++		road{3, "中正路", 50, 2, false, []place{ring.nodes[0], {-30, -300}}})
++	d.onFirst()
++	for i := range 200 {
++		a := math.Pi - 0.3 + float64(i)*0.02
++		d.at, d.heading = place{30 * math.Cos(a), 30 * math.Sin(a)}, -a*ms.ToDegrees
++		d.now = d.now.Add(100 * time.Millisecond)
++		d.fix(22)
++	}
++	d.wantOnly("around, past the node it starts and ends at", 2)
++}
++
++func TestSelectorWithoutIDs(t *testing.T) {
++	roads := crossing() // maps mapd v1 made
++	roads[0].id, roads[1].id = 0, 0
++	d := newDrive(t, place{-200, -4}, roads...)
++	d.to(place{-12, -4}, 40)
++	d.turn(90)
++	d.to(place{d.at.x, d.at.y - 12}, 25)
++	if d.current.Way.WayName() != sideStreet {
++		t.Errorf("on %q after the turn", d.current.Way.WayName())
++	}
++}
++
++func TestSelectorDriftTowardRoad(t *testing.T) {
++	d := newDrive(t, place{-150, -3.7}, alongside(13)...).onFirst()
++	for i := range 40 { // 12 m in 8 s (between buildings), the car going straight on
++		d.error.y = -float64(min(i, 20)) * 0.6
++		d.to(place{d.at.x + 6.7, -3.7}, 60).wantOnly("the GPS moving over, not the car", 1)
++	}
++}
++
++func TestSelectorHeadingError(t *testing.T) {
++	variance := map[int]float64{}
++	for _, every := range []int{1, 10} {
++		d := newDrive(t, place{-400, -3.7}, alongside(13)...).onFirst()
++		d.every = every
++		d.to(place{0, -3.7}, 60)
++		variance[every] = d.selector.variance
++	}
++	if ratio := variance[10] / variance[1]; math.IsNaN(ratio) || math.Abs(ratio-10) > 2 {
++		t.Errorf("the distance sideways is as sure from a fix a second as from ten: variance %.1f times", ratio)
++	}
++}
++
++func TestSelectorNoAccuracy(t *testing.T) {
++	d := newDrive(t, place{-400, -3.7}, alongside(13)...)
++	d.onFirst()
++	d.accuracy, d.every, d.error = 0, 10, place{0, -7}
++	d.to(place{900, -3.7}, 65).wantOnly("qcom GPS without an accuracy, 7 m off", 1)
++	d = newDrive(t, place{-400, 3.7}, alongside(13)...).onFirst()
++	d.accuracy, d.error = 0, place{0, -6.5}
++	d.to(place{0, 3.7}, 60).to(place{130, -3.7}, 60).to(place{400, -3.7}, 60).wantOnly("and changing lanes", 1)
++}
++
++func BenchmarkSelector(b *testing.B) {
++	ms.Settings.DefaultLaneWidth = 3.7
++	ways := make([]maps.Way, 0, 40000) // a city's tile
++	for i := range 200 {
++		for j := range 200 {
++			x, y := float64(i*100-10000), float64(j*100-10000)
++			ways = append(ways, road{int64(i*200 + j + 1), "路", 50, 2, false, []place{{x, y}, {x + 50, y}, {x + 100, y}}}.way(b))
++		}
++	}
++	tile := selectionTile(ways...)
++	_, seg, err := capnp.NewMessage(capnp.SingleSegment(nil))
++	if err != nil {
++		b.Fatal(err)
++	}
++	fix, err := log.NewRootGpsLocationData(seg)
++	if err != nil {
++		b.Fatal(err)
++	}
++	fix.SetBearingDeg(90)
++	fix.SetSpeed(15)
++	fix.SetHorizontalAccuracy(3)
++	var s WaySelector
++	var current CurrentWay
++	i := 0
++	for b.Loop() {
++		pos := place{float64(i%6000) * 1.5, -3}.position()
++		fix.SetLatitude(pos.Lat())
++		fix.SetLongitude(pos.Lon())
++		current, _ = s.Select(current, tile, fix, time.Unix(0, int64(i)*1e8))
++		i++
++	}
++}

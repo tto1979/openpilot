@@ -1,0 +1,73 @@
+# tw branch only, not for map: mapd with TOP's patches, built and tested as on the mapd-build branch, nothing committed
+name: tw mapd
+
+on:
+  push:
+    branches: [tw]
+    paths:
+      - .github/tw_mapd/**
+      - .github/workflows/tw_mapd.yaml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: .github/tw_mapd
+    steps:
+      - uses: actions/checkout@v4
+      - name: mapd source
+        run: |
+          version="$(tr -d '[:space:]' < MAPD_VERSION)"
+          git clone --depth 1 --branch "$version" https://github.com/pfeiferj/mapd mapd-src
+          echo "MAPD_REF=$version" >> "$GITHUB_ENV"
+          echo "MAPD_COMMIT=$(git -C mapd-src rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: TOP's patches
+        run: |
+          for patch in patches/*.patch; do
+            echo "$patch"
+            git -C mapd-src apply --index "$PWD/$patch"
+          done
+          echo "MAPD_PATCHES=$(cat patches/*.patch | sha256sum | cut -d' ' -f1)" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: .github/tw_mapd/mapd-src/go.mod
+          cache: false
+      - name: build dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential capnproto zlib1g-dev file
+      - name: build
+        working-directory: .github/tw_mapd/mapd-src
+        run: |
+          make capnp-deps
+          PATH="$(go env GOPATH)/bin:$PATH" make build
+          file build/mapd
+          file build/mapd | grep -q "ARM aarch64"
+          file build/mapd | grep -q "statically linked"
+      - name: Go tests
+        working-directory: .github/tw_mapd/mapd-src
+        run: go vet ./... && go test ./...
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: smoke test
+        run: |
+          msgq_commit="$(tr -d '[:space:]' < MSGQ_COMMIT)"
+          git init -q msgq-src && git -C msgq-src fetch -q --depth 1 https://github.com/commaai/msgq "$msgq_commit"
+          git -C msgq-src checkout -q FETCH_HEAD
+          python -m pip install -q pycapnp ./msgq-src
+          sudo mkdir -p /data/params/d /data/media/0 /data/openpilot/msgq_repo/msgq
+          sudo cp msgq-src/msgq/msgq.h /data/openpilot/msgq_repo/msgq/msgq.h
+          sudo chown -R "$(id -u):$(id -g)" /data
+          go_capnp="$(cd mapd-src && go list -m -f '{{.Dir}}' capnproto.org/go/capnp/v3)/std"
+          python smoke_test.py --mapd mapd-src/build/mapd --schema mapd-src/cereal --go-capnp "$go_capnp" --msgq-header msgq-src/msgq/msgq.h
+          rm -rf msgq-src mapd.log
+      - name: the way selector on the maps downloaded
+        working-directory: .github/tw_mapd/mapd-src
+        run: MAPD_ROUTES=/data/media/0/osm/offline go test -count=1 -timeout 20m -run 'TestSelectorRoutes|TestLevelRoutes' -v .
+      - name: the binary
+        run: file mapd-src/build/mapd && sha256sum mapd-src/build/mapd

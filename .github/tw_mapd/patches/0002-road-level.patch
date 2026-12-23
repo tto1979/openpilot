@@ -1,0 +1,1751 @@
+diff --git a/cereal/custom/custom.capnp b/cereal/custom/custom.capnp
+index 33b3aae..d9beef2 100644
+--- a/cereal/custom/custom.capnp
++++ b/cereal/custom/custom.capnp
+@@ -110,6 +110,7 @@ enum MapdInputType {
+   setJsonPathText @44;
+   setJsonPathBool @45;
+   acceptSpeedLimit @34;
++  setRoadLevel @47;  # TOP: str is a RoadLevel, elevated or surface: the road the driver says the car is on
+ 
+   # DEPRECATED settings inputs
+   setLogLevel @6;
+@@ -158,6 +159,14 @@ enum WaySelectionType {
+   fail @4;
+ }
+ 
++# TOP: a viaduct and the road under it (or an expressway and its side road) fit a GPS place both: which one is taken
++enum RoadLevel {
++  none @0;  # no road on another level here
++  surface @1;  # the lower one is taken, there is a higher one
++  elevated @2;  # the higher one is taken, there is a lower one
++  either @3;  # not known which: no road is taken
++}
++
+ enum SpeedLimitOffsetType {
+   static @0;
+   percent @1;
+@@ -228,4 +237,6 @@ struct MapdOut @0xa4f1eb3323f5f582 {
+   wayId @25 :Int64;
+   conditionalSpeedLimit @26 :Text;
+   isForward @27 :Bool;
++  roadLevel @28 :RoadLevel;  # TOP
++  roadLevelChosen @29 :Bool;  # TOP: by the driver (setRoadLevel)
+ }
+diff --git a/cereal/custom/custom.capnp.go b/cereal/custom/custom.capnp.go
+index a7e7805..93291d9 100644
+--- a/cereal/custom/custom.capnp.go
++++ b/cereal/custom/custom.capnp.go
+@@ -1724,6 +1724,7 @@ const (
+ 	MapdInputType_setJsonPathText                        MapdInputType = 44
+ 	MapdInputType_setJsonPathBool                        MapdInputType = 45
+ 	MapdInputType_acceptSpeedLimit                       MapdInputType = 34
++	MapdInputType_setRoadLevel                           MapdInputType = 47
+ 	MapdInputType_setLogLevel                            MapdInputType = 6
+ 	MapdInputType_setLogSource                           MapdInputType = 29
+ 	MapdInputType_setLogJson                             MapdInputType = 28
+@@ -1787,6 +1788,8 @@ func (c MapdInputType) String() string {
+ 		return "setJsonPathBool"
+ 	case MapdInputType_acceptSpeedLimit:
+ 		return "acceptSpeedLimit"
++	case MapdInputType_setRoadLevel:
++		return "setRoadLevel"
+ 	case MapdInputType_setLogLevel:
+ 		return "setLogLevel"
+ 	case MapdInputType_setLogSource:
+@@ -1891,6 +1894,8 @@ func MapdInputTypeFromString(c string) MapdInputType {
+ 		return MapdInputType_setJsonPathBool
+ 	case "acceptSpeedLimit":
+ 		return MapdInputType_acceptSpeedLimit
++	case "setRoadLevel":
++		return MapdInputType_setRoadLevel
+ 	case "setLogLevel":
+ 		return MapdInputType_setLogLevel
+ 	case "setLogSource":
+@@ -2034,6 +2039,60 @@ func NewWaySelectionType_List(s *capnp.Segment, sz int32) (WaySelectionType_List
+ 	return capnp.NewEnumList[WaySelectionType](s, sz)
+ }
+ 
++type RoadLevel uint16
++
++// RoadLevel_TypeID is the unique identifier for the type RoadLevel.
++const RoadLevel_TypeID = 0xe4e41530f3f3a66b
++
++// Values of RoadLevel.
++const (
++	RoadLevel_none     RoadLevel = 0
++	RoadLevel_surface  RoadLevel = 1
++	RoadLevel_elevated RoadLevel = 2
++	RoadLevel_either   RoadLevel = 3
++)
++
++// String returns the enum's constant name.
++func (c RoadLevel) String() string {
++	switch c {
++	case RoadLevel_none:
++		return "none"
++	case RoadLevel_surface:
++		return "surface"
++	case RoadLevel_elevated:
++		return "elevated"
++	case RoadLevel_either:
++		return "either"
++
++	default:
++		return ""
++	}
++}
++
++// RoadLevelFromString returns the enum value with a name,
++// or the zero value if there's no such value.
++func RoadLevelFromString(c string) RoadLevel {
++	switch c {
++	case "none":
++		return RoadLevel_none
++	case "surface":
++		return RoadLevel_surface
++	case "elevated":
++		return RoadLevel_elevated
++	case "either":
++		return RoadLevel_either
++
++	default:
++		return 0
++	}
++}
++
++type RoadLevel_List = capnp.EnumList[RoadLevel]
++
++func NewRoadLevel_List(s *capnp.Segment, sz int32) (RoadLevel_List, error) {
++	return capnp.NewEnumList[RoadLevel](s, sz)
++}
++
+ type SpeedLimitOffsetType uint16
+ 
+ // SpeedLimitOffsetType_TypeID is the unique identifier for the type SpeedLimitOffsetType.
+@@ -2686,6 +2745,22 @@ func (s MapdOut) SetIsForward(v bool) {
+ 	capnp.Struct(s).SetBit(227, v)
+ }
+ 
++func (s MapdOut) RoadLevel() RoadLevel {
++	return RoadLevel(capnp.Struct(s).Uint16(60))
++}
++
++func (s MapdOut) SetRoadLevel(v RoadLevel) {
++	capnp.Struct(s).SetUint16(60, uint16(v))
++}
++
++func (s MapdOut) RoadLevelChosen() bool {
++	return capnp.Struct(s).Bit(228)
++}
++
++func (s MapdOut) SetRoadLevelChosen(v bool) {
++	capnp.Struct(s).SetBit(228, v)
++}
++
+ // MapdOut_List is a list of MapdOut.
+ type MapdOut_List = capnp.StructList[MapdOut]
+ 
+@@ -2703,213 +2778,222 @@ func (f MapdOut_Future) Struct() (MapdOut, error) {
+ 	return MapdOut(p.Struct()), err
+ }
+ 
+-const schema_b526ba661d550a59 = "x\xda\x94X\x7fp\x1d\xd5u>\xe7^==\xfd\xb0" +
+-	"\xfd\xfctW\xd8\xc6\xb8\x0a\x04\x13\xe4F\x89e\xa1\x06" +
+-	"9\x10E\x96\xec \xcd\x13\xd6j-\x14{`\xca\xea" +
+-	"\xed\x95\xb4\xf6j\xf7y\xf7>\xc9\xcf\x03cp\xec\x19" +
+-	"L\xc9\xa4I!\x01\x06&\x10\xf0\x8ci\x0b\xa1)t" +
+-	"2\x0c\x99R\x0f\x99q\\\x98\x81\x0c\xedL\x09-\x84" +
+-	"N\x07\x9a\xd2I\xd3\xe2i\x9a\x86\xd9\xce\xb9\xfb~I" +
+-	"~\x8d\xad\x7f\xb4\xda\xef~{\xee\xb9\xdf\xb9\xf7\x9es" +
+-	"\xde\xf6=\xe9/7\xf5\xae\xfd\xc3v`\xe6\x89Ts" +
+-	"\x9c=\xb4\xff}_=w\x0fd7c\xbc\xbfmj" +
+-	"\xcb\xecK\xd7\xbd\x08Mi\x80\xbe\x87R\x07P<\x93" +
+-	"J\x03\x8f\xbf\xffqn\xe0\xc0\x7f\x9c\xbd\xb7\x01\xeb$" +
+-	"\xb1\x1e\xd1\xac\xaf\x0e\x9f\xfd\xc6\xccu\xdf=\x09\xd9\xcd" +
+-	"\xac\xc6\x02\xec+\xa6\xc6P\x9cJ%\xf4\xa0\x090\xee" +
+-	"x\x01\xe7\xe6\xce\xbd\xfeX\x03\x83\xd86\x83\xa2\xb3\x8d" +
+-	"\x0c\xf6\xfc\xac\x8b\x8f\xa4\xe7\x9fl\xc0\xfaU\xeb\x01\x14" +
+-	")\xcd\xf2x\xdf\x97\x7f=\xd3\xfc\x14\x98\x9b\xb1\x8e\x96" +
+-	"\xd2\xbc\x9f\x13\xefBk\xf2\xc94\x02\xc6\xc7/\\\xf8" +
+-	"t\xdf\xbf\xfd\xeai\xa2\xb7\xd6\xd1\x9b\x89#\xdb\xafD" +
+-	"Ql\xa7\x7f\x0f\xb7\x7f\xa6\x190\x1e\x19~\xe5\xfc\xb3" +
+-	"\xef>u\xfa\xa2E\x1d\xee8\x8e\xe2dG\x1a@\xdc" +
+-	"\xdb\xf1\x05\xc0x\xeai\xf3\x1f>\xbb\xf8\xfa\xe9F\"" +
+-	"u\x90H\x1d\xe4\xeds?\xcb?\xf4Gg~\xf9g" +
+-	"\x17\x8b\xd4\xb1\xb3fo/`|\xc7\x8b\x1f\xf4~\xe3" +
+-	"\x93w\x9fk\x14\x1a\xb2\xf7\x8c\xb67\xf8\xee/\xee\x1e" +
+-	"\xff\xd4\xf4\xf3\x0dg\x9d\xa9\xccz\x0esW\xbby\xff" +
+-	"\x87\x0dXE\xb2uJ\xb3\xe6_\xfe\x93\x07\xad/\x8e" +
+-	"\xfc\xa8\x01K\x92\xad\x92f\x9d\xe07\xbc'o\xba\xf6" +
+-	"l\x03\xd6\x14\xb1\\\xcd\xfa\xe5_~\xe9\xcd\x1bo>" +
+-	"xneT\x18\xf1vwt\xa0\x98\xa2\xb5\xf6\x99\x1d" +
+-	"]\x14\x95\x9d\xfb\xa7\x0b\xde\xdf}\xf7o\x1bM-h" +
+-	"jAF\xdf8\xfe\xc4\xdc\xff\xbe\xfd\xed\xd7\x1bMM" +
+-	",W\xb3\xb6\xbc\x9a\x7f\xe7\x1du\xfc\xcd\x8b$\xde-" +
+-	"v\xa1\x98\x12zZ\xa17\xc3\xc0\xc0\xcbO\xbev\xff" +
+-	"\x7f\xff=y\xc9WX\x1c2\xc6PL\x19\x14\x10\xd3" +
+-	"\xf8\x000\xee\xcf\x8d|\xed\xe1\xe9o\xbf\xdd`\xf6\xfe" +
+-	"\xce\x03(F;i\xf6\x81\xaf\x9d\x7f\xf4;\xa9\xef\xfc" +
+-	"\x13\x99d+h[;w\xa1\xe8\xef$\x93\xbd\x9dK" +
+-	"\x80\xf1Y\xff\xaf\xdbo{\xf5\xf6\xffj\x14c2\xf9" +
+-	"\x8c6\xb9\xe9\xf1\xc7G[?\xba\xe2\xe3F1&\xd6" +
+-	"#\x9a\xf5TS\xe1\x93/\x9e\xf8\xfa\xff4\x8a1\xb1" +
+-	"Ni\xd6\xb6\x0f\xb7\xde\xfa\xc1\xed_\xfa\xcdE\xe2\xc8" +
+-	"N\x92Y\xfbV\xec<\x06\x18\x7f/\x9a8w\xfe\x8e" +
+-	"\xa7~\xb3b!I\x04_\xec<\x8e\xe2'\xc4\xee\xfb" +
+-	"q\xa7\x962\xfbWK\xf7\xfd\xfb\xd0\xcco\x1bL\xbf" +
+-	"{\xc3\x0c\x8a\xfd\x1bh\xfac\x0f?\xff\x81\xf5\xf0}" +
+-	"\xf1\xcam\x81Z\xc5\x0d/\xa1\x18\xdf@.\x8cn\xf8" +
+-	">\xf4\xc4y\x19J\xdb\xfb|\xbe\xa9\x18\xa9`\xe1\xf3" +
+-	"y\xfd\xf8\\\xde.\xf8\x85\x9d\xc3\xfaeRF2\\" +
+-	"\x94\xdc\xb9a\x02q5\xfc\xed\x97\xe2\x8f\xdb\x05g\xd4" +
+-	"/\x14\xd5\xbeRA\x02L \x9a/#\x03\x10=l" +
+-	"\x0c\x00\xd7\x89n\xf6\x03\x00\xcc\x88n\xf6=\x00\\/" +
+-	"\xba\xd9\x9f\x02`Vt\xb3\xb3\x00\xd8!\xba\xd9\xdb\x00" +
+-	"\xd8.z\xd8\x0c\x00\x0a\xd1\xcd\xce\x03\xa0!z\xf4\x13" +
+-	"E/;\x0a\x80L\xf4\xb0\x83\x00\xd8)\xba\xf5\xfb\x15" +
+-	"b+\xfb\x05\x00n\x10\xdd\xec\xa7\x00\xb8Q\xf4\xb0\xf7" +
+-	"\x01p\x93\xe8\xd5\xefW\x8a~\xf6(\x00n\x16\xfdz" +
+-	"\xde\xabD\xbf\xb6\xb7E\x0c\xe8\xf7\xdf\x13\x03\xda/^" +
+-	"~o\x12\x03\xda\x9f.1\xa0\xed~J\xdc\xac\xed]" +
+-	"\xdd7\xc4v\"\x00\xa6\xc4({\x09\x00\x9b\xc5\xa8v" +
+-	"`\xad\xd8\xcd\x0e\x00\xe0\x1a1\xa4\x1d\xbbF\xdc\xac?" +
+-	"\xfc\xb4\x18\xd2\x86\xaf-?\xb7\xf6\x0d\xb1\x0e2\xd0&" +
+-	"F\xd9\xfd\x00x\x9d\x18e\xff\x09\x80\x9f\xe9\x1bg\xd7" +
+-	"\xd0\xc0\xf5bJK\xd0\xdd\xb7\x9f1\x02\xb6\xf5\xdd\x91" +
+-	"\xfc\xf3\xfb\xc2f\xdf\x02\xc0\xcf\x0a[\x7f\xda#l-" +
+-	"^\xba\xfc\xde\"lv\x1c\x00[\xc5\x1d\xfa\xf99\xb1" +
+-	"\x9f|\x88\x9d`\xc9\xf7\x02\xdb\x01\x808\x92j\x9f\x1d" +
+-	"\xceIT9[\xc9\xd0\xf6\xba\x86\xf2y\xe9\x11n\x15" +
+-	"\xa4t0\xe7.\xb8j\xef\xecl:\x92j\x05:\x1c" +
+-	"\xf8\x19\x15\x06\x9a<n\x17\x86\x8b\xa9pQ\xea\xf1\xe1" +
+-	"\xc0\xa7\x01\x88\xa4\xba\xcd\x8d\xdc\xc0\x1f..\x1b\xe2\xc9" +
+-	"G\xb9`.'!\xbd\x98\xcc\xa7\x99,\xa1j\x9f\xc8" +
+-	"\xa5\xa1\xc4\xc7\xfa\xb1q\xd7O\x86o\x03\x88CI+" +
+-	"\xb1$\x0c*\xe5\xfasQ\x1c\xd9\x8b\xd2\x92JA&" +
+-	"y\x95j\xb7o\xcfx0\x98L\xbf\xd2\xd8T$\xf5" +
+-	"\xb8\xb42\x95a\xbd\x14\xb6l\xac %:\xd5\xd53" +
+-	"\xbd\xfa\xba\xd1t\xf9\xcb[\x02\xcf\xc91;R\x96\x94" +
+-	"\xbe\xa6\x12\x13U\x9d\xca\x1a\x1d\x93<<\xb4\x12\x1c\xca" +
+-	"\xa7\xcb\xc2k\x94%\xe8>wA\xee\x9d\x9d\x8d\xa4J" +
+-	"\x84\x18\x91\xb3v\x11=\x95\xb3}9\xed\xa6\x1d5_" +
+-	"u\x19+\xbaui\xe1b\x12\x86\xe8X\xf4\x14)\xe2" +
+-	"\xa6I\x10B'e>H-,H\xdf\x91\x8e\x1e\xf1" +
+-	"\xe7\"\x8a\x95\xe5\x05K#\xc1\x92\xbf'\x08o\x95G" +
+-	"\x12\x07r\x19Zlm\xedS\x85e\xa3n\xba<J" +
+-	"k\xb7xe\xcdjz\xde\xf5\xe4\xf0\xbc\xed\xcf\xb9\xfe" +
+-	"\x9c%\x07\x13\xba\x9e}B\x86\x11\xba\x91\x92\xbe\xa2\x81" +
+-	"$ly\xdb\xcfKo$\x80\xc1do\x96\xb7\xc7X" +
+-	"\x04<\xf0\xcb/V\x00\x99b\x98\x97:\xa8G\x94\x0c" +
+-	"\x99o{U\x99\x97mG=\x8c\x95\xe1\xae\xdc\xb25" +
+-	"$\xbbw\"t\xbb\x82\xd0U\xa5*\xce\x133\xe4\xb4" +
+-	"\x9c\x94\x87\x8bn(#:\x0d\x05T\xb1MOe\x15" +
+-	"\xb02[\x12\x8e\x89PF\x11\xfb\x8a\x1d\xed\x0b\x86\xca" +
+-	"\x8ce\xf3\x0d9\x07\x8b\x11'\xf9\x93h\xd6\xb3j\xda" +
+-	"i\x90\xa9\xdaR(\xea\x01/\xaa\xea\x14\xadz\x8a\xbd" +
+-	"\x8b2\x0c]G\xd6\x88\x14\xb5\xe1\xc0w\\\xe5\x06+" +
+-	"\xc5\xa8\x9c@k\xdev\x82\xa5a;\xb4\x94\xadP\xab" +
+-	"\xa7!\\\x1a\x0f\x1c\xe9\xdd\xb6#YJ\x19\xfbJ!" +
+-	"\xca\x05y;C\x06\x09\x1e\x8b\x02\x7f\x02m5\xbf\xc7" +
+-	"\x0b\xec\xf2\xaa5\xd6l\xab\xf9}\xf2\x88vA\x03\xb6" +
+-	"\x9a\xdf\x15\xd4OY6E\x96(\x1e\x99\xd0\xb7\xbd\xcb" +
+-	"O.i\xa7w\xc7*\xb3\xd1\xc0\xe5d#r\x856" +
+-	"\xfe^^T\x94\x8e6\xf2&\x80&\x04\xc8>r?" +
+-	"\x80\xf9\x18G\xf3\x0c\xc3,\xa2\x81\x04\x9e\x1e\x030\x9f" +
+-	"\xe6h>\xcf0\xcb\x98A\xc9+\xfb\xec6\x00\xf3\x0c" +
+-	"G\xf3U\x86Y\xce\x0d\xe4\x00\xd9\xbf!\xe6+\x1c\xcd" +
+-	"\xd7\x18b\x93\x81M\x00\xd9\x9f\x1c\x070\xcfq4\xdf" +
+-	"b\x98M\xa1\x81)\x80\xec\x9b3\x00\xe6\x1b\x1c\xcdw" +
+-	"\x18V/c\x9c\x08\x839\x0a5e\xc1Z\xd5\x00\x88" +
+-	"\xeb\x01I\xf4\xe4\x94RJ\x01\x86k\x003\x05[\xcd" +
+-	"\xe3:\xc0\x09\x8e\xb8\xbeV\x83\x01\x12\x18\x17\x82Ho" +
+-	"\x0a\xd0\xf6\xaa\xe5T\xd9\x9e\x17\x04\x85I[I\x1cZ" +
+-	"\x94\xa1='\x01\xdb\x80a[\xdd\x08\xa4\xc7]\xbf\x8a" +
+-	"VD\xe5\xff\x8f\xa8\x151\x0b\x151\x05\xf2]\x00\xd6" +
+-	"o\x19G\xab\x85\xd7\xf4\x14)\xbe\x13`\x92s\xb4\xd6" +
+-	"\xf0\x9a\xa2\xa2\x95\x8f\x01X-\x84\x1b\x9c!&\x9a\x8a" +
+-	",?\x00`\xad'\xf8*\xa27\xa1\xd6Ul\xe2G" +
+-	"\x01\xac\x8d\x84_Kx\x8aii\xc5\xd5\xfc%\x00\xeb" +
+-	"Z\xc2\xb7\x13\xde\xcc\x0dl\xa6j\x83f\xb5\xae'\xfc" +
+-	"\x06\xc2\xd3M\x06\xea\xfaQ\xdb\xdfN\xf8M\x84\xb7p" +
+-	"\x03[\x00\xc4\x00\x7f\x14\xc0\xba\x89\xf0[\x08om2" +
+-	"\xb0\x15@\xec\xe6!\x805B\xf8\x04\xe1m)\x03\xdb" +
+-	"\x00\xc48\xff\x16\x805A\xf8\xed\x84\xb77\x1b\xd8\x0e" +
+-	" \xf6\xf3\x9f\x02Xw\x12\xee\x11\xbe\xe6=\x03\xd7\x00" +
+-	"\x08W\xfb\xe3\x10^ |\xed\x16\x03\xd7\x02\x88\x05\xbe" +
+-	"\x03\xc0\x9a'\\\x11\xbe\xee\xe7\x06\xae\x03\x10\x87\xb5\x9f" +
+-	"\x05\xc2\xef\"<\xd3b`\x06@\x94\xf8y\x00\xeb\x1e" +
+-	"\xc2\x1f |}\xab\x81\xeb\x01\xc4)\xad\xcf}\x84?" +
+-	"Hx\xb6\xcd\xc0,\x80\xf8\xa6^\xd7\x83\x84?Ax" +
+-	"G\xc6\xc0\x0e\x00\xf18\x9f\x01\xb0\x1e#\xfc\x0c\xe1\xa2" +
+-	"\xdd@\x01 N\xf3\x1f\x00Xg\x08\x7f\x81pc\x8d" +
+-	"\x81\x06\x80\xf8\x0b~?\x80\xf5\x02\xe1\xaf\x10\xde\xb9\xd6" +
+-	"\xc0N\x00\xf1#\xad\xcf\xcb\x84\x9f#\xfc\x8a\xab\x0c\xbc" +
+-	"\x02@\xfcX\xf3\xcf\x11\xfe\x16\xe1\x1b\xde7p\x03\x80" +
+-	"xS\xfb\xf3\x16\xe1\xef\x11\xbeq\x8b\x81\x1b\x01\xc4?" +
+-	"\xf2\x83\x00\xd6;\x84\x7fH\xf8\xa6\x16\x037\x01\x88\x7f" +
+-	"\xd1\xfa\xbcG\xf8G\x84_\x992\xf0J\x00\xf1\xaf\xda" +
+-	"\xcf\x8f\x08\xff5\xe1\x9b\xff\xd9\xc0\xcd\x00\xe2\x02\x9f\x04" +
+-	"\xb0>\xe6\x1c'\x9b\x18\x1e[\xb2K\xb7\xda\x0b\xb2r" +
+-	"\x84\x06\x97\xec\xd2\xa4\x9c\xad\xbc\xc6a`;4^w" +
+-	"\xca\xe2\xa8|\xa5\x02wU\xf58\xf8\xe5\xfc\x07\x83\xc9" +
+-	"m{\xd1\x00&\xf8\x88;\x18)\xcal\x15\xc2\xe0\xbc" +
+-	"}\xd4\x0e\x9d\xaau\xe2\xdfb\x1f\xb5\x817\x001t" +
+-	"F\\\xfa\x9e\xd7\x0c\xc4\xb6\xb3\xe8FAX\x82\xae$" +
+-	"\x97\xd5\xcf<\xe4,\xbaH\x83\x89\x0b\x17\x8d\xb1\xcaX" +
+-	"\xd9n\x1ek\x8e\x05\xbe\x9c\xb6K\x88\xc0\x10\x01\xbb<" +
+-	"\xdb\x97\x116\x03Cj\xdf\x95\xeb\xc9\x1cU\x8c\\:" +
+-	"\x15JU\x19\xe6*\xab87'#%\x1dm\x1cj" +
+-	"\xb7IT\x1e\x80Ag\xb9\xbb2R\xee\x02]@\xce" +
+-	"d`;\xd3\xae\xc3\xd5|u\x90\xe2@\x09\x0c\xd2\xf2" +
+-	"\x88\xc2L\xad\xdb\x07\xc4\x0c`\xec\xb8eU\xf7\x84\xc1" +
+-	"\xc2\xb4]\x1a\xee\x92>\xe5\xfb\xca\xf7\x8b\xe5\x9a\x13+" +
+-	"Eg\x9dG\x0bT*\x85\x8br\xa5~Kv\xc9\x92" +
+-	"\x9e\xcc#]\x9aI\xb3\x82\x99Z\x9fW\x9e\xb9\xb2f" +
+-	"t\x93\xa4\xad\xea\x05\x99w\xe7\xe6\x97\xec\xd20d<" +
+-	";\x8a0Sk\xa1\x93\xaf\xbb\x96\xec\xd2\xa8\x83)`" +
+-	"\x98\xa2;\xb5\x9c\xb7W\x94)\xd5m\xe0F{\x82p" +
+-	"\xc9\x0e\x01kST\xee\xe1T\x83{\xb8\x96\xfc\x93\x82" +
+-	"Q/\x82.\xe5\x16\x9d\xb3\xb2;\xc9\x8dl\xeb.\x00" +
+-	"\xda\x94\xca\xcd\x1f+\xc80/}\xb5\x9a\x14\xdb_\x9f" +
+-	"b\x1be\x03\x0a\xe7\xf0`\xe0+yDg\x845z" +
+-	"\xf2-\xbb\xf4\xe4\x9d\xdb\xa8W\xcb\xae\xdd\x05pl6" +
+-	"\x94r\xc9.e\xf2\xae*\x1d+\xfa\x87\xfc`\xc9_" +
+-	"\x8d'\xbd\xab*\x0e\xd2N\xefj{\xdb/\xacv\x82" +
+-	"\xfe\xd5~\xd0{)1u\xf7\x8c>\xe9hT\xcb\x94" +
+-	"\xbb\xa9\xf88\xc2\xd1<QW\xa6\xdc\xbb\x03\xc0\xbc\x8b" +
+-	"\xa3y\x1fC,W)'\xaf\x010\xef\xe1h>@" +
+-	"U\xca\xfa\xa4J9E_\x9f\xe0h\xfeq-\x9df" +
+-	"\xbfN\xa5\xcb\x03\x1c\xcd\x87\x19fT\xa9 1S\xfb" +
+-	"\x1d\xb2\xbcyg\xa9\xfe\xab\x1c\x97t\xa4\xc2j!2" +
+-	"\x13\x04^u\x87\x1e,\x97\x82\xf5w\xe8j4\xd9\xbe" +
+-	"Z\x11\xfb.\xf5\xc1-\xe5cI\x87R\x9f\x87\x1b\xb5" +
+-	":O&[\xf2\x911\xbd%\x1f\xa2&\x9dg\xbf\xb9" +
+-	"\x83\x9a\xfd\xec\xa9Ij\xe9\xb3'\x89\xd2\x9c\xbd{\x86" +
+-	"\x9a\xeal\x89\xc0\x96l1\xa4\x96:{\x98\xbek\xcb" +
+-	".\xd0w\xedY\x97\x1ek\xb2\x92\x98k\xb3\xf6A\x80" +
+-	"\xea\x96^\x08\x14\x1d\xe3\x12u\xdb\xd5\xff39\xd7?" +
+-	"\xd4\xa5\xc2\xa2\x7f(\xd6\x7fs\xae\x0fx\xe8X!t" +
+-	"\x17\xec\xb0\x14\x97\x9f9H\xbb>u\x8atW\xd0M" +
+-	"P\xaa\xfd\xdfU\"\x1b\xb1\x92\xa1r\xedP\x9b\xaf\xfe" +
+-	"\xaf\xcd\xc7E?Okv!3\xebJ'\x0ee\xe4" +
+-	":\x92nU\xd7\xf6b\xcf]\xa4\xceLA&\x94R" +
+-	"]\xb2j\xa6\x90N\x04\xae\xaf\x92\xdfp\xd6Ww\xa3" +
+-	"M[\xe7N\x8e\xa6W\xb7\x1b\xddI\x00s\x9e\xa3\xa9" +
+-	"\xa8\xc4kJ\xb6\xe3a\x02\x0b\x1c\xcd\xbbh;\xa6\x92" +
+-	"\xedX:Z\xdb\xcc\xb1g+W\x15\x1d\x9d\x7f\xdb\x81" +
+-	"a\xbb\xaeG\xfd9\x02\x01e\x15\xcb\x17\xc3E[\x15" +
+-	"C\xa8\xe5\xafX%?\x09H\x18\xf4\x02\xbaR.*" +
+-	"]/\xe3\xc4\xf7]N\xff0Q)\xac\xf5\xd5Z\xd5" +
+-	"\xa1\x9bt\xb8\x9e\xa3yC\x9d\x0e\xbd\xb4\xe4\xed\x1c\xcd" +
+-	"\x9bV\xb3\xba\xcbwx\xb5\x0d\xd2\x8d\xab\xe4\xff\xc1\xa5" +
+-	"\xf8\xd3\xe5\xac\xa9\x93f\xbaT\x90\xfa\xaa\xd2\xe1\xeeO" +
+-	"\xceW\xcf\xa4>_$\x0f\xf2\xec\xd61}\xbe\xae\xde" +
+-	"\x06p,_\x0cC\xca>\x85P:n^I@\x87" +
+-	"\xba\x96\xc8\x9d\xf1H\xa3X\x96\x1b5\x00\xc8\xcc\xda\xae" +
+-	"\xf7;\x93\x1fEf\xa4\xdcJU;\xa9\x15\xed\xddN" +
+-	"\x00\xf3A\x8e\xe6\x13u\x11z|\xb2\xae\xe7c\x98\xb8" +
+-	"~\xfa@]\xcf\xc7Y\xb2S\x9f\xa5V\xee\xcf9\x9a" +
+-	"?\xac\xb5w/\xd2\xd7/p4\xdf\xa8k\xef^'" +
+-	"\xe2k\x1c\xcd\x0f\x19\x0e\xday\xe5.\xcaZ\xfe\xd6?" +
+-	"sx\xb2>\xa7\xab@\xd9\xde\x1e\xd7\x03.#l\x01" +
+-	"\x86-P\xd7\x16Jg\x8f\xeb\xc9\x08\xaa#^\xb9\xa5" +
+-	"\x06\x8c*\xdd\x1f\xdd\xb3\xeb\xea\x86pD*\xdb\xf5\"" +
+-	"\xa8\xb5\x87\xd5_\x8c\xcb\xed\xe1jn\xd8e\xbb\xe0R" +
+-	"\xe2W:\xfe\x91\xc1\xc4\x07]\x03Tc\xb0\x9bN\xc9" +
+-	"\x08Gs\x82a%\x04\xe3\xa4v\x8e\xa3\xf9\xd5\xba\x10" +
+-	"L\x91\x88\xfb8\x9aw\xb2\xba%\xd7\xe5\x94\xd5\xa9\xf6" +
+-	"\x7f\x01\x00\x00\xff\xffT\xcd\xbdX"
++const schema_b526ba661d550a59 = "x\xda\x94X\x7fp\x1d\xd5u>g\xef{z\x96d" +
++	"\xf3\xfc|WB\xc6(\xc2\x04h\xec\xe2`YVc" +
++	"98\xb2,\xc9\xb15OX\xab\xb5P\xac!3\xac" +
++	"\xde^\xe9\xad\xbd\xda}\xec\xde'\xf9y\xf0\x8880" +
++	"544MJ\x82\xc3\xc0\x04\x07\xdcq\xda@H\x8a" +
++	"[\xca$S\xf0\xd0\x19\xc753\x90\x09\x9d\x96\xd0B" +
++	")\x1d\xd2\x94N\x9a\x82\xa7iZf;\xe7\xee\xfbe" +
++	"\xf9%F\xff\xbc}\xfb\x9d\xef\x9es\xee\xb9\xe7\xdes" +
++	"\xeen\xfe\xc3\xd4\xceD\xf7\xaa\xbfl\x05\xcd8\x9el" +
++	"\x8a2\x87\x0e\xbc\xed\xc9\xa7\xef\x81\xcc:\x8c\x0e\xb4L" +
++	"t\xce<\x7f\xd3\x19H\xa4\x00z^LN!\x7f-" +
++	"\x99\x02\x16}\xf7\x83l\xdf\xd4\x7f\x9e\xfdB\x03\xd6\xf7" +
++	"\x88\xf57\x8a\xf5\xb9\xc1\xb3_\x9e\xbe\xe9\x9b\xf7Af" +
++	"\x9dVc\x01\xf6\x9cL\x8e ?\x93\x8c\xe9\xbf\x9f\x00" +
++	"\x8c\xd6<\x8b\xb3\xb3\xe7^~\xb4\x81\xc2\x81\x96i\xe4" +
++	"\x13-\xa4p\xd3O\xbb\xd8P*\x7f\xb2\x01\xab\xbbe" +
++	"\x0a\xf9\xb0b\xb9\xacg\xe7\xaf\xa6\x9b\x9e\x00c\x1d\xd6" +
++	"\xd1\x92\x8a\xb7\x9ex\xbd-\xf1\x90I\x04\x8c\x8e]\xbc" +
++	"\xf8\xf1\x9e\x7f\xff\xe5\x93Do\xae\xa37\x11\xe7T\xeb" +
++	"5\xc8\xcf\xb4*O[\x1fn\x02\x8c\x86\x06_8\xff" +
++	"\xd4\x9bO\x9c\xbalR\xdd\xfc\x18\xf2a\x9e\x02\xe0\x03" +
++	"\xfcS\x80\xd1\xc4\x93\xc6?\xdc<\xff\xf2\xa9\x06\xde\x0e" +
++	"\xf3)\xe4\x078y\xfb\xf4Os_\xfb\x83\xd3\xbf\xf8" +
++	"\xb3\xcb\xf4\xf5\xf2\xed5}\xfb\x00\xa3\xcf\x9fy\xb7\xfb" +
++	"\xcb\x1f\xbe\xf9t\x03}\x13\xa4\xcfQ\xfa\xfa\xdf\xfc\xf9" +
++	"\xd1\xd1\xeb&\x9fihu\xbab\xf5\x1cf\xd7;9" +
++	"\xef\xb9\x06\xac^\xd2\xb5W\xb1\xf2?\xf8\xe3\x87\xccO" +
++	"\x0f\xfd\xb0\x01\xebF\xd2\xd5\xa7X\xf7\xb2\xado\x89[" +
++	"o8\xdb\x80\xd5F\xac\x0d\x8a\xf5\x8b?\xff\xcc\xab\xdb" +
++	"v\x1c<\xb7tU4\xe2%\xf9\x1a\xe4m4\xd7\x9e" +
++	"\x0c\xef\xa2U\xd9~`\xb2\xe0\xbe\xf6\xcd\xbfmdZ" +
++	"'\xd3:)}\xe5\xd8\xe3\xb3\xff\xfb\xfa\xd7_nd" +
++	"\x9aX\x1b\x14\xab\xf3\xa5\xdc\x1bo\xc8c\xaf^\x16\xe2" +
++	"\xa4\xbe\x0by\x9b\xae\xcc\xea*\x19\xfa\xfa~p\xf2\xc2" +
++	"\x03\xff\xfdw\xe4%[\xa2\x11\xdbF\x90\xb7\xb5\xd1\x82" +
++	"d\xda\xde\x05\x8cz\xb3C_<1\xf9\xf5\xd7\x1bX" +
++	"\xbf\xd86\x85\xbc\xb9\x9d\xac\xf7}\xf1\xfc#\x0f'\x1f" +
++	"\xfe'R\xa9-\xa1\xfdk\xdb.\xe4\x17\x95\xca_\xb6" +
++	"-\x00F\x87\xfe\xe4\xfd\xf77\xb7\xbd\xf3\xcee\xaeN" +
++	"\xb4oD.\xda\x89i\xb5\xcf\x02Fg\xbd\xbfn\xbd" +
++	"\xfd\xa5;\xdeo`\xfc\xfe\xf6)\xe4\x8f)\xe3k\x1f" +
++	"{lo\xf3{\xed\x1f4`\x95\x88\xf5\xa0b=\x91" +
++	"(|\xf8\xe9{\x1f\xfc\x9f\x06,\x87XG\x15k\xe3" +
++	"\xcfn\xbc\xed\xdd;>\xf3\xeb\xcb|;\xd0>\x8d|" +
++	"N\xf9\xe6\xb4/\x02F\xdf\x0a\xc7\xce\x9d\xff\xfc\x13\xbf" +
++	"^2\xe5x\xad\xbf\xdd~\x0c\xf9\x0f\x89\xdd\xf3W\xed" +
++	"*\xe8\x99\xbfX8\xfe\x1f\x03\xd3\xff\xd7\xc0|_\xc7" +
++	"4\xf2\xd1\x0e2\xbfx\xe2\x99w\xcd\x13\xc7\xa3\xa5\x09" +
++	"\x84\xc4\xdb\xd0\xf1<\xf2\x81\x0eraG\xc7waS" +
++	"\x94\x13\x81\xb0\xdc[r\x89b(\xfd\xb9[r\xea\xf1" +
++	"\xc9\x9cU\xf0\x0a\xdb\x07\xd5\xcb\xb8\x08E0/\x98\xbd" +
++	"u\x0cq9\xfc\xcdW\xe2\x8fZ\x05{\xafW(\xca" +
++	"\xfd\xa5\x82\x00\x18C4^@\x0d\x80\xf7i#\x00\x98" +
++	"\xe6\xbd\xda\xf7\x01p5\xef\xd5\xbe\x05\x80\x19\xde\xab\xfd" +
++	")\x00\xae\xe1\xbd\xdaY\x00\xe4\xbcW{\x1d\x00W\xf2" +
++	">m\x1a\x00u\xde\xab\x9d\x07\xc06\xde\xa7\x9e\xc8w" +
++	"hG\x00P\xe3}\xdaA\x00l\xe7\xbd\xea\xfdj\xde" +
++	"\xad\xfd\x1c\x00;x\xaf\xf6c\x00\\\xcb\xfb\xb4\xb7\x01" +
++	"\xf0\x1a\xbeC\xbd\xaf\xe3\x03\xda#\x00x-\x1fPv" +
++	";\xf9\x80\xd2\xf71>\xac\xde\xbb\xf8\xb0\xf2\x8b\x95\xdf" +
++	"\x13|X\xf9s\x1d\x1fVz\xd7\xf3\xbdJ\xdf\xf5=" +
++	"\xa3\xdav\x04\xc0$\x9f\xd0\x9e\x07\xc0&>\xa1\x1c\xb8" +
++	"\x8a\x1b\xda\x14\x00\xae\xe2\xa3\xca\xb1\x8f\xf3\xbdj\xe0\x0d" +
++	"|T)\xbe\xb1\xfc\xbc\xa9gT[C\x0aZ\xf8\x84" +
++	"\xf6\x00\x00\xfe\x0e\x9f\xd0\xfe\x0b\x00?\xd1s@\xbb\x9e" +
++	"\x04\x1b\xb8\xa5B\xb0\xb1Gh\x1a\x01\xbf\xdb\xe3\xc4\x7f" +
++	"n\xe6s\xdaW\x01p\x13\x9fSC?\xc9\xe7T\xf0" +
++	"R\xe5\xf7\x15|N;\x06\x80\xcd\xdcQ\xcf[\xb8P" +
++	">\xb4r\x87|\x8al\x7f\xc1s}\xcb\x06\x80(\x14" +
++	"r\xbf\x15\xcc\x0a\x94YK\x8a\xc0r\xbb\x06r9\xe1" +
++	"\x12n\x16\x84\xb01\xeb\xcc9r\xdf\xccL*\x14r" +
++	"\x09:\xe8{i\x19\xf8\x8a<j\x15\x06\x8b\xc9`^" +
++	"(\xf9\xa0\xef\x91\x00B!owB\xc7\xf7\x06\x8b\x97" +
++	"\x88X<(\xeb\xcff\x05\xa4\xe6c{\x8a\xa9\xc5T" +
++	"\xe5\x13\xb94\x00\xb0T6\xeax\xb1\xf8v\x80(\x10" +
++	"4\x13S@\xbf\x94\x8e7\x1bF\xa15/L!%" +
++	"\xa4\xe3W!\x87=k\xda\x85\xfe\xd8\xfcRe\x13\xa1" +
++	"Pra\xa6+b5\x15\xed\x12YA\x08\xb4\xab\xb3" +
++	"\xd7\xd4\xec\xeb\xa4\xa9\xf2\xc8=\xbekg5+\x94\xa6" +
++	"\x10\x9e\xa2\x12\x13e]\x94\x15:\"Xph)8" +
++	"\x90K\x95\x03\xafP-F\xf7;sb\xdf\xccL(" +
++	"d\x1c\x88!1c\x15\xd1\x95Y\xcb\x13\x93N\xca\x96" +
++	"\xf9\xaa\xcbX\x89[\x97\x0a\\D\x81!:\x16]I" +
++	"\x11qR\x14\x10B\xc7E\xceO\xce\xcd\x09\xcf\x16\xb6" +
++	"\x92x\xb3!\xad\x95\xe9\xfa\x0bC\xfe\x82\xb7\xdb\x0fn" +
++	"\x13\x87c\x07\xb2i\x9alm\xee\x13\x85K\xa4N\xaa" +
++	",\xa5\xb9\x9b\xac2g9\x99w\\1\x98\xb7\xbcY" +
++	"\xc7\x9b5E\x7fLW\xd6\xc7D\x10\xa2\x13J\xe1I" +
++	"\x12\xc4\xcb\x96\xb3\xbc\x9cp\x87|\xe8\x8fs\xb3\x9c\x1e" +
++	"#!0\xdf+\xbf\x98>\xa4\x8bAN\xa8E=," +
++	"E\xa0y\x96[\x0d\xf3%\xe9\xa8\xc4X\x11we/" +
++	"\x99C\x9c\xbdc\x81\xd3\xe5\x07\x8e,Uq\x16\xab!" +
++	"\xa7\xc5\xb8\xb8\xab\xe8\x04\"\xa4\xddP@\x19Y\xf4\x94" +
++	"f\x01+\xd6\xe2\xe5\x18\x0bD\x18j\x9f\xb5\xc2\xfd\xfe" +
++	"@\x99q\x89\xbd\x01\xfb`1d\x14\xfex5\xebY" +
++	"\xb5\xd8)P\x93\xb5\xa9\xd0\xaa\xfb\xac(\xab&\x9a\x95" +
++	"\x89}\xf3\"\x08\x1c[\xd4\x88\xb4j\x83\xbeg;\xd2" +
++	"\xf1\x97\x06\xa3\xb2\x03\xcd\xbce\xfb\x0b\x83V`JK" +
++	"\xa2\x88*\x10.\x8c\xfa\xb6po\xdf\x02P\x87}\xb6" +
++	"\x10f\xfd\x9c\x95&\x85\x04\x8f\x84\xbe7\x86\x96\xcc\xef" +
++	"v}\xab<k\x855Y2\xbf_\x1c\x96P\x01," +
++	"\x99\xdf\xe5\xd7\x9b,\xab\"M\xb4\x1e\xe9\xc0\xb3\xd4\xe2" +
++	"\x8c\xfb\x96\x9d\x85\xb4\xa0}\xff\x91kN\xca\xee\xde\xb2" +
++	"\xcc\"\xd5\xf7Q\x8a\x14yF\xfb`\x1f+J\xaaR" +
++	"\x1d,\x01\x90@\x80\xcc7\x1e\x000\x1eeh\x9c\xd6" +
++	"0\x83\xa8#\x81\xa7F\x00\x8c'\x19\x1a\xcfh\x98\xd1" +
++	"4\x1d5\x80\xccS\x1b\x01\x8c\xd3\x0c\x8d\x974\xcc0" +
++	"\xa6#\x03\xc8\xbcH\xcc\x17\x18\x1a\x174\xc4\x84\x8e\x09" +
++	"\x80\xcc\x8f\x8e\x01\x18\xe7\x18\x1a?\xd10\x93D\x1d\x93" +
++	"\x00\x99W\xa7\x01\x8cW\x18\x1aohX=\x9bq," +
++	"\xf0gi\xe5\xa9H\xd6\x9a\x09@\\\x0dHA\x8c7" +
++	"-\x95H\xd0p%`\xba`\xc9<^\x058\xc6\x10" +
++	"W\xd7\x9a8@\x02\xa3\x82\x1f\xaa\x1c\x01\xa5\xaf\xda\x8f" +
++	"\x95\xf5\xb9\xbe_\x18\xb7\xa4\xc0\x81y\x11X\xb3\x02\xb0" +
++	"\x054l\xa9\x93@j\xd4\xf1\xaah%\xa8\xec7\x04" +
++	"\xb5\x12\xcc\xc3\x95`\xf2>\xb6\x0b\xc0\xdc\xca\x18\x9a;" +
++	"Y-\x9e|\x07\xdb\x0e`n#|\x88\xd5B\xca\x07" +
++	"\xd8\x08\x80\xb9\x93\xf0,\xd3\x10\xe3\xa0\xf2\xbdl\x0a\xc0" +
++	"\xdcC\xf0~\xa2'P\x05\x96\x1b\xec\x08\x809F\xf8" +
++	"\x1d\x84'5\x15[~\x80=\x0f`\xdeAx\x9e\xf0" +
++	"&\xa6c\x13\x00\x17\xca\xec\x9d\x84\xbb\x84\xa7\x12:\xaa" +
++	"\xdeM\xe9\xcf\x13.\x09_\xc1t\\\x01\xc0\xefb\x8f" +
++	"\x00\x98\x92\xf0{\x08oN\xe8\xd8\x0c\xc0\x8f\xb2\x00\xc0" +
++	"\xbc\x9b\xf0\xe3\x84\xb7$ul\x01\xe0\xf7\xb1\xaf\x02\x98" +
++	"\xc7\x09\x7f\x88\xf0\xd6&\x1d[\x01\xf8W\xd8\x8f\x01\xcc" +
++	"\x13\x84?I\xf8\xca\xb7t\\\x09\xc0O*\x7f\x1e%" +
++	"\xfc4\xe1\xab:u\\\x05\xc0O\xb1-\x00\xe6\xe3\x84" +
++	"\x7f\x87\xf0\xab\xfeY\xc7\xab\x00\xf8\xb7\x95\x9f\xa7\x09\x7f" +
++	"\x96\xf0\xf4\x0a\x1d\xd3\x00\xfc{\xec<\x80\xf9\x1c\xe1/" +
++	"\x11\xbe\xbaY\xc7\xd5\x00\xfcE\x15\x9f\x17\x08\xbf@x" +
++	"\xa6E\xc7\x0c\x00\xff\x91\x9a\xd7\x05\xc2\xff\x9e\xf05i" +
++	"\x1d\xd7\x00\xf0\xd7\xd84\x80\xf9\x13\xc2\xdf\"\x9c\xb7\xea" +
++	"\xc8\x01\xf8?\xb2\xef\x03\x98o\x11\xfe\x1e\xe1\xfaJ\x1d" +
++	"u\x00\xfeo\xec\x01\x00\xf3=\xc2\x7fEx\xdb*\x1d" +
++	"\xdb\x00\xf8E\x15\x9f\x0f\x18\xc3\xf1\x84\x86\x99\xf6ku" +
++	"l\x07\xe0\x1f\x12}<\xc1\xd0\\I\xf0\xd5o\xebx" +
++	"5\x00oN\x907+\x09\xef \xbc\xa3S\xc7\x0e\x00" +
++	"\xde\x968\x08`\xea\x84_G\xf8\xda\x15:\xae\x05\xe0" +
++	"\x9d\x09\x8aN\x07\xe17\x10~MR\xc7k\x00\xf8\xfa" +
++	"\x04yy\x03\xe1\x9b\x09_\xf7/:\xae\x03\xe0\x9b\x12" +
++	"\xe3\x00\xe6\xcd\x84o#\xfc\xda\x8f\xe9x-\x00\xefU" +
++	"\xf8V\xc2w\x12\xde\xf9\x8e\x8e\x9d\x94\x9c\x89c\x00\xe6" +
++	"\xad\x84\xefIh\xb8\xb8`\x95n\xb3\xe6De\xcb\xf5" +
++	"/X\xa5q1Sy\x8d\x02\xdf\xb2I^\xb7+\xa3" +
++	"\xb0|\"\x03sdu\xfbx\xe5\xf2\x09\xfd\xf1a}" +
++	"\x99\x00c|\xc8\xe9\x0f%\x15\xc6\x0a\xa1?o\x1d\xb1" +
++	"\x02\xbb\xaa\x9d\xf8{\xac#\x16\xb0\x06 \x06\xf6\x90C" +
++	"\xe3YMAd\xd9\xf3N\xe8\x07%\xe8\x8aKa\xbd" +
++	"\xe5\x01{\xdeA\x12\xc6.\\&\xd3*\xb2\xb2\xde\x1c" +
++	"\xd6\x1c\xf3=1i\x95\x10AC\x04\xecr-O\x84" +
++	"\xd8\x04\x1a\xd2\xf7\x02\xe9\xb8\"K\x0d'\x13v\x85R" +
++	"\x8d\x8c\xe6H\xb38;+B)l\xa5\x1cj\xa7O" +
++	"X\x16@\xbf}\xa9\xbb\"\x94\xce\x1c\x1dX6\x15\x93" +
++	"I\xc7f2_\x15\xd2:P\xfd\x83\x948,1]" +
++	"\xfb\xbc\x00\x88i\xc0\xc8v\xcaQ\xdd\x1d\xf8s\x93V" +
++	"i\xb0Kx\xd4.T\xc6\xcf\x97[V\xac\xf4\xacu" +
++	"\x1e\xcdQ\xa7\x15\xcc\x8b\xa5\xf1[\xb0J\xa6pE\x0e" +
++	"\xe9\x90\x8d\xef<\x98\xae]\x17\xcb\x96+sF'\xae" +
++	"\xf9\xb2> yg6\xbf`\x95\x06!\xedZa\x88" +
++	"\xe9\xda\x9d=\x1e\xdd\xb5`\x95\xf6\xda\x98\x04\x0d\x93t" +
++	"\x06\x97\xcb\xfe\x92.\xa7\x9a\x06N\xb8\xdb\x0f\x16\xac\x00" +
++	"\xb0f\x82\"\x93\x15\xf3\x02\xd0\xc5t\xed\xa2]\xf6\xae" +
++	"\"Ew0\xef\x87\xc2\x83\xea\xb8\xcay\x9flp\xde" +
++	"\xd7z\x8e\xb8OU\x93\xa7\xc3\x7f\x85\xaa\x8d\x99\xed\xa4" +
++	">\xd3\xbc\x0b\x80\x92Y:\xb9\xc5\x82\x08r\xc2\x93\xcb" +
++	")\xe5\xbdc\xf8\xdb\xab\x0e\xa5\xc1`\xbf\xefIqX" +
++	"U\x9e\x95\xcax\xe7.e\xbcm#\x00j\x99U\xbb" +
++	"\x00\x16g\x02!\x16\xacR:\xe7\xc8\xd2b\xd1;\xe4" +
++	"\xf9\x0b\xder<\xe9^V\x13\x92\xb2\xbb\x97{\xb5\xfe" +
++	"\xd4r\x0d\xf4.w@\xf7\x18^\xb9\x84\xefE\x8f\xe2" +
++	"\xa8W\xdb\xa1\xa3\xd4\xe4\x1cfh\xdc[\xd7\x0e}a" +
++	"\x0b\x80q7C\xe3\xb8\x86X\xee\x86\xee\xbb\x1e\xc0\xb8" +
++	"\x87\xa1\xf1%\xea\x86V\xc7\xdd\xd0\xfd4\xfa^\x86\xc6" +
++	"\x1f\xd5\xaav\xe6Aj\x91\xbe\xc4\xd08\xa1aZ\x96" +
++	"\x0a\x02\xd3\xb5\x0f\xa6\xe5\xa4\x9f\xa1\xb6\xb3\xb2\xcdR\xa1" +
++	"\x0c\xaa\x0d\xcf\xb4\xef\xbb\xd5\x0c=X\xee@\xeb\xcf\xde" +
++	"\xe5\xc4d\xf3r\x83\xd8s\xa5\x01{\xca\xdb\x996\xb3" +
++	"\xda\x0f\xdbTtN\xc6)\xf9\x8d\x11\x95\x92_\xa3o" +
++	"\x04,\xf3\x95-\x00\x98\xc8\xdc?\x0e\x80\xc9\xcc}D" +
++	"i\xca\x1c\x9d\x06\xc0T\xa6D\xe0\x8aL1\xa0\x1b}" +
++	"\xe6.\x1a\xd7\x92\x99\xa3q\xad\x19\x87\x1e+3\x82\x98" +
++	"\xab2\xd6A\x80jJ\xcf\xf9\x92\xb6\x7f\x09\x00j\xff" +
++	"\xd3Y\xc7;\xd4%\x83\xa2w(R\xbfY\xc7\x03<" +
++	"\xb4X\x08\x9c9+(E\xe5g\x16R\x8eG\x17T" +
++	":c\xe8\x04)\xd5\xfew\x95HG$E \x1d+" +
++	"P\xea\xab\xff\x95\xfa\xa8\xe8\xe5h\xce\x0e\xa4g\x1ca" +
++	"G\x81\x08\x1d[\xd0i\xecXn\xe4:\xf3t!\x94" +
++	"\x90\x0e\x84\x90W\xec\xceiI\xc7|\xc7\x93\xf1'\xa4" +
++	"\xd5\xd5l\xb4(u\xeedh\xb8u\xd9\xe8\x8c\x03\x18" +
++	"y\x86\x86\xa4N2\x11\xa7\xe3]\x04\x16\x18\x1awS" +
++	":&\xe3t,\x1d\xa9%s\xe4Z\xd2\x91E[\xd5" +
++	"\xedV\xd0\xb0U\xf5\xbd\xde,\x81\x80\xa2\x8a\xe5\x8a\xc1" +
++	"\xbc%\x8b\x01\xd4\xea^$\xe3/\x11\x02\xfa]\x9f\x8e" +
++	"\x94\xcbZ\xe4\x8f\xb0\xe3{>\xca=e\xac\xd2\xc0\xab" +
++	"\xa3\xb5\x1a\x87\x0d\x14\x87O04\xb6\xd6\xc5\xa1\x9b\xa6" +
++	"\xbc\x99\xa1q\xebrfw\x85\xd35\xab.lj\x15" +
++	"T\\7lT\x89\xbc~\x97J\xe4\xb5#*\x91\xdb" +
++	"\xb6\x03\xa4=\xdf\x13\x8ba1\x98\xb1r\"\x12\xae\x98" +
++	"\xb7\xa4\xb0\x01\xa0_82/\x82\xe5\x84f\xb9W\xbe" +
++	"m\xcb\xe4\xff\xde\x95\xf8\x93\xe5\xba\xae\xcaz\xaaT\x10" +
++	"\xeaPT\x01\xe8\x8dw\xf2\xa6q\x15\x80\x0dq\x00n" +
++	"\x1cQ;y\xfdF\x80\xc5\\1\x08\xa8\xce\x15\x02a" +
++	";9)\x00m\xba\x87\x85\xce\xb4+\x00 \x12\xe5\xab" +
++	"'\x00\xa4g,\xc7\xfd\xade\x96r`\xa8|9\xac" +
++	"\xde\x0d\x97\\X\xb7\x03\x18\x0f14\x1e\xaf\xcb\x85\xc7" +
++	"\xc6\xebn\xb1\x1a\xc6\xae\x9f\x9a\xaa\xbb\xc52-\xde\x13" +
++	"O\xd1\xe5\xf4;\x0c\x8d\xe7j\x17\xd634\xfaY\x86" +
++	"\xc6+u\x17\xd6\x97\x89x\x81\xa1\xf13\x0d\xfb\xad\x9c" +
++	"t\xe6E\xadSP\xdfq\\Q\xdfuH_Z\xee" +
++	"n\xc7\x05&B\\\x01\x1a\xae\x80\xba\x8b\xae\xb0w;" +
++	"\xae\x08\xa1*q\xcb\xdf\x0c\x00\xc3\xca}\x96N\xf4\xab" +
++	"\xeaD8$\xa4\xe5\xb8!\xd4.\xbc\xd5O\xe3\xe5\x0b" +
++	"\xefr\xce\xf2K\xb2\xe0J\xc1\xaf|\xd2\x18\xea\x8f}" +
++	"P\xddFu\x0d\x86i?\x0e14\xc64\xac,\xc1" +
++	"(E;\xcb\xd0\xf8\\\xdd\x12LP\x10\xf734\xee" +
++	"\xd4\xea\xa6\\W\xbd\x96\x17\xb5\xff\x1f\x00/\x9e\x03\xa5"
+ 
+ func RegisterSchema(reg *schemas.Registry) {
+ 	reg.Register(&schemas.Schema{
+@@ -2937,6 +3021,7 @@ func RegisterSchema(reg *schemas.Registry) {
+ 			0xd6f78acca1bc3939,
+ 			0xda96579883444c35,
+ 			0xde9705979aca8339,
++			0xe4e41530f3f3a66b,
+ 			0xf35cc4560bbf6ec2,
+ 			0xf416ec09499d9d19,
+ 			0xf98d843bfd7004a3,
+diff --git a/main.go b/main.go
+index 97d1fc9..cd9de73 100644
+--- a/main.go
++++ b/main.go
+@@ -154,15 +154,29 @@ func loadSettings() {
+ 	}
+ }
+ 
++// handle takes the driver's road level (TOP), and mapd's own settings.
++func (extendedState *ExtendedState) handle(input custom.MapdIn) {
++	if input.Type() != custom.MapdInputType_setRoadLevel {
++		ms.Settings.Handle(input)
++		return
++	}
++	text, err := input.Str()
++	if err != nil {
++		slog.Warn("could not read the road level", "error", err)
++		return
++	}
++	extendedState.state.Selector.Choose(roadLevelFromText(text), time.Now())
++}
++
+ func (extendedState *ExtendedState) readSettings(sub, cli *cereal.Subscriber[custom.MapdIn]) {
+ 	// handle settings inputs from openpilot/cli
+ 	input, inputSuccess := sub.Read()
+ 	if inputSuccess {
+-		ms.Settings.Handle(input)
++		extendedState.handle(input)
+ 	}
+ 	cliInput, cliSuccess := cli.Read()
+ 	if cliSuccess {
+-		ms.Settings.Handle(cliInput)
++		extendedState.handle(cliInput)
+ 	}
+ 
+ 	progress, success := ms.Settings.GetDownloadProgress()
+diff --git a/state.go b/state.go
+index df697c1..2bd7ddf 100644
+--- a/state.go
++++ b/state.go
+@@ -138,6 +138,9 @@ func (s *State) fillOutput(output custom.MapdOut) error {
+ 	output.SetDistanceFromWayCenter(float32(s.CurrentWay.OnWay.Distance.Distance))
+ 
+ 	output.SetWaySelectionType(s.CurrentWay.SelectionType)
++	level, chosen := s.Selector.Level()
++	output.SetRoadLevel(level)
++	output.SetRoadLevelChosen(chosen)
+ 	output.SetSpeedLimitAccepted(ms.Settings.SpeedLimitAccepted())
+ 
+ 	return nil
+diff --git a/way_level.go b/way_level.go
+new file mode 100644
+index 0000000..d2c0b4f
+--- /dev/null
++++ b/way_level.go
+@@ -0,0 +1,308 @@
++package main
++
++import (
++	"math"
++	"strings"
++	"time"
++
++	"pfeifer.dev/mapd/cereal/custom"
++	"pfeifer.dev/mapd/maps"
++	m "pfeifer.dev/mapd/math"
++	ms "pfeifer.dev/mapd/settings"
++)
++
++// TOP: a viaduct and the road under it, an expressway and its side road: the GPS doesn't tell which of them the car is
++// on, the driver can (setRoadLevel). The maps have no bridges nor layers; which one is the higher one is told by the
++// class and the name: of Taiwan's 1700 km of roads one over the other (OSM's layers, Dec 2026) that's right on 1210 km,
++// wrong on 17, the others are both of one height.
++const (
++	levelApart    = 35.0 // meters between the two roads' center lines
++	levelHeading  = 20.0 // degrees between them
++	levelJoin     = 60.0 // meters around a node of both: they part or meet there
++	levelEvery    = 500 * time.Millisecond
++	levelAfter    = time.Second     // two roads for this long before it's told
++	levelKeep     = 3 * time.Second // and still, without them
++	choiceKeep    = 15 * time.Second
++	choiceWait    = 5 * time.Second // for a fix
++	choiceOdds    = 4.0             // more needed to be moved over to the level the driver didn't choose
++	minorRoad     = 0.3             // of a lane or an alley beside, to a street under the viaduct
++	surfaceHeight = 1
++)
++
++// roadLevels is what the driver is asked and answered. It outlives the road (WaySelector.forget).
++type roadLevels struct {
++	level         custom.RoadLevel // none, surface, elevated, either: of the road taken
++	chosen        custom.RoadLevel // the driver's, while the car is there
++	wanted        custom.RoadLevel // the driver's, until the next fix
++	wantedAt      time.Time
++	looked, since time.Time
++	seen          time.Time // two roads, last
++}
++
++func isLink(way *maps.Way) bool {
++	return strings.HasSuffix(way.HighwayClass().String(), "Link")
++}
++
++// height is higher for the road that's the one above, of two one over the other.
++func height(way *maps.Way) int {
++	name, class := way.WayName(), way.HighwayClass().String()
++	switch {
++	case strings.Contains(name, "高架"):
++		return surfaceHeight + 2 // over the motorway of the same number, too (五股楊梅高架道路)
++	case strings.HasPrefix(class, "motorway"), strings.HasPrefix(class, "trunk"):
++		return surfaceHeight + 1
++	case strings.Contains(name, "快速道路"), strings.Contains(name, "快速公路"), strings.Contains(name, "高速公路"):
++		return surfaceHeight + 1
++	case way.WayRef() == "63" || way.WayRef() == "台63": // 中投公路, a primary road in OSM
++		return surfaceHeight + 1
++	}
++	return surfaceHeight
++}
++
++func levelAmong(own int, others []candidate) custom.RoadLevel {
++	level := custom.RoadLevel_none
++	for i := range others {
++		if height(others[i].way) > own {
++			return custom.RoadLevel_surface
++		}
++		level = custom.RoadLevel_elevated
++	}
++	return level
++}
++
++// otherLevels are the roads of another height along this one where the car is, but the ramps between them.
++func otherLevels(way *maps.Way, on maps.OnWayResult, offline *maps.Offline, fix *gpsFix) []candidate {
++	own, link := height(way), isLink(way)
++	offset, bearing := fix.offsetFrom(on.Distance, on.IsForward), segmentBearing(on.Distance)
++	if !on.IsForward {
++		bearing += 180
++	}
++	found := []candidate{}
++	for i := range offline.Ways.Len() {
++		other := offline.Ways.AtPtr(i)
++		box := other.Box()
++		box = box.Overlap(nearMargin)
++		if !box.PosInside(fix.pos) || isLink(other) || sameWay(other, way) {
++			continue
++		}
++		if h := height(other); h == own || (link && h != surfaceHeight) {
++			continue
++		}
++		d, err := other.DistanceFrom(fix.pos)
++		if err != nil || pastEnd(other, d) {
++			continue
++		}
++		off, forward := angleOff(bearing, segmentBearing(d)), true
++		if math.Abs(off) > 90 && !other.OneWay() {
++			off, forward = angleOff(off, 180), false
++		}
++		to := fix.offsetFrom(d, forward)
++		if math.Abs(off) > levelHeading || math.Abs(to-offset) > levelApart || joinNear(way, other, fix.pos) {
++			continue
++		}
++		found = append(found, candidate{other, maps.OnWayResult{OnWay: true, Distance: d, IsForward: forward}, to, off})
++	}
++	return found
++}
++
++func segmentBearing(d maps.DistanceResult) float64 {
++	vec := d.LineStart.VectorTo(d.LineEnd)
++	return vec.Bearing() * ms.ToDegrees
++}
++
++// angleOff is a's angle to the right of b, -180 to 180 degrees.
++func angleOff(a, b float64) float64 {
++	return math.Mod(a-b+900, 360) - 180
++}
++
++// pastEnd tells the car being before the road's first node or past its last.
++func pastEnd(way *maps.Way, d maps.DistanceResult) bool {
++	return d.LinePosition.Pos.Equals(way.Nodes.At(0)) || d.LinePosition.Pos.Equals(way.Nodes.At(way.Nodes.Len()-1))
++}
++
++func joinNear(a, b *maps.Way, pos m.Position) bool {
++	for i := range a.Nodes.Len() {
++		node := a.Nodes.At(i)
++		if pos.DistanceTo(node) > levelJoin {
++			continue
++		}
++		for j := range b.Nodes.Len() {
++			if node == b.Nodes.At(j) {
++				return true
++			}
++		}
++	}
++	return false
++}
++
++// Choose takes the driver's word for the road the car is on, at the next fix.
++func (s *WaySelector) Choose(level custom.RoadLevel, now time.Time) {
++	if level == custom.RoadLevel_surface || level == custom.RoadLevel_elevated {
++		s.levels.wanted, s.levels.wantedAt = level, now
++	}
++}
++
++// choose gives the road the driver chose, when there's one on that level.
++func (s *WaySelector) choose(current *CurrentWay, offline *maps.Offline, fix *gpsFix) (CurrentWay, bool) {
++	want := s.levels.wanted
++	if want == custom.RoadLevel_none {
++		return *current, false
++	}
++	if current.Way.Nodes.Len() < 2 && !fix.moving { // at a stop the roads along the heading aren't known: once it moves
++		s.levels.wantedAt = fix.time
++		return *current, false
++	}
++	s.levels.wanted = custom.RoadLevel_none
++	if fix.time.Sub(s.levels.wantedAt) > choiceWait {
++		return *current, false
++	}
++	best, bestLikelihood := candidate{}, 0.
++	for _, c := range chooseFrom(current, offline, fix, want) {
++		if likelihood := c.likelihoodUnder(fix); likelihood > bestLikelihood {
++			best, bestLikelihood = c, likelihood
++		}
++	}
++	if best.way == nil {
++		if s.levels.level == want { // the one taken since the button was drawn
++			s.levels.chosen, s.doubt = want, 0
++		}
++		return *current, false
++	}
++	next := s.take(best, 0, nil, fix)
++	s.levels.level, s.levels.chosen, s.levels.seen = want, want, fix.time
++	return next, true
++}
++
++// chooseFrom are the roads on the level wanted: above or under the one taken, or without one of those that fit.
++func chooseFrom(current *CurrentWay, offline *maps.Offline, fix *gpsFix, want custom.RoadLevel) []candidate {
++	if current.Way.Nodes.Len() < 2 {
++		return onLevel(roadsOnly(candidates(offline, fix, 2)), want)
++	}
++	d, err := current.Way.DistanceFrom(fix.pos)
++	if err != nil {
++		return nil
++	}
++	on, own := maps.OnWayResult{OnWay: true, Distance: d, IsForward: current.OnWay.IsForward}, height(&current.Way)
++	return between(otherLevels(&current.Way, on, offline, fix), want, own, own)
++}
++
++// onChosenLevel leaves out the roads on the other level, for a car the GPS came back for.
++func (s *WaySelector) onChosenLevel(found []candidate, fix *gpsFix) []candidate {
++	if s.levels.chosen == custom.RoadLevel_none || fix.time.Sub(s.levels.seen) > choiceKeep {
++		return found
++	}
++	if on := onLevel(roadsOnly(found), s.levels.chosen); len(on) > 0 {
++		return on
++	}
++	return found
++}
++
++// onLevel are the roads above the lowest one, or under the highest one.
++func onLevel(found []candidate, want custom.RoadLevel) []candidate {
++	lowest, highest := math.MaxInt, 0
++	for i := range found {
++		lowest, highest = min(lowest, height(found[i].way)), max(highest, height(found[i].way))
++	}
++	return between(found, want, lowest, highest)
++}
++
++func between(found []candidate, want custom.RoadLevel, lowest, highest int) []candidate {
++	on := []candidate{}
++	for _, c := range found {
++		if h := height(c.way); (want == custom.RoadLevel_elevated && h > lowest) || (want == custom.RoadLevel_surface && h < highest) {
++			on = append(on, c)
++		}
++	}
++	return on
++}
++
++func roadsOnly(found []candidate) []candidate {
++	roads := []candidate{}
++	for _, c := range found {
++		if !isLink(c.way) {
++			roads = append(roads, c)
++		}
++	}
++	return roads
++}
++
++// likelihoodUnder is of the place across the road, with the GPS error next to a viaduct.
++func (c *candidate) likelihoodUnder(fix *gpsFix) float64 {
++	spread, sum := 2*math.Hypot(fix.spread(), mapError), 0.
++	lanes := laneCenters(c.way)
++	for _, lane := range lanes {
++		sum += gaussian(c.offset-lane, spread)
++	}
++	sum /= float64(len(lanes))
++	switch c.way.HighwayClass().String() {
++	case "unclassified", "residential", "livingStreet":
++		sum *= minorRoad
++	}
++	return sum + 1e-12
++}
++
++// notChosen tells a road on the other level than the driver chose, that this one doesn't lead to.
++func (s *WaySelector) notChosen(way, other *maps.Way) bool {
++	return s.levels.chosen != custom.RoadLevel_none && !isLink(other) && height(other) != height(way) && !shareNode(way, other)
++}
++
++// look tells whether there's a road on another level, for the driver to choose. The driver's choice ends with the roads
++// one over the other, on a ramp and on the other level.
++func (s *WaySelector) look(current *CurrentWay, offline *maps.Offline, fix *gpsFix) {
++	l := &s.levels
++	if fix.time.Sub(l.looked) < levelEvery && !fix.time.Before(l.looked) {
++		return
++	}
++	l.looked = fix.time
++	known := current.Way.Nodes.Len() > 1
++	switch {
++	case known:
++		l.see(levelAmong(height(&current.Way), otherLevels(&current.Way, current.OnWay, offline, fix)), fix.time)
++	case !fix.moving: // the roads aren't known at a stop: as it was
++		return
++	case len(chooseFrom(current, offline, fix, custom.RoadLevel_elevated)) > 0:
++		l.see(custom.RoadLevel_either, fix.time)
++	default:
++		l.see(custom.RoadLevel_none, fix.time)
++	}
++	left := l.level != l.chosen && l.level != custom.RoadLevel_none
++	if left || fix.time.Sub(l.seen) > choiceKeep || (known && isLink(&current.Way)) {
++		l.chosen = custom.RoadLevel_none
++	}
++}
++
++// see takes the level there is now: shown once it's there for levelAfter, and for levelKeep without it.
++func (l *roadLevels) see(level custom.RoadLevel, now time.Time) {
++	if level == custom.RoadLevel_none {
++		l.since = time.Time{}
++		if now.Sub(l.seen) > levelKeep {
++			l.level = level
++		}
++		return
++	}
++	if l.since.IsZero() {
++		l.since = now
++	}
++	l.seen = now
++	if l.level != custom.RoadLevel_none || now.Sub(l.since) >= levelAfter {
++		l.level = level
++	}
++}
++
++// Level gives what the driver is shown, and whether it's the driver's choice.
++func (s *WaySelector) Level() (custom.RoadLevel, bool) {
++	if s.levels.level == custom.RoadLevel_either && s.levels.wanted != custom.RoadLevel_none {
++		return s.levels.wanted, true // waits for the car to move
++	}
++	return s.levels.level, s.levels.level != custom.RoadLevel_none && s.levels.level == s.levels.chosen
++}
++
++func roadLevelFromText(text string) custom.RoadLevel {
++	switch text {
++	case custom.RoadLevel_surface.String():
++		return custom.RoadLevel_surface
++	case custom.RoadLevel_elevated.String():
++		return custom.RoadLevel_elevated
++	}
++	return custom.RoadLevel_none
++}
+diff --git a/way_level_routes_test.go b/way_level_routes_test.go
+new file mode 100644
+index 0000000..6133f65
+--- /dev/null
++++ b/way_level_routes_test.go
+@@ -0,0 +1,207 @@
++package main
++
++import (
++	"fmt"
++	"math/rand"
++	"os"
++	"testing"
++	"time"
++
++	"pfeifer.dev/mapd/cereal/custom"
++	"pfeifer.dev/mapd/cereal/log"
++	"pfeifer.dev/mapd/maps"
++	ms "pfeifer.dev/mapd/settings"
++)
++
++// TOP: random drives where one road is over or along another (as TestSelectorRoutes, MAPD_ROUTES), with the selector put on
++// the wrong one of them at first: alone, and with a driver who sees the button and presses it once it's wrong for
++// reactionTime. Fails when the driver's choice doesn't last.
++
++const (
++	levelRoutes  = 100 // a tile
++	reactionTime = 2.0
++	undoneTime   = 30.0
++)
++
++type levelScore struct {
++	seconds, wrong, unknown, shown, wrongAfter, after float64
++	presses, undone                                   int
++}
++
++func (s *levelScore) add(o levelScore) {
++	s.seconds, s.wrong, s.unknown, s.shown = s.seconds+o.seconds, s.wrong+o.wrong, s.unknown+o.unknown, s.shown+o.shown
++	s.wrongAfter, s.after = s.wrongAfter+o.wrongAfter, s.after+o.after
++	s.presses, s.undone = s.presses+o.presses, s.undone+o.undone
++}
++
++func (s *levelScore) String() string {
++	return fmt.Sprintf("%.1f h with another level: the wrong one %.2f%% of it, not known %.2f%%, the button shown %.1f%%; %d presses, %d undone, wrong %.2f%% of the time after",
++		s.seconds/3600, 100*s.wrong/s.seconds, 100*s.unknown/s.seconds, 100*s.shown/s.seconds, s.presses, s.undone, 100*s.wrongAfter/max(s.after, 1))
++}
++
++func (n *network) byID(id int64) *maps.Way {
++	for _, way := range n.ways {
++		if way.ID() == id {
++			return way
++		}
++	}
++	return nil
++}
++
++// trueLevel is what the button should say with the car at p.
++func trueLevel(t *testing.T, n *network, tile *maps.Offline, p routePoint, gps routeGPS, r *rand.Rand) (*maps.Way, custom.RoadLevel) {
++	t.Helper()
++	way := n.byID(p.way)
++	fix := newGpsFix(routeFix(t, n.flat.position(p.x, p.y), p, gps, r), time.Time{})
++	fix.heading = p.heading
++	d, err := way.DistanceFrom(fix.pos)
++	if err != nil || isLink(way) {
++		return way, custom.RoadLevel_none
++	}
++	on := maps.OnWayResult{OnWay: true, Distance: d, IsForward: way.OneWay() || apart(segmentBearing(d), p.heading) < 90}
++	return way, levelAmong(height(way), otherLevels(way, on, tile, &fix))
++}
++
++// mislead puts the selector on the road on the other level.
++func mislead(current CurrentWay, tile *maps.Offline, selector *WaySelector, location log.GpsLocationData, now time.Time) CurrentWay {
++	fix := newGpsFix(location, now)
++	others := otherLevels(&current.Way, current.OnWay, tile, &fix)
++	if len(others) == 0 {
++		return current
++	}
++	current = selector.take(others[0], 0, nil, &fix)
++	selector.levels = roadLevels{}
++	return current
++}
++
++func scoreLevels(t *testing.T, n *network, tile *maps.Offline, points []routePoint, gps routeGPS, seed int64, driver bool) levelScore {
++	t.Helper()
++	const tick = 0.1
++	var selector WaySelector
++	var current CurrentWay
++	r := rand.New(rand.NewSource(seed))
++	ex, ey := r.NormFloat64()*gps.spread, r.NormFloat64()*gps.spread
++	s, along, wrongFor, pressed, pressedOn := levelScore{}, 0., 0., -1., 0
++	truth, level, misled := (*maps.Way)(nil), custom.RoadLevel_none, false
++	for i := 0; ; i++ {
++		at := int(along / routeStep)
++		if at >= len(points) {
++			return s
++		}
++		p := points[at]
++		keep := 1 - tick/driftTime
++		ex, ey = ex*keep+r.NormFloat64()*gps.spread*0.0816, ey*keep+r.NormFloat64()*gps.spread*0.0816
++		now := time.Unix(1000, 0).Add(time.Duration(i) * 100 * time.Millisecond)
++		if i%gps.every == 0 {
++			location := routeFix(t, n.flat.position(p.x+ex+r.NormFloat64()*0.3, p.y+ey+r.NormFloat64()*0.3), p, gps, r)
++			current, _ = selector.Select(current, tile, location, now)
++		}
++		if i%5 == 0 {
++			truth, level = trueLevel(t, n, tile, p, gps, r)
++			if !misled && level != custom.RoadLevel_none && current.Way.Nodes.Len() > 1 && height(&current.Way) == height(truth) {
++				if shown, _ := selector.Level(); shown == level {
++					current, misled = mislead(current, tile, &selector, routeFix(t, n.flat.position(p.x, p.y), p, gps, r), now), true
++				}
++			}
++		}
++		along += p.speed * tick
++		if pressed >= 0 {
++			pressed += tick
++			if pressed > undoneTime || isLink(truth) || height(truth) != pressedOn {
++				pressed = -1
++			}
++		}
++		if level == custom.RoadLevel_none {
++			wrongFor = 0
++			continue
++		}
++		s.seconds += tick
++		wrong := current.Way.Nodes.Len() > 1 && height(&current.Way) != height(truth)
++		if wrong {
++			s.wrong += tick
++		} else if current.Way.Nodes.Len() < 2 {
++			s.unknown += tick
++		}
++		shown, _ := selector.Level()
++		if shown != custom.RoadLevel_none {
++			s.shown += tick
++		}
++		if pressed > 0.2 {
++			s.after += tick
++			if wrong {
++				s.wrongAfter += tick
++			}
++		}
++		if shown == custom.RoadLevel_none || shown == level {
++			wrongFor = 0
++			continue
++		}
++		wrongFor += tick
++		if driver && wrongFor >= reactionTime {
++			if pressed > 0.2 {
++				s.undone++
++			}
++			selector.Choose(level, now)
++			s.presses++
++			wrongFor, pressed, pressedOn = 0, 0, height(truth)
++		}
++	}
++}
++
++func TestLevelRoutes(t *testing.T) {
++	root := os.Getenv("MAPD_ROUTES")
++	if root == "" {
++		t.Skip("MAPD_ROUTES isn't set")
++	}
++	previous := ms.Settings.DefaultLaneWidth
++	t.Cleanup(func() { ms.Settings.DefaultLaneWidth = previous })
++	ms.Settings.DefaultLaneWidth = laneWidth
++	gpses := []routeGPS{{"good GPS", 1.5, 2, 1}, {"poor GPS", 6, 9, 1}, {"1 Hz GPS (comma 3X)", 3, 0, 10}}
++	alone, driven := make([]levelScore, len(gpses)), make([]levelScore, len(gpses))
++	for tileNo, path := range biggestTiles(t, root) {
++		n, err := readNetwork(path)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if len(n.ways) == 0 {
++			continue
++		}
++		r := rand.New(rand.NewSource(int64(tileNo)))
++		for route := 0; route < levelRoutes; route++ {
++			points := n.path(n.walk(r), r)
++			if len(points) < 400 {
++				continue
++			}
++			tile, err := n.around(points)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if !anyLevels(t, n, tile, points, gpses[0], r) {
++				continue
++			}
++			for g, gps := range gpses {
++				seed := int64(tileNo*1000 + route)
++				alone[g].add(scoreLevels(t, n, tile, points, gps, seed, false))
++				driven[g].add(scoreLevels(t, n, tile, points, gps, seed, true))
++			}
++		}
++	}
++	for g, gps := range gpses {
++		t.Logf("%s, alone:  %s", gps.name, alone[g].String())
++		t.Logf("%s, driver: %s", gps.name, driven[g].String())
++		if driven[g].presses == 0 || driven[g].wrong > alone[g].wrong || driven[g].undone > max(driven[g].presses/10, 1) {
++			t.Errorf("%s: the driver's choice doesn't help, or doesn't last", gps.name)
++		}
++	}
++}
++
++func anyLevels(t *testing.T, n *network, tile *maps.Offline, points []routePoint, gps routeGPS, r *rand.Rand) bool {
++	t.Helper()
++	found := 0
++	for i := 0; i < len(points); i += 40 { // 20 m
++		if _, level := trueLevel(t, n, tile, points[i], gps, r); level != custom.RoadLevel_none {
++			found++
++		}
++	}
++	return found >= 10
++}
+diff --git a/way_level_test.go b/way_level_test.go
+new file mode 100644
+index 0000000..29258ab
+--- /dev/null
++++ b/way_level_test.go
+@@ -0,0 +1,477 @@
++package main
++
++import (
++	"testing"
++	"time"
++
++	"capnproto.org/go/capnp/v3"
++	"pfeifer.dev/mapd/cereal/custom"
++	"pfeifer.dev/mapd/cereal/offline"
++	"pfeifer.dev/mapd/maps"
++)
++
++const (
++	none     = custom.RoadLevel_none
++	surface  = custom.RoadLevel_surface
++	elevated = custom.RoadLevel_elevated
++	either   = custom.RoadLevel_either
++)
++
++// classed is a road with its class and number.
++func classed(t testing.TB, r road, class offline.HighwayClass, ref string) maps.Way {
++	t.Helper()
++	w := r.way(t)
++	w.Way.SetHighwayClass(class)
++	if err := w.Way.SetRef(ref); err != nil {
++		t.Fatal(err)
++	}
++	return w
++}
++
++// viaduct is an expressway 1 over a street 2 a little to the side (north), with a ramp 3 down to it from 600 to 900 m on
++// and a street 4 crossing under it. No node is of both.
++func viaduct(t testing.TB) []maps.Way {
++	t.Helper()
++	return []maps.Way{
++		classed(t, road{1, "東西向快速公路 快官霧峰線", 80, 2, true, []place{{-2000, 0}, {600, 0}, {3000, 0}}}, offline.HighwayClass_trunk, "74"),
++		classed(t, road{2, "環中路一段", 50, 4, false, []place{{-2000, 7}, {200, 7}, {900, 7}, {3000, 7}}}, offline.HighwayClass_tertiary, ""),
++		classed(t, road{3, "", 40, 1, true, []place{{600, 0}, {700, -9}, {900, 7}}}, offline.HighwayClass_trunkLink, ""),
++		classed(t, road{4, "中清路", 50, 2, false, []place{{200, -400}, {200, 7}, {200, 400}}}, offline.HighwayClass_secondary, ""),
++	}
++}
++
++func onRoads(t *testing.T, at place, first int, ways ...maps.Way) *drive {
++	t.Helper()
++	d := newDrive(t, at, crossing()...)
++	d.tile = selectionTile(ways...)
++	if first >= 0 {
++		d.current = CurrentWay{Way: ways[first], OnWay: maps.OnWayResult{OnWay: true, IsForward: true}}
++	}
++	return d
++}
++
++func (d *drive) wantLevel(what string, level custom.RoadLevel, chosen bool) {
++	d.t.Helper()
++	if got, by := d.selector.Level(); got != level || by != chosen {
++		d.t.Errorf("%s: %v (chosen %v), want %v (%v)", what, got, by, level, chosen)
++	}
++}
++
++func (d *drive) choose(level custom.RoadLevel) *drive {
++	d.selector.Choose(level, d.now)
++	return d
++}
++
++func TestHeight(t *testing.T) {
++	r := func(name string, class offline.HighwayClass, ref string) int {
++		w := classed(t, road{1, name, 50, 2, true, []place{{0, 0}, {100, 0}}}, class, ref)
++		return height(&w)
++	}
++	for _, c := range []struct {
++		what         string
++		above, under int
++	}{
++		{"台61 over 台17", r("西部濱海快速公路", offline.HighwayClass_trunk, "61"), r("西部濱海公路", offline.HighwayClass_primary, "17")},
++		{"台61 over its side road", r("西部濱海快速公路", offline.HighwayClass_trunk, "61"), r("西濱路一段", offline.HighwayClass_primary, "61")},
++		{"台66 over 快速路", r("東西向快速公路 觀音大溪線", offline.HighwayClass_trunk, "66"), r("快速路五段", offline.HighwayClass_primary, "66")},
++		{"國1's viaduct over 國1", r("五股楊梅高架道路", offline.HighwayClass_motorway, "1"), r("中山高速公路", offline.HighwayClass_motorway, "1")},
++		{"國1 over a street", r("中山高速公路", offline.HighwayClass_motorway, "1"), r("", offline.HighwayClass_unclassified, "")},
++		{"台63 over 中投東路", r("中投公路", offline.HighwayClass_primary, "63"), r("中投東路一段", offline.HighwayClass_residential, "")},
++		{"a motorway without a name", r("", offline.HighwayClass_motorway, "5"), r("", offline.HighwayClass_secondary, "191")},
++		{"a viaduct by its name", r("新生高架道路", offline.HighwayClass_primary, ""), r("新生北路一段", offline.HighwayClass_primary, "")},
++		{"an expressway by its name", r("水源快速道路", offline.HighwayClass_unknown, ""), r("汀州路", offline.HighwayClass_unknown, "")},
++	} {
++		if c.above <= c.under {
++			t.Errorf("%s: %d, %d", c.what, c.above, c.under)
++		}
++	}
++	if a, b := r("", offline.HighwayClass_trunkLink, ""), r("", offline.HighwayClass_trunk, "74"); a != b {
++		t.Error("a ramp isn't on its road's level", a, b)
++	}
++	if a, b := r("中山路", offline.HighwayClass_primary, "1"), r("民生街", offline.HighwayClass_residential, ""); a != b {
++		t.Error("two streets on two levels", a, b)
++	}
++}
++
++func TestLevelShown(t *testing.T) {
++	for first, level := range map[int]custom.RoadLevel{0: elevated, 1: surface} {
++		d := onRoads(t, place{-1500, 0}, first, viaduct(t)...)
++		d.to(place{-1492, 0}, 60).wantLevel("the first half second", none, false)
++		d.to(place{-1400, 0}, 60).wantLevel("two roads", level, false)
++		d.to(place{-300, 0}, 60).wantOnly("on the one it was on", int64(first+1))
++	}
++	// a street crossing, or a road alone: nothing to choose
++	d := onRoads(t, place{200, -300}, 3, viaduct(t)...)
++	d.heading = 0
++	d.to(place{200, 300}, 40).wantLevel("crossing under it", none, false)
++	d = onRoads(t, place{-1500, 0}, 0, viaduct(t)[0])
++	d.to(place{-1000, 0}, 60).wantLevel("alone", none, false)
++}
++
++func TestLevelsApart(t *testing.T) {
++	for _, c := range []struct {
++		what  string
++		nodes []place
++		way   bool
++		want  custom.RoadLevel
++	}{
++		{"30 m beside", []place{{-2000, 30}, {3000, 30}}, true, elevated},
++		{"45 m beside", []place{{-2000, 45}, {3000, 45}}, true, none},
++		{"the other way", []place{{3000, 7}, {-2000, 7}}, true, none},
++		{"the other way, both ways", []place{{3000, 7}, {-2000, 7}}, false, elevated},
++		{"45 degrees across", []place{{-2000, -500}, {-1000, 500}}, true, none},
++		{"over before", []place{{-3000, 7}, {-1550, 7}}, true, none},
++		{"only later", []place{{-1300, 7}, {3000, 7}}, true, none},
++		{"where they part", []place{{-1500, 0}, {-1470, 7}, {3000, 7}}, true, none},
++	} {
++		up := classed(t, road{1, "", 80, 2, true, []place{{-2000, 0}, {-1500, 0}, {3000, 0}}}, offline.HighwayClass_trunk, "74")
++		d := onRoads(t, place{-1540, 0}, 0, up, classed(t, road{2, "環中路", 50, 2, c.way, c.nodes}, offline.HighwayClass_tertiary, ""))
++		d.to(place{-1455, 0}, 60)
++		d.wantLevel(c.what, c.want, false)
++	}
++	// past its end, or not there yet
++	for _, nodes := range [][]place{{{-3000, 7}, {-1550, 7}}, {{-1490, 7}, {3000, 7}}} {
++		up, under := viaduct(t)[0], classed(t, road{2, "環中路", 50, 2, true, nodes}, offline.HighwayClass_tertiary, "")
++		onRoads(t, place{-1540, 0}, 0, up, under).to(place{-1505, 0}, 60).wantLevel("not at its end", none, false)
++	}
++	// a ramp beside isn't another level, whether its road is known or not
++	street, ramp := viaduct(t)[1], classed(t, road{3, "", 40, 1, true, []place{{-2000, 0}, {3000, 0}}}, offline.HighwayClass_trunkLink, "")
++	for _, first := range []int{0, -1} {
++		d := onRoads(t, place{-1540, 4}, first, street, ramp)
++		d.accuracy = 8
++		d.to(place{-1470, 4}, 60).wantLevel("a ramp beside", none, false)
++	}
++	// on a ramp, the street under it is
++	d := onRoads(t, place{-1540, 0}, 1, street, ramp, viaduct(t)[0])
++	d.to(place{-1470, 0}, 60).wantLevel("on a ramp", elevated, false)
++	ways := []maps.Way{classed(t, road{1, "環中高架道路", 80, 2, true, []place{{-2000, -7}, {3000, -7}}}, offline.HighwayClass_trunk, ""), ramp}
++	d = onRoads(t, place{-1540, 0}, 1, ways...)
++	d.to(place{-1470, 0}, 60).wantLevel("on a ramp of the viaduct beside", none, false)
++}
++
++func TestLevelsBackward(t *testing.T) {
++	// west, against the order of the street's nodes, and of a two-way viaduct's
++	street := classed(t, road{1, "環中路一段", 50, 4, false, []place{{-3000, 0}, {3000, 0}}}, offline.HighwayClass_tertiary, "")
++	east := classed(t, road{2, "快官霧峰線", 80, 2, true, []place{{-3000, -4}, {3000, -4}}}, offline.HighwayClass_trunk, "74")
++	west := classed(t, road{3, "快官霧峰線", 80, 2, true, []place{{3000, 5}, {-3000, 5}}}, offline.HighwayClass_trunk, "74")
++	both := classed(t, road{4, "快官霧峰線", 80, 2, false, []place{{-3000, 5}, {3000, 5}}}, offline.HighwayClass_trunk, "74")
++	for _, c := range []struct {
++		viaducts []maps.Way
++		want     int64
++		forward  bool
++	}{{[]maps.Way{east, west}, 3, true}, {[]maps.Way{both}, 4, false}} {
++		d := onRoads(t, place{1500, 3}, 0, append([]maps.Way{street}, c.viaducts...)...)
++		d.current.OnWay.IsForward = false
++		d.to(place{1400, 3}, 50).wantLevel("west", surface, false)
++		d.choose(elevated).to(place{1398.7, 3}, 50).wantNow("west", c.want)
++		if d.current.OnWay.IsForward != c.forward {
++			t.Errorf("road %d: forward %v", c.want, !c.forward)
++		}
++		d.to(place{1000, 3}, 50).wantOnly("on, west", c.want)
++		d.choose(surface).to(place{998.7, 3}, 50).wantNow("back, west", 1)
++		if d.current.OnWay.IsForward {
++			t.Error("the street eastward, going west")
++		}
++	}
++	d := onRoads(t, place{1500, 3}, 0, street, east)
++	d.current.OnWay.IsForward = false
++	d.to(place{1400, 3}, 50).wantLevel("only the other direction's over it", none, false)
++}
++
++func TestChooseTheStreet(t *testing.T) {
++	// an alley nearer than the street under the viaduct
++	d := onRoads(t, place{-1500, 0}, 0, viaduct(t)[0],
++		classed(t, road{2, "環中路一段", 50, 4, true, []place{{-2000, 13}, {3000, 13}}}, offline.HighwayClass_tertiary, ""),
++		classed(t, road{3, "", 30, 2, true, []place{{-2000, -9}, {3000, -9}}}, offline.HighwayClass_residential, ""))
++	d.to(place{-1400, 0}, 50).choose(surface).to(place{-1390, 0}, 50).wantNow("the street", 2)
++}
++
++func TestChooseTheOneTaken(t *testing.T) {
++	d := onRoads(t, place{-1500, 5}, 0, viaduct(t)...)
++	d.to(place{-1400, 5}, 50)
++	d.selector.doubt = 0.4
++	d.choose(elevated).to(place{-1398, 5}, 50).wantNow("the one mapd has", 1)
++	d.wantLevel("the one mapd has", elevated, true)
++	if d.selector.doubt != 0 {
++		t.Error("the driver isn't believed")
++	}
++}
++
++func TestNotChosen(t *testing.T) {
++	ways := viaduct(t)
++	joins := classed(t, road{6, "環中路三段", 50, 4, true, []place{{3000, 0}, {4000, 0}}}, offline.HighwayClass_tertiary, "")
++	apart := classed(t, road{8, "", 40, 1, true, []place{{1200, -4}, {1400, -9}}}, offline.HighwayClass_trunkLink, "")
++	named := classed(t, road{7, "環中高架道路", 80, 2, true, []place{{600, 0}, {3000, 0}}}, offline.HighwayClass_trunk, "")
++	var s WaySelector
++	for _, c := range []struct {
++		what       string
++		chosen     custom.RoadLevel
++		way, other *maps.Way
++		want       bool
++	}{
++		{"no choice", none, &ways[0], &ways[1], false},
++		{"the street under it", elevated, &ways[0], &ways[1], true},
++		{"the viaduct", surface, &ways[1], &ways[0], true},
++		{"the ramp", elevated, &ways[0], &ways[2], false},
++		{"another ramp, of a viaduct by its name", elevated, &named, &apart, false},
++		{"the street it ends in", elevated, &ways[0], &joins, false},
++		{"another street", surface, &ways[1], &ways[3], false},
++	} {
++		s.levels.chosen = c.chosen
++		if got := s.notChosen(c.way, c.other); got != c.want {
++			t.Errorf("%s: %v", c.what, got)
++		}
++	}
++	// the road's end, with only the one under it near: none
++	d := onRoads(t, place{-100, 0}, 0, viaduct(t)[1])
++	pos := d.at.position()
++	location := selectionFix(t, pos.Lat(), pos.Lon(), 90)
++	location.SetSpeed(10)
++	fix := newGpsFix(location, d.now)
++	for chosen, want := range map[custom.RoadLevel]bool{none: true, elevated: false} {
++		d.selector.levels.chosen = chosen
++		if _, _, ok := d.selector.likeliest(&ways[0], d.tile, &fix); ok != want {
++			t.Errorf("chosen %v: another road %v", chosen, ok)
++		}
++	}
++}
++
++func TestChoose(t *testing.T) {
++	for _, every := range []int{1, 10} {
++		// on the street, mapd has the viaduct: the driver says so
++		d := onRoads(t, place{-1500, 5}, 0, viaduct(t)...)
++		d.every = every
++		d.to(place{-1400, 5}, 50).wantLevel("before", elevated, false)
++		d.choose(surface)
++		d.to(place{-1380, 5}, 50).wantNow("the driver's", 2)
++		d.wantLevel("the driver's", surface, true)
++		if d.current.EffectiveMaxSpeed() > 14 || !d.current.OnWay.IsForward || d.selector.doubt != 0 {
++			t.Error("not wholly on the road chosen", d.current.EffectiveMaxSpeed(), d.selector.doubt)
++		}
++		// the GPS on the viaduct, all along it: still the driver's
++		for _, off := range []float64{-8, 3, -6} {
++			d.error = place{0, off}
++			d.to(place{d.at.x + 500, 5}, 50).wantOnly("the GPS wandering", 2)
++		}
++		d.wantLevel("a kilometer on", surface, true)
++		// and back, and the same again changes nothing
++		d.error = place{}
++		d.choose(elevated).to(place{d.at.x + 20, 5}, 50).wantNow("back", 1)
++		d.choose(elevated).to(place{d.at.x + 60, 5}, 50).wantNow("again", 1)
++		d.wantLevel("again", elevated, true)
++	}
++}
++
++func TestChooseAtAStop(t *testing.T) {
++	d := onRoads(t, place{-1500, 5}, 0, viaduct(t)...)
++	d.to(place{-1400, 5}, 50)
++	d.heading = 200 // the GPS has no bearing at a stop
++	for range 30 {
++		d.now = d.now.Add(100 * time.Millisecond)
++		d.fix(0)
++	}
++	d.wantLevel("at a red light", elevated, false)
++	d.choose(surface)
++	d.now = d.now.Add(100 * time.Millisecond)
++	d.fix(0)
++	d.wantNow("chosen at a red light", 2)
++	if !d.current.OnWay.IsForward {
++		t.Error("the way it goes isn't kept")
++	}
++	d.heading = 90
++	d.to(place{-1000, 5}, 40).wantOnly("after it", 2)
++}
++
++func TestChooseNotKnownWhich(t *testing.T) {
++	d := onRoads(t, place{200, -10}, -1, viaduct(t)...) // at a red light under it, across: the heading isn't known
++	for range 30 {
++		d.now = d.now.Add(100 * time.Millisecond)
++		d.fix(0)
++	}
++	d.wantLevel("started at a stop", none, false)
++	start := func() *drive {
++		d := onRoads(t, place{-1500, 3}, -1, viaduct(t)...)
++		d.accuracy = 8
++		d.to(place{-1470, 3}, 50).wantOnly("not known which", 0)
++		d.wantLevel("not known which", either, false)
++		return d
++	}
++	for level, id := range map[custom.RoadLevel]int64{elevated: 1, surface: 2} {
++		d := start().choose(level)
++		d.to(place{-1465, 3}, 50).wantNow("chosen", id)
++		d.wantLevel("chosen", level, true)
++		d.to(place{-1000, 3}, 50).wantOnly("chosen", id)
++
++		d = start() // a stop before the driver looks at it
++		d.heading = 10
++		d.now = d.now.Add(100 * time.Millisecond)
++		d.fix(0)
++		d.wantLevel("at a stop", either, false)
++		d.choose(level)
++		for range 100 {
++			d.now = d.now.Add(100 * time.Millisecond)
++			d.fix(0)
++		}
++		d.wantNow("still at the stop", 0)
++		d.wantLevel("the driver's meanwhile", level, true)
++		d.to(place{-1440, 3}, 40).wantNow("going again", id)
++	}
++}
++
++func TestChoiceEnds(t *testing.T) {
++	d := onRoads(t, place{-300, 0}, 1, viaduct(t)...)
++	d.to(place{-250, 0}, 70).choose(elevated).to(place{590, 0}, 70).wantOnly("on the viaduct", 1, 2)
++	d.wantLevel("on the viaduct", elevated, true)
++	d.to(place{700, -9}, 60).to(place{740, -5.8}, 50)
++	d.wantNow("on the ramp", 3)
++	if d.selector.levels.chosen != none {
++		t.Error("the choice goes on down the ramp")
++	}
++	d.to(place{900, 5}, 50).to(place{1500, 5}, 50).wantNow("on the street after the ramp", 2)
++	d.wantLevel("on the street", surface, false)
++
++	// mapd on the other one by itself
++	d = onRoads(t, place{-1500, 3}, 1, viaduct(t)...)
++	d.to(place{-1400, 3}, 50).choose(elevated).to(place{-1380, 3}, 50)
++	d.current.Way = viaduct(t)[1]
++	d.to(place{-1360, 3}, 50).wantLevel("on the street by itself", surface, false)
++	if d.selector.levels.chosen != none {
++		t.Error("the choice goes on though mapd left the viaduct")
++	}
++
++	// the roads part: nothing to choose after a moment, the choice is over later
++	ways := viaduct(t)
++	ways[1] = classed(t, road{2, "環中路一段", 50, 4, false, []place{{-2000, 7}, {0, 7}, {400, 300}}}, offline.HighwayClass_tertiary, "")
++	d = onRoads(t, place{-300, 0}, 1, ways[0], ways[1])
++	d.to(place{-250, 0}, 70).choose(elevated).to(place{40, 0}, 72).wantLevel("just parted", elevated, true)
++	d.to(place{200, 0}, 72).wantLevel("parted", none, false)
++	if d.selector.levels.chosen != elevated {
++		t.Error("the choice is over too soon: roads one over the other come and go")
++	}
++	d.to(place{500, 0}, 72).wantNow("still on it", 1)
++	if d.selector.levels.chosen != none {
++		t.Error("the choice goes on without another road")
++	}
++}
++
++func TestChoiceExpires(t *testing.T) {
++	d := onRoads(t, place{-1500, 5}, 0, viaduct(t)...)
++	d.to(place{-1400, 5}, 50).choose(surface)
++	d.now = d.now.Add(6 * time.Second) // no GPS
++	d.to(place{-1398, 5}, 50).wantNow("chosen before the GPS was lost", 1)
++	d.to(place{-1300, 5}, 50).wantOnly("chosen before the GPS was lost", 1)
++	d.choose(none).to(place{-1290, 5}, 50).choose(either).to(place{-1280, 5}, 50).wantNow("not a level", 1)
++	if roadLevelFromText("surface") != surface || roadLevelFromText("elevated") != elevated || roadLevelFromText("either") != none || roadLevelFromText("") != none {
++		t.Error("the text of a level")
++	}
++}
++
++func TestChoiceOverALostGPS(t *testing.T) {
++	// the GPS comes back 12 s later where the road's next way is
++	ways := viaduct(t)
++	ways[1] = classed(t, road{2, "環中路一段", 50, 4, false, []place{{-2000, 7}, {-1300, 7}}}, offline.HighwayClass_tertiary, "")
++	ways = append(ways, classed(t, road{5, "環中路二段", 50, 4, false, []place{{-1300, 7}, {3000, 7}}}, offline.HighwayClass_tertiary, ""))
++	for level, id := range map[custom.RoadLevel]int64{surface: 5, elevated: 1} {
++		d := onRoads(t, place{-1500, 4}, 0, ways...)
++		if level == elevated {
++			d.current.Way = ways[1]
++		}
++		d.accuracy = 8
++		d.to(place{-1400, 4}, 50).choose(level).to(place{-1350, 4}, 50).wantLevel("chosen", level, true)
++		d.now, d.at = d.now.Add(12*time.Second), place{-1100, 4}
++		d.to(place{-1090, 4}, 50).wantNow("the GPS back", id)
++
++		d.choose(level).to(place{-1080, 4}, 50)
++		d.current = CurrentWay{}
++		d.now, d.at = d.now.Add(40*time.Second), place{-500, 4}
++		d.to(place{-498, 4}, 50).wantNow("the GPS back much later", 0)
++	}
++}
++
++func TestChooseAmongThree(t *testing.T) {
++	// 國1's viaduct, 國1 and a street beside: from each, the nearest above or under
++	ways := []maps.Way{
++		classed(t, road{1, "五股楊梅高架道路", 100, 2, true, []place{{-2000, -16}, {3000, -16}}}, offline.HighwayClass_motorway, "1"),
++		classed(t, road{2, "中山高速公路", 100, 3, true, []place{{-2000, 0}, {3000, 0}}}, offline.HighwayClass_motorway, "1"),
++		classed(t, road{3, "", 40, 2, false, []place{{-2000, -30}, {3000, -30}}}, offline.HighwayClass_unclassified, ""),
++	}
++	for _, c := range []struct {
++		from   int
++		level  custom.RoadLevel
++		choose custom.RoadLevel
++		want   int64
++	}{{0, elevated, surface, 2}, {1, surface, elevated, 1}, {2, surface, elevated, 1}} {
++		y := []float64{-14, -2, -28}[c.from]
++		d := onRoads(t, place{-1500, y}, c.from, ways...)
++		d.to(place{-1400, y}, 80).wantLevel("before", c.level, false)
++		d.choose(c.choose).to(place{-1390, y}, 80).wantNow("chosen", c.want)
++	}
++}
++
++func TestLevelOut(t *testing.T) {
++	d := onRoads(t, place{-1500, 5}, 0, viaduct(t)...)
++	d.to(place{-1400, 5}, 50).choose(surface).to(place{-1380, 5}, 50)
++	state := State{CurrentWay: d.current, Selector: d.selector}
++	out := newMapdOut(t)
++	if err := state.fillOutput(out); err != nil {
++		t.Fatal(err)
++	}
++	if out.RoadLevel() != surface || !out.RoadLevelChosen() {
++		t.Error(out.RoadLevel(), out.RoadLevelChosen())
++	}
++	in := newMapdIn(t)
++	in.SetType(custom.MapdInputType_setRoadLevel)
++	if err := in.SetStr("elevated"); err != nil {
++		t.Fatal(err)
++	}
++	extended := ExtendedState{state: &state}
++	extended.handle(in)
++	if state.Selector.levels.wanted != elevated || time.Since(state.Selector.levels.wantedAt) > time.Second {
++		t.Error("the driver's choice isn't taken from mapdIn")
++	}
++}
++
++func newMapdOut(t *testing.T) custom.MapdOut {
++	t.Helper()
++	out, err := custom.NewRootMapdOut(segment(t))
++	if err != nil {
++		t.Fatal(err)
++	}
++	return out
++}
++
++func newMapdIn(t *testing.T) custom.MapdIn {
++	t.Helper()
++	in, err := custom.NewRootMapdIn(segment(t))
++	if err != nil {
++		t.Fatal(err)
++	}
++	return in
++}
++
++func segment(t *testing.T) *capnp.Segment {
++	t.Helper()
++	_, seg, err := capnp.NewMessage(capnp.SingleSegment(nil))
++	if err != nil {
++		t.Fatal(err)
++	}
++	return seg
++}
++
++func TestChoiceHoldsAtARamp(t *testing.T) {
++	// changing lanes towards the street under the viaduct where the ramp goes down to it, the GPS drifting there too
++	for chosen, id := range map[custom.RoadLevel]int64{none: 2, elevated: 1} {
++		d := onRoads(t, place{300, -1.85}, 1, viaduct(t)...)
++		d.accuracy = 5
++		d.to(place{350, -1.85}, 60).choose(elevated).to(place{380, -1.85}, 60)
++		d.selector.levels.chosen = chosen
++		if chosen == none {
++			d.selector.levels.level = none
++		}
++		d.to(place{580, -1.85}, 60)
++		d.error = place{0, 5.5}
++		d.to(place{620, 0.65}, 60)
++		d.error = place{0, 11}
++		d.to(place{660, 3.15}, 60).to(place{1000, 3.15}, 60).wantNow("chosen "+chosen.String(), id)
++	}
++}
+diff --git a/way_select.go b/way_select.go
+index a9cf0db..69da252 100644
+--- a/way_select.go
++++ b/way_select.go
+@@ -67,6 +67,7 @@ type WaySelector struct {
+ 	since       time.Time
+ 	fits        int
+ 	settling    map[string]*settlingWay
++	levels      roadLevels
+ }
+ 
+ type trailPoint struct {
+@@ -164,23 +165,32 @@ func (s *WaySelector) Select(current CurrentWay, offline *maps.Offline, location
+ 	}
+ 	s.lastFix = now
+ 
++	if next, ok := s.choose(&current, offline, &fix); ok {
++		return next, nil
++	}
++	next, err := s.next(current, offline, &fix, known)
++	s.look(&next, offline, &fix)
++	return next, err
++}
++
++func (s *WaySelector) next(current CurrentWay, offline *maps.Offline, fix *gpsFix, known bool) (CurrentWay, error) {
+ 	if current.Way.Nodes.Len() > 1 {
+-		if next, ok := s.follow(current, offline, &fix); ok {
++		if next, ok := s.follow(current, offline, fix); ok {
+ 			s.settling = nil
+ 			return next, nil
+ 		}
+ 	}
+ 	if !known {
+-		return s.settle(offline, &fix)
++		return s.settle(offline, fix)
+ 	}
+-	if best, doubt, ok := likeliest(&current.Way, offline, &fix); ok {
+-		return s.take(best, doubt, &current.Way, &fix), nil
++	if best, doubt, ok := s.likeliest(&current.Way, offline, fix); ok {
++		return s.take(best, doubt, &current.Way, fix), nil
+ 	}
+-	return s.extend(current, &fix)
++	return s.extend(current, fix)
+ }
+ 
+ func (s *WaySelector) forget() {
+-	*s = WaySelector{lastFix: s.lastFix}
++	*s = WaySelector{lastFix: s.lastFix, levels: s.levels}
+ }
+ 
+ // take goes on another road; from is the one left, whose other roads can still be the one.
+@@ -288,7 +298,7 @@ func (s *WaySelector) turned(current CurrentWay, on maps.OnWayResult, off float6
+ 		s.forget()
+ 		return selected(current.Way, on, fix, custom.WaySelectionType_possible)
+ 	}
+-	if best, doubt, ok := likeliest(&current.Way, offline, fix); ok {
++	if best, doubt, ok := s.likeliest(&current.Way, offline, fix); ok {
+ 		return s.take(best, doubt, &current.Way, fix)
+ 	}
+ 	return kept(current, on, custom.WaySelectionType_extended)
+@@ -357,10 +367,10 @@ func (c *candidate) likelihood(fix *gpsFix) float64 {
+ }
+ 
+ // likeliest is the road that fits, the ones the last road leads to first, and the likelihood of it being another.
+-func likeliest(last *maps.Way, offline *maps.Offline, fix *gpsFix) (candidate, float64, bool) {
++func (s *WaySelector) likeliest(last *maps.Way, offline *maps.Offline, fix *gpsFix) (candidate, float64, bool) {
+ 	best, bestLikelihood, total := candidate{}, 0., 0.
+ 	for _, c := range candidates(offline, fix, 0) {
+-		if sameWay(c.way, last) {
++		if sameWay(c.way, last) || s.notChosen(last, c.way) {
+ 			continue
+ 		}
+ 		likelihood := c.likelihood(fix)
+@@ -392,6 +402,9 @@ func (s *WaySelector) movedOver(way *maps.Way, on maps.OnWayResult, off float64,
+ 		}
+ 		others++
+ 		odds := s.odds(way, &c, from, offset, fix)
++		if s.notChosen(way, c.way) {
++			odds -= choiceOdds
++		}
+ 		if odds > bestOdds && s.reachable(way, c.way, offline, fix) {
+ 			best, bestOdds = c, odds
+ 		}
+@@ -511,7 +524,7 @@ func (s *WaySelector) settle(offline *maps.Offline, fix *gpsFix) (CurrentWay, er
+ 	if !fix.moving {
+ 		return none, fmt.Errorf("no current way: the heading isn't known at %.1f m/s", fix.speed)
+ 	}
+-	found := candidates(offline, fix, 2)
++	found := s.onChosenLevel(candidates(offline, fix, 2), fix)
+ 	if s.settling == nil {
+ 		s.settling = map[string]*settlingWay{}
+ 	}
+diff --git a/way_select_test.go b/way_select_test.go
+index 8b6151b..adf18d6 100644
+--- a/way_select_test.go
++++ b/way_select_test.go
+@@ -441,7 +441,7 @@ func TestLikeliest(t *testing.T) {
+ 		ms.Settings.DefaultLaneWidth = 3.7
+ 		location.SetSpeed(10)
+ 		fix := newGpsFix(location, d.now)
+-		best, doubt, ok := likeliest(&way, d.tile, &fix)
++		best, doubt, ok := d.selector.likeliest(&way, d.tile, &fix)
+ 		if !ok || best.way.ID() != c.want || doubt <= 0 || doubt >= 0.5 {
+ 			t.Errorf("%s: road %v, doubt %.2f", c.what, best.way, doubt)
+ 		}
