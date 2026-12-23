@@ -1,0 +1,39 @@
+# tw branch only, not for map: Taiwan's speed limits (top/mapd/tw_limits) against the real sites and the real maps
+name: tw check
+on:
+  push:
+    branches: [tw]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/opendbc_repo
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install numpy==2.5.3 requests==2.34.2 certifi==2026.7.22 pycapnp zstandard
+      - name: the government's sites
+        run: python .github/tw_check/sources.py files
+      - name: the data made of them
+        if: always()
+        run: python -m openpilot.top.mapd.tw_limits.update --ship
+      - name: the maps
+        if: always()
+        run: python .github/tw_check/osm.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: tw-limits
+          path: |
+            files
+            top/mapd/tw_limits/tw_limits.json.gz
