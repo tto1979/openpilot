@@ -7,8 +7,8 @@ webrtcd (system/webrtc/webrtcd.py, a stdlib ThreadingHTTPServer) hands every req
 
 Pairing: everything here except /api/init needs the device's pairing code (OpviewPairingCode, shown with the opview
 toggle in TOP settings), as the X-Opview-Token header or ?token= (video players can't set headers). Too many other wrong
-codes: 429 (pairing.py). /stream (the live view) needs it only with OpviewStreamPairing on, which /api/init tells: opview
-apps from before don't send it there. It only reads: webrtcd takes no openpilot messages from the LAN.
+codes: 429 (pairing.py). /stream (the live view) needs it too unless OpviewStreamPairing is turned off, which /api/init tells:
+older opview apps don't send it there. It only reads: webrtcd takes no openpilot messages from the LAN.
 """
 import json
 import mimetypes
@@ -25,7 +25,7 @@ from openpilot.system.ui.lib.multilang import tr_noop
 from openpilot.top.mapd import road_level
 from openpilot.top.system.connection_limit import Turns
 from openpilot.top.system.opview_api import routes
-from openpilot.top.system.opview_api.pairing import STREAM_PAIRING_PARAM, TOKEN_HEADER, PairingGuard, pairing_code
+from openpilot.top.system.opview_api.pairing import TOKEN_HEADER, PairingGuard, pairing_code, stream_pairing
 from openpilot.top.system.opview_api.i18n import Translator, resolve_language
 from openpilot.top.system.opview_api.nav import NavAPI, NavError
 from openpilot.top.system.opview_api.settings import SettingError, SettingsAPI
@@ -188,7 +188,7 @@ class OpviewAPI:
   def init(self, req: Request) -> None:
     req.json({
       "isOffroad": self.params.get_bool("IsOffroad"),
-      "top": {"api": API_VERSION, "pairing": True, "stream_pairing": self.params.get_bool(STREAM_PAIRING_PARAM),
+      "top": {"api": API_VERSION, "pairing": True, "stream_pairing": stream_pairing(self.params),
               "device_type": HARDWARE.get_device_type(),
               "version": self.params.get("Version") or "", "dongle_id": self.params.get("DongleId") or "",
               "hud": hud_settings(self.params)},

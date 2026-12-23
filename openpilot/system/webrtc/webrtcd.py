@@ -25,7 +25,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.cereal import messaging, log
 from openpilot.top.system.opview_api.stream import bind_host, lan_answer_builder, lan_client, opview_enabled
-from openpilot.top.system.opview_api.pairing import STREAM_PAIRING_PARAM, STREAM_UNPAIRED, TOKEN_HEADER, PairingGuard, Refusal, pairing_code
+from openpilot.top.system.opview_api.pairing import STREAM_UNPAIRED, TOKEN_HEADER, PairingGuard, Refusal, pairing_code, stream_pairing
 from openpilot.top.system.connection_limit import ConnectionLimit
 from openpilot.top.system.local_host import request_allowed
 from openpilot.top.system.request_deadline import RequestDeadline
@@ -345,7 +345,7 @@ def drop_unpaired(state: ServerState, params) -> None:
   """TOP: the live views from the LAN without the device's pairing code end once OpviewStreamPairing is turned on, or the
   code is another. It was asked only of new ones, and one from the LAN has no time limit: who was watching went on"""
   watching = [s for s in state.streams.values() if s.lan and s.run_task is not None and not s.run_task.done()]
-  if not watching or not params.get_bool(STREAM_PAIRING_PARAM):
+  if not watching or not stream_pairing(params):
     return
   code = pairing_code(params).encode()
   for session in watching:
@@ -459,10 +459,10 @@ class WebrtcdHandler(ConnectionLimit, RequestDeadline):
 
   def _stream_refusal(self, query: str) -> Refusal | None:
     """TOP: the opview app's /stream needs the pairing code with OpviewStreamPairing on, as the opview API always does and
-    counted with it. Off by default: the apps from before don't send it, and had no live view any more"""
+    counted with it. On by default: an app from before it sent the code (topview 0.2.0) has a live view only with it off"""
     assert isinstance(self.server, WebrtcdHTTPServer)
     params = self.server.params or Params()
-    if not params.get_bool(STREAM_PAIRING_PARAM):
+    if not stream_pairing(params):
       return None
     if self.server.opview_api is None and self.server.pairing is None:  # the API failed to start
       self.server.pairing = PairingGuard(params)

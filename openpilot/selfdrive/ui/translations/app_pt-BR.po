@@ -224,10 +224,6 @@ msgstr "Tem certeza de que deseja desinstalar?"
 msgid "Ask for the pairing code before showing drives, rlogs and error logs in a browser, once for each phone or computer. Scanning the QR code under Device, Navigation & DashCam needs no code. Turned off, anyone on the same Wi-Fi network can watch and download every drive."
 msgstr ""
 
-#: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "Ask the opview app for the pairing code for the live view too, not only for settings and drives. Turn it on once the app on your phone supports it: an older one doesn't send the code there, and shows no live view."
-msgstr ""
-
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
 msgid "Assist"
@@ -2521,6 +2517,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "The lead car indicator is displayed as a triangle under the lead car."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "The opview live view needs the pairing code too. An older app doesn't send it and shows no live view. Update the app, or turn this off."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py

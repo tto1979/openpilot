@@ -1093,7 +1093,7 @@ msgid "Pairing Code for the opview Live View"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "Ask the opview app for the pairing code for the live view too, not only for settings and drives. Turn it on once the app on your phone supports it: an older one doesn't send the code there, and shows no live view."
+msgid "The opview live view needs the pairing code too. An older app doesn't send it and shows no live view. Update the app, or turn this off."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py

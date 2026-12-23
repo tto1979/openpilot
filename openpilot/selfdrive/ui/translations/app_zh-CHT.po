@@ -226,10 +226,6 @@ msgstr "確定要解除安裝嗎？"
 msgid "Ask for the pairing code before showing drives, rlogs and error logs in a browser, once for each phone or computer. Scanning the QR code under Device, Navigation & DashCam needs no code. Turned off, anyone on the same Wi-Fi network can watch and download every drive."
 msgstr "用瀏覽器看行程影片、rlog 和錯誤紀錄前要輸入配對碼，每支手機或電腦只要輸入一次。掃描「裝置」頁「導航與行車記錄」的 QR code 不用輸入。關閉後，同一個 Wi-Fi 上的任何人都能觀看和下載所有行程。"
 
-#: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "Ask the opview app for the pairing code for the live view too, not only for settings and drives. Turn it on once the app on your phone supports it: an older one doesn't send the code there, and shows no live view."
-msgstr "opview App 的即時畫面也要輸入配對碼，不只設定和行程。確認手機上的 App 支援後再開啟：舊版不會送出配對碼，開啟後會看不到即時畫面。"
-
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
 msgid "Assist"
@@ -2585,6 +2581,10 @@ msgstr "與前車的距離不再是固定的反應時間，而是依車速動態
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "The lead car indicator is displayed as a triangle under the lead car."
 msgstr "前車指示會以三角形顯示在前車下方。"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "The opview live view needs the pairing code too. An older app doesn't send it and shows no live view. Update the app, or turn this off."
+msgstr "opview App 的即時畫面也要輸入配對碼，不只設定和行程。舊版 App 不會送出配對碼，會看不到即時畫面。請更新 App，或關閉此項。"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "The sequence of turn signal and wheel nudge will prompt openpilot to change lanes."

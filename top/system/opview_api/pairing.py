@@ -12,7 +12,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 
 PAIRING_PARAM = "OpviewPairingCode"
-STREAM_PAIRING_PARAM = "OpviewStreamPairing"  # TOP: whether /stream (the live view) needs the code too, for the LAN
+STREAM_PAIRING_PARAM = "OpviewStreamPairing"  # TOP: whether /stream (the live view) needs it too from the LAN, on by default
 FLEETMANAGER_PAIRING_PARAM = "FleetManagerPairing"  # TOP: whether the fleet manager's pages (drives, rlogs) need it, on by default
 TOKEN_HEADER = "X-Opview-Token"
 # TOP: the last message to a live view that ends for the code. opview compares the text as it is, up to the closing brace
@@ -34,6 +34,11 @@ def pairing_code(params: Params) -> str:
     code = _new_code()
     params.put(PAIRING_PARAM, code, block=True)
   return str(code)
+
+
+def stream_pairing(params: Params) -> bool:
+  """TOP: whether the live view needs the code from the LAN: unless it's turned off, so also with nothing saved yet"""
+  return params.get(STREAM_PAIRING_PARAM, return_default=True) is not False
 
 
 def _new_code() -> str:

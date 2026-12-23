@@ -256,10 +256,11 @@ class TestOpviewAPI(OpenpilotTestCase):
     for on in (False, True):
       self.params.put_bool("OpviewStreamPairing", on, block=True)
       assert self.json("GET", "/api/init", auth=False)[1]["top"]["stream_pairing"] is on
-    self.params.remove("OpviewStreamPairing")
-    assert self.json("GET", "/api/init", auth=False)[1]["top"]["stream_pairing"] is False
+    self.params.remove("OpviewStreamPairing")  # by default
+    assert self.json("GET", "/api/init", auth=False)[1]["top"]["stream_pairing"] is True
     setting = self.settings()["OpviewStreamPairing"]
-    assert setting["type"] == "toggle_item" and setting["enabled"] and self.put("OpviewStreamPairing", True)[0] == 200
+    assert setting["type"] == "toggle_item" and setting["enabled"] and self.put("OpviewStreamPairing", False)[0] == 200
+    assert self.json("GET", "/api/init", auth=False)[1]["top"]["stream_pairing"] is False
 
   # *** settings ***
 

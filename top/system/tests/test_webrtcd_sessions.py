@@ -136,7 +136,7 @@ class TestStreamTimeout(OpenpilotTestCase):
 
 
 class TestStreamFromTheLan(OpenpilotTestCase):
-  """TOP: the opview app's /stream: only watched, and with OpviewStreamPairing on, only with the pairing code"""
+  """TOP: the opview app's /stream: only watched, and only with the pairing code unless OpviewStreamPairing is off"""
   def setup_method(self):
     FakeSession.made = []
     FakeSession.answer_delay = 0.
@@ -167,14 +167,14 @@ class TestStreamFromTheLan(OpenpilotTestCase):
     return requests.post(f"http://127.0.0.1:{self.server.server_address[1]}/stream{query}", data=json.dumps(json.loads(BODY) | body),
                          headers=headers, timeout=10)
 
-  def test_open_by_default(self):
-    # the opview apps there are don't send it
-    assert not self.params.get_bool("OpviewStreamPairing")
+  def test_off(self):
+    # for an app from before it sent the code (topview 0.2.0)
+    self.params.put_bool("OpviewStreamPairing", False, block=True)
     for code in (None, "wrong", self.code):
       assert self._stream(code).status_code == 200, code
 
   def test_with_the_code(self):
-    self.params.put_bool("OpviewStreamPairing", True, block=True)
+    assert self.params.get("OpviewStreamPairing") is None and self.params.get_default_value("OpviewStreamPairing") is True  # by default
     for code in (None, "wrong"):
       reply = self._stream(code)
       assert reply.status_code == 401 and reply.json() == {"error": "pairing code required", "code": "unpaired"}, code
@@ -187,7 +187,6 @@ class TestStreamFromTheLan(OpenpilotTestCase):
 
   def test_wrong_codes_count_together(self):
     # those tried on the API and on /stream
-    self.params.put_bool("OpviewStreamPairing", True, block=True)
     api = f"http://127.0.0.1:{self.server.server_address[1]}/api/settings"
     for n in range(WRONG_LIMIT):
       reply = self._stream(f"x{n}") if n % 2 else requests.get(api, params={"token": f"x{n}"}, timeout=10)
@@ -236,7 +235,6 @@ class TestStreamFromTheLan(OpenpilotTestCase):
   def test_without_the_api(self):
     # it failed to start: the switch holds all the same, and what was tried is remembered
     self.server.opview_api = None
-    self.params.put_bool("OpviewStreamPairing", True, block=True)
     assert self._stream().status_code == 401 and self._stream(self.code).status_code == 200
     for n in range(WRONG_LIMIT):
       self._stream(f"x{n}")
