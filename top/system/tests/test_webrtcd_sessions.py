@@ -219,8 +219,9 @@ class TestStreamFromTheLan(OpenpilotTestCase):
       self.params.put_bool("OpviewStreamPairing", True, block=True)
       check()
       assert (watching() == [session]) == stays, (lan, code)
-      sent = [json.loads(call.args[0]) for call in session.stream.get_messaging_channel.return_value.send.call_args_list]
-      assert ({"type": "disconnect", "data": "pairing code required"} in sent) != stays
+      sent = [call.args[0] for call in session.stream.get_messaging_channel.return_value.send.call_args_list]
+      # the text itself: opview looks for it, not for what it says
+      assert ('{"type": "disconnect", "data": "pairing code required"}' in sent) != stays
     # another code: paired by the old one
     self.lan = True
     assert self._stream(self.code).status_code == 200

@@ -171,12 +171,12 @@ HLS 播放清單，給 `video_player` 之類的播放器：
 
 即時畫面，維持 opview 現有格式。TOP 的 HUD 另外要 `bridge_services_out` 加上 `longitudinalPlanTOP`、`liveMapDataTOP`、`topControlsState`、`carControl`（只對 TOP 裝置要求：dragonpilot 的 webrtcd 沒有這些服務會回錯誤）。
 
-**配對碼**：由裝置的「opview 即時畫面需要配對碼」開關決定（`OpviewStreamPairing`，TOP 設定頁，也能從 `/api/settings` 改）。預設關閉，因為舊版 opview 不會帶，開了就看不到即時畫面。
+**配對碼**：由裝置的「opview 即時畫面需要配對碼」開關決定（`OpviewStreamPairing`，TOP 設定頁，也能從 `/api/settings` 改）。預設關閉，因為舊版 opview 不會帶，開了就看不到即時畫面：topview 0.2.0（含）以前都不會帶，`main` 的 21e0373 起會帶。等帶碼的版本發佈後再改成預設開啟。
 
 - 帶法和 `/api/*` 一樣：header `X-Opview-Token: <配對碼>`（或 `?token=`）。關閉時帶了也沒關係，裝置不檢查，所以 App 有配對碼就一律帶上最簡單。
 - 開啟時沒帶、帶錯回 401，猜錯太多次回 429，格式同上面的「配對錯誤」。這兩種回覆會關掉連線（`Connection: close`）。
 - 還沒配對的 App：先看 `/api/init`，`top.stream_pairing` 是 `true` 就先請使用者輸入配對碼，再開即時畫面。
-- 正在看的畫面也算：開關打開或裝置換了配對碼之後，當初沒帶對配對碼的連線約 1 秒內中斷，data channel 先收到 `{"type": "disconnect", "data": "pairing code required"}`。連線時就帶上配對碼的不受影響（換碼則全部要重新配對）。所以即使 `stream_pairing` 是 `false`，有配對碼就帶上。
+- 正在看的畫面也算：開關打開或裝置換了配對碼之後，當初沒帶對配對碼的連線約 1 秒內中斷，data channel 先收到 `{"type": "disconnect", "data": "pairing code required"}`。App 比對的是這段文字的開頭，所以一個字、一個空格都不能改（`pairing.py` 的 `STREAM_UNPAIRED`，有測試比對原文）。App 收到後 1 秒重新連線，有碼就帶上，沒碼或碼不對就請使用者輸入。連線時就帶上配對碼的不受影響（換碼則全部要重新配對）。所以即使 `stream_pairing` 是 `false`，有配對碼就帶上。
 
 **只能看，不能送**：從區網來的 `/stream` 一律忽略 `bridge_services_in`（不會報錯，照常回 answer），`raw: true` 也一樣，所以手機送不進任何 openpilot 訊息（例如 `testJoystick`）。data channel 上控制畫面本身的訊息照舊：`livestreamCameraSwitch`、`livestreamSettings`、`livestreamVideoEnable`、`clockSync`、`enableTimingSei`。
 

@@ -25,7 +25,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.cereal import messaging, log
 from openpilot.top.system.opview_api.stream import bind_host, lan_answer_builder, lan_client, opview_enabled
-from openpilot.top.system.opview_api.pairing import STREAM_PAIRING_PARAM, TOKEN_HEADER, PairingGuard, Refusal, pairing_code
+from openpilot.top.system.opview_api.pairing import STREAM_PAIRING_PARAM, STREAM_UNPAIRED, TOKEN_HEADER, PairingGuard, Refusal, pairing_code
 from openpilot.top.system.connection_limit import ConnectionLimit
 from openpilot.top.system.local_host import request_allowed
 from openpilot.top.system.request_deadline import RequestDeadline
@@ -353,7 +353,7 @@ def drop_unpaired(state: ServerState, params) -> None:
       continue
     cloudlog.warning(f"webrtcd: a live view without the pairing code ended ({session.identifier})")
     try:
-      session.stream.get_messaging_channel().send(json.dumps({"type": "disconnect", "data": "pairing code required"}))
+      session.stream.get_messaging_channel().send(STREAM_UNPAIRED)
     except Exception:
       pass
     state.ending.add(task := asyncio.get_running_loop().create_task(session.stop()))

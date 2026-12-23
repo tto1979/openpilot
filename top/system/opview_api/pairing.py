@@ -15,6 +15,9 @@ PAIRING_PARAM = "OpviewPairingCode"
 STREAM_PAIRING_PARAM = "OpviewStreamPairing"  # TOP: whether /stream (the live view) needs the code too, for the LAN
 FLEETMANAGER_PAIRING_PARAM = "FleetManagerPairing"  # TOP: whether the fleet manager's pages (drives, rlogs) need it, on by default
 TOKEN_HEADER = "X-Opview-Token"
+# TOP: the last message to a live view that ends for the code. opview compares the text as it is, up to the closing brace
+# (connection_manager.dart's _pairingEnd): another space or order, and it isn't told
+STREAM_UNPAIRED = '{"type": "disconnect", "data": "pairing code required"}'
 
 # TOP: a 6 digit code is found by trying: at the network's speed, all million in some hours. Other wrong codes a client may
 # send in WRONG_WINDOW_S, and all the clients not paired yet together (one that takes another address for each); at the most
