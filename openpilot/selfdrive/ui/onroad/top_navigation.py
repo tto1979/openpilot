@@ -21,6 +21,7 @@ from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import FontWeight, TextAlignment, TextAlignmentVertical, gui_app
 from openpilot.system.ui.lib.runtime_font import RuntimeFont
 from openpilot.system.ui.lib.text_measure import measure_text_cached
+from openpilot.system.ui.lib.wrap_text import wrap_text
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.label import UnifiedLabel, gui_label
@@ -49,6 +50,13 @@ MAP_TEXT = tr_noop("Map")
 ESTIMATE_TEXT = tr_noop("No GPS: estimated by car speed")  # TOP: navmapd's estimate in a tunnel
 YES_TEXT = tr_noop("yes")
 NO_TEXT = tr_noop("no")
+# TOP: why the map isn't shown, not just "no" (a car park without GPS read as if there were no map)
+MAP_WAITING_GPS_TEXT = tr_noop("waiting for GPS")
+MAP_LOADING_TEXT = tr_noop("loading")
+MAP_NONE_TEXT = tr_noop("no map source")
+MAP_NONE_HINT = tr_noop("Enter your own Mapbox token on the navigation page (without comma prime), or download offline maps in the maps " +
+                        "settings.")
+STATUS_SIZE, HINT_SIZE = 40, 32
 REMAINING_TEXT = tr_noop("{minutes} min · {distance}")
 
 
@@ -133,6 +141,15 @@ def screen_region(screen: np.ndarray, rect: tuple[int, int, int, int, int]) -> n
   if w <= 0 or h <= 0 or x < 0 or y < 0 or x + w > cols or y + h > rows:
     return None
   return np.ascontiguousarray(screen[rows - y - h:rows - y, x:x + w][::-1])
+
+
+def map_status(ready: bool, gps: bool, nav_map_state: str) -> str:
+  """the map's status line: shown, else why not: no GPS fix to show it at, none of navmapd's sources opens, or loading"""
+  if ready:
+    return YES_TEXT
+  if not gps:
+    return MAP_WAITING_GPS_TEXT
+  return MAP_NONE_TEXT if nav_map_state == display_map.MAP_STATE_NONE else MAP_LOADING_TEXT
 
 
 def current_road_name(sm) -> str:
@@ -283,12 +300,22 @@ class TopNavigationPanel(Widget):
 
   def _draw_status(self, area: rl.Rectangle):
     """What the map is waiting for, in its place"""
-    statuses = ((GPS_TEXT, latest_gps_source(ui_state.sm) is not None), (ROUTE_TEXT, self.routing), (MAP_TEXT, self.map_ready))
-    if not self.destination_expected:  # TOP: the map always on, no destination: no route to wait for
-      statuses = tuple(s for s in statuses if s[0] != ROUTE_TEXT)
-    for i, (name, ok) in enumerate(statuses):
-      gui_label(rl.Rectangle(area.x + 16, area.y + 20 + i * 56, area.width - 32, 50), f'{tr(name)}: {tr(YES_TEXT if ok else NO_TEXT)}', 40,
-                ACCENT if ok else MUTED, FontWeight.MEDIUM, alignment_vertical=TextAlignmentVertical.TOP)
+    gps = latest_gps_source(ui_state.sm) is not None
+    statuses = [(GPS_TEXT, YES_TEXT if gps else NO_TEXT)]
+    if self.destination_expected:  # TOP: the map always on, no destination: no route to wait for
+      statuses.append((ROUTE_TEXT, YES_TEXT if self.routing else NO_TEXT))
+    status = map_status(self.map_ready, gps, ui_state.nav_map_state)
+    statuses.append((MAP_TEXT, status))
+    for i, (name, value) in enumerate(statuses):
+      gui_label(rl.Rectangle(area.x + 16, area.y + 20 + i * 56, area.width - 32, 50), f'{tr(name)}: {tr(value)}', STATUS_SIZE,
+                ACCENT if value == YES_TEXT else MUTED, FontWeight.MEDIUM, alignment_vertical=TextAlignmentVertical.TOP)
+    if status == MAP_NONE_TEXT:  # what to do about it, under the lines
+      font = gui_app.font(FontWeight.NORMAL)
+      y = area.y + 20 + len(statuses) * 56 + 12
+      for line in wrap_text(font, tr(MAP_NONE_HINT), HINT_SIZE, area.width - 32):
+        gui_label(rl.Rectangle(area.x + 16, y, area.width - 32, HINT_SIZE + 8), line, HINT_SIZE, MUTED, FontWeight.NORMAL,
+                  alignment_vertical=TextAlignmentVertical.TOP)
+        y += HINT_SIZE + 10
 
   def _render(self, rect: rl.Rectangle):
     rl.draw_rectangle_rec(rect, BACKGROUND)

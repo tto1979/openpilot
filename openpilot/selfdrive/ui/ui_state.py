@@ -106,6 +106,7 @@ class UIState:
     # TOP: the map panel without a destination too, shown or hidden as last left (a double tap on the right third)
     self.map_always_on: bool = self.params.get_bool("MapAlwaysOn")
     self.map_panel_shown: bool = self.params.get_bool("MapPanelShown")
+    self.nav_map_state: str = ""
     self.chestnut_present: bool = False
     self.chestnut_compiled: bool = chestnut_compiled()
     self.chestnut_active: bool | None = None
@@ -303,6 +304,7 @@ class UIState:
     self.nav_destination_set = self.params.get("NavDestination") is not None
     self.map_always_on = self.params.get_bool("MapAlwaysOn")
     self.map_panel_shown = self.params.get_bool("MapPanelShown")
+    self.nav_map_state = self.params.get("NavMapState") or ""  # TOP: navmapd has a map, for the panel's status
     self.chestnut_active = self.params.get("ChestnutActive")
     self.chestnut_loading = self.params.get_bool("ChestnutLoading")
     self.chestnut_alert = any(self.params.get(k) is not None for k, a in OFFROAD_ALERTS.items() if k.startswith("Offroad_Chestnut") and a["severity"] >= 0)

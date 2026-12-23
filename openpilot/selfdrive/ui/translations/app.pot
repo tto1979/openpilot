@@ -2090,6 +2090,22 @@ msgid "no"
 msgstr ""
 
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "waiting for GPS"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "loading"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "no map source"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "Enter your own Mapbox token on the navigation page (without comma prime), or download offline maps in the maps settings."
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "{minutes} min · {distance}"
 msgstr ""
 

@@ -872,6 +872,10 @@ msgstr ""
 msgid "Enter your GitHub username"
 msgstr "GitHubユーザー名を入力"
 
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "Enter your own Mapbox token on the navigation page (without comma prime), or download offline maps in the maps settings."
+msgstr ""
+
 #: openpilot/system/fleetmanager/templates/error.html
 #: openpilot/system/ui/widgets/list_view.py
 msgid "Error"
@@ -3116,6 +3120,10 @@ msgstr "自動設定の場合は空欄のままにしてください"
 msgid "left"
 msgstr "左"
 
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "loading"
+msgstr ""
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "loading list..."
 msgstr ""
@@ -3261,6 +3269,10 @@ msgstr ""
 
 #: openpilot/system/fleetmanager/fleet_manager.py
 msgid "no finished rlogs in route: {}"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "no map source"
 msgstr ""
 
 #: openpilot/system/fleetmanager/templates/footage.html
@@ -3884,6 +3896,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "vision turn control"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "waiting for GPS"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py

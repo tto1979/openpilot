@@ -212,6 +212,12 @@ class TileLoader:
       except Exception:
         cloudlog.exception('navmapd: closing the map')
 
+  def state(self) -> str:
+    """for the panel's status: the map open, not tried yet, or none opened (tried again every RETRY_SECONDS)"""
+    if self.zoom is not None:
+      return dm.MAP_STATE_READY
+    return dm.MAP_STATE_NONE if self.retry_at > 0 else dm.MAP_STATE_OPENING
+
   def stop(self):
     self.running = False
     self.wake.set()
@@ -337,10 +343,19 @@ class NavMapD:
     self.loader.stop()
 
 
+def publish_map_state(params, loader: TileLoader, last: str | None) -> str:
+  """the loader's state in NavMapState for the panel's status, written as it changes (a few times a drive)"""
+  state = loader.state()
+  if state != last:
+    params.put(dm.MAP_STATE_PARAM, state)
+  return state
+
+
 def main():
   sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal', 'navRoute', 'carState'])
   params = Params()
   next_params = 0.0
+  map_state = None
   server = VisionIpcServer(SERVER)
   server.create_buffers_with_sizes(VisionStreamType.VISION_STREAM_MAP, 4, dm.FRAME_WIDTH, dm.FRAME_HEIGHT, BUFFER_BYTES, dm.FRAME_WIDTH * 4,
                                    dm.FRAME_BYTES)
@@ -356,6 +371,7 @@ def main():
       if now >= next_params:
         navmap.free = params.get_bool("MapAlwaysOn")
         next_params = now + PARAMS_INTERVAL
+        map_state = publish_map_state(params, navmap.loader, map_state)
       if now >= next_frame:
         try:
           result = navmap.update(sm)

@@ -883,6 +883,10 @@ msgstr "請輸入搜尋關鍵字，或保持空白即可顯示所有州/省列�
 msgid "Enter your GitHub username"
 msgstr "輸入您的 GitHub 使用者名稱"
 
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "Enter your own Mapbox token on the navigation page (without comma prime), or download offline maps in the maps settings."
+msgstr "沒有 comma prime 時，請在導航頁輸入自己的 Mapbox token，或到地圖設定下載離線地圖。"
+
 #: openpilot/system/fleetmanager/templates/error.html
 #: openpilot/system/ui/widgets/list_view.py
 msgid "Error"
@@ -3226,6 +3230,10 @@ msgstr "留空以自動設定"
 msgid "left"
 msgstr "左"
 
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "loading"
+msgstr "載入中"
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "loading list..."
 msgstr "正在載入清單..."
@@ -3380,6 +3388,10 @@ msgstr "在 {} 找不到錯誤日誌"
 #: openpilot/system/fleetmanager/fleet_manager.py
 msgid "no finished rlogs in route: {}"
 msgstr "此行程沒有已完成的 rlog：{}"
+
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "no map source"
+msgstr "沒有地圖來源"
 
 #: openpilot/system/fleetmanager/templates/footage.html
 msgid "no preview"
@@ -4048,6 +4060,10 @@ msgstr "版本"
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "vision turn control"
 msgstr "視覺彎道減速"
+
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "waiting for GPS"
+msgstr "等待 GPS 定位"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "warning"

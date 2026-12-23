@@ -156,6 +156,33 @@ class TestTopNavigation(OpenpilotTestCase):
     sm.alive = {'liveMapDataTOP': False}
     assert tn.current_road_name(sm) == ''
 
+  def test_map_status(self):
+    # the map's line says why there's none: a car park without GPS read "map: no" as if there were no map
+    assert tn.map_status(True, False, "") == tn.YES_TEXT  # shown (an estimate in a tunnel too)
+    assert tn.map_status(False, False, display_map.MAP_STATE_READY) == tn.MAP_WAITING_GPS_TEXT
+    assert tn.map_status(False, False, display_map.MAP_STATE_NONE) == tn.MAP_WAITING_GPS_TEXT  # the fix first
+    assert tn.map_status(False, True, display_map.MAP_STATE_NONE) == tn.MAP_NONE_TEXT
+    for state in (display_map.MAP_STATE_READY, display_map.MAP_STATE_OPENING, ""):
+      assert tn.map_status(False, True, state) == tn.MAP_LOADING_TEXT
+    # drawn: the lines, without "Route" with no destination, and what to do without a map source
+    stand_in = SimpleNamespace(map_ready=False, routing=False, destination_expected=False)
+    panel = cast(tn.TopNavigationPanel, stand_in)
+    area = rl.Rectangle(24, 230, display_map.WIDTH, display_map.HEIGHT)
+    state = SimpleNamespace(sm=object(), nav_map_state=display_map.MAP_STATE_NONE)
+    with mock.patch.object(tn, "gui_label") as label, mock.patch.object(tn, "ui_state", state), mock.patch.object(tn, "tr", lambda t: t), \
+         mock.patch.object(tn, "latest_gps_source", return_value="gpsLocation"), mock.patch.object(tn, "gui_app"), \
+         mock.patch.object(tn, "wrap_text", return_value=["line one", "line two"]) as wrap:
+      tn.TopNavigationPanel._draw_status(panel, area)
+      texts = [c.args[1] for c in label.call_args_list]
+      assert texts == [f"{tn.GPS_TEXT}: {tn.YES_TEXT}", f"{tn.MAP_TEXT}: {tn.MAP_NONE_TEXT}", "line one", "line two"]
+      assert wrap.call_args.args[1] == tn.MAP_NONE_HINT
+      label.reset_mock()
+      state.nav_map_state = display_map.MAP_STATE_READY
+      stand_in.destination_expected = True
+      tn.TopNavigationPanel._draw_status(panel, area)
+      texts = [c.args[1] for c in label.call_args_list]
+      assert texts == [f"{tn.GPS_TEXT}: {tn.YES_TEXT}", f"{tn.ROUTE_TEXT}: {tn.NO_TEXT}", f"{tn.MAP_TEXT}: {tn.MAP_LOADING_TEXT}"]
+
   def test_map_double_tap(self):
     from openpilot.selfdrive.ui.onroad import augmented_road_view as arv
     view = SimpleNamespace(_rect=rl.Rectangle(0, 0, 2160, 1080), _last_map_tap_t=0.0, _destination_was_set=False)

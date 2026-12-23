@@ -20,6 +20,10 @@ import numpy as np
 
 from openpilot.top.selfdrive.navigation import raster
 
+# TOP: navmapd's map, in NavMapState for the panel's status: opened, being opened, or none of the sources opens (no
+# token for Mapbox, no offline maps): the panel says why it has no map
+MAP_STATE_PARAM = "NavMapState"
+MAP_STATE_READY, MAP_STATE_OPENING, MAP_STATE_NONE = "ready", "opening", "none"
 WIDTH, HEIGHT = 572, 760  # the panel's map area: (620 - 2 * 24) x (1080 - 230 - 90)
 # frames are drawn smaller and scaled up by the panel: a comma 3 draws a full-size frame in about 0.2 s
 RENDER_SCALE = 0.75

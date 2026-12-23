@@ -233,6 +233,34 @@ class TestNavMapD(OpenpilotTestCase):
       assert (result[0].rgba[..., :3] == np.array(dm.ROUTE, dtype=np.uint8)).all(axis=-1).any()
     nav.close()
 
+  def test_map_state(self):
+    # TOP: the panel says why there's no map: none of the sources opens (no token, no offline maps), or not tried yet
+    class NoSources:
+      name = 'none'
+
+      def open(self):
+        raise OSError("no map")
+    tiles = navmapd.TileLoader(cast(MapSources, NoSources()), start=False)
+    params = mock.Mock()
+    assert tiles.state() == dm.MAP_STATE_OPENING
+    state = navmapd.publish_map_state(params, tiles, None)
+    params.put.assert_called_once_with(dm.MAP_STATE_PARAM, dm.MAP_STATE_OPENING)
+    with mock.patch.object(navmapd, 'cloudlog'):
+      assert not tiles.step()
+    assert tiles.state() == dm.MAP_STATE_NONE
+    params.reset_mock()
+    state = navmapd.publish_map_state(params, tiles, state)
+    assert state == dm.MAP_STATE_NONE and params.put.call_args.args == (dm.MAP_STATE_PARAM, dm.MAP_STATE_NONE)
+    params.reset_mock()
+    assert navmapd.publish_map_state(params, tiles, state) == dm.MAP_STATE_NONE and not params.put.called  # as it changes only
+    opened = loader(FakeArchive())
+    with mock.patch.object(navmapd, 'decoder', fake_decoder):
+      assert opened.step()
+    assert opened.state() == dm.MAP_STATE_READY
+    opened.close_archive()  # Mapbox refused the token: closed, tried again later
+    opened.retry_at = 1.0
+    assert opened.state() == dm.MAP_STATE_NONE
+
   def test_tunnel(self):
     # TOP: no fix (a tunnel): the map goes on along the route by the car's speed, from the last fix on it
     archive = FakeArchive()
