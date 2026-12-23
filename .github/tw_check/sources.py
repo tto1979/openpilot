@@ -63,7 +63,10 @@ def main() -> int:
           print("    hops", [(h.status_code, h.url[:120]) for h in (*hops.history, hops)], hops.headers.get("Server"))
         except requests.exceptions.RequestException as e2:
           print("    hops", type(e2).__name__, str(e2)[:300])
-        chain(urlsplit(url).hostname or "")
+        try:
+          chain(urlsplit(url).hostname or "")
+        except subprocess.TimeoutExpired:
+          print("    no answer at all")
         continue
       try:
         head(key, files[key])
