@@ -58,6 +58,12 @@ class TestOsmMapData(OpenpilotTestCase):
       assert msg.liveMapDataTOP.speedLimitValid == current, dt
     return msg
 
+  def _settled(self, data, t: float, **kw):
+    """as _ready, without its check that a limit's then valid"""
+    for dt in (OUTPUTS_SETTLE_S, 0.1, 0.):
+      msg = self._tick(data, t - dt, True, **kw)
+    return msg
+
   def test_limit_and_name_from_mapd_out(self):
     data = self._data()
     msg = self._ready(data, 100.)
@@ -225,14 +231,44 @@ class TestOsmMapData(OpenpilotTestCase):
     for n in range(int(osm_map_data.HOLD_MAX_DISTANCE / 0.15) + 1):
       msg = self._tick(data, 110.6 + 0.1 * n, True, speed=1.5)
     assert msg.liveMapDataTOP.speedLimit == 15.
-    # nothing from moving to hold (a drive starting stopped), or no speed from the localizer: mapd's own
-    data = self._data()
-    self.out = mapd_out(25., "民族路")
-    assert self._ready(data, 200., speed=0.).liveMapDataTOP.speedLimit == 25.
+    # no speed from the localizer: mapd's own
     data = self._data()
     self._ready(data, 300., speed=10.)
     self.out = mapd_out(15., "中豐路")
     assert self._tick(data, 300.1, True).liveMapDataTOP.speedLimit == 15.
+
+  def test_none_until_moving_at_a_start(self):
+    # a drive starting stopped (or the GPS back after a tunnel): mapd's first road is the stopped GPS bearing's, noise
+    # (0000005d: the opposite carriageway, 12 s). None of it until moving, or HOLD_MAX_DISTANCE crept
+    data = self._data()
+    self.out = mapd_out(25., "羅斯福路六段", 40 / 3.6, 80.)
+    msg = self._settled(data, 200., speed=0.)
+    live = msg.liveMapDataTOP
+    assert (live.speedLimit, live.speedLimitValid, live.roadName, live.roadKnown) == (0., False, "", False)
+    assert (live.speedLimitAhead, live.speedLimitAheadValid) == (0., False)
+    for n in range(50):  # 5 s creeping at 0.5 m/s: 2.5 m
+      assert self._tick(data, 200.1 + 0.1 * n, True, speed=0.5).liveMapDataTOP.speedLimit == 0.
+    live = self._tick(data, 205.2, True, speed=4.).liveMapDataTOP  # moving: mapd's, its bearing now the car's
+    assert (live.speedLimit, live.roadName, live.roadKnown) == (25., "羅斯福路六段", True)
+    assert abs(live.speedLimitAhead - 40 / 3.6) < 1e-4
+    # a queue from the start: past HOLD_MAX_DISTANCE crept, mapd's
+    data = self._data()
+    self.out = mapd_out(25., "羅斯福路六段")
+    assert self._settled(data, 300., speed=1.5).liveMapDataTOP.speedLimit == 0.
+    t = 300.
+    while data.slow_distance < osm_map_data.HOLD_MAX_DISTANCE:
+      t += 0.1
+      msg = self._tick(data, t, True, speed=1.5)
+    assert msg.liveMapDataTOP.speedLimit == 25.
+    # the GPS lost (a tunnel) and back stopped: nothing held from before it, none until moving
+    data = self._data()
+    self._ready(data, 400., speed=10.)
+    self._tick(data, 401., False, speed=0.)
+    assert data.held is not None
+    self._tick(data, 401. + osm_map_data.POSITION_STALE_S + 0.1, False, speed=0.)
+    assert data.held is None
+    msg = self._settled(data, 410., speed=0.)
+    assert (msg.liveMapDataTOP.speedLimit, msg.liveMapDataTOP.roadKnown) == (0., False)
 
   def test_held_at_mapd_managers_rate(self):
     # mapd_manager ticks once a second: the creeping counted at that rate too (0 < dt < 1 skipped every tick: never

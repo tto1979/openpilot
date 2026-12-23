@@ -25,6 +25,9 @@ OUTPUTS_SETTLE_S = 1.
 # (a junction's stop line) mapd picks the next way by it, and the direction by it (a one-way limit's). v1 took the
 # localizer's heading only while it was known (B-43). Moving again, or HOLD_MAX_DISTANCE crept (a queue past a
 # junction), mapd's own outputs as they come
+# With nothing from moving to hold (a drive starting stopped, the GPS back after a tunnel), none of mapd's outputs: its
+# first road is picked by a stopped GPS's bearing (0000005d: 348° ±79° with the car facing 172°, the opposite one-way
+# carriageway of 羅斯福路 for its first 12 s); moving, or HOLD_MAX_DISTANCE crept, mapd's
 HOLD_BELOW_SPEED = 2.
 HOLD_MAX_DISTANCE = 20.  # m
 # s between ticks counted as driven: mapd_manager runs once a second (a tick ~1 s apart; a late one up to this)
@@ -114,17 +117,30 @@ class OsmMapData(BaseMapData):
     """stopped or creeping (not HOLD_MAX_DISTANCE yet), with mapd's outputs from moving to hold"""
     return self.slow and self.slow_distance < HOLD_MAX_DISTANCE and self.held is not None
 
+  @property
+  def waiting(self) -> bool:
+    """stopped or creeping (not HOLD_MAX_DISTANCE yet) with nothing from moving to hold: mapd's road isn't known yet"""
+    return self.slow and self.slow_distance < HOLD_MAX_DISTANCE and self.held is None
+
   def get_current_speed_limit(self) -> float:
-    return self.held[0] if self.held is not None and self.holding else self._speed_limit()
+    if self.held is not None and self.holding:
+      return self.held[0]
+    return 0. if self.waiting else self._speed_limit()
 
   def get_current_road_name(self) -> str:
-    return self.held[2] if self.held is not None and self.holding else self._road_name()
+    if self.held is not None and self.holding:
+      return self.held[2]
+    return "" if self.waiting else self._road_name()
 
   def get_road_known(self) -> bool:
-    return self.held[3] if self.held is not None and self.holding else self._road_known()
+    if self.held is not None and self.holding:
+      return self.held[3]
+    return False if self.waiting else self._road_known()
 
   def get_next_speed_limit_and_distance(self) -> tuple[float, float]:
-    return self.held[1] if self.held is not None and self.holding else self._next_speed_limit_and_distance()
+    if self.held is not None and self.holding:
+      return self.held[1]
+    return (0., 0.) if self.waiting else self._next_speed_limit_and_distance()
 
   def _speed_limit(self) -> float:
     limit = finite_number(self.sm['mapdOut'].speedLimit)  # TOP (B-33): what isn't a finite number is none
