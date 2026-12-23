@@ -15,6 +15,7 @@ from opendbc.car.structs import car
 from openpilot.common.params import Params
 from openpilot.common.parameterized import parameterized
 from openpilot.common.test import OpenpilotTestCase
+from openpilot.selfdrive.ui.layouts.settings.top_common import SUB_SETTINGS
 from openpilot.system.webrtc import webrtcd
 from openpilot.system.webrtc.webrtcd import WebrtcdHandler, WebrtcdHTTPServer, watch_opview_host
 from openpilot.top.system.opview_api import osm, server
@@ -258,6 +259,7 @@ class TestOpviewAPI(OpenpilotTestCase):
       assert self.json("GET", "/api/init", auth=False)[1]["top"]["stream_pairing"] is on
     self.params.remove("OpviewStreamPairing")  # by default
     assert self.json("GET", "/api/init", auth=False)[1]["top"]["stream_pairing"] is True
+    self.params.put_bool("dp_dev_opview", True, block=True)
     setting = self.settings()["OpviewStreamPairing"]
     assert setting["type"] == "toggle_item" and setting["enabled"] and self.put("OpviewStreamPairing", False)[0] == 200
     assert self.json("GET", "/api/init", auth=False)[1]["top"]["stream_pairing"] is False
@@ -298,6 +300,7 @@ class TestOpviewAPI(OpenpilotTestCase):
 
   def test_curve_speed_reset(self):
     # TOP: right after Learn Turn Speeds, how much it learned and resetting it, with the car off only
+    self.params.put_bool("CurveSpeedLearning", True, block=True)
     keys = [item["key"] for section in self.json("GET", "/api/settings")[1]["settings"] for item in section["settings"]]
     assert keys[keys.index("CurveSpeedLearning") + 1] == "CurveSpeedReset"
     item = self.settings()["CurveSpeedReset"]
@@ -316,6 +319,16 @@ class TestOpviewAPI(OpenpilotTestCase):
     assert self.params.get("CurveSpeedLearned") is None and self.settings()["CurveSpeedReset"]["current_value"] == "0%"
     self.params.put("CurveSpeedLearned", {"version": 9}, block=True)  # not one: shown as such, reset clears it
     assert self.settings()["CurveSpeedReset"]["current_value"] == "-"
+
+  def test_options_of_a_setting(self):
+    # TOP: there only while their setting is on, as on the device; the app reads the settings again after each change
+    for sub, parent in SUB_SETTINGS.items():
+      for on in (False, True):
+        self.params.put_bool(parent, on, block=True)
+        assert (sub in self.settings()) == on and parent in self.settings(), (sub, on)
+      # an app that still shows it can write it
+      self.params.put_bool(parent, False, block=True)
+      assert self.put(sub, True)[0] == 200
 
   def test_onroad_locks_restart_settings(self):
     self.params.put_bool("IsOffroad", False, block=True)

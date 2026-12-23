@@ -36,6 +36,9 @@ class Toggle:
     self.action_item.set_state = lambda s: setattr(self.action_item, "state", s)
     self.action_item.set_enabled = lambda e: setattr(self.action_item, "enabled", e)
 
+  def set_visible(self, visible):
+    pass
+
 
 class TestNavigationSettings(OpenpilotTestCase):
   def test_maps_panel(self):

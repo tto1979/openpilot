@@ -25,7 +25,7 @@ from openpilot.selfdrive.ui.layouts.settings.osm_common import TW_LIMITS_CONFIRM
   TW_LIMITS_SOURCES, TW_LIMITS_TITLE
 from openpilot.selfdrive.ui.layouts.settings.top_common import CURVE_SPEED_RESET, CURVE_SPEED_RESET_BUTTON, CURVE_SPEED_RESET_CONFIRM, \
   CURVE_SPEED_RESET_CONFIRM_BUTTON, CURVE_SPEED_RESET_DESC, CURVE_SPEED_RESET_TITLE, curve_speed_progress_text, reset_curve_speed
-from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, MAP_ALWAYS_ON_TOGGLE, NAVIGATION_TOGGLE, \
+from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, SUB_SETTINGS, MAP_ALWAYS_ON_TOGGLE, NAVIGATION_TOGGLE, \
   NAV_DRIVING_TOGGLES, NOT_SELECTED, CAR_MODEL_DESC, \
   apply_toggle, lag_learning_locked, load_car_list
 from openpilot.system.ui.lib.multilang import tr_noop
@@ -256,6 +256,8 @@ class SettingsAPI:
     for title, items in self.sections():
       out = []
       for s in items:
+        if s.key in SUB_SETTINGS and not self.params.get_bool(SUB_SETTINGS[s.key]):
+          continue  # TOP: an option of a setting that's off, as on the device
         item: dict[str, Any] = {"key": s.key, "type": s.type, "title": tr(s.title), "description": tr(s.description).replace("\n", "<br>"),
                                 "current_value": self.osm.value(s.key, tr) if s.key in osm.KEYS else self.value(s)}
         if s.key == osm.TW_UPDATE:

@@ -38,8 +38,8 @@ class TestPairingReset(OpenpilotTestCase):
     params, card = mock.Mock(), mock.Mock()
     with mock.patch.multiple(mici_top, gui_app=mock.DEFAULT, BigConfirmationDialog=mock.DEFAULT, reset_pairing_code=mock.DEFAULT) as mocks:
       mocks["reset_pairing_code"].return_value = "654321"
-      mici_top.TopLayoutMici._pairing_reset_prompt(cast(Any, SimpleNamespace(_params=params, _opview_code_btn=card, _curve_reset_icon=None)))
+      mici_top.TopLayoutMici._pairing_reset_prompt(cast(Any, SimpleNamespace(_params=params, _show_code=card, _curve_reset_icon=None)))
       assert not mocks["reset_pairing_code"].called  # once it's slid
       mocks["BigConfirmationDialog"].call_args.args[2]()
       mocks["reset_pairing_code"].assert_called_once_with(params)
-      card.set_value.assert_called_once_with("654321")
+      card.assert_called_once_with("654321")

@@ -148,6 +148,8 @@ TOP_TOGGLES: list[tuple[str, str, str, str]] = [
 
 # TOP: right after Learn Turn Speeds: how much it learned, and forgetting it (offroad: plannerd keeps it while it runs)
 CURVE_SPEED_RESET = "CurveSpeedReset"  # not a param: the settings' button
+# TOP: options of another setting, right after it: only there while that one is on (comma 3/3X, comma four, the opview app)
+SUB_SETTINGS = {CURVE_SPEED_RESET: "CurveSpeedLearning", "FleetManagerPairing": "fleetmanager", "OpviewStreamPairing": "dp_dev_opview"}
 CURVE_SPEED_RESET_TITLE = tr_noop("Learned Turn Speeds")
 CURVE_SPEED_RESET_DESC = tr_noop("How much Learn Turn Speeds has learned. Reset forgets it: curves at 2.0 m/s² again until it " +
                                  "learns. Only with the car off.")
@@ -279,10 +281,10 @@ FLEETMANAGER_PAIRING_TEXT = tr_noop("Pairing code: {}")
 PAIRING_READ_S = 1.0
 
 # TOP: a new pairing code (pairing.reset_pairing_code), on both UIs
-PAIRING_RESET_TITLE = tr_noop("Reset opview Pairing Code")
+PAIRING_RESET_TITLE = tr_noop("Reset Pairing Code")
 PAIRING_RESET_DESC = tr_noop("Make a new pairing code, when someone who shouldn't have it has seen the old one. " +
                              "Every phone has to enter the new one: in the opview app, and on the device's web pages.")
-PAIRING_RESET_CONFIRM = tr_noop("Make a new opview pairing code? Every phone has to enter it again.")
+PAIRING_RESET_CONFIRM = tr_noop("Make a new pairing code? Every phone has to enter it again.")
 
 
 def opview_description(params: Params, desc: str, code_text: str = OPVIEW_PAIRING_TEXT) -> Callable[[], str]:

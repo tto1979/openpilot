@@ -5,7 +5,8 @@ import threading
 import time
 
 from openpilot.common.params import Params
-from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, NOT_SELECTED, CAR_MODEL_DESC, load_car_list, \
+from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, SUB_SETTINGS, NOT_SELECTED, CAR_MODEL_DESC, \
+  load_car_list, CURVE_SPEED_RESET, \
   restart_locked, CURVE_SPEED_RESET_BUTTON, CURVE_SPEED_RESET_CONFIRM, CURVE_SPEED_RESET_CONFIRM_BUTTON, CURVE_SPEED_RESET_DESC, \
   CURVE_SPEED_RESET_TITLE, curve_speed_progress_text, reset_curve_speed, FLEETMANAGER_PAIRING_TEXT, OPVIEW_PAIRING_TEXT, \
   PAIRING_RESET_CONFIRM, PAIRING_RESET_DESC, PAIRING_RESET_TITLE, \
@@ -64,16 +65,22 @@ class TopLayout(Widget):
     self._curve_reset_btn = button_item(lambda: tr(CURVE_SPEED_RESET_TITLE), lambda: tr(CURVE_SPEED_RESET_BUTTON),
                                         lambda: f"{tr(CURVE_SPEED_RESET_DESC)}<br>{curve_speed_progress_text(self._params)}",
                                         callback=self._curve_reset_prompt, enabled=lambda: ui_state.is_offroad())
-    # TOP: a new opview pairing code, the one shown under Enable opview
-    self._pairing_reset_btn = button_item(lambda: tr(PAIRING_RESET_TITLE), lambda: tr(CURVE_SPEED_RESET_BUTTON), lambda: tr(PAIRING_RESET_DESC),
-                                          callback=self._pairing_reset_prompt)
+    # TOP: a new pairing code, opview's and the local file server's: with the options of the one that's on, opview's with both
+    self._opview_reset_btn, self._fleet_reset_btn = (
+      button_item(lambda: tr(PAIRING_RESET_TITLE), lambda: tr(CURVE_SPEED_RESET_BUTTON), lambda: tr(PAIRING_RESET_DESC),
+                  callback=self._pairing_reset_prompt) for _ in range(2))
+    after = {"CurveSpeedLearning": self._curve_reset_btn, "FleetManagerPairing": self._fleet_reset_btn, "OpviewStreamPairing": self._opview_reset_btn}
     items = []
     for param, item in self._toggles.items():
       items.append(item)
-      if param == "OpviewStreamPairing":
-        items.append(self._pairing_reset_btn)
-      if param == "CurveSpeedLearning":
-        items.append(self._curve_reset_btn)
+      if param in after:
+        items.append(after[param])
+    # TOP: an option is only there while its setting is on
+    for sub, parent in SUB_SETTINGS.items():
+      option = self._curve_reset_btn if sub == CURVE_SPEED_RESET else self._toggles[sub]
+      option.set_visible(lambda p=parent: self._is_on(p))
+    self._opview_reset_btn.set_visible(lambda: self._is_on("dp_dev_opview"))
+    self._fleet_reset_btn.set_visible(lambda: self._is_on("fleetmanager") and not self._is_on("dp_dev_opview"))
     self._scroller = Scroller([self._car_btn, self._model_btn, *items], line_separator=True, spacing=0)
 
   def show_event(self):
@@ -84,6 +91,9 @@ class TopLayout(Widget):
     self._scroller.render(rect)
 
   # *** toggles ***
+
+  def _is_on(self, param: str) -> bool:
+    return self._toggles[param].action_item.get_state()  # as it's shown: the write is non-blocking
 
   def _refresh_toggles(self):
     for param, item in self._toggles.items():

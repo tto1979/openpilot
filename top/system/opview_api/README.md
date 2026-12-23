@@ -16,10 +16,10 @@ opview App 除了即時畫面，也能看行程、下載影片、直接改設定
 配對碼是 6 位數字，存在 `OpviewPairingCode`，第一次用時產生：
 
 - C3/C3X：TOP 設定頁「啟用 opview」的說明文字最後一行
-- C4：TOP 設定頁「pairing code」卡片（opview 或檔案服務器打開時顯示）
+- C4：TOP 設定頁「配對碼」卡片（opview 或檔案服務器打開時，在它的右邊）
 - 都有：裝置頁「導航與行車記錄」的 QR code 旁邊
 
-要換一組：C3/C3X 在 TOP 設定頁「重設 opview 配對碼」，C4 點配對碼卡片。換了以後所有手機都要重新輸入（舊碼回 401 `unpaired`）。
+要換一組：C3/C3X 在 TOP 設定頁「重設配對碼」（opview 或檔案服務器打開時，在它的下面），C4 點配對碼卡片。換了以後所有手機都要重新輸入（舊碼回 401 `unpaired`）。
 
 fleetmanager（port 8082：行程、rlog、錯誤紀錄和導航頁）用的是同一組配對碼，瀏覽器配對一次全部通用，掃裝置上的 QR code 不用輸入。`/api/nav` 的錯誤格式和次數限制跟這裡相同，但是另一個程序，次數分開算。說明在 `openpilot/system/fleetmanager/README.md`。
 
@@ -95,6 +95,7 @@ fleetmanager（port 8082：行程、rlog、錯誤紀錄和導航頁）用的是�
 
 - `description` 是 HTML（`<br>`、`<b>`）。
 - `enabled: false` 表示目前不能從手機改，`disabled_reason` 說明原因（已翻譯）；沒有 `disabled_reason` 是唯讀項目（例如 `dp_dev_opview`，關掉會讓 App 斷線）。
+- 子選項只有母選項開啟時才有：`CurveSpeedReset`（`CurveSpeedLearning`）、`FleetManagerPairing`（`fleetmanager`）、`OpviewStreamPairing`（`dp_dev_opview`）。所以改完一項要重新讀，項目會增減。
 - 內容與裝置上的 TOP 設定頁、openpilot 常用開關、速限設定、導航地圖（OSM）頁一致。
 - 導航地圖：`NavigationEnabled`（導航（alpha），最上面）、`SmartCruiseControlNav`（導航轉彎減速）、`NavTurnDesire`（導航轉彎）、`MapdVersion`、`OsmMaps`（刪除地圖）、`OsmDbUpdate`（下載／更新，選好國家才有）、`OsmLocationTitle`（國家）、
   `OsmStateTitle`（州，國家是美國才有）、`TwLimitsUpdate`（更新台灣速限資料，國家是台灣才有；`current_value` 是進度、資料日期或失敗原因）、

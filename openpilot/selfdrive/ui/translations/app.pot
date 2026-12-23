@@ -888,7 +888,7 @@ msgid "Pairing code for settings and drives in the opview app: {}"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "Reset opview Pairing Code"
+msgid "Reset Pairing Code"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
@@ -896,7 +896,7 @@ msgid "Make a new pairing code, when someone who shouldn't have it has seen the 
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "Make a new opview pairing code? Every phone has to enter it again."
+msgid "Make a new pairing code? Every phone has to enter it again."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
@@ -2747,11 +2747,6 @@ msgstr ""
 msgid "driving model"
 msgstr ""
 
-#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
-#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
-msgid "pairing code"
-msgstr ""
-
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "learned turn speeds"
 msgstr ""
@@ -2761,6 +2756,11 @@ msgstr ""
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "loading..."
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
+msgid "pairing code"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py

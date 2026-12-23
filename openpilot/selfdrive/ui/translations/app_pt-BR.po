@@ -1458,11 +1458,11 @@ msgid "Maintain a safe distance from a lead car."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "Make a new opview pairing code? Every phone has to enter it again."
+msgid "Make a new pairing code, when someone who shouldn't have it has seen the old one. Every phone has to enter the new one: in the opview app, and on the device's web pages."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "Make a new pairing code, when someone who shouldn't have it has seen the old one. Every phone has to enter the new one: in the opview app, and on the device's web pages."
+msgid "Make a new pairing code? Every phone has to enter it again."
 msgstr ""
 
 #: openpilot/system/ui/text.py
@@ -2054,7 +2054,7 @@ msgid "Reset Calibration"
 msgstr "Redefinir Calibração"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "Reset opview Pairing Code"
+msgid "Reset Pairing Code"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py

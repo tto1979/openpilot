@@ -64,12 +64,13 @@ class TestCurveSpeedSettings(OpenpilotTestCase):
     toggles, buttons, pushed = {}, {}, []
 
     def toggle_item(title, desc, state, callback=None, icon="", enabled=True):
-      item = SimpleNamespace(action_item=SimpleNamespace(set_state=lambda s: None, set_enabled=lambda e: None))
+      item = SimpleNamespace(action_item=SimpleNamespace(set_state=lambda s: None, set_enabled=lambda e: None), set_visible=lambda v: None)
       toggles[title()] = item
       return item
 
     def button_item(title, button_text, description=None, callback=None, enabled=True):
-      item = SimpleNamespace(title=title, button_text=button_text, description=description, callback=callback, enabled=enabled)
+      item = SimpleNamespace(title=title, button_text=button_text, description=description, callback=callback, enabled=enabled,
+                             set_visible=lambda v: None)
       buttons[title()] = item
       return item
 
