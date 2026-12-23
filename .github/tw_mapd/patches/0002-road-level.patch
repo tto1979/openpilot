@@ -636,10 +636,10 @@ index df697c1..2bd7ddf 100644
  	return nil
 diff --git a/way_level.go b/way_level.go
 new file mode 100644
-index 0000000..38226ea
+index 0000000..77508c8
 --- /dev/null
 +++ b/way_level.go
-@@ -0,0 +1,321 @@
+@@ -0,0 +1,327 @@
 +package main
 +
 +import (
@@ -823,6 +823,12 @@ index 0000000..38226ea
 +func chooseFrom(current *CurrentWay, offline *maps.Offline, fix *gpsFix, want custom.RoadLevel) []candidate {
 +	if current.Way.Nodes.Len() < 2 {
 +		return onLevel(roadsOnly(candidates(offline, fix, 2)), want)
++	}
++	if isLink(&current.Way) && want == custom.RoadLevel_surface && fix.moving {
++		// a ramp beside a motorway under a viaduct: the motorway is one under, too
++		if on := onLevel(roadsOnly(candidates(offline, fix, 2)), want); len(on) > 0 {
++			return on
++		}
 +	}
 +	d, err := current.Way.DistanceFrom(fix.pos)
 +	if err != nil {
@@ -1191,10 +1197,10 @@ index 0000000..122f94d
 +}
 diff --git a/way_level_test.go b/way_level_test.go
 new file mode 100644
-index 0000000..664867d
+index 0000000..b8a13d0
 --- /dev/null
 +++ b/way_level_test.go
-@@ -0,0 +1,495 @@
+@@ -0,0 +1,518 @@
 +package main
 +
 +import (
@@ -1619,6 +1625,29 @@ index 0000000..664867d
 +		d.choose(elevated).to(place{-1392, -15}, 80)
 +		if d.current.Way.ID() == 3 {
 +			t.Error("not up again")
++		}
++	}
++}
++
++func TestChooseFromRamp(t *testing.T) {
++	// the map has the car on a ramp beside 國1, over an alley: 國1 under its viaduct, else the alley
++	ramp := classed(t, road{4, "內湖交流道", 50, 1, true, []place{{-2000, -6}, {3000, -6}}}, offline.HighwayClass_motorwayLink, "")
++	viaduct := classed(t, road{1, "汐止五股高架道路", 100, 2, true, []place{{-2000, 4}, {3000, 4}}}, offline.HighwayClass_motorway, "1")
++	motorway := classed(t, road{2, "中山高速公路", 100, 3, true, []place{{-2000, 0}, {3000, 0}}}, offline.HighwayClass_motorway, "1")
++	alley := classed(t, road{3, "", 30, 1, false, []place{{-2000, -9}, {3000, -9}}}, offline.HighwayClass_residential, "")
++	for _, c := range []struct {
++		what  string
++		ways  []maps.Way
++		wants []int64
++	}{
++		{"國1 under its viaduct, then the alley", []maps.Way{ramp, viaduct, motorway, alley}, []int64{2, 3}},
++		{"no viaduct over 國1", []maps.Way{ramp, motorway, alley}, []int64{3}},
++		{"the alley alone", []maps.Way{ramp, alley}, []int64{3}},
++	} {
++		d := onRoads(t, place{-1500, -6}, 0, c.ways...)
++		d.to(place{-1400, -6}, 50).wantNow(c.what+": before", 4)
++		for i, want := range c.wants {
++			d.choose(surface).to(place{-1395 + 5*float64(i), -6}, 50).wantNow(c.what, want)
 +		}
 +	}
 +}
