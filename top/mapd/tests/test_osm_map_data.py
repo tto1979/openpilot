@@ -24,7 +24,8 @@ def location(valid: bool, lat: float = 25.03, lon: float = 121.56, gps_ok: bool 
 
 def mapd_out(speed_limit: float = 13.9, road_name: str = "Zhongshan Rd", next_limit: float = 0., next_distance: float = 0.):
   return SimpleNamespace(speedLimit=speed_limit, roadName=road_name, nextSpeedLimit=next_limit,
-                         nextSpeedLimitDistance=next_distance, tileLoaded=True, wayId=123456, waySelectionType="current")
+                         nextSpeedLimitDistance=next_distance, tileLoaded=True, wayId=123456, waySelectionType="current",
+                         roadLevel="none", roadLevelChosen=False)
 
 
 class FakeSM(dict):
@@ -421,6 +422,40 @@ class TestTwLimits(OpenpilotTestCase):
       assert data.heading is not None and abs(data.heading) < 5.
     self.out.wayRef = "3"
     assert self._kph(self._at(data, 103., 2506., north=5.))[:2] == (60, "sign") and data.heading is not None and abs(data.heading) < 5.
+
+  def test_road_level(self):
+    # mapd's, as it comes, at a stop too; none while mapd's outputs aren't this position's
+    data = self._data()
+    live = self._start(data, 100., 2500.)
+    assert str(live.roadLevel) == "none" and not live.roadLevelChosen
+    for level, chosen in (("surface", False), ("elevated", True), ("either", False)):
+      vars(self.out).update(roadLevel=level, roadLevelChosen=chosen)
+      for north in (15., 0.):
+        live = self._at(data, 100.2, 2503., north=north)
+        assert (str(live.roadLevel), live.roadLevelChosen) == (level, chosen)
+    vars(data).update(sm=FakeSM(location(True, speed=10.), mapd=False, out=self.out))
+    data.publish()
+    assert str(self.pm.send.call_args[0][1].liveMapDataTOP.roadLevel) == "none"
+
+  def test_chosen_at_a_stop(self):
+    # at a red light on 台3 (60), the driver says the viaduct, a road without the government's limit: OSM's 80 there at once
+    data = self._data()
+    vars(self.out).update(roadLevel="surface")
+    self._start(data, 100., 2500.)
+    assert self._kph(self._at(data, 101., 2500., north=0.))[:2] == (60, "sign")
+    vars(self.out).update(wayId=77, wayRef="", wayName="高架", roadName="高架", speedLimit=80 / 3.6, highwayClass="trunk")
+    assert self._kph(self._at(data, 101.2, 2500., north=0.))[:2] == (60, "sign")  # mapd's own change isn't taken at a stop
+    vars(self.out).update(roadLevel="elevated", roadLevelChosen=True)
+    live = self._at(data, 101.4, 2500., north=0.)
+    assert self._kph(live)[:2] == (80, "osm") and live.roadName == "高架" and live.roadKnown
+    self.out.speedLimit = 30 / 3.6  # held from then on
+    assert self._kph(self._at(data, 101.6, 2500., north=0.))[:2] == (80, "osm")
+    # and back
+    vars(self.out).update(wayId=123456, wayRef="3", wayName="中豐路", roadName="中豐路", highwayClass="primary", roadLevel="surface")
+    assert self._kph(self._at(data, 101.8, 2500., north=0.))[:2] == (60, "sign")
+    # chosen, but mapd has no road
+    vars(self.out).update(wayId=0, waySelectionType="fail", wayRef="", speedLimit=0.)
+    assert self._kph(self._at(data, 102., 2500., north=0.))[:2] == (60, "sign")
 
   def test_no_speed(self):
     # no way to tell which way it goes: OSM's

@@ -66,6 +66,7 @@ class OsmMapData(BaseMapData):
     self.speed: float | None = None  # m/s, the localizer's; None if it hasn't one
     # (limit, (limit ahead, distance), road name, road known, source) as they were moving: held below HOLD_BELOW_SPEED
     self.held: tuple | None = None
+    self.held_way = 0  # mapd's road then
     self.slow_distance = 0.  # m crept since the car went under HOLD_BELOW_SPEED
     self.speed_t: float | None = None
     # TOP: Taiwan's limits (tw_limits), where the car is now
@@ -150,9 +151,16 @@ class OsmMapData(BaseMapData):
     self.update_tw_limits(now, location)
     if not self.position_fresh:
       self.held = None  # another drive, or after a tunnel: not where the car is
-    elif self.speed is not None and not self.slow and self.outputs_current:
+    elif self.speed is not None and self.outputs_current and (not self.slow or self.other_road_chosen):
+      self.held_way = self.sm['mapdOut'].wayId
       self.held = (self._speed_limit(), self._next_speed_limit_and_distance(), self._road_name(), self._road_known(),
                    self._source())
+
+  @property
+  def other_road_chosen(self) -> bool:
+    """the driver chose the road over or under the one held, at a stop: its limit then"""
+    out = self.sm['mapdOut']
+    return bool(out.roadLevelChosen) and self._road_known() and out.wayId != self.held_way
 
   @property
   def slow(self) -> bool:
@@ -192,6 +200,10 @@ class OsmMapData(BaseMapData):
     if self.held is not None and self.holding:
       return self.held[1]
     return (0., 0.) if self.waiting else self._next_speed_limit_and_distance()
+
+  def get_road_level(self) -> tuple[str, bool]:
+    out = self.sm['mapdOut']
+    return str(out.roadLevel), bool(out.roadLevelChosen)
 
   def _speed_limit(self) -> float:
     if self.tw_limit.limit > 0.:

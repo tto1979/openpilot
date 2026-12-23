@@ -87,6 +87,20 @@ class TestOpviewAPI(OpenpilotTestCase):
 
   # *** opview off ***
 
+  def test_road_level(self):
+    # TOP: the road over or under the other one, the driver's choice: for mapd_manager, paired only
+    for level in ("elevated", "surface"):
+      status, body = self.json("POST", "/api/road_level", json={"level": level})
+      assert status == 200 and body == {"status": "success", "level": level}
+      asked = self.params.get("MapRoadLevel")
+      assert asked["level"] == level and 0 <= time.monotonic() - asked["t"] < 5
+    for bad in ({"level": "either"}, {"level": 1}, {"level": ["elevated"]}, {}, ["elevated"], "elevated"):
+      assert self.json("POST", "/api/road_level", json=bad)[0] == 400, bad
+    assert self.json("POST", "/api/road_level", data=b"{")[0] == 400
+    assert self.json("GET", "/api/road_level")[0] == 405
+    assert self.json("POST", "/api/road_level", auth=False, json={"level": "elevated"})[0] == 401
+    assert self.params.get("MapRoadLevel")["level"] == "surface"
+
   def test_lan_needs_opview_on(self):
     # TOP (M1): webrtcd runs on for livestream or notcar with opview off: nothing for the LAN then, on every request
     with mock.patch("openpilot.system.webrtc.webrtcd.lan_client", return_value=True):

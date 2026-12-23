@@ -216,6 +216,8 @@ class AugmentedRoadView(CameraView):
       self._offroad_sublabel.set_text(tr("to use openpilot"))
 
   def _handle_mouse_release(self, mouse_pos: MousePos):
+    if self._navigation.road_level.tap(mouse_pos):  # TOP: on the map, not the way home
+      return
     # Don't trigger click callback if bookmark was triggered
     if not self._bookmark_icon.interacting():
       super()._handle_mouse_release(mouse_pos)
@@ -223,6 +225,7 @@ class AugmentedRoadView(CameraView):
   def _render(self, rect: rl.Rectangle):
     # Offroad shows the side panel in its disengaged state with text in the camera area
     if not ui_state.started:
+      self._navigation.road_level.hide()
       rl.draw_rectangle_rec(self.rect, rl.BLACK)
       self._render_offroad_text(rl.Rectangle(self.rect.x + SIDE_PANEL_WIDTH, self.rect.y, self.rect.width - SIDE_PANEL_WIDTH, self.rect.height))
       self._hud_renderer.set_wheel_critical_icon(False)
@@ -292,6 +295,8 @@ class AugmentedRoadView(CameraView):
     # Use self._content_rect for positioning within camera bounds
     if show_navigation:
       self._navigation.render(rl.Rectangle(self._content_rect.x + self._content_rect.width, self.rect.y, PANEL_WIDTH, self.rect.height))
+    else:
+      self._navigation.road_level.hide()
 
     self._bookmark_icon.render(self.rect)
 

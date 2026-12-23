@@ -22,6 +22,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.hardware import HARDWARE
 from openpilot.system.ui.lib.multilang import tr_noop
+from openpilot.top.mapd import road_level
 from openpilot.top.system.connection_limit import Turns
 from openpilot.top.system.opview_api import routes
 from openpilot.top.system.opview_api.pairing import pairing_code
@@ -168,6 +169,9 @@ class OpviewAPI:
         return self.save_param(req, m["key"])
       return req.error(405, "method not allowed")
 
+    if path == "/api/road_level":
+      return self.road_level(req) if req.method == "POST" else req.error(405, "method not allowed")
+
     handlers = {
       "/api/init": self.init,
       "/api/settings": self.settings_schema,
@@ -235,6 +239,20 @@ class OpviewAPI:
       return req.error(e.status, req.translator()(e.message) if e.status == 409 else e.message)
     cloudlog.info(f"opview: {key} = {value!r}")
     req.json({"status": "success", "key": key, "value": value})
+
+  def road_level(self, req: Request) -> None:
+    """TOP: {"level": "elevated" | "surface"}: the road the driver says the car is on, where there's one over the other
+    (liveMapDataTOP.roadLevel in the live view). Nothing where there isn't"""
+    try:
+      data = json.loads(req.body())
+    except (json.JSONDecodeError, UnicodeDecodeError):
+      return req.error(400, "body must be JSON")
+    level = data.get("level") if isinstance(data, dict) else None
+    if level not in road_level.LEVELS:
+      return req.error(400, f"level must be one of {', '.join(road_level.LEVELS)}")
+    road_level.choose(self.params, level, block=True)
+    cloudlog.info(f"opview: road level {level}")
+    req.json({"status": "success", "level": level})
 
   def files(self, req: Request) -> None:
     result = routes.list_files(req.query.get("path", "/"), self.root)

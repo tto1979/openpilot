@@ -49,6 +49,10 @@ class BaseMapData(ABC):
     """TOP: the map has the car on a road, whether or not it has a limit (liveMapDataTOP.roadKnown)"""
     return False
 
+  def get_road_level(self) -> tuple[str, bool]:
+    """TOP: (which of the roads one over the other here the map has the car on, whether the driver chose it)"""
+    return "none", False
+
   def mapd_running(self) -> bool:
     """TOP (F-06, F-08): mapd still running. Its outputs (the speed limits here, the curve speeds SCC reads) stay as
     they were when it stops or crashes (v1's params; v2's last message, which SubMaster keeps): an old road's, read as
@@ -80,6 +84,7 @@ class BaseMapData(ABC):
     # TOP (B-31): as the limits: mapd's last road name stayed on the HUD after mapd or the GPS stopped
     live_map_data.roadName = self.get_current_road_name() if current else ""
     live_map_data.roadKnown = self.get_road_known() and current
+    live_map_data.roadLevel, live_map_data.roadLevelChosen = self.get_road_level() if current else ("none", False)
 
     self.pm.send('liveMapDataTOP', mapd_top_send)
 
