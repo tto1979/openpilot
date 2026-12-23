@@ -33,10 +33,10 @@ TW_LIMITS_DESC = tr_noop("Speed limits of freeways, expressways and provincial h
                          "from the government's open data. Updating downloads the newest and uses it, with an internet connection.")
 TW_LIMITS_CONFIRM = tr_noop("This will download the newest speed limits, about 12 MB.")
 TW_LIMITS_SOURCE = "TwLimitsSource"
-TW_LIMITS_SOURCE_TITLE = tr_noop("Taiwan Map Speed Limits From")
-TW_LIMITS_SOURCES = [tr_noop("Gov. First"), tr_noop("Gov. Only"), tr_noop("OSM Only")]  # OsmMapData's TW_LIMITS_*
-TW_LIMITS_SOURCE_DESC = tr_noop("Gov. First: the government's data, OpenStreetMap's limit on roads it doesn't have (most city streets). " +
-                                "Gov. Only: no map speed limit on those roads. OSM Only: the government's data isn't used.")
+TW_LIMITS_SOURCE_TITLE = tr_noop("Taiwan Limits From")
+TW_LIMITS_SOURCES = [tr_noop("Gov. + OSM"), tr_noop("Gov. Only"), tr_noop("OSM Only")]  # OsmMapData's TW_LIMITS_*
+TW_LIMITS_SOURCE_DESC = tr_noop("Gov. + OSM: the government's data first, OpenStreetMap's (OSM) limits on roads it doesn't have (most city " +
+                                "streets). Gov. Only: no map speed limit on those roads. OSM Only: the government's data isn't used.")
 TW_LIMITS_GROUPS = {"provincial": tr_noop("provincial highways"), "freeway": tr_noop("freeways"), "cameras": tr_noop("speed cameras"),
                     "taipei": tr_noop("Taipei")}
 TW_LIMITS_REASONS = {"offline": tr_noop("No internet connection"), "time": tr_noop("The device's time isn't set yet"),

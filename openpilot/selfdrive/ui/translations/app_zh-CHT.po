@@ -1096,16 +1096,16 @@ msgid "Go to https://connect.comma.ai on your phone"
 msgstr "在手機上前往 https://connect.comma.ai"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
-msgid "Gov. First"
-msgstr "政府優先"
+msgid "Gov. + OSM"
+msgstr "政府資料 + OSM"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
-msgid "Gov. First: the government's data, OpenStreetMap's limit on roads it doesn't have (most city streets). Gov. Only: no map speed limit on those roads. OSM Only: the government's data isn't used."
-msgstr "政府優先：用政府資料，政府沒有資料的路（多數市區道路）用 OpenStreetMap 的速限。只用政府：那些路沒有地圖速限。只用 OSM：不使用政府資料。"
+msgid "Gov. + OSM: the government's data first, OpenStreetMap's (OSM) limits on roads it doesn't have (most city streets). Gov. Only: no map speed limit on those roads. OSM Only: the government's data isn't used."
+msgstr "政府資料 + OSM：先用政府資料，政府沒有資料的路（多數市區道路）改用 OpenStreetMap（OSM）地圖的速限。只用政府資料：政府沒有資料的路就沒有地圖速限。只用 OSM：不使用政府資料。"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "Gov. Only"
-msgstr "只用政府"
+msgstr "只用政府資料"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "Grant SSH access to all public keys in your GitHub settings. Only enter your own username."
@@ -2249,7 +2249,7 @@ msgid "Taipei"
 msgstr "臺北市"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
-msgid "Taiwan Map Speed Limits From"
+msgid "Taiwan Limits From"
 msgstr "台灣地圖速限來源"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
@@ -3209,12 +3209,12 @@ msgid "ft"
 msgstr "英尺"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
-msgid "gov. first"
-msgstr "政府優先"
+msgid "gov. + osm"
+msgstr "政府資料 + OSM"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "gov. only"
-msgstr "只用政府"
+msgstr "只用政府資料"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
 msgid "hold QR code to camera"

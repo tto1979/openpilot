@@ -85,7 +85,7 @@ class OsmLayout(Widget):
     self._tw_limits_btn.action_item.set_value(self._osm.tw_limits_text)
     self._tw_limits_btn.set_visible(self._osm.tw_limits_shown)
     self._tw_limits_source = multiple_button_item(lambda: tr(TW_LIMITS_SOURCE_TITLE), lambda: tr(TW_LIMITS_SOURCE_DESC),
-                                                  buttons=[lambda s=s: tr(s) for s in TW_LIMITS_SOURCES], button_width=230,
+                                                  buttons=[lambda s=s: tr(s) for s in TW_LIMITS_SOURCES], button_width=340,
                                                   selected_index=self._tw_limits_source_index(),
                                                   callback=lambda index: self._params.put(TW_LIMITS_SOURCE, index))
     self._tw_limits_source.set_visible(self._osm.tw_limits_shown)

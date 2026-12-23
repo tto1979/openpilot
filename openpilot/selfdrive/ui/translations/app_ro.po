@@ -1069,11 +1069,11 @@ msgid "Go to https://connect.comma.ai on your phone"
 msgstr "Accesează https://connect.comma.ai de pe telefon"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
-msgid "Gov. First"
+msgid "Gov. + OSM"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
-msgid "Gov. First: the government's data, OpenStreetMap's limit on roads it doesn't have (most city streets). Gov. Only: no map speed limit on those roads. OSM Only: the government's data isn't used."
+msgid "Gov. + OSM: the government's data first, OpenStreetMap's (OSM) limits on roads it doesn't have (most city streets). Gov. Only: no map speed limit on those roads. OSM Only: the government's data isn't used."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
@@ -2186,7 +2186,7 @@ msgid "Taipei"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
-msgid "Taiwan Map Speed Limits From"
+msgid "Taiwan Limits From"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
@@ -3101,7 +3101,7 @@ msgid "ft"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
-msgid "gov. first"
+msgid "gov. + osm"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py

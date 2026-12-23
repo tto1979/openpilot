@@ -81,7 +81,7 @@ class OsmLayoutMici(NavScroller):
     self._tw_limits_btn.set_enabled(lambda: not self._osm.tw_limits_updating())
     self._tw_limits_btn.set_visible(self._osm.tw_limits_shown)
     self._tw_limits_source = DefaultParamToggle(tr("taiwan limits from"), TW_LIMITS_SOURCE,
-                                                [tr("gov. first"), tr("gov. only"), tr("osm only")], description=tr(TW_LIMITS_SOURCE_DESC))
+                                                [tr("gov. + osm"), tr("gov. only"), tr("osm only")], description=tr(TW_LIMITS_SOURCE_DESC))
     self._tw_limits_source.set_visible(self._osm.tw_limits_shown)
 
     self._mode_toggle = DefaultParamToggle(tr("speed limit mode"), "SpeedLimitMode", [tr("off"), tr("info"), tr("warning"), tr("assist")])
