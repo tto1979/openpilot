@@ -28,6 +28,12 @@ WIDTH, HEIGHT = 572, 760  # the panel's map area: (620 - 2 * 24) x (1080 - 230 -
 # frames are drawn smaller and scaled up by the panel: a comma 3 draws a full-size frame in about 0.2 s
 RENDER_SCALE = 0.75
 FRAME_WIDTH, FRAME_HEIGHT = round(WIDTH * RENDER_SCALE), round(HEIGHT * RENDER_SCALE)
+# TOP: the map always on without a destination fills the whole panel (620 x 1080): as wide, taller, drawn at a scale
+# that keeps its pixels (and the time a comma 3 takes) about a frame's. Sent in the same buffer (its pixels fewer)
+PANEL_WIDTH, PANEL_HEIGHT = 620, 1080
+FULL_WIDTH, FULL_HEIGHT = WIDTH, round(WIDTH * PANEL_HEIGHT / PANEL_WIDTH)
+FULL_RENDER_SCALE = math.sqrt(FRAME_WIDTH * FRAME_HEIGHT / (FULL_WIDTH * FULL_HEIGHT))
+FULL_FRAME_WIDTH, FULL_FRAME_HEIGHT = int(FULL_WIDTH * FULL_RENDER_SCALE), int(FULL_HEIGHT * FULL_RENDER_SCALE)
 EARTH_CIRCUMFERENCE = 40075016.68557849
 
 # camera: the car this far down the frame, the view tilted this far from looking straight down
@@ -125,34 +131,51 @@ LABEL_CHAR = (LABEL_FONT_SIZE, round(LABEL_FONT_SIZE * 0.53))
 LABEL_HEIGHT = round(LABEL_FONT_SIZE * 1.24)
 LABEL_SPOTS = (0.5, 0.3, 0.7, 0.15, 0.85)  # where along a road's piece on screen its label may go, in this order
 FRAME_BYTES = FRAME_WIDTH * FRAME_HEIGHT * 4  # RGBA
+FULL_FRAME_BYTES = FULL_FRAME_WIDTH * FULL_FRAME_HEIGHT * 4
+assert FULL_FRAME_BYTES <= FRAME_BYTES  # in the frame's buffer, the labels where a frame's are
 LABEL_BYTES = 4096  # after the pixels: the length (uint32) and JSON of the labels and the haze
 
 
-def pack_labels(labels: list[tuple[float, float, str]], haze: tuple[float, float] | None = None) -> bytes:
-  """the block after a frame's pixels: as many labels as fit, and the haze's rows"""
+def pack_labels(labels: list[tuple[float, float, str]], haze: tuple[float, float] | None = None, full: bool = False) -> bytes:
+  """the block after a frame's pixels: as many labels as fit, the haze's rows, and whether it's the full panel's"""
   labels = list(labels)
   while True:
     content: dict = {'l': [[x, y, text] for x, y, text in labels]}
     if haze is not None:
       content['h'] = [round(haze[0], 1), round(haze[1], 1)]
+    if full:
+      content['f'] = 1
     data = json.dumps(content, ensure_ascii=False).encode('utf-8')
     if len(data) <= LABEL_BYTES - 4:
       return struct.pack('<I', len(data)) + data + bytes(LABEL_BYTES - 4 - len(data))
     labels.pop()
 
 
-def unpack_labels(block) -> tuple[list[tuple[float, float, str]], tuple[float, float] | None]:
-  """the labels and the haze's rows from the block after a frame's pixels; none if it's malformed"""
+def unpack_frame(block) -> tuple[list[tuple[float, float, str]], tuple[float, float] | None, bool]:
+  """the labels, the haze's rows and whether the frame is the full panel's from the block after its pixels; none (and
+  not full) if it's malformed"""
   try:
     length = struct.unpack_from('<I', block, 0)[0]
     if not 0 < length <= LABEL_BYTES - 4:
-      return [], None
+      return [], None, False
     content = json.loads(bytes(block[4:4 + length]).decode('utf-8'))
     labels = [(float(x), float(y), str(text)) for x, y, text in content['l']][:LABEL_LIMIT]
     haze = content.get('h')
-    return labels, (float(haze[0]), float(haze[1])) if haze is not None else None
+    return labels, (float(haze[0]), float(haze[1])) if haze is not None else None, content.get('f') == 1
   except (ValueError, TypeError, KeyError, IndexError, AttributeError, struct.error):
-    return [], None
+    return [], None, False
+
+
+def unpack_labels(block) -> tuple[list[tuple[float, float, str]], tuple[float, float] | None]:
+  """the labels and the haze's rows from the block after a frame's pixels; none if it's malformed"""
+  labels, haze, _ = unpack_frame(block)
+  return labels, haze
+
+
+def frame_bytes(frame: "Frame") -> bytes:
+  """a frame's buffer: its pixels (a full panel's padded to a frame's size), then its labels' block"""
+  full = frame.image.shape == (FULL_FRAME_HEIGHT, FULL_FRAME_WIDTH)
+  return frame.image.tobytes().ljust(FRAME_BYTES, b'\0') + pack_labels(frame.labels, frame.haze, full)
 
 
 @dataclass

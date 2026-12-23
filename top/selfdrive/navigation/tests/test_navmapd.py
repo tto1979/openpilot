@@ -212,6 +212,7 @@ class TestNavMapD(OpenpilotTestCase):
       result = nav.update(sm)
       assert result is not None and result[1] == 123456789
       frame = result[0]
+      assert frame.image.shape == (dm.FULL_FRAME_HEIGHT, dm.FULL_FRAME_WIDTH)  # the whole panel
       assert nav.bearing == 90.0 and nav.scale is not None and abs(nav.scale - dm.zoom_for_speed(10.0)) < 1e-9
       assert not (frame.rgba[..., :3] == np.array(dm.ROUTE, dtype=np.uint8)).all(axis=-1).any()  # no route drawn
       # standing: the GPS bearing is noise, the last one kept
@@ -229,7 +230,7 @@ class TestNavMapD(OpenpilotTestCase):
         if all(t in tiles.parts for t in tiles.wanted) and result is not None:
           break
         tiles.step()
-      assert nav.tracker is not None
+      assert nav.tracker is not None and result[0].image.shape == (dm.FRAME_HEIGHT, dm.FRAME_WIDTH)  # the route's panel
       assert (result[0].rgba[..., :3] == np.array(dm.ROUTE, dtype=np.uint8)).all(axis=-1).any()
     nav.close()
 
@@ -412,4 +413,15 @@ class TestNavMapD(OpenpilotTestCase):
   def test_frame_bytes(self):
     assert navmapd.BUFFER_BYTES == dm.FRAME_WIDTH * dm.FRAME_HEIGHT * 4 + dm.LABEL_BYTES
     frame = dm.DisplayMap().render(LON, LAT, 0.0, 0.5)
-    assert len(frame.image.tobytes() + dm.pack_labels(frame.labels, frame.haze)) == navmapd.BUFFER_BYTES
+    assert len(dm.frame_bytes(frame)) == navmapd.BUFFER_BYTES
+    assert dm.unpack_frame(dm.frame_bytes(frame)[dm.FRAME_BYTES:])[2] is False
+    # TOP: the full panel's (the map always on without a route): fewer pixels, padded, its labels where a frame's are
+    full = dm.DisplayMap(dm.FULL_FRAME_WIDTH, dm.FULL_FRAME_HEIGHT).render(LON, LAT, 0.0, 0.5)
+    data = dm.frame_bytes(full)
+    assert len(data) == navmapd.BUFFER_BYTES and data[:dm.FULL_FRAME_BYTES] == full.image.tobytes()
+    labels, haze, is_full = dm.unpack_frame(data[dm.FRAME_BYTES:])
+    assert labels == full.labels and is_full and haze is not None and full.haze is not None
+    assert all(abs(a - b) <= 0.05 for a, b in zip(haze, full.haze, strict=True))  # rows to a tenth
+    # as tall as the panel for its width, about as many pixels as a frame (a comma 3's time to draw one)
+    assert abs(dm.FULL_FRAME_HEIGHT / dm.FULL_FRAME_WIDTH - dm.PANEL_HEIGHT / dm.PANEL_WIDTH) < 0.01
+    assert 0.98 < dm.FULL_FRAME_BYTES / dm.FRAME_BYTES <= 1.0

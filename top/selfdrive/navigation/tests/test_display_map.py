@@ -260,5 +260,7 @@ class TestDisplayMap(OpenpilotTestCase):
     unpacked, haze = dm.unpack_labels(dm.pack_labels(many, (1.0, 2.0)))
     assert len(dm.pack_labels(many)) == dm.LABEL_BYTES and len(unpacked) < 10 and haze == (1.0, 2.0)
     for bad in (bytes(dm.LABEL_BYTES), b'\x05\x00\x00\x00{bad' + bytes(100), b'\xff\xff\xff\x7f', b'\x02\x00\x00\x00[]', b'\x09\x00\x00\x00{"h": [1]}'):
-      assert dm.unpack_labels(bad) == ([], None), bad
+      assert dm.unpack_labels(bad) == ([], None) and dm.unpack_frame(bad) == ([], None, False), bad
+    assert dm.unpack_frame(dm.pack_labels(labels, (1.0, 2.0), full=True)) == (labels, (1.0, 2.0), True)
+    assert dm.unpack_frame(dm.pack_labels(labels)) == (labels, None, False)
     assert dm.FRAME_BYTES == dm.FRAME_WIDTH * dm.FRAME_HEIGHT * 4 and raster.pack(1, 2, 3) == 0xFF030201

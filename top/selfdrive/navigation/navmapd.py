@@ -234,6 +234,8 @@ class NavMapD:
   def __init__(self, loader: TileLoader | None = None):
     self.loader = loader or TileLoader()
     self.map = dm.DisplayMap()
+    # TOP: the map always on without a route fills the whole panel: its frames taller (as many pixels), the same scene
+    self.full_map = dm.DisplayMap(dm.FULL_FRAME_WIDTH, dm.FULL_FRAME_HEIGHT)
     self.route = np.empty((0, 2))
     self.route_time = None  # logMonoTime of the navRoute read last
     self.distance = np.zeros(0)
@@ -313,7 +315,8 @@ class NavMapD:
       target = dm.zoom_for_speed(max(speed or 0.0, 0.0))
       self.scale = target if self.scale is None else self.scale + (target - self.scale) * ZOOM_SMOOTHING
     assert self.scale is not None
-    camera = self.map.camera(lon, lat, bearing, self.scale)
+    view = self.full_map if self.tracker is None else self.map
+    camera = view.camera(lon, lat, bearing, self.scale)
     tiles = camera.tiles(zoom)
     self.loader.want(tiles)
     ready = self.loader.ready(tiles)
@@ -322,7 +325,9 @@ class NavMapD:
     keys = tuple(sorted(t for t, _ in ready))
     if keys != self.scene_tiles:
       start = time.monotonic()
-      self.map.set_scene(dm.Scene([part for _, part in ready if part is not None]))
+      scene = dm.Scene([part for _, part in ready if part is not None])
+      self.map.set_scene(scene)
+      self.full_map.set_scene(scene)
       self.scene_tiles = keys
       log_if_slow("scene", start, len(keys))
 
@@ -330,7 +335,7 @@ class NavMapD:
       return self.last_frame, timestamp
     start = time.monotonic()
     if self.tracker is None:
-      frame = self.map.render(lon, lat, bearing, self.scale)
+      frame = self.full_map.render(lon, lat, bearing, self.scale)
     else:
       ahead = int(np.searchsorted(self.distance, progress, side='right'))
       rest = np.vstack([[[lon, lat]], self.route[ahead:]])
@@ -439,8 +444,7 @@ def main():
           if result is not None:
             frame, timestamp = result
             frame_id += 1
-            server.send(VisionStreamType.VISION_STREAM_MAP, frame.image.tobytes() + dm.pack_labels(frame.labels, frame.haze), frame_id,
-                        timestamp, time.monotonic_ns())
+            server.send(VisionStreamType.VISION_STREAM_MAP, dm.frame_bytes(frame), frame_id, timestamp, time.monotonic_ns())
         except Exception:
           cloudlog.exception('navmapd: frame failed')
         spent = time.monotonic() - now

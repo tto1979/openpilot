@@ -138,6 +138,14 @@ class TestTopNavigation(OpenpilotTestCase):
       client.recv.return_value = None
       tn.TopNavigationPanel._update_display(panel)
       assert not raylib.update_texture.called
+      # TOP: a whole-panel frame (the map always on without a route): into its own texture, said to be one
+      panel._full_texture = object()
+      full = np.arange(display_map.FULL_FRAME_BYTES, dtype=np.uint32).astype(np.uint8)
+      client.recv.return_value = SimpleNamespace(data=np.concatenate([full, np.zeros(display_map.FRAME_BYTES - display_map.FULL_FRAME_BYTES, np.uint8),
+                                                                      np.frombuffer(display_map.pack_labels(labels, full=True), dtype=np.uint8)]))
+      tn.TopNavigationPanel._update_display(panel)
+      texture, data = raylib.update_texture.call_args.args
+      assert texture is panel._full_texture and len(data) == display_map.FULL_FRAME_BYTES and (data == full).all() and panel._display_full
 
   def test_map_always_on(self):
     # TOP (MapAlwaysOn): the panel without a destination too, as last left; without it, navigation's destination as before
@@ -188,7 +196,7 @@ class TestTopNavigation(OpenpilotTestCase):
     # the last fix's map (no "estimated by car speed" note: that's a route's)
     stand_in = SimpleNamespace(routing=False, destination_expected=False, display_ready=True, _display_texture=object(),
                                _draw_map_copy=lambda target: True, _draw_road=mock.Mock(), _draw_estimate_note=mock.Mock(),
-                               _remaining_label=mock.Mock())
+                               _remaining_label=mock.Mock(), _display_full=False, _full_texture=None)
     panel = cast(tn.TopNavigationPanel, stand_in)
     rect = rl.Rectangle(1540, 0, PANEL_WIDTH, 1080)
     sm = {'navInstruction': SimpleNamespace()}
@@ -207,6 +215,46 @@ class TestTopNavigation(OpenpilotTestCase):
       with mock.patch.object(tn, "latest_gps_source", return_value=None):
         tn.TopNavigationPanel._render(panel, rect)
       assert stand_in._draw_estimate_note.called
+      # a destination set while the last whole-panel frame is still shown: the route's panel, not the map always on's
+      stand_in._display_full, stand_in._full_texture, stand_in._render_full = True, object(), mock.Mock()
+      with mock.patch.object(tn, "latest_gps_source", return_value=None):
+        tn.TopNavigationPanel._render(panel, rect)
+      assert not stand_in._render_full.called
+
+  def test_full_panel_without_a_destination(self):
+    # TOP: the map always on without a destination, navmapd's whole-panel frames: the map on all of the panel, what the
+    # header said on it as the tunnel's note: waiting for a fix over the last one's map, else the road the car is on
+    copies = []
+    stand_in = SimpleNamespace(destination_expected=False, display_ready=True, _display_full=True, _full_texture=object(),
+                               _draw_map_copy=lambda target: copies.append(target) or True, _road_font=mock.Mock())
+    panel = cast(tn.TopNavigationPanel, stand_in)
+    stand_in._render_full = lambda r: tn.TopNavigationPanel._render_full(panel, r)
+    rect = rl.Rectangle(1540, 0, PANEL_WIDTH, 1080)
+    state = SimpleNamespace(sm={})
+    with mock.patch.object(tn.rl, "draw_rectangle_rec"), mock.patch.object(tn, "draw_note") as note, mock.patch.object(tn, "ui_state", state), \
+         mock.patch.object(tn, "tr", lambda t: t), mock.patch.object(tn, "gui_app"):
+      with mock.patch.object(tn, "latest_gps_source", return_value=None):
+        tn.TopNavigationPanel._render(panel, rect)
+      assert note.call_args.args[:2] == (tn.WAITING_GPS_MAP_TEXT, rect)
+      target = copies[-1]  # all of the panel: as wide, as tall within a pixel
+      assert abs(target.x - rect.x) < 1 and abs(target.width - rect.width) < 1 and abs(target.height - rect.height) < 2
+      note.reset_mock()
+      with mock.patch.object(tn, "latest_gps_source", return_value="gpsLocation"), mock.patch.object(tn, "current_road_name", return_value="寶橋路"):
+        tn.TopNavigationPanel._render(panel, rect)
+      assert note.call_args.args[0] == "寶橋路" and note.call_args.args[2] is stand_in._road_font.get.return_value
+      note.reset_mock()
+      with mock.patch.object(tn, "latest_gps_source", return_value="gpsLocation"), mock.patch.object(tn, "current_road_name", return_value=""):
+        tn.TopNavigationPanel._render(panel, rect)
+      assert not note.called  # no road: nothing on the map
+    # a road name drawn in its font (any characters), centered on the note
+    font = object()
+    with mock.patch.object(tn.rl, "draw_rectangle_rounded"), mock.patch.object(tn.rl, "draw_text_ex") as text, \
+         mock.patch.object(tn.rl, "Vector2", lambda x, y: SimpleNamespace(x=x, y=y)), mock.patch.object(tn, "gui_label") as label, \
+         mock.patch.object(tn, "measure_text_cached", lambda f, t, size: SimpleNamespace(x=size * len(t))):
+      tn.draw_note("寶橋路", rect, font)
+    args = text.call_args.args
+    assert args[0] is font and args[1] == "寶橋路" and not label.called
+    assert abs(args[2].x + args[3] * 3 / 2 - (rect.x + rect.width / 2)) < 1e-6  # centered
 
   def test_map_double_tap(self):
     from openpilot.selfdrive.ui.onroad import augmented_road_view as arv

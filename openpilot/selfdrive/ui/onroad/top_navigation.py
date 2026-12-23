@@ -124,10 +124,12 @@ def map_target(area: rl.Rectangle) -> rl.Rectangle:
   return rl.Rectangle(area.x + (area.width - side) / 2, area.y + area.height - side, side, side)
 
 
-def display_target(area: rl.Rectangle) -> tuple[rl.Rectangle, float]:
-  """navmapd's frame scaled to fit the area, at its bottom (the car is near the bottom), and the scale"""
-  scale = min(area.width / display_map.WIDTH, area.height / display_map.HEIGHT)
-  width, height = display_map.WIDTH * scale, display_map.HEIGHT * scale
+def display_target(area: rl.Rectangle, map_width: float = display_map.WIDTH, map_height: float = display_map.HEIGHT) -> \
+    tuple[rl.Rectangle, float]:
+  """navmapd's frame (of a map this many panel pixels) scaled to fit the area, at its bottom (the car is near the
+  bottom), and the scale"""
+  scale = min(area.width / map_width, area.height / map_height)
+  width, height = map_width * scale, map_height * scale
   return rl.Rectangle(area.x + (area.width - width) / 2, area.y + area.height - height, width, height), scale
 
 
@@ -152,6 +154,20 @@ def map_status(ready: bool, gps: bool, nav_map_state: str) -> str:
   if not gps:
     return MAP_WAITING_GPS_TEXT
   return MAP_NONE_TEXT if nav_map_state == display_map.MAP_STATE_NONE else MAP_LOADING_TEXT
+
+
+def draw_note(text: str, area: rl.Rectangle, font: rl.Font | None = None):
+  """a line on top of the map, black and rounded, as big as fits to read at a glance (the tunnel's estimate, the map
+  always on's). With a font (a road name of any characters), drawn in it"""
+  measure_font = font or gui_app.font(FontWeight.BOLD)
+  size = note_size(area.width - 48, lambda s: measure_text_cached(measure_font, text, s).x)
+  note = rl.Rectangle(area.x + 8, area.y + 8, area.width - 16, size + 24)
+  rl.draw_rectangle_rounded(note, 0.3, 8, rl.Color(0, 0, 0, 190))
+  if font is None:
+    gui_label(note, text, size, rl.WHITE, FontWeight.BOLD, alignment=TextAlignment.CENTER)
+  else:
+    width = measure_text_cached(font, text, size).x
+    rl.draw_text_ex(font, text, rl.Vector2(note.x + (note.width - width) / 2, note.y + 12), size, 0, rl.WHITE)
 
 
 def current_road_name(sm) -> str:
@@ -187,6 +203,8 @@ class TopNavigationPanel(Widget):
     # its core busy (20 fps fell to 15 while driving, C3X)
     self._map_copy: tuple[tuple, np.ndarray] | None = None
     self._map_copy_failed = False
+    self._full_texture = None  # TOP: navmapd's whole-panel frames (the map always on without a route)
+    self._display_full = False
 
   def _update_state(self):
     self._update_display()
@@ -201,17 +219,24 @@ class TopNavigationPanel(Widget):
       if not self._display_client.connect(False) or not self._display_client.num_buffers:
         return
       self._unload_display_texture()
-      self._display_texture = rl.load_texture_from_image(rl.Image(None, display_map.FRAME_WIDTH, display_map.FRAME_HEIGHT, 1,
-                                                                  rl.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8))
-      rl.set_texture_filter(self._display_texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
+      self._display_texture, self._full_texture = (
+        rl.load_texture_from_image(rl.Image(None, w, h, 1, rl.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8))
+        for w, h in ((display_map.FRAME_WIDTH, display_map.FRAME_HEIGHT), (display_map.FULL_FRAME_WIDTH, display_map.FULL_FRAME_HEIGHT)))
+      for texture in (self._display_texture, self._full_texture):
+        rl.set_texture_filter(texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
     frame = self._display_client.recv(timeout_ms=0)
     if frame is None or self._display_texture is None:
       return
     data = np.frombuffer(frame.data, dtype=np.uint8)
     if len(data) < display_map.FRAME_BYTES + display_map.LABEL_BYTES:
       return
-    rl.update_texture(self._display_texture, data[:display_map.FRAME_BYTES])
-    self._labels, self._haze = display_map.unpack_labels(data[display_map.FRAME_BYTES:display_map.FRAME_BYTES + display_map.LABEL_BYTES])
+    # TOP: a frame of the route's panel, or of the whole panel (the map always on without a route): told after its pixels
+    self._labels, self._haze, full = display_map.unpack_frame(data[display_map.FRAME_BYTES:display_map.FRAME_BYTES + display_map.LABEL_BYTES])
+    if full:
+      rl.update_texture(self._full_texture, data[:display_map.FULL_FRAME_BYTES])
+    else:
+      rl.update_texture(self._display_texture, data[:display_map.FRAME_BYTES])
+    self._display_full = full
     self._display_time = rl.get_time()
     self._map_copy = None
 
@@ -293,12 +318,24 @@ class TopNavigationPanel(Widget):
 
   def _draw_estimate_note(self, area: rl.Rectangle):
     """the map shows navmapd's estimate (no fix, a tunnel): said on top of it"""
-    text = tr(ESTIMATE_TEXT)
-    font = gui_app.font(FontWeight.BOLD)
-    size = note_size(area.width - 48, lambda s: measure_text_cached(font, text, s).x)  # big enough to read at a glance
-    note = rl.Rectangle(area.x + 8, area.y + 8, area.width - 16, size + 24)
-    rl.draw_rectangle_rounded(note, 0.3, 8, rl.Color(0, 0, 0, 190))
-    gui_label(note, text, size, rl.WHITE, FontWeight.BOLD, alignment=TextAlignment.CENTER)
+    draw_note(tr(ESTIMATE_TEXT), area)
+
+  def _render_full(self, rect: rl.Rectangle):
+    """TOP: the map always on without a destination: the map on the whole panel, on it what's said in the header
+    otherwise, as the tunnel's note: waiting for a fix (the map the last one's), else the road the car is on"""
+    rl.draw_rectangle_rec(rect, BACKGROUND)
+    target, scale = display_target(rect, display_map.FULL_WIDTH, display_map.FULL_HEIGHT)
+    if not self._draw_map_copy(target):
+      rl.draw_texture_pro(self._full_texture, rl.Rectangle(0, 0, display_map.FULL_FRAME_WIDTH, display_map.FULL_FRAME_HEIGHT), target,
+                          rl.Vector2(0, 0), 0, rl.WHITE)
+      self._draw_haze(target, scale)
+      self._draw_labels(target, scale)
+      self._keep_map_copy(target)
+    if latest_gps_source(ui_state.sm) is None:
+      draw_note(tr(WAITING_GPS_MAP_TEXT), rect)
+    elif road := current_road_name(ui_state.sm):  # a name of any characters: the runtime font's
+      fallback = gui_app.font(FontWeight.BOLD)
+      draw_note(road, rect, fallback if road.isascii() else self._road_font.get(road, fallback))
 
   def _draw_status(self, area: rl.Rectangle):
     """What the map is waiting for, in its place"""
@@ -320,6 +357,9 @@ class TopNavigationPanel(Widget):
         y += HINT_SIZE + 10
 
   def _render(self, rect: rl.Rectangle):
+    if not self.destination_expected and self._display_full and self.display_ready and self._full_texture is not None:
+      self._render_full(rect)
+      return
     rl.draw_rectangle_rec(rect, BACKGROUND)
     x, y, width = rect.x + PADDING, rect.y + PADDING, rect.width - 2 * PADDING
     instruction = ui_state.sm['navInstruction']
@@ -405,6 +445,9 @@ class TopNavigationPanel(Widget):
     if self._display_texture:
       rl.unload_texture(self._display_texture)
       self._display_texture = None
+    if self._full_texture:
+      rl.unload_texture(self._full_texture)
+      self._full_texture = None
 
   def close(self):
     self._unload_texture()
