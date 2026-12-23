@@ -46,6 +46,10 @@ PREFETCH_RADIUS = 700.0  # meters around them (the view reaches this far to the 
 PREFETCH_BATCH = 8  # tiles fetched at a time, so tiles the view wants needn't wait long
 RETRY_SECONDS = 10.0
 PARAMS_INTERVAL = 1.0  # s between reads of MapAlwaysOn
+# TOP: the map always on without a fix (a car park) stays where the last fix left it; that place is saved (NavMapLastPose)
+# as the fix is lost and once this often with one, for a start without a fix
+LAST_POSE_PARAM = "NavMapLastPose"
+SAVE_POSE_S = 60.0
 # standing still (lights, traffic): the last frame again instead of drawing the same one
 SAME_METERS, SAME_DEGREES, SAME_SCALE = 0.3, 0.5, 0.005
 
@@ -243,6 +247,12 @@ class NavMapD:
     self.dead_reckoning = RouteDeadReckoning()  # without a fix (tunnels): on along the route by the car's speed, as navd
     # TOP: the map always on (MapAlwaysOn): without a route too, where the GPS fix is, headed where it goes
     self.free = False
+    self.params = None  # main's: the last pose saved and read (NavMapLastPose)
+    self.last_pose: tuple[float, float, float] | None = None  # (lon, lat, bearing) of the last fix this run
+    self.pose_saved_t = -math.inf
+    self.saved_since_lost = False
+    self.saved_pose_read = False
+    self.saved_pose: tuple[float, float, float] | None = None
 
   def _new_route(self, route: np.ndarray):
     self.route = route
@@ -267,16 +277,13 @@ class NavMapD:
     zoom = self.loader.zoom
     if zoom is None:
       return None
+    speed: float | None
     if self.tracker is None:
-      # no route: the map always on follows the fix (none without one: no route to go on along)
-      if not self.free or source is None:
+      # no route: the map always on follows the fix, and without one stays where it was
+      free = self._free_pose(sm, source)
+      if free is None:
         return None
-      gps = sm[source]
-      lon, lat = gps.longitude, gps.latitude
-      if not (math.isfinite(lon) and math.isfinite(lat)):
-        return None
-      bearing = gps.bearingDeg if gps.speed > 2.0 and math.isfinite(gps.bearingDeg) else self.bearing
-      speed, timestamp = finite_or_zero(gps.speed), sm.logMonoTime[source]
+      lon, lat, bearing, speed, timestamp = free
     elif source is not None:
       gps = sm[source]
       snapped = self.dead_reckoning.fix(gps.longitude, gps.latitude, time.monotonic())
@@ -302,8 +309,10 @@ class NavMapD:
       self.loader.prefetch(route_tiles(self.route, self.distance, max(progress, 0.0), max(progress, 0.0) + PREFETCH_AHEAD, zoom))
       self.prefetched_to = progress
 
-    target = dm.zoom_for_speed(max(speed, 0.0))
-    self.scale = target if self.scale is None else self.scale + (target - self.scale) * ZOOM_SMOOTHING
+    if speed is not None or self.scale is None:  # held where the fix left it: as it was zoomed
+      target = dm.zoom_for_speed(max(speed or 0.0, 0.0))
+      self.scale = target if self.scale is None else self.scale + (target - self.scale) * ZOOM_SMOOTHING
+    assert self.scale is not None
     camera = self.map.camera(lon, lat, bearing, self.scale)
     tiles = camera.tiles(zoom)
     self.loader.want(tiles)
@@ -329,6 +338,57 @@ class NavMapD:
     log_if_slow("frame", start, len(keys))
     self.last, self.last_frame = (lon, lat, bearing, self.scale, keys, id(self.route)), frame
     return frame, timestamp
+
+  def _free_pose(self, sm, source: str | None) -> tuple[float, float, float, float | None, int] | None:
+    """the map always on without a route: (lon, lat, bearing, speed, timestamp) of the fix; without one (a car park) the
+    last fix's this run, else the one saved (a start without a fix), speed None (zoomed as it was); None without either"""
+    if not self.free:
+      return None
+    now = time.monotonic()
+    if source is not None:
+      gps = sm[source]
+      lon, lat = gps.longitude, gps.latitude
+      if not (math.isfinite(lon) and math.isfinite(lat)):
+        return None
+      bearing = gps.bearingDeg if gps.speed > 2.0 and math.isfinite(gps.bearingDeg) else self.bearing
+      self.last_pose, self.saved_since_lost = (lon, lat, bearing), False
+      if now - self.pose_saved_t >= SAVE_POSE_S:
+        self._save_pose(now)
+      return lon, lat, bearing, finite_or_zero(gps.speed), sm.logMonoTime[source]
+    if self.last_pose is not None:
+      if not self.saved_since_lost:  # the fix just lost: where the car went in
+        self._save_pose(now)
+        self.saved_since_lost = True
+      lon, lat, bearing = self.last_pose
+    else:
+      saved = self._read_saved_pose()
+      if saved is None:
+        return None
+      lon, lat, bearing = saved
+    return lon, lat, bearing, None, sm.logMonoTime['carState']
+
+  def _save_pose(self, now: float):
+    self.pose_saved_t = now
+    if self.params is None or self.last_pose is None:
+      return
+    lon, lat, bearing = self.last_pose
+    try:
+      self.params.put(LAST_POSE_PARAM, {"longitude": lon, "latitude": lat, "bearing": bearing})
+    except Exception:
+      cloudlog.exception('navmapd: saving the last pose')
+
+  def _read_saved_pose(self) -> tuple[float, float, float] | None:
+    """NavMapLastPose, read once a run; None if missing or not a place"""
+    if not self.saved_pose_read and self.params is not None:
+      self.saved_pose_read = True
+      try:
+        value = self.params.get(LAST_POSE_PARAM)
+        lon, lat, bearing = (float(value[k]) for k in ("longitude", "latitude", "bearing"))
+      except (TypeError, ValueError, KeyError, OverflowError):
+        return None
+      if all(map(math.isfinite, (lon, lat, bearing))) and abs(lat) <= 90.0 and abs(lon) <= 180.0:
+        self.saved_pose = (lon, lat, bearing % 360.0)
+    return self.saved_pose
 
   def _same(self, lon: float, lat: float, bearing: float, scale: float, keys: tuple, route: int) -> bool:
     """the view of the last frame, as far as anyone could see"""
@@ -361,6 +421,7 @@ def main():
                                    dm.FRAME_BYTES)
   server.start_listener()
   navmap = NavMapD()
+  navmap.params = params
   rk = Ratekeeper(20.0, print_delay_threshold=None)
   next_frame = 0.0
   frame_id = 0

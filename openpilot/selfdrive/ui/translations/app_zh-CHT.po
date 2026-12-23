@@ -2529,6 +2529,10 @@ msgstr "警告：此分支未經測試"
 msgid "WARNING: alpha longitudinal control may disable Automatic Emergency Braking (AEB)"
 msgstr "警告：alpha 縱向控制可能會停用自動緊急煞車（AEB）"
 
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "Waiting for GPS to update the map"
+msgstr "等待 GPS 定位更新地圖"
+
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Waiting for Wi-Fi"
 msgstr "等待 Wi-Fi"

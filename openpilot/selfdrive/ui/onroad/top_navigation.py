@@ -34,6 +34,7 @@ FOOTER_HEIGHT = 90
 ARROW_SCALE = 3.4
 ROAD_SIZE = 46
 CURRENT_ROAD_SIZE = 64  # TOP: without a destination (the map always on), the road the car is on, in the header
+WAITING_GPS_MAP_SIZE = 44  # its line instead without a fix: a line of the panel
 LABEL_SIZE = display_map.LABEL_FONT_SIZE  # as navmapd spaces them
 LABEL_HALO = LABEL_SIZE * 3.0 / 34  # 3 px at the 34 they were
 LABEL_COLOR = rl.Color(60, 64, 67, 255)
@@ -54,6 +55,7 @@ NO_TEXT = tr_noop("no")
 MAP_WAITING_GPS_TEXT = tr_noop("waiting for GPS")
 MAP_LOADING_TEXT = tr_noop("loading")
 MAP_NONE_TEXT = tr_noop("no map source")
+WAITING_GPS_MAP_TEXT = tr_noop("Waiting for GPS to update the map")  # the map always on without a fix: the last fix's map
 MAP_NONE_HINT = tr_noop("Enter your own Mapbox token on the navigation page (without comma prime), or download offline maps in the maps " +
                         "settings.")
 STATUS_SIZE, HINT_SIZE = 40, 32
@@ -329,6 +331,9 @@ class TopNavigationPanel(Widget):
     elif self.destination_expected:
       gui_label(rl.Rectangle(x, y + 30, width, 60), tr(WAITING_TEXT), 50, rl.WHITE, FontWeight.BOLD,
                 alignment_vertical=TextAlignmentVertical.TOP)
+    elif latest_gps_source(ui_state.sm) is None:  # TOP: the map always on without a fix: the map is where the last one was
+      gui_label(rl.Rectangle(x, y + 80, width, 60), tr(WAITING_GPS_MAP_TEXT), WAITING_GPS_MAP_SIZE, MUTED, FontWeight.BOLD,
+                alignment_vertical=TextAlignmentVertical.TOP)
     else:  # TOP: the map always on, no destination: the road the car is on (mapd's)
       self._draw_road(current_road_name(ui_state.sm), rl.Rectangle(x, y + 70, width, CURRENT_ROAD_SIZE + 10), CURRENT_ROAD_SIZE)
 
@@ -342,7 +347,7 @@ class TopNavigationPanel(Widget):
         self._draw_haze(target, scale)
         self._draw_labels(target, scale)
         self._keep_map_copy(target)
-      if estimate_shown(latest_gps_source(ui_state.sm)):
+      if self.destination_expected and estimate_shown(latest_gps_source(ui_state.sm)):  # the map always on's says so above
         self._draw_estimate_note(area)
     elif self._texture is not None and self.map_ready:
       rl.draw_texture_pro(self._texture, rl.Rectangle(0, 0, SIZE, SIZE), map_target(area), rl.Vector2(0, 0), 0, rl.WHITE)

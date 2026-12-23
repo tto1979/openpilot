@@ -217,10 +217,10 @@ class TestNavMapD(OpenpilotTestCase):
       # standing: the GPS bearing is noise, the last one kept
       nav.update(FakeSM([], *here, speed=0.5, bearing=200.0))
       assert nav.bearing == 90.0
-      # no fix: nothing (no route to go on along by the car's speed)
+      # no fix: the map where the last fix left it (test_map_always_on_without_a_fix)
       lost = FakeSM([], *here)
       lost.valid['gpsLocation'] = False
-      assert nav.update(lost) is None
+      assert nav.update(lost) is not None
       # a route set: on it as before, the route drawn
       route = lon_lat([(0, -100.0), (0, 1000.0)])
       routed = FakeSM(route, *here, route_time=2000)
@@ -232,6 +232,63 @@ class TestNavMapD(OpenpilotTestCase):
       assert nav.tracker is not None
       assert (result[0].rgba[..., :3] == np.array(dm.ROUTE, dtype=np.uint8)).all(axis=-1).any()
     nav.close()
+
+  def test_map_always_on_without_a_fix(self):
+    # TOP: a car park: the map stays where the last fix left it (saved as the fix is lost); at a start without a fix,
+    # where navmapd last saw the car (NavMapLastPose)
+    class FakeParams(dict):
+      def put(self, key, value):
+        self[key] = value
+    params = FakeParams()
+    archive = FakeArchive()
+    tiles = loader(archive)
+    nav = navmapd.NavMapD(tiles)
+    nav.free, nav.params = True, params
+    here = lon_lat([(0, 0)])[0]
+    with mock.patch.object(navmapd, 'decoder', fake_decoder):
+      tiles.step()
+      sm = FakeSM([], *here, speed=10.0, bearing=90.0)
+      while (result := nav.update(sm)) is None or any(t not in tiles.parts for t in tiles.wanted):
+        tiles.step()
+      frame = result[0]
+      saved = params[navmapd.LAST_POSE_PARAM]  # saved with the first fix, then once a SAVE_POSE_S
+      assert (saved["longitude"], saved["latitude"], saved["bearing"]) == (here[0], here[1], 90.0)
+      del params[navmapd.LAST_POSE_PARAM]
+      lost = FakeSM([], *here)
+      lost.valid['gpsLocation'] = False
+      with mock.patch.object(nav.map, 'render', side_effect=AssertionError("drawn again")):
+        held = nav.update(lost)  # the fix lost: the same map, not drawn again, zoomed as it was
+      assert held is not None and held[0] is frame and held[1] == 555
+      assert params[navmapd.LAST_POSE_PARAM]["bearing"] == 90.0  # where the car went in
+      del params[navmapd.LAST_POSE_PARAM]
+      assert nav.update(lost) is not None and navmapd.LAST_POSE_PARAM not in params  # once a loss
+      nav.close()
+
+      # a start without a fix: where navmapd last saw the car, headed as it was, zoomed for standing
+      params[navmapd.LAST_POSE_PARAM] = {"longitude": here[0], "latitude": here[1], "bearing": 450.0}
+      tiles = loader(FakeArchive())
+      nav = navmapd.NavMapD(tiles)
+      nav.free, nav.params = True, params
+      tiles.step()
+      while (result := nav.update(lost)) is None or any(t not in tiles.parts for t in tiles.wanted):
+        tiles.step()
+      assert nav.bearing == 90.0 and nav.scale == dm.zoom_for_speed(0.0)
+      nav.close()
+      # none saved, or not a place: nothing
+      for value in (None, {"longitude": 500.0, "latitude": 0.0, "bearing": 0.0}, {"latitude": 1.0}, "x"):
+        params[navmapd.LAST_POSE_PARAM] = value
+        nav = navmapd.NavMapD(loader(FakeArchive()))
+        nav.free, nav.params = True, params
+        nav.loader.step()
+        assert nav.update(lost) is None and nav.saved_pose is None, value
+        nav.close()
+      # the map always on off: nothing either
+      params[navmapd.LAST_POSE_PARAM] = {"longitude": here[0], "latitude": here[1], "bearing": 0.0}
+      nav = navmapd.NavMapD(loader(FakeArchive()))
+      nav.params = params
+      nav.loader.step()
+      assert nav.update(lost) is None
+      nav.close()
 
   def test_map_state(self):
     # TOP: the panel says why there's no map: none of the sources opens (no token, no offline maps), or not tried yet

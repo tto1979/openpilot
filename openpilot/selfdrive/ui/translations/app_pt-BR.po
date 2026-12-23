@@ -2453,6 +2453,10 @@ msgstr ""
 msgid "WARNING: alpha longitudinal control may disable Automatic Emergency Braking (AEB)"
 msgstr ""
 
+#: openpilot/selfdrive/ui/onroad/top_navigation.py
+msgid "Waiting for GPS to update the map"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Waiting for Wi-Fi"
 msgstr ""

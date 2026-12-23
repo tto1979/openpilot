@@ -195,7 +195,7 @@ class TestNotLogged(OpenpilotTestCase):
     from openpilot.common.basedir import BASEDIR
     with open(os.path.join(BASEDIR, "openpilot", "common", "params_keys.h"), encoding="utf-8") as f:
       keys = f.read()
-    for key in ("NavDestination", "NavPlaces", "NavMapboxToken", "OpviewPairingCode"):
+    for key in ("NavDestination", "NavPlaces", "NavMapboxToken", "OpviewPairingCode", "NavMapLastPose"):
       flags = re.search(r'\{"' + key + r'", \{([^}]*)\}', keys)
       assert flags is not None and "DONT_LOG" in flags.group(1), key
 

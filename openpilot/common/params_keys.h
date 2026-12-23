@@ -93,6 +93,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"MapAlwaysOn", {PERSISTENT, BOOL, "0"}},  // TOP: the comma 3/3X's map panel without a destination too (navmapd)
     {"MapPanelShown", {PERSISTENT, BOOL, "1"}},  // TOP: with MapAlwaysOn, the panel as last left (double tap the right third)
     {"NavMapState", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, STRING}},  // TOP: navmapd has a map (display_map.MAP_STATE_*)
+    {"NavMapLastPose", {PERSISTENT | DONT_LOG, JSON}},  // TOP: where navmapd last had a fix (the map shown there without one)
     {"NavDestination", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION | DONT_LOG, JSON}},  // TOP: not in the logs
     {"NetworkMetered", {PERSISTENT, BOOL}},
     {"ObdMultiplexingChanged", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION | CLEAR_ON_OFFROAD_TRANSITION, BOOL}},

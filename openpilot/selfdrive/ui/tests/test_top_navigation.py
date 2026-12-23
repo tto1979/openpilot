@@ -183,6 +183,31 @@ class TestTopNavigation(OpenpilotTestCase):
       texts = [c.args[1] for c in label.call_args_list]
       assert texts == [f"{tn.GPS_TEXT}: {tn.YES_TEXT}", f"{tn.ROUTE_TEXT}: {tn.NO_TEXT}", f"{tn.MAP_TEXT}: {tn.MAP_LOADING_TEXT}"]
 
+  def test_header_without_a_destination(self):
+    # the map always on, no destination: the road the car is on; without a fix "waiting for GPS to update the map" above
+    # the last fix's map (no "estimated by car speed" note: that's a route's)
+    stand_in = SimpleNamespace(routing=False, destination_expected=False, display_ready=True, _display_texture=object(),
+                               _draw_map_copy=lambda target: True, _draw_road=mock.Mock(), _draw_estimate_note=mock.Mock(),
+                               _remaining_label=mock.Mock())
+    panel = cast(tn.TopNavigationPanel, stand_in)
+    rect = rl.Rectangle(1540, 0, PANEL_WIDTH, 1080)
+    sm = {'navInstruction': SimpleNamespace()}
+    state = SimpleNamespace(sm=sm)
+    with mock.patch.object(tn.rl, "draw_rectangle_rec"), mock.patch.object(tn, "gui_label") as label, mock.patch.object(tn, "ui_state", state), \
+         mock.patch.object(tn, "tr", lambda t: t), mock.patch.object(tn, "current_road_name", return_value="中正路"):
+      with mock.patch.object(tn, "latest_gps_source", return_value="gpsLocation"):
+        tn.TopNavigationPanel._render(panel, rect)
+      assert stand_in._draw_road.call_args.args[0] == "中正路" and not label.called
+      stand_in._draw_road.reset_mock()
+      with mock.patch.object(tn, "latest_gps_source", return_value=None):
+        tn.TopNavigationPanel._render(panel, rect)
+      assert label.call_args.args[1] == tn.WAITING_GPS_MAP_TEXT and not stand_in._draw_road.called
+      assert not stand_in._draw_estimate_note.called
+      stand_in.destination_expected = True  # a route's estimate in a tunnel: noted on the map
+      with mock.patch.object(tn, "latest_gps_source", return_value=None):
+        tn.TopNavigationPanel._render(panel, rect)
+      assert stand_in._draw_estimate_note.called
+
   def test_map_double_tap(self):
     from openpilot.selfdrive.ui.onroad import augmented_road_view as arv
     view = SimpleNamespace(_rect=rl.Rectangle(0, 0, 2160, 1080), _last_map_tap_t=0.0, _destination_was_set=False)
