@@ -64,12 +64,23 @@ class TestSources(OpenpilotTestCase):
     Site.files |= {"/a": (200, b"x" * 200_000), "/moved": (302, b"/a"), "/empty": (200, b""), "/error": (503, b"busy")}
     assert sources.get(self.session, self.root + "/a", 1 << 20) == b"x" * 200_000
     assert sources.get(self.session, self.root + "/moved", 1 << 20) == b"x" * 200_000  # 公路局's
-    assert all("Mozilla" in agent for _, agent in Site.asked)  # not requests' own: the agencies' sites refuse it
+    assert all("openpilot" in agent and "Mozilla" not in agent for _, agent in Site.asked)  # says what it is
     for path, limit, why in (("/none", 1 << 20, "404"), ("/error", 1 << 20, "503"), ("/empty", 1 << 20, "empty"), ("/a", 100_000, "more than")):
       Site.asked = []
       with self.assertRaisesRegex(DownloadError, why) as e:
         sources.get(self.session, self.root + path, limit)
       assert not e.exception.offline and len(Site.asked) == sources.TRIES, path
+
+  def test_refused(self):
+    # a page asking for a browser (公路局's, 200) or a refusal: not asked again, nor at the other address
+    source = Source("cameras", "", self.root + "/old", "7")
+    Site.files["/old"] = (200, b"old")
+    page = b'\xef\xbb\xbf\r\n<html>\n<head>\n<META NAME="robots" CONTENT="noindex,nofollow">\n<script src="/_Incapsula_Resource?x">'
+    for reply, why in (((200, page), "a web page"), ((200, page[5:]), "a web page"), ((403, b"no"), "403"), ((429, b"no"), "429")):
+      Site.files["/new"], Site.asked = reply, []
+      with mock.patch.object(sources, "address", lambda session, source: self.root + "/new"), self.assertRaisesRegex(DownloadError, why) as e:
+        sources.download(self.session, source)
+      assert not e.exception.offline and [path for path, _ in Site.asked] == ["/new"], reply
 
   def test_too_slow(self):
     Site.files["/a"] = (200, b"x" * 200_000)

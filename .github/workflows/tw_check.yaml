@@ -3,6 +3,11 @@ name: tw check
 on:
   push:
     branches: [tw]
+    paths:  # not for every push: 公路局's site refuses who asks often
+      - top/mapd/tw_limits/**
+      - top/mapd/live_map_data/**
+      - .github/tw_check/**
+      - .github/workflows/tw_check.yaml
   workflow_dispatch:
 
 permissions:
@@ -24,14 +29,11 @@ jobs:
       - run: pip install numpy==2.5.3 requests==2.34.2 certifi==2026.7.22 pycapnp zstandard
       - name: the government's sites
         run: python .github/tw_check/sources.py files
-      - name: the data made of them
-        if: always()
-        run: python -m openpilot.top.mapd.tw_limits.update --ship
       - name: the maps
         if: always()
         run: python .github/tw_check/osm.py
       - name: readings of the signs
-        if: always()
+        if: always() && hashFiles('files/signs') != '' && hashFiles('files/posts') != ''
         run: python .github/tw_check/rules.py files
       - name: the freeways' files
         if: always()

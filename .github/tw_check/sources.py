@@ -1,5 +1,6 @@
 """tw branch only: the government's sites as the device's update asks them, from a GitHub runner: each one's address,
-answer, certificate and format, the files kept as artifacts"""
+answer, certificate and format, the files kept as artifacts. And the data made of them, for the next steps: the shipped
+one's where a site gives none"""
 import subprocess
 import sys
 import time
@@ -8,9 +9,9 @@ from urllib.parse import urlsplit
 
 import requests
 
-from openpilot.top.mapd.tw_limits import GROUPS, build
+from openpilot.top.mapd.tw_limits import GROUPS, SHIPPED_PATH, build, read_data, write_data
 from openpilot.top.mapd.tw_limits.sources import DATASET_API, HEADERS, SOURCES, DownloadError, address, get
-from openpilot.top.mapd.tw_limits.update import READERS
+from openpilot.top.mapd.tw_limits.update import READERS, updated
 
 OUT = Path(sys.argv[1])
 
@@ -83,6 +84,14 @@ def main() -> int:
     except Exception as e:
       print("==", group, "NOT READ", type(e).__name__, str(e)[:300])
       bad += 1
+  def downloaded(key: str) -> bytes:
+    if key not in files:
+      raise DownloadError("not downloaded")
+    return files[key]
+  data, failed, _ = updated(downloaded, read_data(SHIPPED_PATH), time.strftime("%Y-%m-%d"), lambda done, total: None)
+  print("== the data for the next steps, the shipped one's:", sorted(failed))
+  if data is not None:
+    write_data(data, SHIPPED_PATH)
   return bad
 
 

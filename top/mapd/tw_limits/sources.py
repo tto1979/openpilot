@@ -10,9 +10,7 @@ import requests
 from openpilot.common.swaglog import cloudlog
 
 DATASET_API = "https://data.gov.tw/api/v2/rest/dataset/{}"
-# the agencies' sites refuse (403) requests' own user agent
-HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36",
-           "Referer": "https://data.gov.tw/", "Accept": "*/*"}
+HEADERS = {"User-Agent": "openpilot-TOP (Taiwan speed limit data update)"}  # what it is: no browser
 CONNECT_TIMEOUT_S = 10.
 READ_TIMEOUT_S = 30.
 FILE_TIMEOUT_S = 180.  # a whole file, however slowly it comes
@@ -21,10 +19,11 @@ RETRY_WAIT_S = 3.
 
 
 class DownloadError(Exception):
-  """offline: no connection at all, not the site's answer"""
-  def __init__(self, message: str, offline: bool = False):
+  """offline: no connection at all, not the site's answer. refused: the site doesn't give the file now, not asked again"""
+  def __init__(self, message: str, offline: bool = False, refused: bool = False):
     super().__init__(message)
     self.offline = offline
+    self.refused = refused
 
 
 @dataclass(frozen=True)
@@ -59,7 +58,7 @@ def _get(session: requests.Session, url: str, max_bytes: int) -> bytes:
   deadline = time.monotonic() + FILE_TIMEOUT_S
   with session.get(url, headers=HEADERS, timeout=(CONNECT_TIMEOUT_S, READ_TIMEOUT_S), stream=True) as response:
     if response.status_code != 200:
-      raise DownloadError(f"HTTP {response.status_code}")
+      raise DownloadError(f"HTTP {response.status_code}", refused=response.status_code in (401, 403, 429))
     chunks, size = [], 0
     for chunk in response.iter_content(64 * 1024):
       chunks.append(chunk)
@@ -70,15 +69,21 @@ def _get(session: requests.Session, url: str, max_bytes: int) -> bytes:
         raise DownloadError(f"not whole in {FILE_TIMEOUT_S:.0f} s")
     if not size:
       raise DownloadError("empty")
-    return b"".join(chunks)
+    file = b"".join(chunks)
+    if file[:64].lstrip(b"\xef\xbb\xbf \r\n\t").startswith(b"<"):
+      # 公路局's site asks who it takes for a robot to show it's a browser (Dec 2026, after many downloads in an hour)
+      raise DownloadError("a web page, not the file", refused=True)
+    return file
 
 
 def get(session: requests.Session, url: str, max_bytes: int) -> bytes:
-  """the file, tried again once. DownloadError says why not (never the TLS check left out)"""
+  """the file, tried again once unless the site refuses it. DownloadError says why not (never the TLS check left out)"""
   for n in range(TRIES):
     try:
       return _get(session, url, max_bytes)
     except DownloadError as e:
+      if e.refused:
+        raise
       error = e
     except requests.exceptions.SSLError as e:  # a ConnectionError too, but the site did answer
       error = DownloadError(f"TLS: {e}")
@@ -116,6 +121,6 @@ def download(session: requests.Session, source: Source) -> bytes:
   try:
     return get(session, url, max_bytes)
   except DownloadError as e:
-    if url == source.url or e.offline:
+    if url == source.url or e.offline or e.refused:
       raise
     return get(session, source.url, max_bytes)
