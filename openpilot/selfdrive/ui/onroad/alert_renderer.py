@@ -54,6 +54,13 @@ ALERT_TEMPLATES = (
   tr_noop("Check tires, pressure, or alignment (Factor: {})"),
   tr_noop("Gas: {}%, Steer: {}%"),
   tr_noop("Driving Personality: {}"),
+  # TOP's own are in Chinese there: for Simplified Chinese (update_translations.py's chinese_alert_texts, only in its .po)
+  "調整至 {} {} 速限",
+  "手動將設定時速調整至 {} {} 以啟動速限控制",
+  "操作 {} 巡航控制按鈕以啟動",
+  "{} 進行中: {}%",
+  "請加速超過 {}",
+  "{} 分鐘後才能啟用",
 )
 
 

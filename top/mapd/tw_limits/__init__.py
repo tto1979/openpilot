@@ -3,6 +3,7 @@ TOP: Taiwan's speed limits from the government's open data, for liveMapDataTOP i
 
 - sources.py: where each file comes from (data.gov.tw and the agencies), and downloading it
 - build.py: the files read and checked, into the data below
+- check.py: what 省道's data has to be, for the copy of it that comes from the repo's tw-limits branch too
 - update.py: the update, a process of its own that mapd_manager starts (the navigation maps page's button)
 - limits.py: the limit where the car is, and the one ahead
 
@@ -21,25 +22,16 @@ from typing import BinaryIO
 
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.swaglog import cloudlog
+from openpilot.top.mapd.tw_limits.check import MAX_JSON_BYTES, VERSION
 
-VERSION = 1
 GROUPS = ("provincial", "freeway", "cameras", "taipei")
 
 SHIPPED_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tw_limits.json.gz")
-MAX_JSON_BYTES = 64 * 1024 * 1024
-
-# where the data applies: Taiwan with its outlying islands (lat, lon)
-TAIWAN_BOUNDS = ((21.7, 118.1), (26.5, 122.2))
 
 
 def installed_path() -> str:
   """the updated data: next to mapd's maps, not among them (deleting the maps keeps it)"""
   return os.path.join(Paths.mapd_root(), "tw_limits.json.gz")
-
-
-def in_taiwan(lat: float, lon: float) -> bool:
-  (lat0, lon0), (lat1, lon1) = TAIWAN_BOUNDS
-  return lat0 <= lat <= lat1 and lon0 <= lon <= lon1
 
 
 def read_data(path: str | BinaryIO) -> dict | None:

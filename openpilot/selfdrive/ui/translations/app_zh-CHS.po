@@ -1168,6 +1168,10 @@ msgstr "良好"
 msgid "GPS fix"
 msgstr "GPS 定位"
 
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "GPS 訊號不良"
+msgstr "GPS 信号不良"
+
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
 msgid "Gas: {}%, Steer: {}%"
 msgstr "油门：{}%，转向：{}%"
@@ -1579,6 +1583,14 @@ msgstr "关闭启用与解除的提示音，车辆定速关闭而解除 openpilo
 msgid "N/A"
 msgstr "无"
 
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "NN 扭矩控制器已載入"
+msgstr "NN 扭矩控制器已加载"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "NN 扭矩控制器未載入"
+msgstr "NN 扭矩控制器未加载"
+
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "NNFF Torque Control"
 msgstr "开启 NNFF 控制器"
@@ -1769,6 +1781,14 @@ msgstr ""
 "OpenStreetMap 数据库已过期。若要继续使用 OpenStreetMap 数据进行速度控制与显示道路名称，必须下载新的地图。\n"
 "\n"
 "%1"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Openpilot 即將解除"
+msgstr "Openpilot 即将解除"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Openpilot 暫時失效"
+msgstr "Openpilot 暂时失效"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Out of Storage"
@@ -2409,6 +2429,10 @@ msgstr "系统时间还没设置，无法验证安全连接"
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
 msgid "T.O.P"
 msgstr "T.O.P"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "T.O.P 已啟動"
+msgstr "T.O.P 已启动"
 
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
 msgid "TAKE CONTROL IMMEDIATELY"
@@ -4494,6 +4518,14 @@ msgid_plural "{} minutes ago"
 msgstr[0] "{} 分钟前"
 msgstr[1] "{} 分钟前"
 
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "{} 分鐘後才能啟用"
+msgstr "{} 分钟后才能启用"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "{} 進行中: {}%"
+msgstr "{} 进行中: {}%"
+
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
 msgid "{}% frames dropped"
 msgstr "丢失 {}% 的画面"
@@ -4542,4 +4574,372 @@ msgstr "• 仅用图资：仅使用来自地图的速限资料"
 #: openpilot/selfdrive/ui/widgets/prime.py
 msgid "✓ SUBSCRIBED"
 msgstr "✓ 已订阅"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "上傳你的 rlog 檔給 twilsonco，可讓你的車款取得支援!"
+msgstr "上传你的 rlog 文件给 twilsonco，可让你的车型获得支持!"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "下坡未啟動自動煞車"
+msgstr "下坡未启动自动刹车"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "保持手握方向盤並且注意路況"
+msgstr "保持手握方向盘并且注意路况"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "倒車中"
+msgstr "倒车中"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "偵測到車道偏移"
+msgstr "检测到车道偏移"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "偵測到駕駛分心"
+msgstr "检测到驾驶分心"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "傳感器數據無效"
+msgstr "传感器数据无效"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "儲存空間不足"
+msgstr "存储空间不足"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "切換實驗模式"
+msgstr "切换实验模式"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "原廠系統: 有碰撞的危險"
+msgstr "原厂系统: 有碰撞的危险"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "參數暫時出錯"
+msgstr "参数暂时出错"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "可能有硬體問題"
+msgstr "可能有硬件问题"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "右轉方向盤開始自動換道"
+msgstr "右转方向盘开始自动换道"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "回復手動駕駛"
+msgstr "恢复手动驾驶"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "坡度 3° 以上不會自動煞車，請踩住煞車"
+msgstr "坡度 3° 以上不会自动刹车，请踩住刹车"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "安全帶已解開"
+msgstr "安全带已解开"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "定位暫時出錯"
+msgstr "定位暂时出错"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "左轉方向盤開始自動換道"
+msgstr "左转方向盘开始自动换道"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "已啟動自動煞車"
+msgstr "已启动自动刹车"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "彎道超出自駕範圍"
+msgstr "弯道超出自驾范围"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "手動將設定時速調整至 {} {} 以啟動速限控制"
+msgstr "请手动将设定时速调整至 {} {} 以启动限速控制"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "手握方向盤"
+msgstr "手握方向盘"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "手握方向盤：未檢測到人臉"
+msgstr "手握方向盘：未检测到人脸"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "手煞車已運作"
+msgstr "手刹已拉起"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "按「恢復鍵」退出煞車維持狀態"
+msgstr "按“恢复键”退出刹车保持状态"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "按下 Resume 鍵脫離停止狀態"
+msgstr "按下 Resume 键脱离停止状态"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "接管控制"
+msgstr "接管控制"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "接管車輛"
+msgstr "接管车辆"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "換道中"
+msgstr "换道中"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "搖桿模式"
+msgstr "摇杆模式"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "操作 {} 巡航控制按鈕以啟動"
+msgstr "操作 {} 巡航控制按钮以启动"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "放開煞車以啟用"
+msgstr "松开刹车以启用"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "方向盤暫時不受系統控制"
+msgstr "方向盘暂时不受系统控制"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "有碰撞的危險"
+msgstr "有碰撞的危险"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "未啟用：這台車未開放此功能"
+msgstr "未启用：这台车未开放此功能"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "未支援的車款，啟動行車記錄模式"
+msgstr "未支持的车型，启动行车记录模式"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "校準尚未完成"
+msgstr "校准尚未完成"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "校準無效: 請調整設備位置並重新校準"
+msgstr "校准无效: 请调整设备位置并重新校准"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "檔位不在 D 檔"
+msgstr "档位不在 D 档"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "正在進行校準"
+msgstr "正在进行校准"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "此車不支援車道保持常開"
+msgstr "此车不支持车道保持常开"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "注意"
+msgstr "注意"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "注意力分散程度過高"
+msgstr "注意力分散程度过高"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "煞車！"
+msgstr "刹车！"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "盲點偵測到車輛或靠近道路邊緣"
+msgstr "盲点检测到车辆或靠近道路边缘"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "相機幀率過低"
+msgstr "相机画面更新率过低"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "相機幀率過低: 重新啟動您的設備"
+msgstr "相机画面更新率过低: 重新启动您的设备"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "相機故障"
+msgstr "相机故障"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "相機故障: 重新啟動您的設備"
+msgstr "相机故障: 重新启动您的设备"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "立刻手動接管車輛"
+msgstr "立刻手动接管车辆"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "立即手動接管控制"
+msgstr "立即手动接管控制"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "立即手動接管車輛"
+msgstr "立即手动接管车辆"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "系統初始化中"
+msgstr "系统初始化中"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "系統過熱"
+msgstr "系统过热"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "緊急煞車：可能發生碰撞"
+msgstr "紧急刹车：可能发生碰撞"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "縱向機動模式"
+msgstr "纵向机动模式"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "自動巡航已關閉"
+msgstr "自动巡航已关闭"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "自動緊急煞車：可能發生碰撞"
+msgstr "自动紧急刹车：可能发生碰撞"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "自動調整至上次速限"
+msgstr "自动调整至上次限速"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "行車記錄模式"
+msgstr "行车记录模式"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "記憶體不足"
+msgstr "内存不足"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "記憶體過低: 請重新開啟您的裝置"
+msgstr "内存过低: 请重新打开您的设备"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "設定車速已變更"
+msgstr "设定车速已变更"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "調整至 {} {} 速限"
+msgstr "调整至 {} {} 限速"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "請加速超過 {}"
+msgstr "请加速超过 {}"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "請專注駕駛後再啟用"
+msgstr "请专注驾驶后再启用"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "請確保前方道路暢通"
+msgstr "请确保前方道路畅通"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "請確保裝置具有清晰的天空視野"
+msgstr "请确保设备具有清晰的天空视野"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "請確認設備安裝牢固"
+msgstr "请确认设备安装牢固"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "請隨時準備接控車輛"
+msgstr "请随时准备接控车辆"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "路線校正"
+msgstr "路线校正"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "路線重新校正"
+msgstr "路线重新校正"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "踏板已踩下"
+msgstr "踏板已踩下"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "踩煞車!"
+msgstr "踩刹车!"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "車款未被支援"
+msgstr "车型未被支持"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "車道維持輔助系統設定無效"
+msgstr "车道保持辅助系统设置无效"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "車門開啟"
+msgstr "车门打开"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "轉向控制暫時失效"
+msgstr "转向控制暂时失效"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "轉向輔助控制暫時失效"
+msgstr "转向辅助控制暂时失效"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "速限輔助: 需要啟動"
+msgstr "限速辅助: 需要启动"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "速限輔助已啟動，將自動調整至道路速限"
+msgstr "限速辅助已启动，将自动调整至道路限速"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "運行中出現通信問題"
+msgstr "运行中出现通信问题"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "運行中出現通信率過低問題"
+msgstr "运行中出现通信频率过低问题"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "重新啟動您的設備"
+msgstr "重新启动您的设备"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "重新開機後才能啟用"
+msgstr "重新开机后才能启用"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "開啟 ACC 以進行操控"
+msgstr "打开 ACC 以进行操控"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "開啟主開關以進行操控"
+msgstr "打开主开关以进行操控"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "雷達錯誤：重新啟動車輛"
+msgstr "雷达错误：重新启动车辆"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "電子穩定控制已關閉"
+msgstr "电子稳定控制已关闭"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "風扇故障"
+msgstr "风扇故障"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "駕駛分心"
+msgstr "驾驶分心"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "駕駛無反應"
+msgstr "驾驶无反应"
 

@@ -41,6 +41,7 @@ PERSONALITY_TAP_X = 124  # bottom left corner, same area as the Qt UI
 PERSONALITY_TAP_Y = 70
 PERSONALITY_TAP_DISTANCE = 384  # manhattan distance
 DOUBLE_TAP_TIME = 0.5  # s
+DOUBLE_TAP_DISTANCE = 250  # between the two, on the 2160 wide screen: further apart they're two taps
 
 WIDE_CAM_MAX_SPEED = 5.0  # m/s (11 mph)
 ROAD_CAM_MIN_SPEED = 10.0  # m/s (22 mph)
@@ -91,6 +92,7 @@ class AugmentedRoadView(CameraView):
     self._last_tap_t = 0.0
     self._navigation = TopNavigationPanel()  # TOP
     self._last_map_tap_t = 0.0
+    self._last_map_tap_pos = (0., 0.)
     self._destination_was_set = ui_state.nav_destination_set
 
   def _render(self, rect):
@@ -167,11 +169,12 @@ class AugmentedRoadView(CameraView):
     if not ui_state.map_always_on or not in_map_tap_area(self._rect, mouse_pos.x):
       return False
     now = time.monotonic()
-    if now - self._last_map_tap_t < DOUBLE_TAP_TIME:
+    x, y = self._last_map_tap_pos
+    if now - self._last_map_tap_t < DOUBLE_TAP_TIME and abs(mouse_pos.x - x) + abs(mouse_pos.y - y) <= DOUBLE_TAP_DISTANCE:
       self._set_map_shown(not ui_state.map_panel_shown)
       self._last_map_tap_t = 0.0
     else:
-      self._last_map_tap_t = now
+      self._last_map_tap_t, self._last_map_tap_pos = now, (mouse_pos.x, mouse_pos.y)
     return True
 
   def _show_map_for_new_destination(self):

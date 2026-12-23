@@ -1,4 +1,5 @@
 """TOP: the opview API's and the fleet manager's language from the phone's Accept-Language (i18n.resolve_language)"""
+import time
 from unittest import mock
 
 from openpilot.common.test import OpenpilotTestCase
@@ -21,6 +22,14 @@ class TestResolveLanguage(OpenpilotTestCase):
     assert self.resolve("de-DE,de;q=0.9") == "de"
     assert self.resolve("ja-JP") == "ja"
     assert self.resolve("en-US,en;q=0.9") == "en"
+
+  def test_a_header_made_to_be_slow(self):
+    # webrtcd's limit for a header is 64 kB: every start of a tag of 30,000 parts was made and looked up
+    tag = "-".join(["x"] * 30_000)
+    t0 = time.perf_counter()
+    assert self.resolve(tag, device="zh-CHT") == "zh-CHT" and self.resolve("a," * 30_000, device="ja") == "ja"
+    assert time.perf_counter() - t0 < 0.05
+    assert self.resolve("zh-Hans-CN-x-private") == "zh-CHS"
 
   def test_query_then_device(self):
     assert self.resolve("en-US", query="zh-CHT") == "zh-CHT"

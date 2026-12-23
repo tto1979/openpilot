@@ -2,6 +2,7 @@
 and the modem's GPS (qcomgpsd, comma 3X/four) gets it once it's known. On Dec 23 2026 a comma 3X got one 4 h behind, as exact
 to a second: 26 minutes of driving without a fix, and none on two other drives started so"""
 import datetime
+import os
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,6 +10,7 @@ from unittest import mock
 
 from openpilot.common import time_helpers
 from openpilot.common.test import OpenpilotTestCase
+from openpilot.system import timed
 from openpilot.system.qcomgpsd import qcomgpsd
 
 HOUR = 3600.
@@ -21,7 +23,8 @@ class TestClockAtFloor(OpenpilotTestCase):
     self.addCleanup(folder.cleanup)
     self.file = Path(folder.name) / "clock_floor"
     self.now, self.uptime = 1_800_000_000., 20.
-    for name, value in (("CLOCK_FLOOR", self.file), ("time", self), ("min_date", lambda: time_helpers.MIN_DATE)):
+    self.ntp = Path(folder.name) / "synchronized"
+    for name, value in (("CLOCK_FLOOR", self.file), ("NTP_SYNCHRONIZED", self.ntp), ("time", self), ("min_date", lambda: time_helpers.MIN_DATE)):
       patch = mock.patch.object(time_helpers, name, value)
       patch.start()
       self.addCleanup(patch.stop)
@@ -49,6 +52,27 @@ class TestClockAtFloor(OpenpilotTestCase):
     self.file.write_text(f"{self.now:.0f} {self.uptime}\n")
     self._later(5., -60.)
     assert not time_helpers.clock_at_floor()
+
+  def test_right_as_it_is(self):
+    # the time within 10 s of the floor's clock: nothing sets it, and it was taken for not known for the whole drive
+    self.file.write_text(f"{self.now:.0f} {self.uptime}\n")
+    self._later(60.)
+    for diff, known in ((9., True), (-9., True), (11., False)):  # timed, by a GPS with a fix
+      self.file.write_text(f"{self.now:.0f} {self.uptime}\n")
+      now = datetime.datetime(2026, 12, 23, 12)
+      with mock.patch.object(timed.datetime, "datetime", mock.Mock(now=lambda tz, now=now: now)), mock.patch.object(timed.subprocess, "run") as run:
+        timed.set_time(now + datetime.timedelta(seconds=diff))
+      assert time_helpers.system_time_valid() == known and run.called != known, diff  # one that sets the clock is told by it
+
+  def test_right_by_ntp(self):
+    self.ntp.touch()
+    os.utime(self.ntp, (self.now - 1., self.now - 1.))  # before the floor: of the clock that was behind it
+    self.file.write_text(f"{self.now:.0f} {self.uptime}\n")
+    assert not time_helpers.system_time_valid()
+    self._later(60.)
+    assert not time_helpers.system_time_valid()
+    os.utime(self.ntp, (self.now, self.now))
+    assert time_helpers.system_time_valid()
 
   def test_no_floor(self):
     assert time_helpers.system_time_valid()  # the clock wasn't behind

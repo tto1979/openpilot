@@ -284,7 +284,7 @@ class TestTopNavigation(OpenpilotTestCase):
 
   def test_map_double_tap(self):
     from openpilot.selfdrive.ui.onroad import augmented_road_view as arv
-    view = SimpleNamespace(_rect=rl.Rectangle(0, 0, 2160, 1080), _last_map_tap_t=0.0, _destination_was_set=False)
+    view = SimpleNamespace(_rect=rl.Rectangle(0, 0, 2160, 1080), _last_map_tap_t=0.0, _last_map_tap_pos=(0., 0.), _destination_was_set=False)
     view._set_map_shown = lambda shown: arv.AugmentedRoadView._set_map_shown(cast(arv.AugmentedRoadView, view), shown)
     state = SimpleNamespace(map_always_on=True, map_panel_shown=True, nav_destination_set=False, navigation_enabled=True,
                             params=mock.Mock())
@@ -304,6 +304,13 @@ class TestTopNavigation(OpenpilotTestCase):
       assert tap(right)
       clock[0] += arv.DOUBLE_TAP_TIME + 0.1
       assert tap(right) and state.map_panel_shown  # too slow: not a double tap
+      clock[0] += 0.3
+      assert tap(SimpleNamespace(x=2100, y=900)) and state.map_panel_shown  # at two places: two taps
+      clock[0] += 1.0
+      assert tap(right)
+      clock[0] += 0.3
+      assert tap(SimpleNamespace(x=1900, y=600)) and not state.map_panel_shown  # a finger doesn't hit the same place twice
+      state.map_panel_shown = True
       assert not tap(left)  # the rest of the screen: the sidebar's, as before
       state.map_always_on = False
       assert not tap(right)  # the map always on off: the sidebar's everywhere

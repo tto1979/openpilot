@@ -315,7 +315,8 @@ class DeviceLayoutMici(NavScroller):
 
     def apply():
       code = multilang.languages.get(dialog.get_selected_option())
-      if code is None or code == multilang.language:
+      # checked again on confirming: the car may have been started while it was open, and the UI restarts
+      if code is None or code == multilang.language or not ui_state.is_offroad():
         return
       multilang.change_language(code)
       # C4's widgets take their text when they're made: the UI restarts in the new language (the manager starts it again)

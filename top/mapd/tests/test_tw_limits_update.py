@@ -16,6 +16,7 @@ import requests
 
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.top.mapd import tw_limits
+from openpilot.top.mapd.tests.tw_limits_data import whole
 from openpilot.top.mapd.tw_limits import build, sources, update
 from openpilot.top.mapd.tw_limits.sources import SOURCES, DownloadError, Source
 
@@ -60,7 +61,9 @@ class TestSources(OpenpilotTestCase):
   def setUp(self):
     super().setUp()
     self.root, self.session = start_site(self)
-    for name, value in (("RETRY_WAIT_S", 0.), ("DATASET_API", self.root + "/dataset/{}")):
+    self.allowed = sources.allowed
+    for name, value in (("RETRY_WAIT_S", 0.), ("DATASET_API", self.root + "/dataset/{}"),
+                        ("allowed", lambda url: url.startswith((self.root + "/", "https://new/", "https://old")))):
       patch = mock.patch.object(sources, name, value)
       patch.start()
       self.addCleanup(patch.stop)
@@ -79,6 +82,41 @@ class TestSources(OpenpilotTestCase):
       with self.assertRaisesRegex(DownloadError, why) as e:
         sources.get(self.session, self.root + path, limit)
       assert not e.exception.offline and len(Site.asked) == sources.TRIES, path
+
+  def test_allowed(self):
+    # data.gov.tw's answer and a site's redirect say where to go next: only to the government's sites, only by TLS
+    for url in ("https://www.thb.gov.tw/Common/x?SN=488&format=4", "https://data.gov.tw/api", "https://opdadm.moi.gov.tw:443/a", "https://gov.tw/",
+                "https://data.taipei/api/dataset/x/download", "https://tcgbusfs.blob.gov.taipei/x", "https://raw.githubusercontent.com/a/b/c", "HTTPS://WWW.FREEWAY.GOV.TW/x"):
+      assert self.allowed(url), url
+    for url in ("http://www.thb.gov.tw/x", "https://192.168.1.1/x", "https://localhost/x", "https://127.0.0.1:8082/x", "https://thb.gov.tw.evil.com/x",
+                "https://evilgov.tw/x", "https://data.gov.tw:8443/x", "https://data.gov.tw@evil.com/x", "https://user@data.gov.tw/x", "https://evil.taipei/x",
+                "file:///data/params/d/x", "ftp://data.gov.tw/x", "https://data.gov.tw:x/", "https://[::1]/x", "https:///x", "/x", ""):
+      assert not self.allowed(url), url
+    for source in SOURCES.values():
+      assert self.allowed(source.url), source.url
+    assert self.allowed(sources.DATASET_API.format(1).replace(self.root, "https://data.gov.tw")) and self.allowed(str(sources.copy_url("https://github.com/a/b")))
+
+  def test_redirects(self):
+    def redirected(path, to):
+      Site.files[path], Site.asked = (302, to.encode()), []
+    Site.files["/a"] = (200, b"file")
+    other, _ = start_site(self)  # as another machine of the network
+    Site.files |= {"/a": (200, b"file"), "/secret": (200, b"secret")}
+    redirected("/away", other + "/secret")
+    with self.assertRaisesRegex(DownloadError, "not asked"):
+      sources.get(self.session, self.root + "/away", 1 << 20)
+    assert [path for path, _ in Site.asked] == ["/away"] * sources.TRIES
+    redirected("/loop", "/loop")
+    with self.assertRaisesRegex(DownloadError, "redirects"):
+      sources._get(self.session, self.root + "/loop", 1 << 20)
+    assert len(Site.asked) == sources.MAX_REDIRECTS + 1
+    # to plain http: by https all the same
+    session = mock.MagicMock()
+    session.get_redirect_target.side_effect = ["http://www.thb.gov.tw/b", None]
+    with mock.patch.object(sources, "allowed", self.allowed):
+      sources._open(session, "https://www.thb.gov.tw/a")
+    assert [call.args[0] for call in session.get.call_args_list] == ["https://www.thb.gov.tw/a", "https://www.thb.gov.tw/b"]
+    assert all(call.kwargs["allow_redirects"] is False for call in session.get.call_args_list)
 
   def test_refused(self):
     # a page asking for a browser (公路局's, 200) or a refusal: not asked again, nor at the other address
@@ -102,7 +140,7 @@ class TestSources(OpenpilotTestCase):
                            (requests.exceptions.SSLError("certificate"), False), (requests.exceptions.ReadTimeout(), False)):
       session.get.side_effect = error
       with self.assertRaises(DownloadError) as e:
-        sources.get(session, "https://a", 1)
+        sources.get(session, "https://old", 1)
       assert e.exception.offline == offline, error
 
   def test_address(self):
@@ -110,9 +148,11 @@ class TestSources(OpenpilotTestCase):
     source = Source("cameras", "", "https://old", "7", "50公里")
     self._dataset(("https://new/30", "CSV", "速限(30公里)"), ("https://new/50", "csv", "速限(50公里)"), ("https://new/50.json", "JSON", "速限(50公里)"))
     assert sources.address(self.session, source) == "https://new/50"
-    for files in ((), (("http://new/50", "CSV", "50公里"),), (("https://a", "CSV", "50公里"), ("https://b", "CSV", "50公里"))):
+    for files in ((), (("http://new/50", "CSV", "50公里"),), (("https://192.168.1.1/50", "CSV", "50公里"),),
+                  (("https://a", "CSV", "50公里"), ("https://b", "CSV", "50公里"))):
       self._dataset(*files)
-      assert sources.address(self.session, source) == "https://old", files
+      with mock.patch.object(sources, "allowed", lambda url: url.startswith((self.root, "https://a", "https://b"))):
+        assert sources.address(self.session, source) == "https://old", files
     for reply in ((500, b""), (200, b"<html>"), (200, b"{}"), (200, b'{"result": null}'), (200, b"[]")):
       Site.files["/dataset/7"] = reply
       assert sources.address(self.session, source) == "https://old", reply
@@ -262,9 +302,11 @@ class TestCopy(OpenpilotTestCase):
   def setUp(self):
     super().setUp()
     self.root, self.session = start_site(self)
-    patch = mock.patch.object(update, "copy_url", lambda remote: remote and self.root + "/copy")
-    patch.start()
-    self.addCleanup(patch.stop)
+    for target, name, value in ((update, "copy_url", lambda remote: remote and self.root + "/copy"),
+                                (sources, "allowed", lambda url: url.startswith(self.root))):
+      patch = mock.patch.object(target, name, value)
+      patch.start()
+      self.addCleanup(patch.stop)
 
   def _copy(self, group, version=tw_limits.VERSION):
     raw = json.dumps({g: {"count": 0} for g in tw_limits.GROUPS} | {"version": version, "built": "", "provincial": group}).encode()
@@ -274,20 +316,25 @@ class TestCopy(OpenpilotTestCase):
     for remote in ("https://github.com/me/openpilot.git", "https://github.com/me/openpilot", "git@github.com:me/openpilot.git"):
       assert sources.copy_url(remote) == "https://raw.githubusercontent.com/me/openpilot/tw-limits/tw_limits.json.gz"
     assert sources.copy_url(None) is sources.copy_url("") is sources.copy_url("https://gitlab.com/me/openpilot") is None
-    assert sources.COPY_GROUP in tw_limits.GROUPS
 
   def test_copied(self):
-    good = {"count": 80, "date": "2026-12-05", "routes": {}}
-    current = {"provincial": {"count": 100, "date": "2026-11-20"}}
+    good = whole()
+    current = {"provincial": whole("2026-11-20")}
     self._copy(good)
     assert update.copied(self.session, "x", current) == update.copied(self.session, "x", None) == good
     Site.asked = []
     assert update.copied(self.session, None, current) is None and not Site.asked  # not installed from GitHub
-    for bad in (good | {"count": 69}, good | {"date": "x"}, good | {"date": None}, good | {"routes": []}, good | {"count": "80"}, {"count": 0}, {}):
+    for bad in (whole("2099-01-01"), whole("20261205"), good | {"date": None}, good | {"routes": {}}, good | {"routes": []}, good | {"count": "80"},
+                whole(台9={"line": [], "up": [], "down": []}), {"count": 0}, {}):  # test_tw_limits_check.py has them all
       self._copy(bad)
-      assert update.copied(self.session, "x", current) is None, bad
-    self._copy({"count": 0, "date": "2026-12-05", "routes": {}})
-    assert update.copied(self.session, "x", None) is None
+      assert update.copied(self.session, "x", current) is None and update.copied(self.session, "x", None) is None, str(bad)[:60]
+    # much less than what's there, by what's really in both
+    longer = whole("2026-11-20", count=99)
+    for n in range(1, 40):
+      longer["routes"][f"台{n}乙"] = longer["routes"]["台9"]
+    self._copy(good)
+    assert update.copied(self.session, "x", {"provincial": longer}) is None
+    assert update.copied(self.session, "x", {"provincial": {"count": 10 ** 6, "date": "2026-11-20"}}) == good
     self._copy(good, version=tw_limits.VERSION + 1)
     assert update.copied(self.session, "x", current) is None
     for reply in ((404, b"Not Found"), (200, b"<html>"), (200, b"x" * 100), (200, gzip.compress(b"[]")), (200, b"x" * (sources.COPY_MAX_BYTES + 1))):

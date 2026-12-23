@@ -324,6 +324,27 @@ class TestOsmMapData(OpenpilotTestCase):
       assert not self._tick(data, 103., True, **kw).liveMapDataTOP.roadKnown, kw
     assert not self._tick(data, 103. + POSITION_STALE_S + 0.1, False).liveMapDataTOP.roadKnown
 
+  def test_past_the_maps_edge(self):
+    # mapd keeps its last road where there's no map file: that road's limit went on for as long as the car drove there
+    data = self._data()
+    self.out = mapd_out(next_limit=10., next_distance=100.)
+    assert self._ready(data, 100.).liveMapDataTOP.speedLimitValid
+    self.out.tileLoaded = False
+    live = self._tick(data, 101., True).liveMapDataTOP
+    assert (live.speedLimit, live.speedLimitValid, live.speedLimitAheadValid, live.roadKnown) == (0., False, False, False)
+    self.out = mapd_out()  # maps without way ids (mapd v1's): their limits all the same
+    self.out.wayId = 0
+    assert self._tick(data, 102., True).liveMapDataTOP.speedLimitValid
+
+  def test_road_level_as_sent(self):
+    # what mapd_manager takes the driver's choice by: what's shown
+    data = self._data()
+    assert data.road_level == "none"
+    self.out.roadLevel = "either"
+    assert str(self._ready(data, 100.).liveMapDataTOP.roadLevel) == data.road_level == "either"
+    self._tick(data, 101., True, out_alive=False)
+    assert data.road_level == "none"
+
 
 M_PER_DEG = tw_limits.M_PER_DEG
 

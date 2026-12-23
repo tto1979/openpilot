@@ -15,6 +15,7 @@ import unittest
 from typing import Any, cast
 
 from openpilot.common.basedir import BASEDIR
+from openpilot.top.mapd.tests.tw_limits_data import whole
 
 INSTALLER_DIR = os.path.join(BASEDIR, "openpilot", "selfdrive", "ui", "installer")
 SCRIPT = os.path.join(BASEDIR, "tools", "release", "make_installer.py")
@@ -390,6 +391,8 @@ class TestMirrorRelease(unittest.TestCase):
     os.makedirs(os.path.join(self.repo, "tools", "release"))
     for script in ("mirror_release.sh", "publish_installers.sh", "make_installer.py", "release_names.py"):
       shutil.copy(os.path.join(BASEDIR, "tools", "release", script), os.path.join(self.repo, "tools", "release"))
+    os.makedirs(os.path.join(self.repo, "top", "mapd", "tw_limits"))
+    shutil.copy(os.path.join(BASEDIR, "top", "mapd", "tw_limits", "check.py"), os.path.join(self.repo, "top", "mapd", "tw_limits"))
     # the test repo: two release branches, and gh-pages with the generic installer (pushed by remote_release.sh)
     self.heads = {}
     for branch in ("TOP01130", "TOP01120"):
@@ -502,7 +505,7 @@ class TestMirrorRelease(unittest.TestCase):
     """the test repo's tw-limits branch, its data days old"""
     if data is None:
       date = (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
-      data = gzip.compress(json.dumps({"provincial": {"date": date, "count": 11524, "routes": {}}}).encode())
+      data = gzip.compress(json.dumps({"version": 1, "provincial": whole(date, count=11524)}).encode())
     blob = subprocess.check_output(["git", "-C", self.repo, "hash-object", "-w", "--stdin"], input=data, env=self.env).decode().strip()
     tree = subprocess.check_output(["git", "-C", self.repo, "mktree"], input=f"100644 blob {blob}\t{name}\n", env=self.env, text=True).strip()
     commit = self.git("-C", self.repo, "commit-tree", tree, "-m", "speed limits").strip()
@@ -544,12 +547,13 @@ class TestMirrorRelease(unittest.TestCase):
   def test_speed_limits_that_cant_be_read(self):
     self.assertEqual(self.publish_generic().returncode, 0)
     for how in ({"name": "README.md"}, {"data": b""}, {"data": b"<html>"}, {"data": gzip.compress(b"{}")},
-                {"data": gzip.compress(b'{"provincial": {"count": 0}}')}):
+                {"data": gzip.compress(b'{"version": 1, "provincial": {"count": 0}}')},
+                {"data": gzip.compress(json.dumps({"version": 1, "provincial": whole("2099-01-01")}).encode())}):  # as devices check it
       with self.subTest(**how):
         self.push_tw_limits(**cast(Any, how))
         proc = self.mirror("TOP01130")
         self.assertEqual(proc.returncode, 1)
-        self.assertIn("no speed limits that can be read", proc.stderr)
+        self.assertIn("no speed limits that can be used", proc.stderr)
         self.assertEqual(self.public_branches(), {})
 
   def test_speed_limits_that_cant_be_fetched(self):

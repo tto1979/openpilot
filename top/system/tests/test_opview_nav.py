@@ -1,5 +1,6 @@
 """TOP: navigation from the phone, on the opview server (top/system/opview_api/nav.py, nav.html)"""
 import json
+import math
 import os
 import re
 import shutil
@@ -56,9 +57,17 @@ class FakeSession:
     return response
 
 
-def response(status=200, body=None, location=None, text=""):
-  return SimpleNamespace(status_code=status, headers={"Location": location} if location else {},
-                         json=lambda: body if body is not None else json.loads("x"), text=text)
+class FakeResponse(SimpleNamespace):
+  def __enter__(self):
+    return self
+
+  def __exit__(self, *args):
+    return None
+
+
+def response(status=200, body=None, location=None, text="", chunks=None):
+  return FakeResponse(status_code=status, headers={"Location": location} if location else {},
+                      json=lambda: body if body is not None else json.loads("x"), iter_content=lambda size: iter(chunks or [text.encode()]))
 
 
 # what Google Maps' Share gives (2026-12-23): its short link leads to the place's name (the address, then the name)
@@ -96,10 +105,11 @@ class TestParsing(OpenpilotTestCase):
 
   def test_hosts(self):
     for url in ("https://maps.app.goo.gl/abc", "https://www.google.com/maps/@1,2,3z", "https://www.google.com.tw/maps", "https://maps.apple.com/?q=x",
-                "http://goo.gl/maps/abc"):
+                "http://goo.gl/maps/abc", "https://maps.google.co.jp/x", "https://google.de/maps", "https://www.google.cat/maps"):
       assert map_link_host(url) is not None, url
     for url in ("https://evil.com/maps", "https://google.com.evil.com/x", "ftp://www.google.com/maps", "javascript:alert(1)",
-                "https://maps.app.goo.gl.evil.com/x", "not a link"):
+                "https://maps.app.goo.gl.evil.com/x", "not a link", "https://sites.google.com/maps/x", "https://evil.google.com/maps",
+                "https://google.zip/maps", "https://google.dev/maps", "https://google.com.evil/maps"):
       assert map_link_host(url) is None, url
 
   def test_short_link_followed_on_map_hosts_only(self):
@@ -119,6 +129,53 @@ class TestParsing(OpenpilotTestCase):
     with self.assertRaises(NavError) as e:
       expand_link("https://maps.app.goo.gl/abc", FakeSession(requests.ConnectionError("down")))
     assert e.exception.code == "link_failed"
+
+
+  def test_by_tls_only(self):
+    session = FakeSession(response(302, location="HTTP://www.google.com/maps/place/x"), response(200, text="page"))
+    url = expand_link("http://maps.app.goo.gl/abc", session)
+    assert nav.google_page(url, session) == "page"
+    assert [u for u, _ in session.calls] == ["https://maps.app.goo.gl/abc", "https://www.google.com/maps/place/x"]
+    assert all(kw["stream"] for _, kw in session.calls)
+
+  def test_a_long_page_isnt_all_read(self):
+    read = []
+
+    def chunks():
+      while len(read) < 1000:
+        read.append(1)
+        yield b"x" * 100_000
+    page = nav.google_page("https://www.google.com/maps/place/x", FakeSession(response(200, chunks=chunks())))
+    assert len(page) == nav.MAX_PAGE and len(read) == math.ceil(nav.MAX_PAGE / 100_000)
+
+  def test_time_limit(self):
+    # five redirects, then five of the page's, 10 s each and more: the phone waited close to 2 minutes
+    clock = [1000.]
+
+    class Slow(FakeSession):
+      def get(self, url, **kwargs):
+        assert 0 < kwargs["timeout"] <= 1000. + nav.LINK_TIME - clock[0]
+        clock[0] += max(kwargs["timeout"] - 1., 0.1)
+        return super().get(url, **kwargs)
+    link = response(302, location="https://maps.app.goo.gl/again")
+    with mock.patch.object(nav.time, "monotonic", lambda: clock[0]):
+      session = Slow(*[link] * 9)
+      with self.assertRaises(NavError) as e:
+        expand_link("https://maps.app.goo.gl/abc", session)
+      assert e.exception.code in ("link_failed", "link_no_map") and clock[0] <= 1000. + nav.LINK_TIME
+      # the page has what's left of it, and what there is by then is used
+      clock[0] = 1000.
+
+      def chunks():
+        for _ in range(100):
+          clock[0] += 3.
+          yield b"x"
+      page = nav.google_page("https://www.google.com/maps/place/x", FakeSession(response(200, chunks=chunks())), 1000. + 10.)
+      assert page == "xxxx" and clock[0] == 1012.
+      api = NavAPI(cast(Params, FakeParams()), Slow(response(302, location=SCHOOL_LINK), requests.ReadTimeout("x")))
+      clock[0] = 1000.
+      (result,) = api.search({"query": SCHOOL_SHARED})["results"]  # by its feature id
+      assert nav.distance_m((result["latitude"], result["longitude"]), SCHOOL) < 15 and clock[0] <= 1000. + nav.LINK_TIME
 
 
 class TestGoogleLinkWithoutCoordinates(OpenpilotTestCase):

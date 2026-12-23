@@ -35,7 +35,9 @@ class RoadLevelChoice:
     self.params = params
     self.last_t: float | None = None
 
-  def poll(self, now: float) -> str | None:
+  def poll(self, now: float, shown: str) -> str | None:
+    """shown: the roadLevel the driver is shown. Without two roads there's nothing to choose (the buttons are gone, but a phone's
+    request comes all the same): at a stop mapd would keep it for the roads it finds once the car moves"""
     value = self.params.get(PARAM)
     if not isinstance(value, dict):
       return None
@@ -43,4 +45,4 @@ class RoadLevelChoice:
     if level not in LEVELS or not isinstance(t, (int, float)) or t == self.last_t:
       return None
     self.last_t = t
-    return level if 0. <= now - t <= VALID_S else None
+    return level if 0. <= now - t <= VALID_S and shown != NONE else None

@@ -4,6 +4,7 @@ from itertools import chain
 import json
 import os
 import re
+import tempfile
 from openpilot.common.basedir import BASEDIR
 from openpilot.system.ui.lib.multilang import SYSTEM_UI_DIR, TRANSLATIONS_DIR, UI_DIR, multilang
 from openpilot.selfdrive.ui.translations.potools import POEntry, extract_strings, generate_pot, merge_po, init_po
@@ -17,6 +18,8 @@ EVENTS_FILE = os.path.join("openpilot", "selfdrive", "selfdrived", "events.py")
 FLEETMANAGER_DIR = os.path.join("openpilot", "system", "fleetmanager")
 # what events.py's *_alert functions call the texts they make
 SHOWN_NAMES = ("text", "title", "msg", "message", "angles", "vals", "alert_2_str")
+# TOP's own alerts are written in Traditional Chinese in events.py, shown so in every language but this one
+SIMPLIFIED = "zh-CHS"
 TEMPLATE_TR_RE = re.compile(r'tr\("((?:[^"\\]|\\.)*)"\)')
 
 
@@ -30,8 +33,25 @@ def alert_texts() -> list[tuple[str, str]]:
     tree = ast.parse(f.read())
   texts += [(node.value, EVENTS_FILE) for node in shown_nodes(tree) if isinstance(node, ast.Constant) and isinstance(node.value, str)]
 
-  # already-Chinese TOP texts need no translation
+  # already-Chinese TOP texts need no translation, but to Simplified Chinese (chinese_alert_texts)
   return [(text, file) for text, file in texts if text.strip() and text.isascii()]
+
+
+def has_hanzi(text: str) -> bool:
+  return any("\u4e00" <= c <= "\u9fff" for c in text)
+
+
+def chinese_alert_texts() -> list[str]:
+  """TOP: all of events.py's texts in Traditional Chinese, those with values in them (f"") as templates: 調整至 {} {} 速限"""
+  with open(os.path.join(BASEDIR, EVENTS_FILE), encoding='utf-8') as f:
+    tree = ast.parse(f.read())
+  filled = [node for node in ast.walk(tree) if isinstance(node, ast.JoinedStr)]
+  parts = {id(part) for node in filled for part in ast.walk(node)}
+  docstrings = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
+  texts = [node.value for node in ast.walk(tree) if isinstance(node, ast.Constant) and isinstance(node.value, str) and
+           id(node) not in parts | docstrings]
+  texts += ["".join(str(part.value) if isinstance(part, ast.Constant) else "{}" for part in node.values) for node in filled]
+  return list(dict.fromkeys(text for text in texts if has_hanzi(text)))
 
 
 def alert_templates() -> list[str]:
@@ -42,7 +62,7 @@ def alert_templates() -> list[str]:
   for node in shown_nodes(tree):
     if isinstance(node, ast.JoinedStr):
       text = "".join(str(part.value) if isinstance(part, ast.Constant) else "{}" for part in node.values)
-      if text.isascii() or not any(ord(c) >= 0x2E80 for c in text):  # already-Chinese TOP texts need no translation
+      if not has_hanzi(text):  # chinese_alert_texts()
         templates.append(text)
   return templates
 
@@ -102,10 +122,12 @@ def source_files() -> list[str]:
   return files
 
 
-def source_entries() -> list[POEntry]:
+def source_entries(language: str = "") -> list[POEntry]:
   """every text to translate, as the sources have them now"""
   entries = extract_strings(source_files(), BASEDIR)
   add_alert_texts(entries)
+  if language == SIMPLIFIED:
+    entries += [POEntry(msgid=text, source_refs=[f"{EVENTS_FILE}:1"]) for text in chinese_alert_texts()]
   return entries
 
 
@@ -116,10 +138,15 @@ def update_translations():
   # Generate/update translation files for each language
   for name in multilang.languages.values():
     po_file = os.path.join(str(TRANSLATIONS_DIR), f"app_{name}.po")
-    if os.path.exists(po_file):
-      merge_po(po_file, POT_FILE)
-    else:
-      init_po(POT_FILE, po_file, name)
+    with tempfile.TemporaryDirectory() as folder:
+      pot_file = POT_FILE
+      if name == SIMPLIFIED:
+        pot_file = os.path.join(folder, "app.pot")
+        generate_pot(source_entries(name), pot_file)
+      if os.path.exists(po_file):
+        merge_po(po_file, pot_file)
+      else:
+        init_po(pot_file, po_file, name)
 
 
 if __name__ == "__main__":

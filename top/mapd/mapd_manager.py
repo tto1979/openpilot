@@ -475,7 +475,7 @@ def main_thread():
 
   while True:
     live_map_top.tick()
-    if (level := road_level.poll(time.monotonic())) is not None:  # at once, not once a second
+    if (level := road_level.poll(time.monotonic(), live_map_top.road_level)) is not None:  # at once, not once a second
       pm.send('mapdIn', road_level_msg(level))
     if rk.frame % LIVE_MAP_HZ == 0:
       show_alert = osm_update_required() and params.get_bool("OsmLocal")

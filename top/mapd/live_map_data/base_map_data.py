@@ -23,6 +23,7 @@ class BaseMapData(ABC):
     self.last_valid_t: float | None = None  # TOP: when the localizer last had a position
     self.position_fresh = False
     self.outputs_current = False  # TOP (B-08): mapd's outputs are the current position's (OsmMapData)
+    self.road_level = "none"  # TOP: the roadLevel last sent, what the driver is shown (mapd_manager)
     self.last_position = coordinate_from_param("LastGPSPositionLLK", self.params)
 
   @abstractmethod
@@ -84,7 +85,8 @@ class BaseMapData(ABC):
     # TOP (B-31): as the limits: mapd's last road name stayed on the HUD after mapd or the GPS stopped
     live_map_data.roadName = self.get_current_road_name() if current else ""
     live_map_data.roadKnown = self.get_road_known() and current
-    live_map_data.roadLevel, live_map_data.roadLevelChosen = self.get_road_level() if current else ("none", False)
+    self.road_level, chosen = self.get_road_level() if current else ("none", False)
+    live_map_data.roadLevel, live_map_data.roadLevelChosen = self.road_level, chosen
 
     self.pm.send('liveMapDataTOP', mapd_top_send)
 

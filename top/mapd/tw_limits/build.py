@@ -9,13 +9,13 @@ import math
 import re
 from collections.abc import Iterable
 
-from openpilot.top.mapd.tw_limits import in_taiwan
+from openpilot.top.mapd.tw_limits import check
+from openpilot.top.mapd.tw_limits.check import LIMITS, M_PER_DEG, SUFFIXES, highest, in_taiwan, is_expressway
 
-# fewer isn't the whole file (Dec 2026: 95 roads, 11622 signs, 30089 posts, 10 freeways, 1729 cameras)
-MIN_COUNTS = {"roads": 60, "signs": 8000, "posts": 20000, "freeways": 8, "freeway_posts": 5000, "cameras": 1000, "streets": 5}
-
-M_PER_DEG = 111_320.
-SUFFIXES = "甲乙丙丁戊己庚辛壬癸"
+# fewer isn't the whole file (Dec 2026: 95 roads, 11622 signs, 30089 posts, 10 freeways, 23975 freeway posts, 1729 cameras, 35
+# streets). About as much of them as update.MIN_SHARE: a device's first 國道 and 臺北市 have no last ones to be compared with
+MIN_COUNTS = {"roads": check.MIN_ROADS, "signs": 8000, "posts": 20000, "limits": check.MIN_LIMITS,
+              "freeways": 9, "freeway_posts": 16000, "cameras": 1200, "streets": 24}
 
 # *** a road's line ***
 MERGE_M = 40.  # posts and signs this close along the road are one point: on its two sides, their line would cross it
@@ -23,14 +23,12 @@ GAP_M = 1600.  # 省道: no post nor sign for this long (they're 100-500 m apart
 SIMPLIFY_M = 10.
 
 # *** signs ***
-LIMITS = range(15, 125, 5)
 # 15 and 20 on a 省道's bends are 聯結車's: some say so, and OSM has no road of theirs with them (nor does TOP use any under 30)
 CAR_LIMIT_MIN = 25
 # signs for others than a car on the road itself (their 備註)
 NOT_FOR_CARS = re.compile(r"大貨車|大型車|大客車|聯結車|公車|客運|噸|叉路|機慢|機車道速限|外側車道|(?<![內外])側車道|匝道")
 NOT_THERE = re.compile(r"工區|施工工地|臨時|可變|未使用|無設施")
 SAME_PLACE_M = 50.  # signs this close, the same way, are one place's: for different vehicles or lanes
-EXPRESSWAYS = range(61, 89)  # 快速公路: 台61 to 台88
 # an expressway's own limit isn't this low, nor does it go down more than 20 km/h at once (公路局's 通車情形與速限統計表 says
 # so): such a sign is a ramp's or the side road's, only some say so
 EXPRESSWAY_LOW = 50
@@ -186,11 +184,6 @@ def provincial_route(text: str) -> str | None:
   return f"台{int(m[1])}{m[2]}" if m else None
 
 
-def is_expressway(route: str) -> bool:
-  m = re.match(r"台(\d+)", route)
-  return m is not None and int(m[1]) in EXPRESSWAYS
-
-
 def for_a_car(note: str) -> bool:
   if NOT_FOR_CARS.search(note) or NOT_THERE.search(note):
     return False
@@ -257,6 +250,8 @@ def provincial(signs_raw: bytes, posts_raw: bytes) -> dict:
     if (found := place(row)) is None or not ways:
       continue
     route, m, point = found
+    if limit > highest(route):  # one slip in 11,000 rows: not this road's, and no reason to have none of them
+      continue
     points.setdefault(route, []).append(point)
     for up in ways:
       placed.setdefault(route, {True: [], False: []})[up].append((m, limit, row["設置位置"] == "中央"))
@@ -271,7 +266,11 @@ def provincial(signs_raw: bytes, posts_raw: bytes) -> dict:
     routes[route] = {"line": line, "up": one_way_signs(kept[True], True, is_expressway(route)),
                      "down": one_way_signs(kept[False], False, is_expressway(route))}
   check_counts(roads=len(routes), signs=used, posts=len(posts))
-  return {"routes": routes, "count": used}
+  data = {"routes": routes, "count": used}
+  problem = check.routes_problem(data, MIN_COUNTS["roads"], MIN_COUNTS["limits"])
+  if problem is not None:  # it goes on the tw-limits branch too (its workflow makes it with this): devices wouldn't take it
+    raise BuildError(problem)
+  return data
 
 
 # *** 國道 ***

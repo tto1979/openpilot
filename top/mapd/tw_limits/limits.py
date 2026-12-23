@@ -11,8 +11,9 @@ from dataclasses import dataclass
 import numpy as np
 
 from openpilot.common.swaglog import cloudlog
-from openpilot.top.mapd.tw_limits import SHIPPED_PATH, in_taiwan, installed_path, newest_data
-from openpilot.top.mapd.tw_limits.build import BOTH_WAYS, M_PER_DEG, SUFFIXES, halfwidth, is_expressway
+from openpilot.top.mapd.tw_limits import SHIPPED_PATH, installed_path, newest_data
+from openpilot.top.mapd.tw_limits.build import BOTH_WAYS, halfwidth
+from openpilot.top.mapd.tw_limits.check import M_PER_DEG, SUFFIXES, in_taiwan, is_expressway
 
 KPH = 1 / 3.6
 

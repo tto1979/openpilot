@@ -16,6 +16,7 @@ C4（mici）的畫面是另一套程式（`openpilot/selfdrive/ui/mici/`），�
 1. 顯示的英文一律包在 `tr()`；先放在常數、之後才顯示的用 `tr_noop()`，顯示時再 `tr()`。不要直接寫在 `gui_label()`、`UnifiedLabel()`、`BigButton()`、`set_text()` 這類呼叫裡。
 2. 文字裡有數值時，用 `tr("... {}").format(...)`，不要翻譯 f-string。
    - `events.py` 的警示用 f-string 組成（例如 `f"Drive above {speed} to engage"`）：在 `openpilot/selfdrive/ui/onroad/alert_renderer.py` 的 `ALERT_TEMPLATES` 加一條同樣的樣板。
+   - `events.py` 裡直接寫繁中的 TOP 警示：其他語言照原樣顯示，簡中要在 `app_zh-CHS.po` 翻（第 3 步會加進去）；有數值的一樣加樣板。
    - 其他程式傳來的文字（eSIM 錯誤、開機畫面、更新版本的日期）：用 `openpilot/system/ui/lib/tr_filled.py`。
 3. 跑 `python openpilot/selfdrive/ui/translations/update_translations.py`，再到 `app_zh-CHT.po` 和 `app_zh-CHS.po` 補上新的 `msgstr`。繁中、簡中都不能留空；簡中用大陸用語（设备、网络、限速、校准、二维码）。
 4. 跑這些測試，CI 也會跑，漏翻就失敗：

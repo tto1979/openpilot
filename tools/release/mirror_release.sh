@@ -72,15 +72,10 @@ for data in "${DATA_BRANCHES[@]}"; do
   fi
   about="driving model list"
   if [ "$data" = tw-limits ]; then
-    # its date, to see whether newer files should go there first (by hand, every month or two); data that devices
-    # couldn't read isn't published
-    if ! about="$(git cat-file blob "$refs/tw-limits:tw_limits.json.gz" | python3 -c '
-import datetime, gzip, json, sys
-group = json.loads(gzip.decompress(sys.stdin.buffer.read()))["provincial"]
-days = (datetime.date.today() - datetime.date.fromisoformat(group["date"])).days
-old = f", {days} days old: put newer files on that branch first (its README)" if days > 60 else ""
-print("speed limits of provincial highways, {}, {} signs{}".format(group["date"], int(group["count"]), old))')"; then
-      echo "$FROM's tw-limits branch has no speed limits that can be read: nothing pushed" >&2
+    # checked as devices check it: what they wouldn't take isn't published. And its date, to see whether newer files should
+    # go there first (by hand, every month or two)
+    if ! about="$(git cat-file blob "$refs/tw-limits:tw_limits.json.gz" | python3 -I top/mapd/tw_limits/check.py)"; then
+      echo "$FROM's tw-limits branch has no speed limits that can be used (above): nothing pushed" >&2
       exit 1
     fi
   fi

@@ -18,7 +18,8 @@ import requests
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.time_helpers import system_time_valid
 from openpilot.top.mapd.tw_limits import GROUPS, SHIPPED_PATH, VERSION, build, installed_path, newest_data, read_data, write_data
-from openpilot.top.mapd.tw_limits.sources import COPY_GROUP, COPY_MAX_BYTES, SOURCES, DownloadError, copy_url, download, get
+from openpilot.top.mapd.tw_limits.check import COPY_GROUP, copy_problem, limit_count
+from openpilot.top.mapd.tw_limits.sources import COPY_MAX_BYTES, SOURCES, DownloadError, copy_url, download, get
 
 if TYPE_CHECKING:
   from openpilot.common.params import Params
@@ -71,7 +72,8 @@ def updated(fetch: Callable[[str], bytes], current: dict | None, today: str,
 
 
 def copied(session: requests.Session, remote: str | None, current: dict | None) -> dict | None:
-  """COPY_GROUP as it's kept on the repo's tw-limits branch, None if it can't be had"""
+  """COPY_GROUP as it's kept on the repo's tw-limits branch, None if it can't be had. Checked as what's made here is, and
+  by what's in it, not by what it says of itself: it changes without a release"""
   url = copy_url(remote)
   if url is None:
     return None
@@ -80,14 +82,14 @@ def copied(session: requests.Session, remote: str | None, current: dict | None) 
   except DownloadError as e:
     cloudlog.warning(f"tw_limits: no copy of {COPY_GROUP}: {e}")
     return None
-  group = (data or {}).get(COPY_GROUP, {})
-  try:
-    datetime.date.fromisoformat(group["date"])
-    whole = group["count"] >= max(MIN_SHARE * (current or {}).get(COPY_GROUP, {}).get("count", 0), 1) and isinstance(group["routes"], dict)
-  except (KeyError, TypeError, ValueError):
-    whole = False
-  if not whole:
-    cloudlog.warning(f"tw_limits: the copy of {COPY_GROUP} can't be used")
+  if data is None:
+    return None
+  group = data[COPY_GROUP]
+  problem = copy_problem(group, datetime.date.today())
+  if problem is None and limit_count(group) < MIN_SHARE * (had := limit_count((current or {}).get(COPY_GROUP))):
+    problem = f"{limit_count(group)} of {had}"
+  if problem is not None:
+    cloudlog.warning(f"tw_limits: the copy of {COPY_GROUP} can't be used: {problem}")
     return None
   return group
 

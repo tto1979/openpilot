@@ -11,6 +11,7 @@ import math
 import time
 from types import SimpleNamespace
 from typing import Any
+from unittest import mock
 from unittest.mock import MagicMock
 
 from openpilot.cereal import custom, log
@@ -38,7 +39,7 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
     self.params.put_bool("SmartCruiseControlMap", True, block=True)
     self.scc_m = SmartCruiseControlMap()
     self.gps = SimpleNamespace(latitude=25.03, longitude=121.56, hasFix=True, unixTimestampMillis=time.time() * 1e3)  # noqa: TID251
-    self.out = SimpleNamespace(mapCurveSpeed=0.)  # mapd's mapdOut
+    self.out = SimpleNamespace(mapCurveSpeed=0., tileLoaded=True, waySelectionType="current")  # mapd's mapdOut
     self.ext = SimpleNamespace(settings=mapd_settings(2.0))  # mapd's mapdExtendedOut: it runs with TOP's settings
     self.sm = MagicMock()
     self.sm.__getitem__.side_effect = lambda s: {'mapdOut': self.out, 'mapdExtendedOut': self.ext}.get(s, self.gps)
@@ -109,6 +110,21 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
     self.sm.alive['mapdOut'] = False
     self._run(1, v_cruise=25.)
     assert self.scc_m.state == MapState.enabled and self.scc_m.output_v_target == V_CRUISE_UNSET
+
+  def test_only_on_a_road_of_the_map(self):
+    # TOP: at a start mapd has no road until the car moves; past the downloaded maps' edge it keeps the last one, with its
+    # curves. liveMapDataTOP has no limit then either
+    for field, value in (("tileLoaded", False), ("waySelectionType", "fail")):
+      self.out.mapCurveSpeed = 15.
+      self._run()
+      assert self.scc_m.is_active and self.scc_m.output_v_target == 15.
+      with mock.patch.object(self.out, field, value):
+        self._run(1)
+        assert not self.scc_m.is_active and self.scc_m.output_v_target == V_CRUISE_UNSET, field
+    for kind in ("current", "predicted", "possible", "extended"):  # by maps without way ids (mapd v1's) too: wayId isn't asked
+      self.out.waySelectionType = kind
+      self._run()
+      assert self.scc_m.is_active, kind
 
   def test_learned_turn_speeds(self):
     # TOP (CurveSpeedLearning): mapd's speed (at MAPD_CURVE_LAT_A) at the learned lateral acceleration for its curvature

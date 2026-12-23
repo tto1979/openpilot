@@ -10,7 +10,7 @@ from typing import cast
 
 from openpilot.cereal import log
 from openpilot.top.mapd.live_map_data.base_map_data import BaseMapData
-from openpilot.top.mapd.tw_limits import in_taiwan
+from openpilot.top.mapd.tw_limits.check import in_taiwan
 from openpilot.top.mapd.tw_limits.limits import NO_LIMIT, Limit, TwLimits, Way
 from openpilot.top.navd.helpers import Coordinate
 
@@ -216,6 +216,8 @@ class OsmMapData(BaseMapData):
     return "osm" if self._speed_limit() > 0. else "none"
 
   def _osm_speed_limit(self) -> float:
+    if not self.sm['mapdOut'].tileLoaded:  # past the downloaded maps' edge mapd keeps the last road, with its limit
+      return 0.
     limit = finite_number(self.sm['mapdOut'].speedLimit)  # TOP (B-33): what isn't a finite number is none
     return limit if limit is not None and limit > 0. else 0.
 
@@ -237,6 +239,6 @@ class OsmMapData(BaseMapData):
       return 0., 0.
     out = self.sm['mapdOut']
     limit, distance = finite_number(out.nextSpeedLimit), finite_number(out.nextSpeedLimitDistance)
-    if limit is None or limit <= 0. or distance is None or distance <= 0.:
+    if not out.tileLoaded or limit is None or limit <= 0. or distance is None or distance <= 0.:
       return 0., 0.
     return limit, distance

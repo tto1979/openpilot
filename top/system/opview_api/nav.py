@@ -13,6 +13,7 @@ Recent and favorite places are kept in NavPlaces. The token is never sent back w
 import json
 import math
 import re
+import time
 from collections.abc import Callable
 from typing import Any
 from urllib.parse import parse_qs, unquote, urljoin, urlparse
@@ -36,6 +37,7 @@ LINK_RE = re.compile(r"https?://[^\s<>\"']+")  # a link in shared text ("<place>
 MAX_NAME = 120
 SEARCH_LIMIT = 5
 TIMEOUT = 10
+LINK_TIME = 20  # s for a map link, its redirects and its page together: the phone waits for it
 MAX_REDIRECTS = 5
 SEARCH_URL = MAPBOX_HOST + "/search/searchbox/v1/forward"
 TOKEN_CHECK_URL = MAPBOX_HOST + "/tokens/v2"
@@ -45,7 +47,8 @@ PLACE_RE = re.compile(r"!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)")  # the place 
 AT_RE = re.compile(r"/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)")  # the view's center, near it
 PAIR_RE = re.compile(r"^(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)$")
 LINK_QUERY_KEYS = ("q", "query", "destination", "daddr", "ll", "sll", "center", "coordinate")
-GOOGLE_HOST_RE = re.compile(r"(^|\.)google\.[a-z]{2,3}(\.[a-z]{2})?$")
+# Google Maps' own (google.com, google.com.tw, google.co.jp, google.de), not every site under google.*
+GOOGLE_HOST_RE = re.compile(r"^((www|maps)\.)?google\.(com|cat|[a-z]{2}|com?\.[a-z]{2})$")
 SHORT_HOSTS = ("maps.app.goo.gl", "goo.gl")
 APPLE_HOSTS = ("maps.apple.com",)
 # a Google place's feature id, 0x<S2 cell>:0x<id>: in a link's data (!1s) or its ftid
@@ -57,7 +60,7 @@ PAGE_PLACE_RES = (
   re.compile(r"staticmap\?[^\"'<>]*?center=(-?\d+(?:\.\d+)?)(?:%2C|,)(-?\d+(?:\.\d+)?)"),
 )
 PAGE_VIEW_RE = re.compile(r"APP_INITIALIZATION_STATE=\[\[\[-?\d+(?:\.\d+)?,(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)\]")  # lon, lat
-MAX_PAGE = 4 * 1024 * 1024
+MAX_PAGE = 4 * 1024 * 1024  # bytes read of a page
 NEAR_FEATURE_M = 5000  # a page's place this far from where the feature id says: not it
 PAGE_HEADERS = {"User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36",
                 "Accept-Language": "en"}
@@ -207,27 +210,48 @@ def names_one_place(url: str) -> bool:
   return bool(GOOGLE_HOST_RE.search(host)) and (FEATURE_RE.search(unquote(url)) is not None or "/maps/place/" in urlparse(url).path)
 
 
-def google_page(url: str, session=requests) -> str:
+def _ask(session, url: str, deadline: float, **kwargs):
+  """A map link's answer, not its page yet: always by https, which all of the map hosts have, and before the deadline"""
+  left = deadline - time.monotonic()
+  if left <= 0:
+    raise requests.Timeout(f"{LINK_TIME} s")
+  return session.get(re.sub(r"^http://", "https://", url, flags=re.IGNORECASE), allow_redirects=False, stream=True,
+                     timeout=min(TIMEOUT, left), **kwargs)
+
+
+def _read(response, deadline: float) -> str:
+  """What there is of a page by MAX_PAGE and the deadline: the rest isn't downloaded"""
+  page = bytearray()
+  for chunk in response.iter_content(64 * 1024):
+    page += chunk
+    if len(page) >= MAX_PAGE or time.monotonic() > deadline:
+      break
+  return page[:MAX_PAGE].decode("utf-8", "replace")
+
+
+def google_page(url: str, session=requests, deadline: float | None = None) -> str:
   """A Google Maps page (redirects followed on Google's hosts only), '' if it can't be read"""
+  deadline = time.monotonic() + LINK_TIME if deadline is None else deadline
   for _ in range(MAX_REDIRECTS):
     host = map_link_host(url)
     if host is None or not GOOGLE_HOST_RE.search(host):
       return ""
     try:
-      response = session.get(url, allow_redirects=False, timeout=TIMEOUT, headers=PAGE_HEADERS)
+      with _ask(session, url, deadline, headers=PAGE_HEADERS) as response:
+        location = response.headers.get("Location")
+        if response.status_code in (301, 302, 303, 307, 308) and location:
+          url = urljoin(url, location)
+          continue
+        return _read(response, deadline) if response.status_code == 200 else ""
     except requests.RequestException:
       return ""
-    location = response.headers.get("Location")
-    if response.status_code in (301, 302, 303, 307, 308) and location:
-      url = urljoin(url, location)
-      continue
-    return (getattr(response, "text", "") or "")[:MAX_PAGE] if response.status_code == 200 else ""
   return ""
 
 
-def expand_link(url: str, session=requests) -> str:
+def expand_link(url: str, session=requests, deadline: float | None = None) -> str:
   """A shared short link (maps.app.goo.gl) followed to the full link, only while it stays on Google's or Apple's map
   hosts"""
+  deadline = time.monotonic() + LINK_TIME if deadline is None else deadline
   for _ in range(MAX_REDIRECTS):
     host = map_link_host(url)
     if host is None:
@@ -235,11 +259,11 @@ def expand_link(url: str, session=requests) -> str:
     if host not in SHORT_HOSTS:
       return url
     try:
-      response = session.get(url, allow_redirects=False, timeout=TIMEOUT)
+      with _ask(session, url, deadline) as response:
+        location, status = response.headers.get("Location"), response.status_code
     except requests.RequestException as e:
       raise NavError(502, "link_failed", f"couldn't open the link ({type(e).__name__})") from None
-    location = response.headers.get("Location")
-    if response.status_code not in (301, 302, 303, 307, 308) or not location:
+    if status not in (301, 302, 303, 307, 308) or not location:
       raise NavError(400, "link_no_map", "the short link didn't lead to a map")
     url = urljoin(url, location)
   raise NavError(400, "link_no_map", "too many redirects")
@@ -398,10 +422,11 @@ class NavAPI:
       return {"source": "coordinates", "results": [place("", "", *c)]}
     link = LINK_RE.search(query)
     if link is not None and map_link_host(link[0]) is not None:
-      url = expand_link(link[0], self.session)
+      deadline = time.monotonic() + LINK_TIME
+      url = expand_link(link[0], self.session, deadline)
       coordinates, name = parse_map_link(url)
       if coordinates is None and names_one_place(url):
-        coordinates = self._google_place(url)
+        coordinates = self._google_place(url, deadline)
       if coordinates is not None:
         # shared from Google Maps: its name first, then the link (whose name has the address before it)
         shared = query[:link.start()].strip().splitlines()
@@ -414,11 +439,11 @@ class NavAPI:
       query = name  # a link with only the place's name: searched for
     return {"source": "mapbox", "results": self._mapbox_search(query[:MAX_QUERY], str(body.get("language") or ""))}
 
-  def _google_place(self, url: str) -> tuple[float, float] | None:
+  def _google_place(self, url: str, deadline: float) -> tuple[float, float] | None:
     """A Google link without coordinates (a shared short link leads to one: the name and the feature id): its page's
     place, else where its feature id says"""
     near = feature_location(url)
-    if (c := page_place(google_page(url, self.session), near)) is not None:
+    if (c := page_place(google_page(url, self.session, deadline), near)) is not None:
       cloudlog.info("nav: a Google link's place from its page")
       return c
     if near is not None:

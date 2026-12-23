@@ -15,6 +15,10 @@ _ACCEPT_LANGUAGE = {
 }
 
 
+# read of an Accept-Language header: a browser's is some tens of characters, and each start of a tag is looked up
+MAX_HEADER = 256
+
+
 @lru_cache(maxsize=16)
 def _translations(lang: str) -> dict[str, str]:
   try:
@@ -27,7 +31,7 @@ def resolve_language(query_lang: str | None, accept_language: str | None) -> str
   codes = set(multilang.languages.values())
   if query_lang in codes:
     return str(query_lang)
-  for part in (accept_language or "").split(","):
+  for part in (accept_language or "")[:MAX_HEADER].split(","):
     tag = part.split(";")[0].strip().lower()
     if not tag:
       continue

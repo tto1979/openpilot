@@ -6,7 +6,7 @@ from openpilot.cereal import custom
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.top.mapd import road_level
-from openpilot.top.mapd.road_level import ELEVATED, LEVELS, PARAM, SURFACE, VALID_S, RoadLevelChoice, choose, road_level_msg
+from openpilot.top.mapd.road_level import EITHER, ELEVATED, LEVELS, NONE, PARAM, SURFACE, VALID_S, RoadLevelChoice, choose, road_level_msg
 
 
 class TestRoadLevel(OpenpilotTestCase):
@@ -22,13 +22,22 @@ class TestRoadLevel(OpenpilotTestCase):
     params = Params()
     choice = RoadLevelChoice(params)
     with mock.patch.object(road_level.time, "monotonic", side_effect=[100., 101., 102.]):
-      assert choice.poll(100.) is None
+      assert choice.poll(100., EITHER) is None
       choose(params, ELEVATED, block=True)
-      assert choice.poll(100.2) == ELEVATED and choice.poll(100.4) is None
+      assert choice.poll(100.2, EITHER) == ELEVATED and choice.poll(100.4, EITHER) is None
       choose(params, ELEVATED, block=True)  # the same again is another
-      assert choice.poll(101.1) == ELEVATED and choice.poll(101.3) is None
+      assert choice.poll(101.1, ELEVATED) == ELEVATED and choice.poll(101.3, ELEVATED) is None
       choose(params, SURFACE, block=True)
-      assert choice.poll(102.) == SURFACE
+      assert choice.poll(102., ELEVATED) == SURFACE
+
+  def test_only_where_there_are_two(self):
+    # a phone's request where the buttons aren't there: mapd would keep it at a stop, for the roads it finds after
+    params = Params()
+    choice = RoadLevelChoice(params)
+    with mock.patch.object(road_level.time, "monotonic", return_value=100.):
+      choose(params, ELEVATED, block=True)
+    assert choice.poll(100.2, NONE) is None
+    assert choice.poll(100.4, EITHER) is None  # nor later: it was for the place then
 
   def test_old_ones_dropped(self):
     # mapd_manager started again, or the clock of another boot: not where the car is
@@ -37,8 +46,8 @@ class TestRoadLevel(OpenpilotTestCase):
       choose(params, SURFACE, block=True)
     for now in (100. + VALID_S + 0.1, 99.):
       choice = RoadLevelChoice(params)
-      assert choice.poll(now) is None and choice.poll(100.5) is None
-    assert RoadLevelChoice(params).poll(100. + VALID_S) == SURFACE
+      assert choice.poll(now, EITHER) is None and choice.poll(100.5, EITHER) is None
+    assert RoadLevelChoice(params).poll(100. + VALID_S, EITHER) == SURFACE
 
   def test_not_a_choice(self):
     for level in (road_level.NONE, road_level.EITHER, "", "up"):
@@ -46,4 +55,4 @@ class TestRoadLevel(OpenpilotTestCase):
         choose(Params(), level)
     for value in (None, [], "elevated", {}, {"level": "elevated"}, {"level": "either", "t": 1.}, {"level": "elevated", "t": "1"}):
       params = mock.MagicMock(get=lambda key, value=value: value if key == PARAM else None)
-      assert RoadLevelChoice(cast(Any, params)).poll(1.) is None, value
+      assert RoadLevelChoice(cast(Any, params)).poll(1., EITHER) is None, value

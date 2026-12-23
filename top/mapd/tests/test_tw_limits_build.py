@@ -75,6 +75,17 @@ class TestSigns(OpenpilotTestCase):
     for note in ("快車道", "快慢分隔島", "其他車種", "南下內側車道", "左側", "該路段拍照困難，於夜間施工一併拍攝", "人行道禁止停車"):
       assert provincial([sign(1000, 60), sign(2000, 50, note=note)])["up"][1:] == [[2000, 50, 0]], note
 
+  def test_too_high(self):
+    # a slip in one row (Dec 2026: 90 on one other road's sign, 100 on 快速公路) isn't the road's, nor the end of the update
+    assert provincial([sign(1000, 60), sign(3000, 120), sign(5000, 70)])["up"] == [[1000, 60, 0], [5000, 70, 0]]
+    assert provincial([sign(1000, 90, route="台61"), sign(3000, 120, route="台61"), sign(5000, 110, route="台61")], route="台61")["up"] == \
+      [[1000, 90, 0], [5000, 110, 0]]
+
+  def test_checked(self):
+    # what's made is what a device takes from the tw-limits branch (its workflow makes it with this)
+    with mock.patch.object(build.check, "routes_problem", return_value="台3: no"), self.assertRaisesRegex(BuildError, "台3: no"):
+      provincial([sign(1000, 60)])
+
   def test_not_signs(self):
     for bad in (sign(2000, 0), sign(2000, 1), sign(2000, 15), sign(2000, 20), sign(2000, "X"),
                 sign(2000, 200), sign(2000, 50, way=""), sign(2000, 50, state="已拆除"),
@@ -236,6 +247,13 @@ class TestFreeway(OpenpilotTestCase):
           build.freeway(*bad)
     with self.assertRaises(BuildError):  # not all of them
       build.freeway(rows, posts)
+
+  def test_first_one(self):
+    # a device's first 國道 and 臺北市 have no last ones to be compared with: as much of them as there has to be of the next
+    real = {"roads": 95, "signs": 11622, "posts": 30089, "limits": 10545, "freeways": 10, "freeway_posts": 23975, "cameras": 1729, "streets": 35}
+    assert set(real) == set(build.MIN_COUNTS)
+    for what, least in build.MIN_COUNTS.items():
+      assert 0.6 * real[what] <= least <= 0.9 * real[what], what
 
 
 class TestCameras(OpenpilotTestCase):

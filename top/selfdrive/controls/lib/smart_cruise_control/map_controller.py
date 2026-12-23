@@ -124,6 +124,13 @@ class SmartCruiseControlMap:
       return sm['mapdOut'] if 'mapdOut' in sm else None
     return sm['mapdOut'] if sm.alive['mapdOut'] and sm.valid['mapdOut'] else None
 
+  @staticmethod
+  def _on_a_road(sm: messaging.SubMaster, out) -> bool:
+    """TOP: mapd has the car on a road of the map where it is, as for liveMapDataTOP's limits (roadKnown; not by its wayId:
+    maps made by mapd v1 have none). Past the downloaded maps' edge mapd keeps the last road, with its curves; at a start
+    it has none until the car moves. The longitudinal maneuver tests' mapdOut doesn't say"""
+    return not hasattr(sm, "alive") or bool(out.tileLoaded and str(out.waySelectionType) != "fail")
+
   def _mapd_settings_applied(self, sm: messaging.SubMaster) -> bool:
     """TOP: mapd's curve speeds are at MAPD_CURVE_LAT_A once it runs with the settings mapd_manager writes; until then
     (it can start with its own: aggressive's 2.4, a curve 9.5 % faster) or while that can't be told (mapd's
@@ -147,7 +154,7 @@ class SmartCruiseControlMap:
       self.settings_after = max(self.settings_after, sm.logMonoTime['mapdExtendedOut'])  # mapd stopped: its settings with it
     # TOP (F-08): nor while the map data isn't current and valid (mapd_manager: mapd stopped, or an old position)
     if out is None or not self._gps_current(sm) or not current(sm, 'liveMapDataTOP', valid=True) or \
-       not self._mapd_settings_applied(sm):
+       not self._mapd_settings_applied(sm) or not self._on_a_road(sm, out):
       self.v_target = 0.  # no curve ahead it can tell: back to enabled (_update_state_machine), at once
       return
     target = learned_speed(curve_speed(out), self.comfort)

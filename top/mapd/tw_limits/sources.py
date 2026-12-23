@@ -2,8 +2,11 @@
 TOP: where tw_limits' files come from, and downloading them. data.gov.tw is asked for each file's address first: some
 change with every release (the cameras', daily). Its last known one otherwise.
 """
+import json
+import re
 import time
 from dataclasses import dataclass
+from urllib.parse import urljoin, urlsplit
 
 import requests
 
@@ -17,13 +20,17 @@ READ_TIMEOUT_S = 30.
 FILE_TIMEOUT_S = 180.  # a whole file, however slowly it comes
 TRIES = 2
 RETRY_WAIT_S = 3.
+MAX_REDIRECTS = 5
+DATASET_MAX_BYTES = 1024 * 1024  # data.gov.tw's answer: some kB
 
+# the only sites asked, for every address and every redirect: data.gov.tw's answer names where a file is, and a site where it
+# went, neither is to send the device anywhere else (its own network, a site without TLS)
+HOSTS = re.compile(r"([a-z0-9-]+\.)*gov\.tw|([a-z0-9-]+\.)*gov\.taipei|data\.taipei|raw\.githubusercontent\.com")
 
 # 公路局's site asks who it takes for a robot to show they're a person (hCaptcha), a device at home too (Dec 2026): 省道's data is
 # also kept on this branch of the repo the device was installed from (GitRemote, as the driving models' list). Its README says how
 COPY_BRANCH = "tw-limits"
 COPY_FILE = "tw_limits.json.gz"
-COPY_GROUP = "provincial"
 COPY_MAX_BYTES = 4 * 1024 * 1024
 
 
@@ -63,9 +70,35 @@ SOURCES = {
 }
 
 
+def allowed(url: str) -> bool:
+  """https, on one of HOSTS"""
+  try:
+    parts = urlsplit(url)
+    return parts.scheme == "https" and parts.port in (None, 443) and "@" not in parts.netloc and \
+      HOSTS.fullmatch(parts.hostname or "") is not None
+  except ValueError:
+    return False
+
+
+def _open(session: requests.Session, url: str) -> requests.Response:
+  """the site's answer, its redirects followed while they're allowed(): a plain http one by https instead"""
+  for _ in range(MAX_REDIRECTS + 1):
+    if not allowed(url):
+      raise DownloadError(f"not asked: {url[:100]}")
+    response = session.get(url, headers=HEADERS, timeout=(CONNECT_TIMEOUT_S, READ_TIMEOUT_S), stream=True, allow_redirects=False)
+    target = session.get_redirect_target(response)
+    if target is None:
+      return response
+    response.close()
+    url = urljoin(url, target)
+    if url.startswith("http://") and allowed(by_tls := "https://" + url.removeprefix("http://")):
+      url = by_tls
+  raise DownloadError(f"more than {MAX_REDIRECTS} redirects")
+
+
 def _get(session: requests.Session, url: str, max_bytes: int) -> bytes:
   deadline = time.monotonic() + FILE_TIMEOUT_S
-  with session.get(url, headers=HEADERS, timeout=(CONNECT_TIMEOUT_S, READ_TIMEOUT_S), stream=True) as response:
+  with _open(session, url) as response:
     if response.status_code != 200:
       raise DownloadError(f"HTTP {response.status_code}", refused=response.status_code in (401, 403, 429))
     chunks, size = [], 0
@@ -115,16 +148,15 @@ def address(session: requests.Session, source: Source) -> str:
   if not source.dataset:
     return source.url
   try:
-    reply = session.get(DATASET_API.format(source.dataset), headers=HEADERS, timeout=(CONNECT_TIMEOUT_S, READ_TIMEOUT_S))
-    reply.raise_for_status()
-    files = [f for f in reply.json()["result"]["distribution"]
+    reply = json.loads(_get(session, DATASET_API.format(source.dataset), DATASET_MAX_BYTES))
+    files = [f for f in reply["result"]["distribution"]
              if str(f.get("resourceFormat", "")).upper() == "CSV" and source.match in str(f.get("resourceDescription", ""))]
     url = str(files[0]["resourceDownloadUrl"]) if len(files) == 1 else ""
-  except (requests.exceptions.RequestException, ValueError, KeyError, TypeError, AttributeError) as e:
+  except (DownloadError, requests.exceptions.RequestException, ValueError, KeyError, TypeError, AttributeError) as e:
     cloudlog.warning(f"tw_limits: data.gov.tw's {source.dataset}: {type(e).__name__}, its last known address")
     return source.url
-  if not url.startswith("https://"):
-    cloudlog.warning(f"tw_limits: data.gov.tw's {source.dataset}: {len(files)} files, its last known address")
+  if not allowed(url):
+    cloudlog.warning(f"tw_limits: data.gov.tw's {source.dataset}: {len(files)} files, {url[:100]!r}, its last known address")
     return source.url
   return url
 
