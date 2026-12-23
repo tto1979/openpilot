@@ -225,7 +225,7 @@ class TopNavigationPanel(Widget):
       for texture in (self._display_texture, self._full_texture):
         rl.set_texture_filter(texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
     frame = self._display_client.recv(timeout_ms=0)
-    if frame is None or self._display_texture is None:
+    if frame is None or self._display_texture is None or self._full_texture is None:
       return
     data = np.frombuffer(frame.data, dtype=np.uint8)
     if len(data) < display_map.FRAME_BYTES + display_map.LABEL_BYTES:
@@ -324,9 +324,12 @@ class TopNavigationPanel(Widget):
     """TOP: the map always on without a destination: the map on the whole panel, on it what's said in the header
     otherwise, as the tunnel's note: waiting for a fix (the map the last one's), else the road the car is on"""
     rl.draw_rectangle_rec(rect, BACKGROUND)
+    texture = self._full_texture
+    if texture is None:  # shown with it only (_render)
+      return
     target, scale = display_target(rect, display_map.FULL_WIDTH, display_map.FULL_HEIGHT)
     if not self._draw_map_copy(target):
-      rl.draw_texture_pro(self._full_texture, rl.Rectangle(0, 0, display_map.FULL_FRAME_WIDTH, display_map.FULL_FRAME_HEIGHT), target,
+      rl.draw_texture_pro(texture, rl.Rectangle(0, 0, display_map.FULL_FRAME_WIDTH, display_map.FULL_FRAME_HEIGHT), target,
                           rl.Vector2(0, 0), 0, rl.WHITE)
       self._draw_haze(target, scale)
       self._draw_labels(target, scale)

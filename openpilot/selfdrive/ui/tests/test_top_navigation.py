@@ -121,7 +121,8 @@ class TestTopNavigation(OpenpilotTestCase):
     frame = SimpleNamespace(data=np.concatenate([pixels, np.frombuffer(display_map.pack_labels(labels, (60.0, 240.0)), dtype=np.uint8)]))
     client = mock.Mock(is_connected=lambda: True)
     client.recv.return_value = frame
-    panel = cast(tn.TopNavigationPanel, SimpleNamespace(_display_client=client, _display_texture=object(), _labels=[], _display_time=0.0))
+    panel = cast(tn.TopNavigationPanel, SimpleNamespace(_display_client=client, _display_texture=object(), _full_texture=object(), _labels=[],
+                                                        _display_time=0.0))
     with mock.patch.object(tn, "rl") as raylib:
       raylib.get_time.return_value = 50.0
       tn.TopNavigationPanel._update_display(panel)
@@ -139,7 +140,6 @@ class TestTopNavigation(OpenpilotTestCase):
       tn.TopNavigationPanel._update_display(panel)
       assert not raylib.update_texture.called
       # TOP: a whole-panel frame (the map always on without a route): into its own texture, said to be one
-      panel._full_texture = object()
       full = np.arange(display_map.FULL_FRAME_BYTES, dtype=np.uint32).astype(np.uint8)
       client.recv.return_value = SimpleNamespace(data=np.concatenate([full, np.zeros(display_map.FRAME_BYTES - display_map.FULL_FRAME_BYTES, np.uint8),
                                                                       np.frombuffer(display_map.pack_labels(labels, full=True), dtype=np.uint8)]))
@@ -247,7 +247,7 @@ class TestTopNavigation(OpenpilotTestCase):
         tn.TopNavigationPanel._render(panel, rect)
       assert not note.called  # no road: nothing on the map
     # a road name drawn in its font (any characters), centered on the note
-    font = object()
+    font = cast(rl.Font, object())
     with mock.patch.object(tn.rl, "draw_rectangle_rounded"), mock.patch.object(tn.rl, "draw_text_ex") as text, \
          mock.patch.object(tn.rl, "Vector2", lambda x, y: SimpleNamespace(x=x, y=y)), mock.patch.object(tn, "gui_label") as label, \
          mock.patch.object(tn, "measure_text_cached", lambda f, t, size: SimpleNamespace(x=size * len(t))):
@@ -340,7 +340,8 @@ class TestTopNavigation(OpenpilotTestCase):
     frame = SimpleNamespace(data=np.concatenate([pixels, np.frombuffer(display_map.pack_labels([]), dtype=np.uint8)]))
     client = mock.Mock(is_connected=lambda: True)
     client.recv.return_value = frame
-    panel = cast(tn.TopNavigationPanel, SimpleNamespace(_display_client=client, _display_texture=object(), _labels=[], _display_time=0.0,
+    panel = cast(tn.TopNavigationPanel, SimpleNamespace(_display_client=client, _display_texture=object(), _full_texture=object(), _labels=[],
+                                                        _display_time=0.0,
                                                         _map_copy=((0, 0, 1, 1, 1), np.zeros((1, 1, 4), np.uint8))))
     with mock.patch.object(tn, "rl") as raylib:
       raylib.get_time.return_value = 50.0
