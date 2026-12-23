@@ -114,7 +114,7 @@ STYLE_FILL = np.array([raster.pack(*st.fill) for st in LINE_STYLES], dtype=np.ui
 STYLE_EDGE = np.array([raster.pack(*(st.edge or st.fill)) for st in LINE_STYLES], dtype=np.uint32)
 STYLE_RANK = np.argsort(np.array(DRAW_ORDER))  # place in DRAW_ORDER of each style
 LABEL_LIMIT = 7
-LABEL_FONT_SIZE = 40  # the panel draws the labels this size (top_navigation.py); 34 was small to read at a glance
+LABEL_FONT_SIZE = 46  # the panel draws the labels this size (top_navigation.py); 34, then 40, were small to read at a glance
 # pixels per CJK / other character at that size (OpFont-SemiBold: a CJK one is the size, others ~0.53 of it), for
 # spacing labels apart, and a label's height
 LABEL_CHAR = (LABEL_FONT_SIZE, round(LABEL_FONT_SIZE * 0.53))
