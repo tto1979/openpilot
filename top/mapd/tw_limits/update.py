@@ -50,7 +50,7 @@ def usable(data: dict | None, today: datetime.date) -> dict | None:
   for name, group in data.items():
     if name in GROUPS and "date" in group and date_problem(group["date"], today) is not None:
       out[name] = {key: value for key, value in group.items() if key != "date"}
-  if data.get(COPY_GROUP, {}).get("count") and routes_problem(data[COPY_GROUP]) is not None:
+  if COPY_GROUP in data and routes_problem(data[COPY_GROUP]) is not None:  # whatever it says it has: none is as it was before any
     out[COPY_GROUP] = {"count": 0}
   return out
 

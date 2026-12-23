@@ -51,13 +51,18 @@ def read_data(path: str | BinaryIO) -> dict | None:
   return data
 
 
+def _date(group: dict) -> str:
+  """"" for a group with nothing in it, whatever its date: it's no newer than one that has something"""
+  return str(group.get("date", "")) if any(group.get(content) for content in ("routes", "list", "streets")) else ""
+
+
 def newest_data() -> dict | None:
   """each group's newest, of the updated data and the one shipped with this branch: a branch updated since may have newer
   ones, or none at all of a group the update had"""
   found = [d for d in (read_data(installed_path()), read_data(SHIPPED_PATH)) if d is not None]
   if not found:
     return None
-  newest = {g: max((d[g] for d in found), key=lambda group: str(group.get("date", ""))) for g in GROUPS}
+  newest = {g: max((d[g] for d in found), key=_date) for g in GROUPS}
   return newest | {"version": VERSION, "built": max(str(d.get("built", "")) for d in found)}
 
 

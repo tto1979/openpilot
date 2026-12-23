@@ -325,8 +325,9 @@ class TestUsable(OpenpilotTestCase):
     assert (update.with_copy(None, data, copy) or {})["provincial"] == copy  # it kept every newer one out
 
   def test_no_roads(self):
-    data = update.usable(self._data({"count": 11524, "date": "2026-12-22", "routes": {}}), self.TODAY)
-    assert data is not None and data["provincial"] == {"count": 0}
+    for count in (11524, 0, None, "0"):
+      data = update.usable(self._data({"count": count, "date": "2026-12-22", "routes": {}}), self.TODAY)
+      assert data is not None and data["provincial"] == {"count": 0}, count
 
   def test_count_that_isnt(self):
     # one that says it has more than it does: every whole update after it was "not whole"

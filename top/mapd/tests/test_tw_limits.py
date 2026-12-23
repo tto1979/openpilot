@@ -302,10 +302,10 @@ class TestFiles(OpenpilotTestCase):
     tw_limits.write_data(data({"台3": road()}, built="2026-12-20"), self.installed)
     found.refresh()
     assert found.built == "2026-12-20" and "台3" in found.roads
-    tw_limits.write_data(data(built="2027-01-05"), self.shipped)  # the branch updated since
+    tw_limits.write_data(data({"台9": road()}, built="2027-01-05"), self.shipped)  # the branch updated since
     found.refresh()
     assert found.built == "2027-01-05"
-    assert not found.roads
+    assert set(found.roads) == {"台9"}
     assert sorted(os.listdir(os.path.dirname(self.shipped))) == ["installed.json.gz", "shipped.json.gz"]
 
   def test_newest_of_each_group(self):
@@ -321,6 +321,14 @@ class TestFiles(OpenpilotTestCase):
     drive = TwLimits()
     drive.refresh()
     assert set(drive.roads) == {"台3", "國1"} and drive.streets == {"市民大道": 60} and drive.built == "2026-12-30"
+
+  def test_an_empty_group_isnt_newer(self):
+    # an update that left one with nothing in it, but a date: the shipped one's limits stayed away
+    shipped = data({"台3": road([(0, 60, 0)])}, built="2026-12-01")
+    tw_limits.write_data(shipped, self.shipped)
+    for empty in ({"count": 11524, "date": "2026-12-20", "routes": {}}, {"count": 0, "date": "2099-01-01"}, {"count": 0}):
+      tw_limits.write_data(data(built="2026-12-20") | {"provincial": empty}, self.installed)
+      assert (tw_limits.newest_data() or {})["provincial"] == shipped["provincial"], empty
 
   def test_only_when_changed(self):
     tw_limits.write_data(data(), self.shipped)

@@ -649,9 +649,10 @@ def webrtcd_thread(host: str, port: int, follow_opview: bool = False):
     loop.call_later(1., check_opview)
 
   def check_pairing() -> None:  # TOP
-    if not shutting_down:
-      drop_unpaired(state, server.params)
-      loop.call_later(1., check_pairing)
+    if shutting_down:
+      return
+    loop.call_later(1., check_pairing)  # first: whatever goes wrong with this one, there's a next
+    drop_unpaired(state, server.params)
   loop.call_later(1., check_pairing)
 
   try:
