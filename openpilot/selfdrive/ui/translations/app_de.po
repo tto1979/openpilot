@@ -1068,6 +1068,18 @@ msgstr ""
 msgid "Go to https://connect.comma.ai on your phone"
 msgstr "Gehen Sie auf Ihrem Telefon zu https://connect.comma.ai"
 
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "Gov. + OSM"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "Gov. + OSM: the government's data first, OpenStreetMap's (OSM) limits on roads it doesn't have (most city streets). Gov. Only: no map speed limit on those roads. OSM Only: the government's data isn't used."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "Gov. Only"
+msgstr ""
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "Grant SSH access to all public keys in your GitHub settings. Only enter your own username."
 msgstr ""
@@ -1467,6 +1479,11 @@ msgstr "Keine SSH‑Schlüssel für Benutzer '{}' gefunden"
 msgid "No error log found."
 msgstr ""
 
+#: openpilot/selfdrive/ui/layouts/settings/osm.py
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "No internet connection"
+msgstr ""
+
 #: openpilot/selfdrive/ui/widgets/offroad_alerts.py
 msgid "No release notes available."
 msgstr "Keine Versionshinweise verfügbar."
@@ -1516,6 +1533,10 @@ msgstr "VERBUNDEN"
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
 #: top/system/opview_api/settings.py
 msgid "OSM"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "OSM Only"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
@@ -2035,6 +2056,10 @@ msgstr ""
 msgid "Speed Too High"
 msgstr ""
 
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "Speed limits of freeways, expressways and provincial highways, of fixed speed cameras and of some streets in Taipei, from the government's open data. Updating downloads the newest and uses it, with an internet connection."
+msgstr ""
+
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Speed too low"
 msgstr ""
@@ -2156,6 +2181,18 @@ msgstr ""
 msgid "TSS-P longitudinal tuning"
 msgstr ""
 
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "Taipei"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "Taiwan Limits From"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "Taiwan Speed Limit Data"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "Tap the alert to continue"
 msgstr ""
@@ -2208,6 +2245,14 @@ msgstr ""
 msgid "The car model forced in TOP's settings isn't the car this one's firmware says it is (%1). openpilot drove with the forced model's tuning and limits. Pick the right model, or [-Not selected-] to let openpilot recognize the car, then reboot."
 msgstr ""
 
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "The data couldn't be saved"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "The device's time isn't set yet"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "The distance to the lead car will no longer be a fixed reaction time, but will be dynamically adjusted based on the speed of the vehicle."
 msgstr ""
@@ -2249,6 +2294,10 @@ msgid ""
 "This will delete ALL downloaded maps\n"
 "\n"
 "Are you sure you want to delete all the maps?"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "This will download the newest speed limits, about 12 MB."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
@@ -2336,6 +2385,10 @@ msgstr ""
 msgid "Update available. {}Tap to update. Read the release notes at blog.comma.ai."
 msgstr ""
 
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "Update failed"
+msgstr ""
+
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "Update failed. Ensure the software is correctly installed. Uninstall and re-install if this error persists, or reflash the device at flash.comma.ai."
 msgstr ""
@@ -2343,6 +2396,10 @@ msgstr ""
 #: openpilot/selfdrive/ui/layouts/settings/software.py
 msgid "Updates are only downloaded while the car is off."
 msgstr "Updates werden nur heruntergeladen, wenn das Auto aus ist."
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "Updating..."
+msgstr ""
 
 #: openpilot/selfdrive/ui/widgets/prime.py
 msgid "Upgrade Now"
@@ -3035,8 +3092,20 @@ msgstr ""
 msgid "forgetting..."
 msgstr ""
 
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "freeways"
+msgstr ""
+
 #: openpilot/selfdrive/ui/onroad/top_state.py
 msgid "ft"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "gov. + osm"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "gov. only"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
@@ -3275,6 +3344,10 @@ msgstr ""
 msgid "no finished rlogs in route: {}"
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "no internet connection"
+msgstr ""
+
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "no map source"
 msgstr ""
@@ -3329,6 +3402,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/prime.py
 msgid "not subscribed"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "not updated: {}"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/software.py
@@ -3450,6 +3527,10 @@ msgstr ""
 msgid "or go to https://comma.ai/terms"
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "osm only"
+msgstr ""
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "pair to connect"
 msgstr ""
@@ -3512,6 +3593,10 @@ msgstr ""
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/prime.py
 msgid "prime lite"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "provincial highways"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
@@ -3695,6 +3780,10 @@ msgstr ""
 msgid "software"
 msgstr ""
 
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "speed cameras"
+msgstr ""
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "speed limit mode"
 msgstr ""
@@ -3757,6 +3846,14 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/onroad/augmented_road_view.py
 msgid "system booting"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "taiwan limits from"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "taiwan speed limits"
 msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py

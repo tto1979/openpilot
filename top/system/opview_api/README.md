@@ -76,7 +76,8 @@ opview App 除了即時畫面，也能看行程、下載影片、直接改設定
 - `enabled: false` 表示目前不能從手機改，`disabled_reason` 說明原因（已翻譯）；沒有 `disabled_reason` 是唯讀項目（例如 `dp_dev_opview`，關掉會讓 App 斷線）。
 - 內容與裝置上的 TOP 設定頁、openpilot 常用開關、速限設定、導航地圖（OSM）頁一致。
 - 導航地圖：`NavigationEnabled`（導航（alpha），最上面）、`SmartCruiseControlNav`（導航轉彎減速）、`NavTurnDesire`（導航轉彎）、`MapdVersion`、`OsmMaps`（刪除地圖）、`OsmDbUpdate`（下載／更新，選好國家才有）、`OsmLocationTitle`（國家）、
-  `OsmStateTitle`（州，國家是美國才有）。國家／州清單由裝置從 mapd 的 GitHub 下載，沒有網路時無法選擇。
+  `OsmStateTitle`（州，國家是美國才有）、`TwLimitsUpdate`（更新台灣速限資料，國家是台灣才有；`current_value` 是進度、資料日期或失敗原因）、
+  `TwLimitsSource`（台灣地圖速限來源，同上）。國家／州清單由裝置從 mapd 的 GitHub 下載，沒有網路時無法選擇。
 - 第一次讀可能要幾秒（產生車型清單、下載國家清單）。
 
 ### `GET /api/settings/params/{key}`

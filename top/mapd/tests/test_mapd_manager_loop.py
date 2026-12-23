@@ -27,7 +27,7 @@ class FakeRatekeeper:
 class TestMapdManagerLoop(OpenpilotTestCase):
   def test_rates(self):
     names = ("update_installed_version", "config_realtime_process", "make_mapd_root", "write_mapd_settings", "osm_update_required",
-             "set_offroad_alert", "update_osm_db", "download", "settings_sync", "OsmMapData")
+             "set_offroad_alert", "update_osm_db", "download", "settings_sync", "OsmMapData", "UpdateRunner")
     mocks = {name: mock.MagicMock() for name in names}
     messaging = mock.MagicMock()
     with mock.patch.multiple(mapd_manager, Ratekeeper=FakeRatekeeper, messaging=messaging, mapd_progress=mock.MagicMock(),
@@ -38,4 +38,5 @@ class TestMapdManagerLoop(OpenpilotTestCase):
     for name in ("osm_update_required", "set_offroad_alert", "update_osm_db"):
       assert mocks[name].call_count == 3, name
     assert mocks["download"].update.call_count == 3 and mocks["settings_sync"].update.call_count == 3
+    assert mocks["UpdateRunner"].return_value.update.call_count == 3
     assert messaging.SubMaster.return_value.update.call_count == 3  # mapdExtendedOut (1 Hz)

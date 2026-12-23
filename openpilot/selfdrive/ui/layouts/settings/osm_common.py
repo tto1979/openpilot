@@ -8,10 +8,11 @@ import os
 import shutil
 import threading
 import time
+from collections.abc import Callable
 
 from openpilot.common.params import Params
 from openpilot.common.hardware import PC
-from openpilot.system.ui.lib.multilang import tr
+from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.top.mapd import MAPD_BIN_DIR
 
 MAP_PATH = os.path.expanduser("~/.comma/media/0/osm/offline/") if PC else "/data/media/0/osm/offline/"
@@ -23,6 +24,23 @@ NATIONS_MENU = "nation"
 US_STATES_MENU = "us_state"
 NONE_LOCATION = ("== None ==", "")
 ALL_STATES = ("All States (~4.8 GB)", "All")
+
+# TOP: Taiwan's speed limits from the government's open data (top/mapd/tw_limits), with Taiwan's maps picked: updating
+# them, and whose limits are used there (TwLimitsSource). mapd_manager does the update
+TW_LIMITS_UPDATE = "TwLimitsUpdate"
+TW_LIMITS_TITLE = tr_noop("Taiwan Speed Limit Data")
+TW_LIMITS_DESC = tr_noop("Speed limits of freeways, expressways and provincial highways, of fixed speed cameras and of some streets in Taipei, " +
+                         "from the government's open data. Updating downloads the newest and uses it, with an internet connection.")
+TW_LIMITS_CONFIRM = tr_noop("This will download the newest speed limits, about 12 MB.")
+TW_LIMITS_SOURCE = "TwLimitsSource"
+TW_LIMITS_SOURCE_TITLE = tr_noop("Taiwan Limits From")
+TW_LIMITS_SOURCES = [tr_noop("Gov. + OSM"), tr_noop("Gov. Only"), tr_noop("OSM Only")]  # OsmMapData's TW_LIMITS_*
+TW_LIMITS_SOURCE_DESC = tr_noop("Gov. + OSM: the government's data first, OpenStreetMap's (OSM) limits on roads it doesn't have (most city " +
+                                "streets). Gov. Only: no map speed limit on those roads. OSM Only: the government's data isn't used.")
+TW_LIMITS_GROUPS = {"provincial": tr_noop("provincial highways"), "freeway": tr_noop("freeways"), "cameras": tr_noop("speed cameras"),
+                    "taipei": tr_noop("Taipei")}
+TW_LIMITS_REASONS = {"offline": tr_noop("No internet connection"), "time": tr_noop("The device's time isn't set yet"),
+                     "storage": tr_noop("The data couldn't be saved"), "sources": tr_noop("Update failed")}
 
 
 def fetch_locations(menu: str, first: tuple[str, str], path: str = DOWNLOAD_MENU) -> list[tuple[str, str]]:
@@ -137,6 +155,33 @@ class OsmState:
     rate = sum(r * w for r, w in zip(self._rate_history, weights, strict=True)) / sum(weights)
     if rate > 0:
       self.eta_text = tr("Time remaining: ") + format_time((total - done) / rate)
+
+  # *** TOP: Taiwan's speed limits ***
+
+  def tw_limits_shown(self) -> bool:
+    return self.params.get("OsmLocationName") == "TW"
+
+  def tw_limits_status(self) -> dict:
+    status = self.params.get("TwLimitsStatus")
+    return status if isinstance(status, dict) else {}
+
+  def tw_limits_updating(self) -> bool:
+    return self.params.get_bool(TW_LIMITS_UPDATE) or self.tw_limits_status().get("state") == "running"
+
+  def tw_limits_text(self, tr: Callable[[str], str] = tr) -> str:
+    """how the update goes or went, and the date of the data in use"""
+    status = self.tw_limits_status()
+    if self.tw_limits_updating():
+      return f"{tr(tr_noop('Updating...'))} {status.get('done', 0)}/{status['total']}" if status.get("total") else tr(tr_noop("Updating..."))
+    date = str(self.params.get("TwLimitsDate") or "")
+    if status.get("state") == "failed":
+      reason = tr(TW_LIMITS_REASONS.get(str(status.get("reason")), TW_LIMITS_REASONS["sources"]))
+      return f"{reason} ({date})" if date else reason
+    failed = [tr(TW_LIMITS_GROUPS[g]) for g in status.get("failed") or [] if g in TW_LIMITS_GROUPS]
+    return f"{date} ({tr(tr_noop('not updated: {}')).format(', '.join(failed))})" if failed else date
+
+  def update_tw_limits(self):
+    self.params.put_bool(TW_LIMITS_UPDATE, True)
 
   def refresh(self):
     """Call every few seconds (every second while downloading)."""

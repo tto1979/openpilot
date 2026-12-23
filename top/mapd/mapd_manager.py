@@ -27,6 +27,7 @@ from openpilot.top.mapd.live_map_data.osm_map_data import OsmMapData
 from openpilot.common.hardware.hw import Paths
 from openpilot.top.mapd import MAPD_CURVE_LAT_A, MAPD_PATH, MAPD_PERSONALITIES, mapd_curve_lat_a_applied
 from openpilot.top.mapd.mapd_installer import VERSION, mapd_ok, update_installed_version
+from openpilot.top.mapd.tw_limits.update import UpdateRunner
 
 # PFEIFER - MAPD {{
 params = Params()
@@ -465,6 +466,7 @@ def main_thread():
   live_map_top = OsmMapData()
   sm = messaging.SubMaster(['mapdExtendedOut'])
   pm = messaging.PubMaster(['mapdIn'])
+  tw_limits_update = UpdateRunner(params)
 
   make_mapd_root()
   write_mapd_settings()
@@ -481,6 +483,7 @@ def main_thread():
       download.update(live_map_top.mapd_pid(), now, mapd_progress(sm),  # TOP (B-29)
                       lambda paths: pm.send('mapdIn', download_msg(paths)))
       settings_sync.update(live_map_top.mapd_pid(), now, mapd_settings_text(sm), lambda: pm.send('mapdIn', reload_settings_msg()))
+      tw_limits_update.update(now, live_map_top.tw_limits.built)
     rk.keep_time()
 
 

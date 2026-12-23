@@ -221,6 +221,11 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"SpeedLimitOffsetType", {PERSISTENT, INT, "0"}},
     {"SpeedLimitPolicy", {PERSISTENT, INT, "3"}},
     {"SpeedLimitValueOffset", {PERSISTENT, INT, "0"}},
+    // TOP: Taiwan's speed limits from the government's open data (top/mapd/tw_limits)
+    {"TwLimitsDate", {PERSISTENT, STRING}},  // of the data in use
+    {"TwLimitsSource", {PERSISTENT, INT, "0"}},  // 0: the government's, OSM's where it has none. 1: the government's only. 2: OSM's only
+    {"TwLimitsStatus", {CLEAR_ON_MANAGER_START, JSON}},
+    {"TwLimitsUpdate", {CLEAR_ON_MANAGER_START, BOOL}},
     // Smart Cruise Control
     {"SmartCruiseControlMap", {PERSISTENT, BOOL, "0"}},
     {"SmartCruiseControlVision", {PERSISTENT, BOOL, "1"}},

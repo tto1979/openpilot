@@ -10,6 +10,8 @@ from typing import cast
 
 from openpilot.cereal import log
 from openpilot.top.mapd.live_map_data.base_map_data import BaseMapData
+from openpilot.top.mapd.tw_limits import in_taiwan
+from openpilot.top.mapd.tw_limits.limits import NO_LIMIT, Limit, TwLimits, Way
 from openpilot.top.navd.helpers import Coordinate
 
 # TOP: a position older than this isn't where the car is, nor the speed limit mapd looked up there current
@@ -32,6 +34,10 @@ HOLD_BELOW_SPEED = 2.
 HOLD_MAX_DISTANCE = 20.  # m
 # s between ticks counted as driven: mapd_manager ticks 5 times a second, its work once a second can hold one up
 SPEED_MAX_DT = 2.5
+
+# TOP: TwLimitsSource, whose limits in Taiwan: the government's (tw_limits) and OSM's where it has none, only one of them
+TW_LIMITS_GOVERNMENT_FIRST, TW_LIMITS_GOVERNMENT_ONLY, TW_LIMITS_OSM_ONLY = range(3)
+TW_LIMITS_CHECK_S = 1.  # s between looking for new data, and at the setting
 
 
 def valid_position(lat: float, lon: float) -> bool:
@@ -58,10 +64,48 @@ class OsmMapData(BaseMapData):
     self.seen_mapd_pid: int | None = -1  # none yet: the first tick starts the settling
     self.settle_since = 0.
     self.speed: float | None = None  # m/s, the localizer's; None if it hasn't one
-    # (limit, (limit ahead, distance), road name, road known) as mapd had them moving: held below HOLD_BELOW_SPEED
+    # (limit, (limit ahead, distance), road name, road known, source) as they were moving: held below HOLD_BELOW_SPEED
     self.held: tuple | None = None
     self.slow_distance = 0.  # m crept since the car went under HOLD_BELOW_SPEED
     self.speed_t: float | None = None
+    # TOP: Taiwan's limits (tw_limits), where the car is now
+    self.tw_limits = TwLimits()
+    self.tw_limit: Limit = NO_LIMIT
+    self.tw_limits_source = TW_LIMITS_GOVERNMENT_FIRST
+    self.tw_limits_checked = -math.inf
+    self.tw_limits_t: float | None = None  # the last tw_limit's
+    self.heading: float | None = None  # deg, the way the car moved last
+
+  def update_tw_limits(self, now: float, location) -> None:
+    """the limit of Taiwan's data on the road mapd has the car on"""
+    if now - self.tw_limits_checked >= TW_LIMITS_CHECK_S:
+      self.tw_limits_checked = now
+      self.tw_limits.refresh()
+      self.tw_limits_source = self.params.get("TwLimitsSource", return_default=True)
+    if not self.position_fresh:
+      self.heading = None
+    velocity = getattr(location, "velocityNED", None)
+    if velocity is not None and velocity.valid and self.speed is not None and not self.slow:
+      north, east = (finite_number(v) for v in list(velocity.value)[:2])
+      if north is not None and east is not None:
+        self.heading = math.degrees(math.atan2(east, north)) % 360.
+    self.tw_limit = NO_LIMIT
+    if self.last_position is None or self.heading is None or not self.outputs_current or not self._road_known() or \
+       self.tw_limits_source == TW_LIMITS_OSM_ONLY:
+      self.tw_limits_t = None
+      return
+    dt = min(max(now - self.tw_limits_t, 0.), SPEED_MAX_DT) if self.tw_limits_t is not None else 0.
+    self.tw_limits_t = now
+    out = self.sm['mapdOut']
+    way = Way(str(out.wayRef or ""), str(out.highwayClass), str(out.wayName or ""), self._osm_speed_limit())
+    self.tw_limit = self.tw_limits.update(now, self.last_position.latitude, self.last_position.longitude, self.heading,
+                                          (self.speed or 0.) * dt, way)
+
+  @property
+  def osm_limits(self) -> bool:
+    """OSM's limits are used where Taiwan's data has none"""
+    return self.tw_limits_source != TW_LIMITS_GOVERNMENT_ONLY or self.last_position is None or \
+      not in_taiwan(self.last_position.latitude, self.last_position.longitude)
 
   def update_outputs_current(self, now: float, position_came_back: bool) -> None:
     pid = self.mapd_pid()
@@ -103,10 +147,12 @@ class OsmMapData(BaseMapData):
       elif not self.slow:
         self.slow_distance = 0.
       self.speed_t = now
+    self.update_tw_limits(now, location)
     if not self.position_fresh:
       self.held = None  # another drive, or after a tunnel: not where the car is
     elif self.speed is not None and not self.slow and self.outputs_current:
-      self.held = (self._speed_limit(), self._next_speed_limit_and_distance(), self._road_name(), self._road_known())
+      self.held = (self._speed_limit(), self._next_speed_limit_and_distance(), self._road_name(), self._road_known(),
+                   self._source())
 
   @property
   def slow(self) -> bool:
@@ -137,12 +183,27 @@ class OsmMapData(BaseMapData):
       return self.held[3]
     return False if self.waiting else self._road_known()
 
+  def get_speed_limit_source(self) -> str:
+    if self.held is not None and self.holding:
+      return self.held[4]
+    return "none" if self.waiting else self._source()
+
   def get_next_speed_limit_and_distance(self) -> tuple[float, float]:
     if self.held is not None and self.holding:
       return self.held[1]
     return (0., 0.) if self.waiting else self._next_speed_limit_and_distance()
 
   def _speed_limit(self) -> float:
+    if self.tw_limit.limit > 0.:
+      return self.tw_limit.limit
+    return self._osm_speed_limit() if self.osm_limits else 0.
+
+  def _source(self) -> str:
+    if self.tw_limit.limit > 0.:
+      return self.tw_limit.source
+    return "osm" if self._speed_limit() > 0. else "none"
+
+  def _osm_speed_limit(self) -> float:
     limit = finite_number(self.sm['mapdOut'].speedLimit)  # TOP (B-33): what isn't a finite number is none
     return limit if limit is not None and limit > 0. else 0.
 
@@ -157,7 +218,11 @@ class OsmMapData(BaseMapData):
   def _next_speed_limit_and_distance(self) -> tuple[float, float]:
     """(the limit ahead, m to where it starts), (0, 0) for none. mapd (v2) gives the distance along the road (v1 a
     place, the distance taken here in a straight line). TOP (F-44): none either without a distance that's a number
-    ahead: a limit at a distance of 0 or behind would show as starting here"""
+    ahead: a limit at a distance of 0 or behind would show as starting here. TOP: Taiwan's data's on a road it has"""
+    if self.tw_limit.ahead > 0.:
+      return self.tw_limit.ahead, self.tw_limit.ahead_distance
+    if self.tw_limit.source in ("sign", "freeway") or not self.osm_limits:
+      return 0., 0.
     out = self.sm['mapdOut']
     limit, distance = finite_number(out.nextSpeedLimit), finite_number(out.nextSpeedLimitDistance)
     if limit is None or limit <= 0. or distance is None or distance <= 0.:

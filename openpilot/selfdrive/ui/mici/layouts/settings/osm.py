@@ -8,9 +8,10 @@ from collections.abc import Callable
 
 import raylib_nb as rl
 
+from openpilot.cereal import log
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.layouts.settings.osm_common import NATIONS_MENU, US_STATES_MENU, NONE_LOCATION, ALL_STATES, OsmState, \
-  fetch_locations, format_size
+  TW_LIMITS_DESC, TW_LIMITS_SOURCE, TW_LIMITS_SOURCE_DESC, fetch_locations, format_size
 from openpilot.selfdrive.ui.layouts.settings.speed_limit import SpeedLimitOffsetType
 from openpilot.selfdrive.ui.layouts.settings.top_common import NAV_DRIVING_TOGGLES, NAVIGATION_TOGGLE, apply_toggle
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigMultiParamToggle, BigParamControl
@@ -74,6 +75,15 @@ class OsmLayoutMici(NavScroller):
     self._delete_btn.set_click_callback(self._delete_prompt)
     self._delete_btn.set_enabled(self._delete_enabled)
 
+    # TOP: Taiwan's speed limits from the government's open data
+    self._tw_limits_btn = BigButton(tr("taiwan speed limits"), "-", self._update_icon, description=tr(TW_LIMITS_DESC))
+    self._tw_limits_btn.set_click_callback(self._tw_limits_prompt)
+    self._tw_limits_btn.set_enabled(lambda: not self._osm.tw_limits_updating())
+    self._tw_limits_btn.set_visible(self._osm.tw_limits_shown)
+    self._tw_limits_source = DefaultParamToggle(tr("taiwan limits from"), TW_LIMITS_SOURCE,
+                                                [tr("gov. + osm"), tr("gov. only"), tr("osm only")], description=tr(TW_LIMITS_SOURCE_DESC))
+    self._tw_limits_source.set_visible(self._osm.tw_limits_shown)
+
     self._mode_toggle = DefaultParamToggle(tr("speed limit mode"), "SpeedLimitMode", [tr("off"), tr("info"), tr("warning"), tr("assist")])
     self._source_btn = BigButton(tr("speed limit source"), "-")
     self._source_btn.set_click_callback(self._select_source)
@@ -85,7 +95,8 @@ class OsmLayoutMici(NavScroller):
     self._version_btn.set_enabled(False)
 
     self._scroller.add_widgets([self._navigation, *self._nav_driving, self._pairing_btn,
-                                self._update_btn, self._country_btn, self._state_btn, self._delete_btn, self._mode_toggle,
+                                self._update_btn, self._country_btn, self._state_btn, self._delete_btn,
+                                self._tw_limits_btn, self._tw_limits_source, self._mode_toggle,
                                 self._source_btn, self._offset_type_toggle, self._offset_btn, self._version_btn])
 
   def show_event(self):
@@ -95,6 +106,7 @@ class OsmLayoutMici(NavScroller):
     for control in self._nav_driving:
       control.refresh()
     self._pairing_btn.set_value(pairing_code(self._params))  # made on first use; a reset on the TOP page shows here
+    self._tw_limits_source._load_value()
     self._mode_toggle._load_value()
     self._offset_type_toggle._load_value()
 
@@ -121,6 +133,7 @@ class OsmLayoutMici(NavScroller):
     self._country_btn.set_value(elide_value(self._params.get("OsmLocationTitle") or tr("none")))
     self._state_btn.set_value(elide_value(self._params.get("OsmStateTitle") or tr("all")))
     self._delete_btn.set_value(format_size(self._osm.maps_size))
+    self._tw_limits_btn.set_value(self._osm.tw_limits_text())
     source = self._params.get("SpeedLimitPolicy", return_default=True) or 0
     self._source_btn.set_value(tr(SPEED_LIMIT_SOURCES[source]) if source in range(len(SPEED_LIMIT_SOURCES)) else "")
     self._offset_btn.set_value(self._offset_text())
@@ -165,6 +178,16 @@ class OsmLayoutMici(NavScroller):
       gui_app.push_widget(BigDialog(tr("select a map country first"), ""))
       return
     self._download_prompt()
+
+  def _tw_limits_prompt(self):
+    """TOP: starts at once, a metered network asked about first"""
+    device = ui_state.sm["deviceState"]
+    if device.networkType == log.DeviceState.NetworkType.none:
+      gui_app.push_widget(BigDialog(tr("no internet connection"), ""))
+    elif device.networkMetered:
+      self._confirm(tr("slide to download\non metered network"), self._update_icon, self._osm.update_tw_limits, red=True)
+    else:
+      self._osm.update_tw_limits()
 
   def _delete_enabled(self) -> bool:
     # TOP: not with the car on either, as OsmState.delete_maps

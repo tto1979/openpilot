@@ -9,7 +9,7 @@ from collections.abc import Callable
 
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.layouts.settings.osm_common import NATIONS_MENU, US_STATES_MENU, NONE_LOCATION, ALL_STATES, OsmState, \
-  fetch_locations
+  TW_LIMITS_SOURCE, TW_LIMITS_UPDATE, fetch_locations
 from openpilot.system.ui.lib.multilang import tr_noop
 
 FETCH_WAIT = 3.0    # s, the first settings request waits this long for a location list
@@ -20,7 +20,9 @@ MAPS = "OsmMaps"
 DB_UPDATE = "OsmDbUpdate"
 COUNTRY = "OsmLocationTitle"
 STATE = "OsmStateTitle"
-KEYS = {MAPD_VERSION, MAPS, DB_UPDATE, COUNTRY, STATE}
+TW_UPDATE = TW_LIMITS_UPDATE  # TOP: Taiwan's speed limits (top/mapd/tw_limits), with Taiwan's maps
+TW_SOURCE = TW_LIMITS_SOURCE
+KEYS = {MAPD_VERSION, MAPS, DB_UPDATE, COUNTRY, STATE, TW_UPDATE}  # TW_SOURCE is a plain setting
 
 FETCH_FAILED = tr_noop("Unable to fetch the list. Check the internet connection.")
 ONROAD_REASON = tr_noop("Not available while driving.")  # server.py's ONROAD_TEXT, translated
@@ -79,6 +81,8 @@ class OsmSettings:
     keys.append(COUNTRY)
     if location == "US":
       keys.append(STATE)
+    if self.osm.tw_limits_shown():
+      keys += [TW_UPDATE, TW_SOURCE]
     return keys
 
   def refresh(self):
@@ -113,6 +117,8 @@ class OsmSettings:
       return p.get(COUNTRY) or NONE_LOCATION[0]
     if key == STATE:
       return p.get(STATE) or ALL_STATES[0]
+    if key == TW_UPDATE:
+      return self.osm.tw_limits_text(tr)
     raise KeyError(key)
 
   def _status(self, tr: Callable[[str], str]) -> str:
@@ -134,6 +140,8 @@ class OsmSettings:
     """None when it can be changed now, else why not (untranslated, "" = no reason shown)"""
     if key == MAPD_VERSION:
       return None  # text, nothing to change
+    if key == TW_UPDATE:
+      return "" if self.osm.tw_limits_updating() else None  # without internet, the update says so
     if self._deleting or self.osm.downloading():
       return ""
     if key == MAPS and self.osm.onroad():
@@ -146,9 +154,12 @@ class OsmSettings:
 
   def put(self, key: str, value) -> None:
     """Raises ValueError for a value it can't take."""
-    if key in (MAPS, DB_UPDATE):
+    if key in (MAPS, DB_UPDATE, TW_UPDATE):
       if value is not True:
         raise ValueError("value must be true")
+      if key == TW_UPDATE:
+        self.params.put_bool(TW_UPDATE, True, block=True)  # OsmState.update_tw_limits
+        return
       if key == DB_UPDATE:
         self.params.put_bool("OsmDbUpdatesCheck", True, block=True)  # OsmState.start_download, written before the app reloads
       else:
