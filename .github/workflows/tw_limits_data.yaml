@@ -53,8 +53,8 @@ jobs:
         run: |
           git add -A tw_limits.json.gz README.md manual
           git diff --cached --quiet && { echo "nothing new"; exit 0; }
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name "【TIM】"  # ct921's, as the branch's other commits
+          git config user.email "90225659+CT921@users.noreply.github.com"
           git commit -m "省道速限資料 $(TZ=Asia/Taipei date +%F)"
           git pull --rebase
           git push
