@@ -36,11 +36,8 @@ INDICATOR_BLINK_STD = 0.4  # s
 INDICATOR_BLINK_FAST = 0.2  # s, blinker towards a car in the blind spot
 INDICATOR_WIDTH = 0.2  # share of the screen width
 
-# TOP: screen taps (cars without the steering wheel buttons)
-PERSONALITY_TAP_X = 124  # bottom left corner, same area as the Qt UI
-PERSONALITY_TAP_Y = 70
-PERSONALITY_TAP_DISTANCE = 384  # manhattan distance
-ACCEL_TAP_MARGIN = 24  # around the acceleration personality's gauge: half of what's between it and the driving personality's icon
+# TOP: screen taps
+PERSONALITY_TAP_MARGIN = 24  # around the driving personality's icon and the acceleration personality's gauge: half of what's between them
 DOUBLE_TAP_TIME = 0.5  # s
 DOUBLE_TAP_DISTANCE = 250  # between the two, on the 2160 wide screen: further apart they're two taps
 
@@ -157,12 +154,13 @@ class AugmentedRoadView(CameraView):
       return
     if self._navigation.road_level.tap(mouse_pos):  # TOP: on the map, before its double tap
       return
-    if self._hud_renderer.tap_accel_personality(mouse_pos, ACCEL_TAP_MARGIN):  # TOP: on the right third too, before its double tap
+    # TOP: the driving personality's icon and the acceleration personality's gauge: on the right third too, before its double tap
+    if self._hud_renderer.tap_personality(mouse_pos, PERSONALITY_TAP_MARGIN) or \
+       self._hud_renderer.tap_accel_personality(mouse_pos, PERSONALITY_TAP_MARGIN):
       return
     if self._handle_map_tap(mouse_pos):
       return
-    if self._handle_top_tap(mouse_pos):
-      return
+    self._handle_double_tap()
     if self._click_callback is not None:
       self._click_callback()
 
@@ -190,19 +188,11 @@ class AugmentedRoadView(CameraView):
     ui_state.map_panel_shown = shown  # this frame, before the params are read again
     ui_state.params.put_bool("MapPanelShown", shown)
 
-  def _handle_top_tap(self, mouse_pos) -> bool:
-    """TOP: tap the bottom left corner to change the driving personality, double tap to toggle
-    experimental mode. Only for cars without the steering wheel buttons. Returns True if handled."""
+  def _handle_double_tap(self) -> None:
+    """TOP: double tap to toggle experimental mode, only for cars without the steering wheel buttons. (The driving personality
+    was the bottom left corner's, 384 px of it, on those cars alone: now its icon's, on all.)"""
     if ui_state.steering_wheel_car:
-      return False
-
-    x = self._rect.x + PERSONALITY_TAP_X
-    y = self._rect.y + self._rect.height - PERSONALITY_TAP_Y
-    if abs(mouse_pos.x - x) + abs(mouse_pos.y - y) <= PERSONALITY_TAP_DISTANCE:
-      personality = (int(ui_state.params.get("LongitudinalPersonality", return_default=True) or 0) + 2) % 3
-      ui_state.params.put("LongitudinalPersonality", personality)
-      self._last_tap_t = 0.0
-      return True
+      return
 
     if ui_state.experimental_mode_via_wheel and ui_state.has_longitudinal_control:
       now = time.monotonic()
@@ -211,7 +201,6 @@ class AugmentedRoadView(CameraView):
         self._last_tap_t = 0.0
       else:
         self._last_tap_t = now
-    return False
 
   def _handle_mouse_release(self, _):
     # We only call click callback on press

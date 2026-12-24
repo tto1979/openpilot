@@ -92,7 +92,7 @@ class TestTopState(OpenpilotTestCase):
       hud.accel_personality = AccelPersonality.sport  # and changed elsewhere since: the settings, topview, the car's button
       assert hud.accel_personality_name() == "sport"
       hud.tap_accel_personality(on, 0)
-      now[0] += top_state.ACCEL_TAKE_S  # never taken: what it drives with
+      now[0] += top_state.TAKE_S  # never taken: what it drives with
       assert hud.accel_personality_name() == "sport"
       # not without the gauge: the personalities off, the car off, its own cruise control, no plan
       put.reset_mock()

@@ -20,7 +20,7 @@ SpeedLimitSource = custom.LongitudinalPlanTOP.SpeedLimit.Source
 # the acceleration personality's gauge, a picture each: accel_<name>.png in icons (C3) and icons_mici/onroad (C4). Stock isn't one:
 # it's the personalities off (AccelController.is_personality_enabled), without a gauge
 ACCEL_PERSONALITY_NAMES = {AccelPersonality.sport: "sport", AccelPersonality.normal: "normal", AccelPersonality.eco: "eco"}
-ACCEL_TAKE_S = 2.0  # what was tapped is shown for this long, until plannerd drives with it (it reads the setting once a second)
+TAKE_S = 2.0  # what was tapped is shown for this long, until it's driven with (plannerd reads the setting once a second)
 
 SPEED_LIMIT_MODE_OFF = 0
 SPEED_LIMIT_MODE_WARNING = 2
@@ -33,6 +33,11 @@ METER_TO_MILE = 0.000621371
 def nearbyint(v: float) -> int:
   # std::nearbyint: round half to even like Qt, avoids flicker at .5 with python's round()
   return int(round(v))
+
+
+def near(box: rl.Rectangle | None, pos, margin: float) -> bool:
+  """whether pos is on the box, or that close to it. None: it isn't drawn"""
+  return box is not None and box.x - margin <= pos.x < box.x + box.width + margin and box.y - margin <= pos.y < box.y + box.height + margin
 
 
 class TopOnroadState:
@@ -189,9 +194,7 @@ class TopOnroadState:
 
   def on_accel_personality(self, pos, margin: float) -> bool:
     """whether pos is on the gauge, or that close to it, while it's there"""
-    box = self._accel_box
-    return box is not None and ui_state.started and box.x - margin <= pos.x < box.x + box.width + margin and \
-      box.y - margin <= pos.y < box.y + box.height + margin
+    return ui_state.started and near(self._accel_box, pos, margin)
 
   def tap_accel_personality(self, pos, margin: float) -> bool:
     """takes a tap on the gauge: sets the acceleration personality (the setting) after the one shown, in the order of its buttons
@@ -201,7 +204,7 @@ class TopOnroadState:
       return False
     value = (AccelPersonality.schema.enumerants[name] + 1) % len(ACCEL_PERSONALITY_NAMES)
     ui_state.params.put("AccelPersonality", value)
-    self._accel_tapped = (value, time.monotonic() + ACCEL_TAKE_S)
+    self._accel_tapped = (value, time.monotonic() + TAKE_S)
     return True
 
   def has_speed_limit(self) -> bool:

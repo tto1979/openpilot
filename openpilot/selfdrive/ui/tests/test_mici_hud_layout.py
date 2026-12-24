@@ -119,6 +119,17 @@ class TestHudLayout(OpenpilotTestCase):
       if shown:
         assert app.texture.call_args.args == (f"icons_mici/onroad/accel_{name}.png", *(top_hud.ACCEL_SIZE if rect is WIDE else top_hud.ACCEL_SIZE_NARROW))
 
+  def test_accel_gauge_not_under_an_alert(self):
+    # nor is where it was tapped
+    hud = cast(Any, TopHudRendererMici.__new__(TopHudRendererMici))
+    hud.__dict__.update(is_cruise_available=False, _draw_edges=mock.Mock(), _accel_box=None, _chestnut_alpha_filter=SimpleNamespace(x=0.),
+                        accel_personality_name=lambda: "eco")
+    with mock.patch.multiple(top_hud, ui_state=SimpleNamespace(driving_personalities_ui_wheel=True), gui_app=mock.Mock()), \
+         mock.patch.object(hud_renderer.HudRenderer, "_render"), mock.patch.object(top_hud.rl, "draw_texture_v"):
+      for hud._can_draw_top_icons in (True, False, True):
+        hud._render(WIDE)
+        assert (hud._accel_box is not None) == hud._can_draw_top_icons
+
   def test_accel_gauge_tap(self):
     # pressed and let go on it. Elsewhere, or a swipe that ends on it, does what it did: the way home, the bookmark
     view = cast(Any, AugmentedRoadView.__new__(AugmentedRoadView))

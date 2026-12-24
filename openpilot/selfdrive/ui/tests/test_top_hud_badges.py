@@ -7,9 +7,10 @@ import unittest
 from unittest import mock
 
 import raylib_nb as rl
+from openpilot.cereal import log
 from openpilot.selfdrive.ui.onroad.hud_renderer import UI_CONFIG
 from openpilot.selfdrive.ui.onroad import augmented_road_view as arv
-from openpilot.selfdrive.ui.onroad import top_hud
+from openpilot.selfdrive.ui.onroad import top_hud, top_state
 from openpilot.selfdrive.ui.onroad.top_hud import SCC_BADGE_ORDERS, SCC_BADGE_WIDTH, scc_badge_rect
 from openpilot.selfdrive.ui.onroad.top_navigation import split_rect
 
@@ -112,16 +113,109 @@ class TestAccelPersonality(unittest.TestCase):
     assert self._draw(SCREEN, False, None) is None
 
   def test_tap(self):
-    # before the map's double tap, whose right third it is on, and before the bottom left corner and the sidebar
+    # the icon's or the gauge's before the map's double tap, whose right third they are on, and the sidebar
     view = cast(Any, arv.AugmentedRoadView.__new__(arv.AugmentedRoadView))
-    for button, on_map, gauge, taken in ((False, False, True, 0), (False, False, False, 3), (True, False, True, None), (False, True, True, None)):
-      hud = mock.Mock(user_interacting=lambda button=button: button, tap_accel_personality=mock.Mock(return_value=gauge))
+    for button, on_map, icon, gauge, after_it in ((False, False, True, False, 0), (False, False, False, True, 0), (False, False, False, False, 3),
+                                                  (True, False, True, True, 0), (False, True, True, True, 0)):
+      hud = mock.Mock(user_interacting=lambda button=button: button, tap_personality=mock.Mock(return_value=icon),
+                      tap_accel_personality=mock.Mock(return_value=gauge))
       after = mock.Mock(return_value=False)
       view.__dict__.update(_hud_renderer=hud, _navigation=mock.Mock(road_level=mock.Mock(tap=lambda pos, on_map=on_map: on_map)),
-                           _handle_map_tap=after, _handle_top_tap=after, _click_callback=after)
+                           _handle_map_tap=after, _handle_double_tap=after, _click_callback=after)
       view._handle_mouse_press(SimpleNamespace(x=1700, y=950))
-      assert hud.tap_accel_personality.called == (taken is not None) and after.call_count == (taken or 0), (button, on_map, gauge)
-    assert 2 * arv.ACCEL_TAP_MARGIN <= top_hud.ACCEL_GAP  # not on the driving personality's icon
+      assert hud.tap_personality.called == (not button and not on_map) and after.call_count == after_it, (button, on_map, icon, gauge)
+    assert 2 * arv.PERSONALITY_TAP_MARGIN <= top_hud.ACCEL_GAP  # one isn't the other's
+
+
+class TestDrivingPersonality(unittest.TestCase):
+  RELAXED, STANDARD, AGGRESSIVE = 2, 1, 0
+
+  def setUp(self):
+    self.hud = cast(Any, top_hud.TopHudRenderer.__new__(top_hud.TopHudRenderer))
+    self.hud.__dict__.update(right_hand_dm=False, personality=self.STANDARD, _font_bold=None, _last_personality=None, _personality_changed_t=-100.,
+                             _personality_box=None, _personality_tapped=None)
+    self.now, self.put = 100., mock.Mock()
+    self.state = SimpleNamespace(started=True, has_longitudinal_control=True, params=SimpleNamespace(put=self.put))
+    self.texts, self.pictures = [], []
+    app = mock.Mock(texture=lambda name: self.pictures.append(name) or SimpleNamespace(width=188, height=122))
+    for patch in (mock.patch.multiple(top_hud, ui_state=self.state, gui_app=app, tr=lambda t: t, measure_text_cached=lambda *a: rl.Vector2(100, 40)),
+                  mock.patch.object(top_hud.time, "monotonic", lambda: self.now),
+                  mock.patch.multiple(top_hud.rl, draw_texture_v=mock.Mock(), draw_text_ex=lambda font, text, *a: self.texts.append(text))):
+      patch.start()
+      self.addCleanup(patch.stop)
+
+  def _shown(self):
+    self.texts.clear()
+    self.pictures.clear()
+    self.hud._draw_personality(SCREEN)
+    return [*self.texts, *self.pictures]
+
+  def test_tap(self):
+    center = self.hud._personality_center(SCREEN)
+    on, close, off = (SimpleNamespace(x=center.x - dx, y=center.y) for dx in (0, 188 / 2 + 20, 188 / 2 + 30))
+    margin = arv.PERSONALITY_TAP_MARGIN
+    assert not self.hud.tap_personality(on, margin)  # not drawn
+    assert self._shown() == ["Standard"]
+    self.now += 10.
+    assert self._shown() == ["standard.png"]
+    assert not self.hud.tap_personality(off, margin) and not self.put.called
+    # the wheel's distance button's order, on the icon and on the name in its place, before selfdrived took the one before
+    for pos, value, name in ((on, self.AGGRESSIVE, "Aggressive"), (on, self.RELAXED, "Relaxed"), (close, self.STANDARD, "Standard"),
+                             (on, self.AGGRESSIVE, "Aggressive")):
+      assert self.hud.tap_personality(pos, margin)
+      assert self.put.call_args.args == ("LongitudinalPersonality", value)
+      self.hud.personality = self.RELAXED if value == self.AGGRESSIVE else self.hud.personality  # behind
+      assert self._shown() == [name]  # at once
+    self.hud.personality = self.AGGRESSIVE
+    assert self.hud.shown_personality() == self.AGGRESSIVE
+    self.hud.personality = self.STANDARD  # the wheel's button, the settings or topview since
+    assert self._shown() == ["Standard"]
+    self.hud.tap_personality(on, margin)
+    self.now += top_hud.TAKE_S  # never taken: what it drives with
+    assert self.hud.shown_personality() == self.STANDARD
+
+  def test_no_tap(self):
+    self._shown()
+    on = self.hud._personality_center(SCREEN)
+    for started, long, box in ((False, True, True), (True, False, True), (True, True, False)):  # the car off, its own cruise control, an alert
+      self.state.started, self.state.has_longitudinal_control = started, long
+      self.hud._personality_box = rl.Rectangle(on.x - 94, on.y - 61, 188, 122) if box else None
+      assert not self.hud.tap_personality(on, 24) and not self.put.called, (started, long, box)
+
+  def test_not_under_an_alert(self):
+    # hidden with one: where they were isn't tapped either, nor with their setting off
+    hud, on = self.hud, self.hud._personality_center(SCREEN)
+    hud.__dict__.update({name: mock.Mock() for name in ("_draw_road_name", "_draw_set_speed", "_draw_scc_badges", "_draw_speed_limit",
+                                                        "_draw_current_speed", "_draw_turn_signals", "_exp_button")})
+    hud.__dict__.update(brake_lights=False, is_cruise_available=False, turn_signal_left=False, turn_signal_right=False, accel_personality=1,
+                        _accel_box=None, _accel_tapped=None)
+    with mock.patch.object(top_state, "ui_state", self.state), mock.patch.object(top_hud.rl, "draw_rectangle_gradient_v"):
+      for setting, alert, there in ((True, False, True), (True, True, False), (True, False, True), (False, False, False)):
+        self.state.driving_personalities_ui_wheel, self.state.tim_signals, hud.hide_bottom_icons = setting, False, alert
+        hud._render(SCREEN)
+        assert (hud._personality_box is not None) == (hud._accel_box is not None) == there, (setting, alert)
+        assert hud.tap_personality(on, 0) == there, (setting, alert)
+
+  def test_order_of_the_wheels_button(self):
+    # selfdrived's: self.personality - 1, and topview's
+    assert [str(k) for k, _ in sorted(log.LongitudinalPersonality.schema.enumerants.items(), key=lambda e: e[1])] == ["aggressive", "standard", "relaxed"]
+    self._shown()
+    for shown in (self.RELAXED, self.STANDARD, self.AGGRESSIVE):
+      self.hud.personality, self.hud._personality_tapped = shown, None
+      self.hud.tap_personality(self.hud._personality_center(SCREEN), 0)
+      assert self.put.call_args.args[1] == (shown - 1) % 3
+
+  def test_no_bottom_left_corner(self):
+    # it changed the driving personality on cars without the wheel's buttons, unmarked and over the driver monitoring icon
+    view = cast(Any, arv.AugmentedRoadView.__new__(arv.AugmentedRoadView))
+    self.hud.__dict__.update(tap_accel_personality=lambda pos, margin: False, user_interacting=lambda: False)
+    self._shown()
+    view.__dict__.update(_hud_renderer=self.hud, _navigation=mock.Mock(road_level=mock.Mock(tap=lambda pos: False)), _rect=SCREEN, _last_tap_t=0.,
+                         _click_callback=mock.Mock())
+    vars(self.state).update(steering_wheel_car=False, map_always_on=False, experimental_mode_via_wheel=False)
+    with mock.patch.object(arv, "ui_state", self.state):
+      view._handle_mouse_press(SimpleNamespace(x=124, y=1010))
+    assert view._click_callback.called and not self.put.called  # the sidebar's, as the rest of the screen
 
 
 if __name__ == "__main__":

@@ -5,8 +5,8 @@
   upcoming speed limit box and the speed limit assist +/- arrows
 - Smart Cruise Control V-TSC / M-TSC / N-TSC badges, right of the current speed
 - set speed colors for speed limit assist
-- driving personality icon (DrivingPersonalitiesUIWheel), the acceleration personality's gauge left of it (a tap changes it:
-  augmented_road_view.py)
+- driving personality icon (DrivingPersonalitiesUIWheel), the acceleration personality's gauge left of it (a tap on either
+  takes the next one: augmented_road_view.py)
 - turn signal / blind spot animation (TimSignals)
 """
 import math
@@ -15,7 +15,7 @@ import time
 import raylib_nb as rl
 from openpilot.selfdrive.ui.onroad.hud_renderer import HudRenderer, UI_CONFIG, FONT_SIZES, COLORS, CRUISE_DISABLED_CHAR
 from openpilot.selfdrive.ui.onroad.top_state import TopOnroadState, AssistState, SPEED_LIMIT_MODE_OFF, SPEED_LIMIT_MODE_WARNING, \
-  nearbyint as _round
+  TAKE_S, near, nearbyint as _round
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr, tr_noop
@@ -73,6 +73,8 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
     # personality name fade
     self._last_personality: int | None = None
     self._personality_changed_t = -100.0
+    self._personality_box: rl.Rectangle | None = None  # the icon's place, its name's too, None while neither is there
+    self._personality_tapped: tuple[int, float] | None = None
 
   # ---------- state ----------
 
@@ -98,7 +100,7 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
     button_y = rect.y + UI_CONFIG.border_size
     self._exp_button.render(rl.Rectangle(button_x, button_y, UI_CONFIG.button_size, UI_CONFIG.button_size))
 
-    self._accel_box = None
+    self._accel_box = self._personality_box = None
     if ui_state.driving_personalities_ui_wheel and not self.hide_bottom_icons:
       self._draw_personality(rect)
       self._draw_accel_personality(rect)
@@ -318,6 +320,24 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
     right = rect.x + rect.width
     return rl.Vector2(right - 113 - 60 - 250 if self.right_hand_dm else right - 77 - 60, rect.y + rect.height - 30 - 80)
 
+  def shown_personality(self) -> int:
+    """the driving personality selfdrived drives with, one just tapped at once"""
+    index = max(0, min(2, self.personality))
+    if self._personality_tapped is not None and (index == self._personality_tapped[0] or time.monotonic() >= self._personality_tapped[1]):
+      self._personality_tapped = None
+    return index if self._personality_tapped is None else self._personality_tapped[0]
+
+  def tap_personality(self, pos, margin: float) -> bool:
+    """takes a tap on the icon, or on the name in its place for a moment: sets the driving personality (the setting) after the
+    one shown, in the order of the wheel's distance button and topview: relaxed, standard, aggressive. The wheel's button goes on
+    from it, and a Toyota's bars on the dash follow (its carcontroller). Not on a car with its own cruise control"""
+    if not (ui_state.started and ui_state.has_longitudinal_control and near(self._personality_box, pos, margin)):
+      return False
+    value = (self.shown_personality() - 1) % 3
+    ui_state.params.put("LongitudinalPersonality", value)
+    self._personality_tapped = (value, time.monotonic() + TAKE_S)
+    return True
+
   def _draw_accel_personality(self, rect: rl.Rectangle) -> None:
     name = self.accel_personality_name()
     if name is None:
@@ -331,7 +351,7 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
 
   def _draw_personality(self, rect: rl.Rectangle) -> None:
     now = time.monotonic()
-    index = max(0, min(2, self.personality))
+    index = self.shown_personality()
     if self._last_personality != index:  # show the name for a few seconds after a change (and when going onroad)
       self._personality_changed_t = now
       self._last_personality = index
@@ -339,6 +359,8 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
 
     center = self._personality_center(rect)
     x, y = center.x, center.y
+    width, height = PERSONALITY_ICON_SIZE
+    self._personality_box = rl.Rectangle(x - width / 2, y - height / 2, width, height)
 
     text_opacity = max(0.0, min(1.0, 1.0 - (elapsed - PERSONALITY_TEXT_DURATION) / PERSONALITY_FADE_DURATION))
     image_opacity = max(0.0, min(1.0, (elapsed - PERSONALITY_TEXT_DURATION) / PERSONALITY_FADE_DURATION))
