@@ -30,7 +30,7 @@ PERSONALITY_TEXT_DURATION = 3.0
 PERSONALITY_FADE_DURATION = 1.0
 
 PERSONALITY_ICON_SIZE = (188, 122)
-ACCEL_GAP = 12  # between the acceleration personality's gauge and the driving personality's icon
+ACCEL_GAP = 48  # between the acceleration personality's gauge and the driving personality's icon
 
 TURN_SIGNAL_SIZE = 142
 
