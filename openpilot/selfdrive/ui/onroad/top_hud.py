@@ -29,7 +29,8 @@ PERSONALITY_NAMES = (tr_noop("Aggressive"), tr_noop("Standard"), tr_noop("Relaxe
 PERSONALITY_TEXT_DURATION = 3.0
 PERSONALITY_FADE_DURATION = 1.0
 
-ACCEL_GAP = 12  # between the acceleration personality's gauge and the driving personality's icon, both 188 x 122
+PERSONALITY_ICON_SIZE = (188, 122)
+ACCEL_GAP = 12  # between the acceleration personality's gauge and the driving personality's icon
 
 TURN_SIGNAL_SIZE = 142
 
@@ -321,7 +322,9 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
       return
     img = gui_app.texture(f"icons/accel_{name}.png")
     center = self._personality_center(rect)
-    rl.draw_texture_v(img, rl.Vector2(center.x - img.width * 1.5 - ACCEL_GAP, center.y - img.height / 2), rl.WHITE)
+    # on the same line as the icon. The picture is a little larger (194 x 128): its dark edge and round top looked smaller at the same size
+    left, bottom = center.x - PERSONALITY_ICON_SIZE[0] / 2, center.y + PERSONALITY_ICON_SIZE[1] / 2
+    rl.draw_texture_v(img, rl.Vector2(left - ACCEL_GAP - img.width, bottom - img.height), rl.WHITE)
 
   def _draw_personality(self, rect: rl.Rectangle) -> None:
     now = time.monotonic()

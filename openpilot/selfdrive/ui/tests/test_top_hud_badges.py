@@ -82,14 +82,14 @@ class TestAccelPersonality(unittest.TestCase):
   def _draw(self, rect, rhd, name="eco"):
     hud = SimpleNamespace(right_hand_dm=rhd, accel_personality_name=lambda: name)
     hud._personality_center = lambda r: top_hud.TopHudRenderer._personality_center(cast(top_hud.TopHudRenderer, hud), r)
-    app = mock.Mock(texture=mock.Mock(return_value=SimpleNamespace(width=188, height=122)))
+    app = mock.Mock(texture=mock.Mock(return_value=SimpleNamespace(width=194, height=128)))
     with mock.patch.object(top_hud, "gui_app", app), mock.patch.object(top_hud.rl, "draw_texture_v") as draw:
       top_hud.TopHudRenderer._draw_accel_personality(cast(top_hud.TopHudRenderer, hud), rect)
     if not draw.called:
       return None
     assert app.texture.call_args.args == (f"icons/accel_{name}.png",)
     pos = draw.call_args.args[1]
-    return rl.Rectangle(pos.x, pos.y, 188, 122), hud._personality_center(rect)
+    return rl.Rectangle(pos.x, pos.y, 194, 128), hud._personality_center(rect)
 
   def test_beside_the_driving_personality(self):
     for shown in (False, True):
@@ -100,7 +100,7 @@ class TestAccelPersonality(unittest.TestCase):
         assert drawn is not None
         gauge, center = drawn
         distance = rl.Rectangle(center.x - 188 / 2, center.y - 122 / 2, 188, 122)
-        assert gauge.y == distance.y and gauge.x + gauge.width + top_hud.ACCEL_GAP == distance.x, (shown, rhd)
+        assert gauge.y + gauge.height == distance.y + distance.height and gauge.x + gauge.width + top_hud.ACCEL_GAP == distance.x, (shown, rhd)
         face = 30 + 192  # driver_state.py: the driver monitoring icon in the corner on the driver's side, both icons beside it
         assert distance.x + distance.width <= hud.x + hud.width - (face if rhd else 0), (shown, rhd)
         assert gauge.x > hud.x + (0 if rhd else face), (shown, rhd)

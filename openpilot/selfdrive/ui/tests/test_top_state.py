@@ -60,7 +60,7 @@ class TestTopState(OpenpilotTestCase):
 
   def test_accel_personality_pictures(self):
     # a picture each, in git and not a Git LFS pointer (.gitattributes): TOP can't push to the LFS server
-    for folder, size in (("icons", (188, 122)), ("icons_mici/onroad", ACCEL_SIZE)):
+    for folder, size in (("icons", (194, 128)), ("icons_mici/onroad", ACCEL_SIZE)):
       for name in ACCEL_PERSONALITY_NAMES.values():
         with open(os.path.join(BASEDIR, "openpilot/selfdrive/assets", folder, f"accel_{name}.png"), "rb") as f:
           header = f.read(24)
