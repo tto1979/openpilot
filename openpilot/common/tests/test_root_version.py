@@ -49,7 +49,7 @@ class TestRootVersion(unittest.TestCase):
   @needs_script
   def test_writes_plain_version(self):
     for version, plain in (("0.11.2.0 DEV. - 2026.12.05 (CH3 Model)", "0.11.2"), ("0.11.3.0 DEV._C3 - 2026.12.04", "0.11.3"),
-                           ("0.11.3", "0.11.3"), ("1.2.3.4", "1.2.3")):
+                           ("0.11.3", "0.11.3"), ("1.0.0.1 DEV. - 2026.12.24 (Scarab Model)", "1.0.0"), ("1.2.3.4", "1.2.3")):
       with tempfile.TemporaryDirectory() as tmp:
         r = run(make_repo(tmp, version))
         assert r.returncode == 0 and r.stdout.strip() == plain, (version, r.stderr)

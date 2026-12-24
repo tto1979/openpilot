@@ -6,7 +6,7 @@
 #   tools/release/publish_installers.sh [-g GENERIC] [-o COMMIT_FILE] REMOTE BRANCH...
 #
 # Every branch's installer is filled in (make_installer.py) from one generic installer_openpilot, kept on
-# gh-pages next to them; -g replaces it with a new one. It comes from a main-0.11.3-dev release build
+# gh-pages next to them; -g replaces it with a new one. It comes from a release build of main-0.11.3-dev or later
 # (build_release.sh, remote_release.sh push): that tree's installer needs no libzmq and draws on the CPU,
 # like comma's own for AGNOS 14+, so it runs on any AGNOS from 14 on, whichever branch it installs.
 # An installer built from main-0.11.2 wouldn't start on AGNOS 20, which has no libzmq.
@@ -68,7 +68,7 @@ elif [ -n "$parent" ] && git cat-file -e "$parent:installer_openpilot" 2>/dev/nu
   GENERIC="$scratch/installer_openpilot"
   git cat-file blob "$parent:installer_openpilot" > "$GENERIC"
 else
-  echo "$url has no generic installer on gh-pages yet: push a main-0.11.3-dev release first, it brings one" >&2
+  echo "$url has no generic installer on gh-pages yet: push a release built from main-0.11.3-dev or later first, it brings one" >&2
   exit 1
 fi
 

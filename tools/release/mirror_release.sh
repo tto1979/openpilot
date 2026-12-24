@@ -49,7 +49,7 @@ if [ $# -gt 0 ]; then
   fi
   if ! git fetch -q "$FROM" "+refs/heads/gh-pages:$refs/gh-pages" 2>/dev/null ||
      ! git cat-file -e "$refs/gh-pages:installer_openpilot" 2>/dev/null; then
-    echo "$FROM has no generic installer on gh-pages: push a main-0.11.3-dev release there first" >&2
+    echo "$FROM has no generic installer on gh-pages: push a release built from main-0.11.3-dev or later there first" >&2
     exit 1
   fi
   git cat-file blob "$refs/gh-pages:installer_openpilot" > "$scratch/installer_openpilot"

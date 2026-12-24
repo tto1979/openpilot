@@ -92,7 +92,9 @@ process replay 在 fork 上不跑（`tests.yaml` 的 `if: github.repository == '
 
 - `openpilot/selfdrive/assets/fonts/OpFont-SemiBold.otf`：路名（`runtime_font.RuntimeFont`）、執行時才知道的文字（Wi-Fi 名稱、eSIM 名稱等：預載的字不夠時，`application.font_fallback` 改用 `SharedRuntimeFont`）和 SemiBold 的介面文字用的字型，TOP 補過字，不是 dragonpilot 原本的檔案。OpFont 的漢字是 IBM Plex Sans 縮成 99.2%，原本只有 6316 個，缺「碇」「莿」「廍」這些地名用字；TOP 用 IBM Plex Sans TC（少數用 SC）同樣的粗細和比例補到 16453 個（Big5 的漢字全有），原有的字不變。重做的方法在 `top/system/ui/make_opfont.py`。以前缺字的路名改用另一套 Noto Sans TC 畫，已經拿掉。其他三個粗細只畫介面自己的文字，維持原檔。合併 dragonpilot 或官方的字型時不要蓋掉它（`test_runtime_font.py` 會失敗）。
 
-## main-0.11.3-dev（2026-12-17）
+## main-0.11.3-dev、main-1.0.0.1（2026-12-17）
+
+`main-1.0.0.1` 是原本的 `map` 分支（2026-12-24 改名）：`main-0.11.3-dev` 加上導航、離線地圖選路、台灣政府速限、彎道學習、配對碼等，跟進的官方 commit 和 submodule 都跟 `main-0.11.3-dev` 一樣。版本 `1.0.0.1`，release 分支 TOP1001。
 
 | repo | TOP 分支 | 跟進的官方 commit | 合併前的 TOP 基底 |
 |---|---|---|---|
@@ -122,7 +124,7 @@ process replay 在 fork 上不跑（`tests.yaml` 的 `if: github.repository == '
 
 **C3 用安裝畫面裝本 fork 的任何 main 分支都要能開機。** C3 的開機鏈跟 main-0.11.2 一樣，寫在 `agnos_tici.json`：xbl、xbl_config、aop、devcfg 用 AGNOS 19.9 的，abl、boot 用 12.8 的（新版 abl 在 C3 上會停在 logo：`agnos_tici.json` 的 abl 必須是 12.8 的 `TICI_ABL`，其他一律拒刷，包括 `INCOMPATIBLE_TICI_ABL`、3X/four 原廠的和沒見過的；xbl、boot 等可以跟著分支換），只有 system 跟這個分支的 AGNOS（20.8）。兩個分支之間切換只換 system；`agnos.py` 套用 `agnos_tici.json` 裡的每個分區，所以從舊分支用設定切換過來也一樣。本身就帶 12.8 abl 的 AGNOS（release-tici、-c3 分支）照原樣刷。AGNOS 20 以新核心為前提重寫（拿掉 udev、改用 boot.sh）；第一次在 C3 上刷 20.7 時曾不斷重啟，當時用的是 20.7 新的 xbl（f289f018c2fd）配 12.8 的 abl，這個組合現在不會再刷上去（再發生的話，連點逗號清空後先用 SSH 看 `/sys/fs/pstore` 裡有沒有上一次的核心記錄）。
 
-各 main 分支（main、main-0.10.3、main-0.11.0、main-0.11.1、main-0.11.2、main-0.11.3-dev，和 c3）的 `launch_chffrplus.sh` 在 C3 上：
+各 main 分支（main、main-0.10.3、main-0.11.0、main-0.11.1、main-0.11.2、main-0.11.3-dev、main-1.0.0.1，和 c3）的 `launch_chffrplus.sh` 在 C3 上：
 - 換 AGNOS（升級或退回）時，`agnos_update` 在每種機型上都用目前這版 AGNOS 自己的 updater（`/usr/comma/updater`，AGNOS 16 起內建，為它自己那版做的），照常顯示「需要更新」、點 Install 後顯示進度。updater 不帶自己的 UI 函式庫，只能在做它的那版 AGNOS 上跑：跨過 AGNOS 20（換成 raylib_nb）時，分支自己的 updater 兩個方向都會當掉，例如 3X 從官方較新的 release（20.6）裝回 0.11.2，會出現 `module 'pyray' has no attribute 'GuiTextAlignment'` 並停在逗號。C3 從 20 起畫面要經過旋轉器，LD_PRELOAD `tici_rotator.c`；沒有自己 updater 的舊 AGNOS：C3 在 12.8、13.1 用 weston 的 updater（`updater_weston`，舊分支本來就有，新分支加上同一個 LFS 檔），3X/four 用分支自己的。
 - updater 沒開始刷就結束（當掉），改由 `agnos_flash` 不顯示畫面直接 `agnos.py --swap`（期間停在開機 logo 幾分鐘），不會一直重跑卡在逗號。C3 另外在 5 分鐘內沒人點 Install 時也這樣做（畫面可能是黑的，或沒人在）；3X/four 的畫面正常，等人點 30 分鐘（`AGNOS_UPDATER_WAIT`），沒人點或 updater 卡住也一樣改由 `agnos_flash` 刷（以前會一直等，停在開機 logo）。updater 已經開始刷（`agnos.py --swap` 在跑）就等它刷完，不管多久；剛好在時限到的那一刻點 Install 也一樣。刷完失敗、updater 停在失敗畫面時，刷寫結束 60 秒後（`AGNOS_UPDATER_DONE_WAIT`）改由 `agnos_flash` 刷，不再一直停在那個畫面。較舊分支（main 到 main-0.11.1、c3）的 `agnos.py` 改成用到 casync 時才 import 它，獨立刷寫只要標準庫和 requests，在 AGNOS 20 的 Python 上也跑得動。
 - 某次下載或刷寫失敗（例如剛開機 WiFi 還沒連上）會自動再試，等同 updater 畫面上的重試。main-0.11.3-dev 起每次開機最多試 6 次（`AGNOS_FLASH_TRIES`，1 到 999），每次只刷一遍（`agnos.py --swap --flash-tries 1`，不再乘上 `agnos.py` 自己的 3 次），兩次之間從 10 秒起加倍等（10+20+40+80+160，共 310 秒）。每一遍裡，每個分區下載失敗會再試，最多 10 次、每次等 10 秒（`agnos.py` 的 `flash_agnos_update`，官方的行為）。所以網路一直不通時，最壞是約 60 次下載嘗試、6×100 秒加上前面的 310 秒，共約 910 秒（另加每次連線本身的逾時）；下載都成功但驗證不過時，是 6 次完整下載（整個 AGNOS 約 1 GB）。都失敗就用現有的 AGNOS 照常啟動 openpilot，下次開機再試：刷的是另一個 slot，驗證完才切換，正在用的這個沒動過。以前會一直試下去，停在開機 logo，只能用 USB 重刷。

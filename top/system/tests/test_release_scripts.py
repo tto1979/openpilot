@@ -155,6 +155,7 @@ class TestBuildRelease(unittest.TestCase):
     env = {k: v for k, v in os.environ.items() if k not in ("RELEASE_BRANCH", "INSTALL_URL")}
     for version, extra, branch, url in (
         ("1.0.0.0 DEV. - 2026.12.17 (Scarab Model)", {}, "TOP1000", "https://bit.ly/ct921_top1000"),
+        ("1.0.0.1 DEV. - 2026.12.24 (Scarab Model)", {}, "TOP1001", "https://bit.ly/ct921_top1001"),
         ("0.11.0.0 DEV._C3 - 2026.11.26 (CH Model)", {}, "TOP01100-C3", "https://bit.ly/ct921_top01100-c3"),
         ("1.0.0.0 DEV. - 2026.12.17 (Scarab Model)", {"INSTALL_URL": "https://example.com/top"}, "TOP1000", "https://example.com/top"),
     ):
@@ -210,7 +211,7 @@ class TestReleaseNames(unittest.TestCase):
 
   def test_refused(self):
     # TOP (B-90, B-94): what the scripts each refused, or not, in one list
-    for name in ("gh-pages", ".nojekyll", "installer_openpilot", "models", "tw-limits", "main", "main-0.11.3-dev", "release3",
+    for name in ("gh-pages", ".nojekyll", "installer_openpilot", "models", "tw-limits", "main", "main-0.11.3-dev", "main-1.0.0.1", "release3",
                  "release3-staging", "release-tici", "nightly", "nightly-dev", "master", "feature/x", "-x", "", "a..b",
                  "x.lock", "x.", "TOP 1", "TOP'x", "TOP;x", "a" * (release_names.MAX_BYTES + 1)):
       self.assertIsNotNone(release_names.release_problem(name), name)
@@ -493,6 +494,29 @@ class TestRemoteBuild(unittest.TestCase):
     self.assertEqual(self.build_args(), "TOP01130||a")
     stamp = read(os.path.join(self.device, "data", "top_release_build")).split()
     self.assertEqual(stamp[0], "TOP01130")  # recorded for push (B-90), whichever build_release.sh built it
+
+  def test_source_branch_by_default(self):
+    # this checkout's branch if the source repo has it, else its version's: all four numbers (main-1.0.0.1, it was taken for
+    # main-1.0.0), or three (main-0.11.0)
+    self.git("init", "-q", self.home)
+    version_h = os.path.join(self.home, "openpilot", "common", "version.h")
+    for has, version, checkout, branch in ((("main-1.0.0.1", "main-1.0.0"), "1.0.0.1", "main-1.0.0.1", "main-1.0.0.1"),
+                                           (("main-1.0.0.1", "main-1.0.0"), "1.0.0.1", "map", "main-1.0.0.1"),
+                                           (("main-0.11.0",), "0.11.0.0", "map", "main-0.11.0"),
+                                           (("main-0.11.0", "x/map"), "0.11.0.0", "map", "main-0.11.0"),
+                                           (("test", "main-1.0.0.1"), "1.0.0.1", "test", "test")):
+      for name in self.git("--git-dir", self.sources["a"], "for-each-ref", "--format=%(refname)", "refs/heads/").split():
+        self.git("--git-dir", self.sources["a"], "update-ref", "-d", name)
+      for name in has:
+        self.make_source("a", name)
+      with open(version_h, "w") as f:
+        f.write(f'#define COMMA_VERSION "{version} DEV. - 2026.12.24 (Scarab Model)"\n')
+      self.git("-C", self.home, "symbolic-ref", "HEAD", f"refs/heads/{checkout}")
+      proc = self.build(SRC_BRANCH="")
+      self.assertEqual(proc.returncode, 0, proc.stderr)
+      self.assertIn(f"source branch: {branch}\n", proc.stdout, (has, version, checkout))
+      source = os.path.join(self.device, "data", "openpilot_source")
+      self.assertEqual(self.git("-C", source, "rev-parse", "--abbrev-ref", "HEAD"), branch)
 
   def test_values_reach_the_device_as_they_are(self):
     # TOP (B-97): put between single quotes in the ssh command line: a ' in one ended the quote, the rest ran there
