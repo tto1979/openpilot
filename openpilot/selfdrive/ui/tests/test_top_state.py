@@ -12,6 +12,7 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.ui.mici.onroad.top_hud import ACCEL_SIZE
 from openpilot.selfdrive.ui.onroad import top_state
 from openpilot.selfdrive.ui.onroad.top_state import ACCEL_PERSONALITY_NAMES, AccelPersonality, AssistState, SpeedLimitSource, TopOnroadState
+from openpilot.top.selfdrive.controls.lib.accel_personality.accel_controller import AccelController
 
 
 def plan():
@@ -58,7 +59,13 @@ class TestTopState(OpenpilotTestCase):
       self._update(hud, sm, car_state)
       with mock.patch.object(top_state, "ui_state", SimpleNamespace(has_longitudinal_control=long)):
         assert hud.accel_personality_name() == name, (sm.alive, car_state, long)
-    assert ACCEL_PERSONALITY_NAMES == {v: k for k, v in AccelPersonality.schema.enumerants.items()}
+    # stock is the personalities off: no gauge
+    assert ACCEL_PERSONALITY_NAMES == {v: k for k, v in AccelPersonality.schema.enumerants.items() if k != "stock"}
+    controller = AccelController()
+    with mock.patch.object(top_state, "ui_state", SimpleNamespace(has_longitudinal_control=True)):
+      for value in AccelPersonality.schema.enumerants.values():
+        controller.personality = hud.accel_personality = value
+        assert (hud.accel_personality_name() is not None) == controller.is_personality_enabled(), value
 
   def test_accel_personality_tap(self):
     # a tap on the gauge sets the next one, in the order of the settings' buttons and of topview's gauge, and shows it at once
@@ -73,12 +80,12 @@ class TestTopState(OpenpilotTestCase):
       assert not hud.tap_accel_personality(off, 0) and not put.called
       assert hud.tap_accel_personality(off, 12)  # close to it
       assert put.call_args.args == ("AccelPersonality", AccelPersonality.eco) and hud.accel_personality_name() == "eco"
-      for value, name in ((AccelPersonality.stock, "stock"), (AccelPersonality.sport, "sport"), (AccelPersonality.normal, "normal"),
-                          (AccelPersonality.eco, "eco")):  # quick ones, before plannerd took the first
+      for value, name in ((AccelPersonality.sport, "sport"), (AccelPersonality.normal, "normal"), (AccelPersonality.eco, "eco"),
+                          (AccelPersonality.sport, "sport"), (AccelPersonality.normal, "normal"), (AccelPersonality.eco, "eco")):  # quick ones
         assert hud.tap_accel_personality(on, 0)
         assert put.call_args.args == ("AccelPersonality", value) and hud.accel_personality_name() == name, name
       now[0] += 1.
-      hud.accel_personality = AccelPersonality.stock  # one of the taps before the last, on its way
+      hud.accel_personality = AccelPersonality.sport  # one of the taps before the last, on its way
       assert hud.accel_personality_name() == "eco"
       hud.accel_personality = AccelPersonality.eco  # taken
       assert hud.accel_personality_name() == "eco"
@@ -87,8 +94,11 @@ class TestTopState(OpenpilotTestCase):
       hud.tap_accel_personality(on, 0)
       now[0] += top_state.ACCEL_TAKE_S  # never taken: what it drives with
       assert hud.accel_personality_name() == "sport"
-      # not without the gauge: the car off, its own cruise control, no plan
+      # not without the gauge: the personalities off, the car off, its own cruise control, no plan
       put.reset_mock()
+      hud.accel_personality = AccelPersonality.stock
+      assert not hud.tap_accel_personality(on, 0)
+      hud.accel_personality = AccelPersonality.sport
       state.started = False
       assert not hud.tap_accel_personality(on, 0)
       state.started, state.has_longitudinal_control = True, False

@@ -17,8 +17,9 @@ AccelPersonality = custom.LongitudinalPlanTOP.AccelerationPersonality
 AssistState = custom.LongitudinalPlanTOP.SpeedLimit.AssistState
 SpeedLimitSource = custom.LongitudinalPlanTOP.SpeedLimit.Source
 
-# the acceleration personality's gauge, a picture each: accel_<name>.png in icons (C3) and icons_mici/onroad (C4)
-ACCEL_PERSONALITY_NAMES = {AccelPersonality.sport: "sport", AccelPersonality.normal: "normal", AccelPersonality.eco: "eco", AccelPersonality.stock: "stock"}
+# the acceleration personality's gauge, a picture each: accel_<name>.png in icons (C3) and icons_mici/onroad (C4). Stock isn't one:
+# it's the personalities off (AccelController.is_personality_enabled), without a gauge
+ACCEL_PERSONALITY_NAMES = {AccelPersonality.sport: "sport", AccelPersonality.normal: "normal", AccelPersonality.eco: "eco"}
 ACCEL_TAKE_S = 2.0  # what was tapped is shown for this long, until plannerd drives with it (it reads the setting once a second)
 
 SPEED_LIMIT_MODE_OFF = 0
@@ -177,14 +178,14 @@ class TopOnroadState:
 
   def accel_personality_name(self) -> str | None:
     """the acceleration personality to show: openpilot has the gas and brake, and plannerd says which it drives with (the
-    setting, or the car's drive mode button: ToyotaDriveMode). It isn't the param, which may not be in use yet. One just
-    tapped is shown at once"""
-    if not ui_state.has_longitudinal_control or self.accel_personality is None:
+    setting, or the car's drive mode button: ToyotaDriveMode). None with them off (stock). It isn't the param, which may not be
+    in use yet. One just tapped is shown at once"""
+    if not ui_state.has_longitudinal_control or self.accel_personality not in ACCEL_PERSONALITY_NAMES:
       self._accel_tapped = None
       return None
     if self._accel_tapped is not None and (self.accel_personality == self._accel_tapped[0] or time.monotonic() >= self._accel_tapped[1]):
       self._accel_tapped = None
-    return ACCEL_PERSONALITY_NAMES.get(self.accel_personality if self._accel_tapped is None else self._accel_tapped[0])
+    return ACCEL_PERSONALITY_NAMES[self.accel_personality if self._accel_tapped is None else self._accel_tapped[0]]
 
   def on_accel_personality(self, pos, margin: float) -> bool:
     """whether pos is on the gauge, or that close to it, while it's there"""
@@ -194,7 +195,7 @@ class TopOnroadState:
 
   def tap_accel_personality(self, pos, margin: float) -> bool:
     """takes a tap on the gauge: sets the acceleration personality (the setting) after the one shown, in the order of its buttons
-    in the settings and of a tap on topview's gauge: sport, normal, eco, stock"""
+    in the settings: sport, normal, eco. Not stock: they're turned off, and on, in the settings"""
     name = self.accel_personality_name() if self.on_accel_personality(pos, margin) else None
     if name is None:
       return False

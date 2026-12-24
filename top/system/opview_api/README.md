@@ -169,7 +169,10 @@ HLS 播放清單，給 `video_player` 之類的播放器：
 
 實驗模式和駕駛風格（跟車距離）用 `POST /api/settings/params/ExperimentalMode`（`true`／`false`）和 `LongitudinalPersonality`（0 積極、1 標準、2 從容），現在的值在即時畫面的 `selfdriveState`。
 
-加速個性用 `POST /api/settings/params/AccelPersonality`（0 運動、1 普通、2 節能、3 預設）。現在實際在用的是即時畫面的 `longitudinalPlanTOP.accelPersonality`（`sport`／`normal`／`eco`／`stock`），送出後約 1 秒內會跟上；車上的駕駛模式按鈕（`ToyotaDriveMode`）也會改它。點一下油門錶換下一個，裝置和 topview 的順序一樣：運動→普通→節能→預設。
+加速個性用 `POST /api/settings/params/AccelPersonality`：0 運動、1 普通、2 節能，3 預設。**只有三段，3（預設，`stock`）是關閉個性化加速**，沒有另外的開關。
+
+- 現在實際在用的是即時畫面的 `longitudinalPlanTOP.accelPersonality`（`sport`／`normal`／`eco`／`stock`），送出後約 1 秒內會跟上；車上的駕駛模式按鈕（`ToyotaDriveMode`）也會改它，只會是前三段。
+- 油門錶只在開啟時顯示：`stock` 不顯示，也沒得點。點一下換下一段：運動→普通→節能→運動，不會點到「預設」。開和關都在設定頁。
 
 ### `POST /stream`
 
