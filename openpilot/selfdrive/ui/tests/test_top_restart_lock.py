@@ -97,7 +97,8 @@ class TestRestartLock(OpenpilotTestCase):
     controls = {param: FakeControl() for param in ("Restart", "NoRestart", "ParamLocked")}
     toggles = {param: mock.MagicMock(action_item=control) for param, control in controls.items()}
     toggles["ExperimentalMode"] = mock.MagicMock()
-    vars(page).update(_params=mock.MagicMock(), _initial_cruise_speed=mock.MagicMock(), _toggles=toggles, _locked_toggles={"ParamLocked"},
+    vars(page).update(_params=mock.MagicMock(), _refresh_personalities=mock.Mock(), _initial_cruise_speed=mock.MagicMock(),
+                      _toggles=toggles, _locked_toggles={"ParamLocked"},
                       _toggle_defs={"Restart": ("", "", "", True), "NoRestart": ("", "", "", False), "ParamLocked": ("", "", "", True)})
     state = steering_state(False, False)
     with mock.patch.object(tici_toggles, "ui_state", state), mock.patch.object(tici_toggles, "tr", lambda text: text):

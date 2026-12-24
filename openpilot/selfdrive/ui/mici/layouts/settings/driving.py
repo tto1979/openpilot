@@ -1,3 +1,6 @@
+import time
+from collections.abc import Callable
+
 from openpilot.cereal import log
 
 from openpilot.system.ui.widgets.scroller import NavScroller
@@ -10,14 +13,15 @@ from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.mici.layouts.settings.initial_cruise_speed import InitialCruiseSpeedButton
 
 PERSONALITY_TO_INT = log.LongitudinalPersonality.schema.enumerants
+PERSONALITIES_REFRESH = 1.0  # s, TOP
 
 
 class AccelPersonalityToggle(BigMultiParamToggle):
   """TOP acceleration personality. Unset means stock, same as the accel controller."""
   OPTIONS = [tr_noop("sport"), tr_noop("normal"), tr_noop("eco"), tr_noop("stock")]  # LongitudinalPlanTOP.AccelerationPersonality order
 
-  def __init__(self):
-    super().__init__(tr("acceleration personality"), "AccelPersonality", [tr(o) for o in self.OPTIONS])
+  def __init__(self, select_callback: Callable | None = None):
+    super().__init__(tr("acceleration personality"), "AccelPersonality", [tr(o) for o in self.OPTIONS], select_callback=select_callback)
 
   def _load_value(self):
     value = self._params.get(self._param)
@@ -28,13 +32,15 @@ class DrivingLayoutMici(NavScroller):
   def __init__(self):
     super().__init__()
 
+    self._personalities_t = 0.0
     self._personality_toggle = BigMultiParamToggle(tr("driving personality"), "LongitudinalPersonality",
                                                    [tr("aggressive"), tr("standard"), tr("relaxed")],
+                                                   select_callback=self._personality_selected,
                                                    description=tr("Standard is recommended.\n" +
                                                                   "Aggressive follows closer, with firmer gas and braking.\n" +
                                                                   "Relaxed leaves more space.\n" +
                                                                   "Use the steering wheel distance button on supported cars."))
-    self._accel_personality_toggle = AccelPersonalityToggle()
+    self._accel_personality_toggle = AccelPersonalityToggle(self._personality_selected)
     self._experimental_btn = BigParamControl(tr("experimental mode"), "ExperimentalMode",
                                        description_icon=gui_app.texture("icons_mici/experimental_mode.png", 64, 64),
                                        description=tr("Let the driving model control gas and brakes.\n" +
@@ -89,6 +95,18 @@ class DrivingLayoutMici(NavScroller):
       if personality != ui_state.personality and ui_state.started:
         self._personality_toggle.set_value(self._personality_toggle._options[personality])
       ui_state.personality = personality
+    if time.monotonic() - self._personalities_t >= PERSONALITIES_REFRESH:
+      self._refresh_personalities()
+
+  def _personality_selected(self, _):
+    self._personalities_t = time.monotonic()  # it's written after this, without waiting: not read again until it is
+
+  def _refresh_personalities(self):
+    """TOP: both personalities as the settings are: a tap on the HUD, topview and the car's buttons change them too. The driving's,
+    above, only follows a change since this page was last open, with the car on"""
+    self._personalities_t = time.monotonic()
+    self._personality_toggle._load_value()
+    self._accel_personality_toggle._load_value()
 
   def show_event(self):
     super().show_event()
@@ -111,8 +129,7 @@ class DrivingLayoutMici(NavScroller):
         self._accel_personality_toggle.set_visible(False)
         # TOP (B-53): kept, shown off here (below): it was removed, for every car after this one
 
-    # the car's drive mode button can change it (ToyotaDriveMode)
-    self._accel_personality_toggle._load_value()
+    self._refresh_personalities()
 
     # Refresh toggles from params to mirror external changes
     for key, item in self._refresh_toggles:

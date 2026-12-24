@@ -92,6 +92,7 @@ process replay 在 fork 上不跑（`tests.yaml` 的 `if: github.repository == '
 
 - 加速個性（ECO／NORMAL／SPORT）的油門錶，STOCK 是關閉個性化加速，不顯示：C3／C3X 在車距 icon 左邊（`onroad/top_hud.py`），C4 在扭力弧左邊、開導航時在右邊（`mici/onroad/top_hud.py`）。顯示 plannerd 實際在用的（`longitudinalPlanTOP.accelPersonality`），不是設定值；跟車距 icon 同一個開關（`DrivingPersonalitiesUIWheel`）。點一下換下一段（運動→普通→節能，不會點到預設），改的是 `AccelPersonality`。圖檔是 `assets/icons/accel_*.png`（194×128，亮的部分和 188×122 的車距 icon 一樣大）和 `assets/icons_mici/onroad/accel_*.png`（84×58），在 `.gitattributes` 設成不走 LFS。
 - C3／C3X 點車距 icon 換下一段（從容→標準→積極，跟方向盤的車距按鈕和 topview 同一個順序），所有廠牌都一樣，改的是 `LongitudinalPersonality`；車上自己控制定速的車沒作用。以前是點左下角、只給 Toyota 以外的車用，已拿掉（`test_top_hud_badges.py`）。
+- 設定頁的「駕駛風格」和「個性化加速模式」（C3／C3X `layouts/settings/toggles.py`、C4 `mici/layouts/settings/driving.py`）打開時和開著的每一秒都重讀設定，因為 HUD、topview 和車上的按鈕也會改。官方只在 UI 啟動時讀一次，之後只跟著行車中的車距變化（`test_top_personality_settings.py`）。
 - `openpilot/selfdrive/assets/fonts/OpFont-SemiBold.otf`：路名（`runtime_font.RuntimeFont`）、執行時才知道的文字（Wi-Fi 名稱、eSIM 名稱等：預載的字不夠時，`application.font_fallback` 改用 `SharedRuntimeFont`）和 SemiBold 的介面文字用的字型，TOP 補過字，不是 dragonpilot 原本的檔案。OpFont 的漢字是 IBM Plex Sans 縮成 99.2%，原本只有 6316 個，缺「碇」「莿」「廍」這些地名用字；TOP 用 IBM Plex Sans TC（少數用 SC）同樣的粗細和比例補到 16453 個（Big5 的漢字全有），原有的字不變。重做的方法在 `top/system/ui/make_opfont.py`。以前缺字的路名改用另一套 Noto Sans TC 畫，已經拿掉。其他三個粗細只畫介面自己的文字，維持原檔。合併 dragonpilot 或官方的字型時不要蓋掉它（`test_runtime_font.py` 會失敗）。
 
 ## main-0.11.3-dev、main-1.0.0.1（2026-12-17）

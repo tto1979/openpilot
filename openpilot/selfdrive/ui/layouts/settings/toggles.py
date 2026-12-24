@@ -1,4 +1,5 @@
 import os
+import time
 
 from openpilot.cereal import log
 from openpilot.common.params import Params, UnknownKeyName
@@ -11,6 +12,7 @@ from openpilot.selfdrive.ui.layouts.settings.top_common import restart_locked
 from openpilot.selfdrive.ui.layouts.settings.initial_cruise_speed import InitialCruiseSpeedControl
 
 PERSONALITY_TO_INT = log.LongitudinalPersonality.schema.enumerants
+PERSONALITIES_REFRESH = 1.0  # s, TOP
 
 # Description constants
 DESCRIPTIONS = {
@@ -117,7 +119,7 @@ class TogglesLayout(Widget):
       lambda: tr(DESCRIPTIONS["AccelPersonality"]),
       buttons=[lambda: tr("Sport"), lambda: tr("Normal"), lambda: tr("Eco"), lambda: tr("Stock")],
       button_width=200,
-      callback=lambda button_index: self._params.put("AccelPersonality", button_index),
+      callback=lambda button_index: self._params.put("AccelPersonality", button_index, block=True),  # before it's read again
       selected_index=self._accel_personality_index(),
       icon="speed_limit.png"
     )
@@ -168,6 +170,7 @@ class TogglesLayout(Widget):
         self._toggles["AccelPersonality"] = self._accel_personality_setting
         self._toggles["InitialCruiseSpeedKph"] = self._initial_cruise_speed
 
+    self._personalities_t = 0.0
     self._update_experimental_mode_icon()
     self._scroller = Scroller(list(self._toggles.values()), line_separator=True, spacing=0)
 
@@ -179,6 +182,16 @@ class TogglesLayout(Widget):
       if personality != ui_state.personality and ui_state.started:
         self._long_personality_setting.action_item.set_selected_button(personality)
       ui_state.personality = personality
+    if time.monotonic() - self._personalities_t >= PERSONALITIES_REFRESH:
+      self._refresh_personalities()
+
+  def _refresh_personalities(self):
+    """TOP: both personalities' buttons as the settings are: a tap on the HUD, topview and the car's buttons change them too.
+    The acceleration's stayed as they were when the UI started. The driving's, above, only follow a change since this page
+    was last open, with the car on"""
+    self._personalities_t = time.monotonic()
+    self._long_personality_setting.action_item.set_selected_button(self._params.get("LongitudinalPersonality", return_default=True))
+    self._accel_personality_setting.action_item.set_selected_button(self._accel_personality_index())
 
   def show_event(self):
     super().show_event()
@@ -188,6 +201,7 @@ class TogglesLayout(Widget):
   def _update_toggles(self):
     ui_state.update_params()
     self._initial_cruise_speed.action_item.refresh()
+    self._refresh_personalities()
 
     e2e_description = tr(
       "<h4>End-to-End Longitudinal Control</h4><br>" +

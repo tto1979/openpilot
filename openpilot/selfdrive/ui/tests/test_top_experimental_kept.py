@@ -60,6 +60,7 @@ class TestExperimentalModeKept(OpenpilotTestCase):
     page = object.__new__(tici_toggles.TogglesLayout)
     toggle = FakeToggle()
     vars(page).update(_params=params, _initial_cruise_speed=mock.MagicMock(), _long_personality_setting=mock.MagicMock(),
+                      _refresh_personalities=mock.Mock(),
                       _toggles={"ExperimentalMode": mock.MagicMock(action_item=toggle)},
                       _toggle_defs={"ExperimentalMode": ("", "", "", False)}, _locked_toggles=set(),
                       _is_release=False)
