@@ -57,8 +57,8 @@ const float  GPS_POS_STD_RESET_THRESHOLD = 10.0; // m
 const double GPS_POS_ERROR_RESET_THRESHOLD = 100.0; // m
 const double GPS_POS_GATE_SIGMAS = 4.0; // a fix further than this from the filter, in their combined std, is a jump
 const int    GPS_CONSISTENT_CNT = 3;
-// (B-41 residual 1) in a row means agreeing with the one before: within this of its offset from the filter (heading
-// error), and this soon after it. A fix dropped in between doesn't count
+// (B-41 residual 1) in a row means agreeing with the one before: within this of where the GPS's own speed puts it from
+// there (heading error: of the one before's), and this soon after it. A fix dropped in between doesn't count
 const double GPS_CONSISTENT_DIST = 20.0; // m
 const double GPS_ORIENTATION_CONSISTENT = 0.35; // rad, 20 deg: twice the bearing accuracy needed
 const double GPS_CONSISTENT_MAX_GAP = 2.5; // s, a missed qcom fix
@@ -421,8 +421,7 @@ void Localizer::handle_gps(double current_time, const cereal::GpsLocationData::R
   MatrixXdr ecef_vel_R = Vector3d::Constant(std::pow(this->gps_std_factor * log.getSpeedAccuracy(), 2)).asDiagonal();
 
   VectorXd current_x = this->kf->get_x();
-  Vector3d gps_est_offset = ecef_pos - current_x.segment<STATE_ECEF_POS_LEN>(STATE_ECEF_POS_START);
-  double gps_est_error = gps_est_offset.norm();
+  double gps_est_error = (ecef_pos - current_x.segment<STATE_ECEF_POS_LEN>(STATE_ECEF_POS_START)).norm();
 
   VectorXd orientation_ecef = quat2euler(vector2quat(current_x.segment<STATE_ECEF_ORIENTATION_LEN>(STATE_ECEF_ORIENTATION_START)));
   VectorXd orientation_ned = ned_euler_from_ecef({ ecef_pos(0), ecef_pos(1), ecef_pos(2) }, orientation_ecef);
@@ -448,18 +447,24 @@ void Localizer::handle_gps(double current_time, const cereal::GpsLocationData::R
   // agreeing ones come in a row, when it's the filter that's off. It used to reset at 100 m on any one fix. Far is
   // beyond 4 sigmas of the filter's and the fix's std (R, 10x the accuracy for u-blox: ~100 m at hAcc/vAcc 1 m, ~310 m
   // at the usual 2.2/3.9 m), or (residual 2) beyond 100 m with an accurate fix: within the gate but not the 100 m,
-  // a 150 m jump was taken in, and a filter 100-310 m off was never reset, the R taking minutes to bring it back
+  // a 150 m jump was taken in, and a filter 100-310 m off was never reset, the R taking minutes to bring it back.
+  // Agreeing is with the GPS's own track. It was with the last one's offset from the filter, which never stays when it's
+  // the filter that's off: started with its heading 150 deg wrong (bad GPS at the start, 3.5 m/s at the most) it went the
+  // other way, twice the car's speed further from every fix, and all were left out until the car stopped again: no
+  // position, no road and no speed limit, the GPS right to 1 deg (C3X log)
   MatrixXdr pos_P = this->kf->get_P().block<STATE_ECEF_POS_ERR_LEN, STATE_ECEF_POS_ERR_LEN>(STATE_ECEF_POS_ERR_START, STATE_ECEF_POS_ERR_START);
   double pos_sigma = std::sqrt(pos_P.trace() + ecef_pos_R.trace());
   bool off = gps_est_error > GPS_POS_ERROR_RESET_THRESHOLD && log.getHorizontalAccuracy() < GPS_POS_STD_RESET_THRESHOLD;
   bool far = off || gps_est_error > GPS_POS_GATE_SIGMAS * pos_sigma;
   if (this->gps_mode && far) {
-    bool agrees = this->gps_far_count > 0 && sensor_time - this->gps_far_time < GPS_CONSISTENT_MAX_GAP &&
-                  (gps_est_offset - this->gps_far_offset).norm() < GPS_CONSISTENT_DIST;
+    double dt = sensor_time - this->gps_far_time;
+    Vector3d expected_pos = this->gps_far_pos + (this->gps_far_vel + ecef_vel) / 2.0 * dt;
+    bool agrees = this->gps_far_count > 0 && dt < GPS_CONSISTENT_MAX_GAP && (ecef_pos - expected_pos).norm() < GPS_CONSISTENT_DIST;
     this->gps_far_count = agrees ? this->gps_far_count + 1 : 1;
-    this->gps_far_offset = gps_est_offset;
+    this->gps_far_pos = ecef_pos;
+    this->gps_far_vel = ecef_vel;
     this->gps_far_time = sensor_time;
-    if (this->gps_far_count < GPS_CONSISTENT_CNT) {
+    if (!agrees) {
       return;  // a lone jump: not taken, its bearing not counted either (residual 1)
     }
   } else {
@@ -480,6 +485,10 @@ void Localizer::handle_gps(double current_time, const cereal::GpsLocationData::R
     this->gps_orientation_time = sensor_time;
   } else {
     this->gps_orientation_off_count = 0;
+  }
+  // one that agrees, but not GPS_CONSISTENT_CNT yet: its bearing counts (a wrong heading is what takes the filter far)
+  if (this->gps_mode && far && this->gps_far_count < GPS_CONSISTENT_CNT && this->gps_orientation_off_count < GPS_CONSISTENT_CNT) {
+    return;
   }
 
   if (!this->gps_mode) {

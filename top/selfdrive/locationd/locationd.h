@@ -97,7 +97,8 @@ private:
   double camodo_forward_speed = 0.0;
   double camodo_time = -1e9;
   int gps_far_count = 0;
-  Eigen::Vector3d gps_far_offset = Eigen::Vector3d::Zero();
+  Eigen::Vector3d gps_far_pos = Eigen::Vector3d::Zero();
+  Eigen::Vector3d gps_far_vel = Eigen::Vector3d::Zero();
   double gps_far_time = 0.0;
   int gps_orientation_off_count = 0;
   double gps_orientation_error = 0.0;

@@ -43,6 +43,7 @@ class TestLocationdProc(OpenpilotTestCase):
     self.east0, self.t0, self.speed = 0.0, 0.0, 0.0
     self.gps_hacc, self.gps_vacc, self.vdop = 1.0, 1.0, 1.8
     self.gps_fix = lambda t: {}  # each fix: None (none sent), or what's off in it (north: m, lat, has_fix, bearing)
+    self.gps_way = 1.0  # -1: the GPS has the car going the other way, from where it was at second 0
     self.camodo_ok = True
     self.gear = None  # carState's gearShifter: unknown, as a car that doesn't report it
     self.accel_v = self.gravity_sensor()
@@ -74,7 +75,7 @@ class TestLocationdProc(OpenpilotTestCase):
       if fix is None:
         return None
       gps = getattr(msg, name)
-      lat, lon, alt = self.local.ned2geodetic([fix.get('north', 0.0), self.east(t * 1e-9), 0.0])
+      lat, lon, alt = self.local.ned2geodetic([fix.get('north', 0.0), self.gps_way * self.east(t * 1e-9), 0.0])
       gps.flags = 1
       gps.hasFix = fix.get('has_fix', True)
       if name == "gpsLocationExternal":
@@ -84,8 +85,8 @@ class TestLocationdProc(OpenpilotTestCase):
         gps.verticalAccuracy = self.vdop  # qcomgpsd: the VDOP, no horizontalAccuracy
       gps.speedAccuracy = 1.0
       gps.bearingAccuracyDeg = 1.0
-      gps.bearingDeg = fix.get('bearing', self.BEARING_DEG if self.speed >= 0 else (self.BEARING_DEG + 180.0) % 360.0)
-      gps.vNED = [0.0, self.speed, 0.0]
+      gps.bearingDeg = fix.get('bearing', self.BEARING_DEG if self.gps_way * self.speed >= 0 else (self.BEARING_DEG + 180.0) % 360.0)
+      gps.vNED = [0.0, self.gps_way * self.speed, 0.0]
       gps.latitude = float(fix.get('lat', lat))
       gps.longitude = float(lon)
       gps.unixTimestampMillis = t * 1e6
@@ -294,6 +295,36 @@ class TestLocationdProc(OpenpilotTestCase):
     self.send(37, 40, self.QCOM_MSGS)
     llk = self.last_llk()
     assert llk.gpsOK and llk.status == 'valid', (llk.gpsOK, llk.status)
+
+  def test_wrong_heading_at_the_start(self):
+    """bad GPS at a slow start (C3X logs: a car park, under 3.5 m/s) had the filter sure of a heading 150 deg off. Driving
+    off it went the other way, each fix further from it than the one before: every one was left out as a jump, for as long
+    as the car drove. Here the GPS has the car go west at 3 m/s first"""
+    self.start(ublox=False)
+    self.send(0, 5, self.QCOM_MSGS)
+    self.gps_way = -1.0
+    self.drive(5.0, 3.0)
+    self.send(5, 25, self.QCOM_MSGS)
+    llk = self.last_llk()
+    assert llk.gpsOK and abs(self.yaw_deg(llk) - 270.0) < 20.0 and llk.calibratedOrientationNED.valid, self.yaw_deg(llk)  # and sure of it
+
+    # then right, from where it had the car (within 25 m: the fixes here are of their message's time, 0.63 s of driving
+    # after what locationd takes qcom's for)
+    east = -self.east(25.0)
+    self.gps_way = 1.0
+    self.drive(25.0, 25.0)  # more than GPS_CONSISTENT_DIST from one fix to the next
+    self.east0 = east
+    self.send(25, 36, self.QCOM_MSGS)
+    llk = self.last_llk()
+    assert llk.gpsOK and llk.status == 'valid', (llk.gpsOK, llk.status)
+    assert self.off_m(llk, 36.0) < 25.0 and abs(self.yaw_deg(llk) - 90.0) < 10.0, (self.off_m(llk, 36.0), self.yaw_deg(llk))
+
+    # a jump that isn't the filter's: a fix 150 m north, once, then one 150 m south: left out, with their bearings
+    self.gps_fix = lambda t: {'north': 150.0, 'bearing': 200.0} if abs(t - 37.0) < 0.01 else \
+      {'north': -150.0, 'bearing': 200.0} if abs(t - 38.0) < 0.01 else {}
+    self.send(36, 41, self.QCOM_MSGS)
+    llk = self.last_llk()
+    assert llk.gpsOK and self.off_m(llk, 41.0) < 25.0 and abs(self.yaw_deg(llk) - 90.0) < 10.0, (self.off_m(llk, 41.0), self.yaw_deg(llk))
 
   def test_driving(self):
     """(B-41 residual 1 and the reversing) driving east at 6 m/s, carState without a gear (as a car that doesn't
