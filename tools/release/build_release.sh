@@ -47,7 +47,7 @@ fi
 # pushing its tizi build to release-mici), named after openpilot/common/version.h:
 #   "0.11.0.0 DEV. - 2026.11.26 (CH Model)" -> branch TOP01100, commit "Update to T.O.P v0.11.0.0 DEV. - 2026.11.26" / "CH Model"
 #   / "Install URL:" and https://bit.ly/ct921_top01100 (ct921_ and the branch in lower case, bit.ly/top1000 being
-#   taken; INSTALL_URL=... for another link)
+#   taken; INSTALL_URL=... for another link) / "topview 0.2.1:" and where to get it
 #   a suffix in the version's second word names the branch too: "DEV._C3" -> TOP01100-C3
 VERSION=$(cat "$SOURCE_DIR/openpilot/common/version.h" | awk -F'"' '{print $2}' | awk -F'(' '{print $1}' | sed 's/ *$//')
 MODEL=$(cat "$SOURCE_DIR/openpilot/common/version.h" | awk -F'"' '{print $2}' | awk -F'[()]' '{print $2}')
@@ -55,8 +55,11 @@ BRANCH=$(awk -F'"' '/COMMA_VERSION/{split($2,a," "); v=a[1]; gsub(/[^0-9]/,"",v)
 RELEASE_BRANCH="${RELEASE_BRANCH:-TOP$BRANCH}"
 COMMIT_TITLE="Update to T.O.P v$VERSION"
 INSTALL_URL="${INSTALL_URL:-https://bit.ly/ct921_${RELEASE_BRANCH,,}}"
-COMMIT_MESSAGE=(-m "$COMMIT_TITLE" -m "$MODEL" -m "Install URL:"$'\n'"$INSTALL_URL")
-echo "[-] $RELEASE_BRANCH: \"$COMMIT_TITLE\" / \"$MODEL\" / $INSTALL_URL"
+# the phone app this version goes with: change it here when a release needs another one
+TOPVIEW_VERSION="0.2.1"
+TOPVIEW_URL="https://github.com/CT921/opview"
+COMMIT_MESSAGE=(-m "$COMMIT_TITLE" -m "$MODEL" -m "Install URL:"$'\n'"$INSTALL_URL" -m "topview $TOPVIEW_VERSION:"$'\n'"$TOPVIEW_URL")
+echo "[-] $RELEASE_BRANCH: \"$COMMIT_TITLE\" / \"$MODEL\" / $INSTALL_URL / topview $TOPVIEW_VERSION"
 # TOP (B-90): a name a prebuilt can be force-pushed to (not gh-pages, models, main-..., comma's migrated names)
 python3 "$DIR/release_names.py" "$RELEASE_BRANCH"
 # TOP (B-90): the branch and commit of the last build that got through every check, written at the end:

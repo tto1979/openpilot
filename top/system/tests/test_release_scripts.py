@@ -165,6 +165,23 @@ class TestBuildRelease(unittest.TestCase):
                             text=True, env={**env, "SOURCE_DIR": self.tmp, **extra})
       self.assertEqual(proc.stdout.split(), [branch, url], proc.stderr)
 
+  def test_commit_message(self):
+    # as git has it: the version, the model, the install link and the topview it goes with, a paragraph each
+    script = read(os.path.join(RELEASE, "build_release.sh"))
+    step = re.search(r"\n(VERSION=\$\(cat .*?)\necho \"\[-\] \$RELEASE_BRANCH", script, re.S)
+    assert step is not None
+    version_h = os.path.join(self.tmp, "openpilot", "common", "version.h")
+    os.makedirs(os.path.dirname(version_h))
+    with open(version_h, "w") as f:
+      f.write('#define COMMA_VERSION "1.0.0.1 DEV. - 2026.12.24 (Scarab Model)"\n')
+    env = {k: v for k, v in os.environ.items() if k not in ("RELEASE_BRANCH", "INSTALL_URL")}
+    code = "set -e\n" + step.group(1) + '\ngit init -q . && git commit -q --allow-empty "${COMMIT_MESSAGE[@]}" && git log -1 --format=%B'
+    proc = subprocess.run(["bash", "-c", code], capture_output=True, text=True, cwd=self.tmp, env={**env, **GIT_ENV, "SOURCE_DIR": self.tmp})
+    self.assertEqual(proc.returncode, 0, proc.stderr)
+    message = "Update to T.O.P v1.0.0.1 DEV. - 2026.12.24\n\nScarab Model\n\nInstall URL:\nhttps://bit.ly/ct921_top1001\n\n" + \
+              "topview 0.2.1:\nhttps://github.com/CT921/opview"
+    self.assertEqual(proc.stdout.strip(), message)
+
   def test_release_branch_name_checked_before_anything(self):
     # TOP (B-90): a prebuilt force-pushed to gh-pages, models or main-... had nothing in the way
     script = read(os.path.join(RELEASE, "build_release.sh"))
