@@ -53,12 +53,14 @@ fleetmanager（port 8082：行程、rlog、錯誤紀錄和導航頁）用的是�
 
 ```json
 {"isOffroad": true,
- "top": {"api": 1, "pairing": true, "stream_pairing": false, "device_type": "tici", "version": "0.11.1", "dongle_id": "...",
+ "top": {"api": 1, "pairing": true, "stream_pairing": false, "camera_switch": true, "device_type": "tici", "version": "0.11.1", "dongle_id": "...",
          "hud": {"is_metric": true, "speed_limit_mode": 1, "tim_signals": true, "personality_wheel": true,
                  "long_control": true}}}
 ```
 
 `top.stream_pairing`：`/stream` 要不要帶配對碼（`true` 要）。沒有這個欄位是舊版 TOP，不用帶。
+
+`top.camera_switch`：`true` 是即時畫面可以在同一條連線上換鏡頭，換好會通知（見 `POST /stream`）。沒有這個欄位是舊版 TOP，用另一顆鏡頭重新連線。
 
 `top.hud` 是即時畫面畫 TOP HUD 用的裝置顯示設定：`is_metric`（公制）、`speed_limit_mode`（0 關／1 資訊／2 警告／3 輔助）、`tim_signals`（方向燈動畫）、`personality_wheel`（駕駛風格圖示和加速油門錶）、`long_control`（openpilot 控制油門煞車；`false` 時不顯示加速油門錶。沒有這個欄位是舊版 TOP，當作 `true`）。
 
@@ -186,6 +188,14 @@ HLS 播放清單，給 `video_player` 之類的播放器：
 - 正在看的畫面也算：開關打開或裝置換了配對碼之後，當初沒帶對配對碼的連線約 1 秒內中斷，data channel 先收到 `{"type": "disconnect", "data": "pairing code required"}`。App 比對的是這段文字的開頭，所以一個字、一個空格都不能改（`pairing.py` 的 `STREAM_UNPAIRED`，有測試比對原文）。App 收到後 1 秒重新連線，有碼就帶上，沒碼或碼不對就請使用者輸入。連線時就帶上配對碼的不受影響（換碼則全部要重新配對）。所以即使 `stream_pairing` 是 `false`，有配對碼就帶上。
 
 **只能看，不能送**：從區網來的 `/stream` 一律忽略 `bridge_services_in`（不會報錯，照常回 answer），`raw: true` 也一樣，所以手機送不進任何 openpilot 訊息（例如 `testJoystick`）。data channel 上控制畫面本身的訊息照舊：`livestreamCameraSwitch`、`livestreamSettings`、`livestreamVideoEnable`、`clockSync`、`enableTimingSei`。
+
+**換鏡頭**：不用重新連線。在 data channel 送 `{"type": "livestreamCameraSwitch", "data": {"camera": "wideRoad"}}`（或 `road`），裝置會跟那顆鏡頭要一張關鍵影格，從那張開始送，同時在 data channel 回 `{"type": "livestreamCamera", "data": {"camera": "wideRoad"}}`。App 收到後才改用那顆鏡頭的參數畫車道線，車道線和畫面就不會錯開。App 比對的是這段文字的開頭，一個空格都不能改（`stream.py` 的 `CAMERA_SWITCHED`，有測試比對原文）。3 秒內沒收到就用那顆鏡頭重新連線。
+
+**同時只有一支手機**：另一支連上時，前一支的 data channel 會收到 `{"type": "disconnect", "data": "Another device has connected, closing this session."}`，然後連線關閉。App 收到後要停下來等使用者自己接回去，不要自動重連，不然兩支會一直互搶。
+
+**只送 App 會畫的欄位**：從區網來的 `/stream`，各服務只送 `stream.py` 的 `DISPLAY_FIELDS`（和 `model_for_display`）列出的欄位，JSON 不加空格，`controlsState` 不送；資料量從約 2.5 Mbps 降到 1.2 Mbps（實車紀錄）。表裡沒有的服務（`selfdriveState`、`liveMapDataTOP`、`navInstruction`、`liveCalibration`）整筆送。**App 要用新的欄位時，先加進 `DISPLAY_FIELDS`**。comma connect 和 `raw: true` 不變。
+
+**沒人看就不編碼**：`stream_encoderd` 只在有 App 開著即時畫面時執行（`OpviewWatching`，webrtcd 每秒更新），最後一支離開 2 分鐘後停止。所以停一段時間後第一次連線，影像會比資料晚一點出現。車內鏡頭只給 comma connect 用，從區網要 `driver` 收不到影像。
 
 `POST /notify`（把訊息轉給所有正在看的畫面）只接受裝置自己的程序，區網來的回 403。
 

@@ -189,7 +189,7 @@ class OpviewAPI:
   def init(self, req: Request) -> None:
     req.json({
       "isOffroad": self.params.get_bool("IsOffroad"),
-      "top": {"api": API_VERSION, "pairing": True, "stream_pairing": stream_pairing(self.params),
+      "top": {"api": API_VERSION, "pairing": True, "stream_pairing": stream_pairing(self.params), "camera_switch": True,
               "device_type": HARDWARE.get_device_type(),
               "version": self.params.get("Version") or "", "dongle_id": self.params.get("DongleId") or "",
               "hud": hud_settings(self.params)},

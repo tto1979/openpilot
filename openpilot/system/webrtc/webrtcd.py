@@ -24,7 +24,7 @@ from openpilot.system.webrtc.schema import generate_field
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.cereal import messaging, log
-from openpilot.top.system.opview_api.stream import bind_host, lan_answer_builder, lan_client, opview_enabled
+from openpilot.top.system.opview_api.stream import CAMERA_SWITCHED, Watching, bind_host, lan_answer_builder, lan_client, opview_enabled
 from openpilot.top.system.opview_api.pairing import STREAM_UNPAIRED, TOKEN_HEADER, PairingGuard, Refusal, pairing_code, stream_pairing
 from openpilot.top.system.connection_limit import ConnectionLimit
 from openpilot.top.system.local_host import request_allowed
@@ -92,7 +92,7 @@ class StreamSession:
     if len(bridge_services_in) > 0:
       self.incoming_bridge = CerealIncomingMessageProxy(self.shared_pub_master)
     if len(body.bridge_services_out) > 0:
-      self.outgoing_bridge = CerealOutgoingMessageProxy(body.bridge_services_out, self.video_enabled, self.raw)
+      self.outgoing_bridge = CerealOutgoingMessageProxy(body.bridge_services_out, self.video_enabled, self.raw, display=self.lan)
 
     # async tasks helpers
     self.run_task: asyncio.Task | None = None
@@ -137,7 +137,9 @@ class StreamSession:
           case "livestreamCameraSwitch":
             # only needed for 1 track stream
             if len(self.video_tracks) == 1:
-              self.video_tracks[0].switch_camera(payload["data"]["camera"])
+              camera = payload["data"]["camera"]
+              # TOP: the opview app is told when the other camera's pictures start
+              self.video_tracks[0].switch_camera(camera, (lambda: self.camera_switched(camera)) if self.lan else None)
           case "livestreamSettings":
             if self.bitrate_controller is not None:
               self.bitrate_controller.set_quality(payload["data"]["quality"])
@@ -167,6 +169,12 @@ class StreamSession:
               self.incoming_bridge.send(message)
     except Exception:
       self.logger.exception("Cereal incoming proxy failure")
+
+  def camera_switched(self, camera: str) -> None:  # TOP
+    try:
+      self.stream.get_messaging_channel().send(CAMERA_SWITCHED % camera)
+    except Exception:
+      self.logger.exception("camera switch not told")
 
   async def run_normal_session(self):
     if self.lan and opview_enabled(self.params):
@@ -242,6 +250,7 @@ class ServerState:
     self.stream_lock = asyncio.Lock()
     self.teardown: asyncio.TimerHandle | None = None
     self.ending: set[asyncio.Task] = set()  # TOP: drop_unpaired's, kept until they're done
+    self.watching: Watching | None = None  # TOP: webrtcd_thread's
 
 
 def schedule_teardown(state: ServerState, delay: float = 5.0):
@@ -299,6 +308,8 @@ async def handle_get_stream(state: ServerState, raw_body: bytes, content_type: s
     if still_wanted is not None and not still_wanted():
       return _json_response({"error": "gone", "message": "the request's client is gone or its time is up"}, status=408)
 
+    if lan_address is not None and state.watching is not None:
+      state.watching.update(True)  # TOP: the encoder starts now, while the answer's made
     session = StreamSession(body, lan_address)
     session.pairing_token = pairing_token
     stream_dict[session.identifier] = session
@@ -358,6 +369,12 @@ def drop_unpaired(state: ServerState, params) -> None:
       pass
     state.ending.add(task := asyncio.get_running_loop().create_task(session.stop()))
     task.add_done_callback(state.ending.discard)
+
+
+def follow_watching(state: ServerState) -> None:
+  """TOP: see Watching, every second"""
+  if state.watching is not None:
+    state.watching.update(any(s.lan and s.run_task is not None and not s.run_task.done() for s in state.streams.values()))
 
 
 async def handle_get_schema(state: ServerState, services_param: str) -> tuple[int, bytes, str]:
@@ -619,6 +636,7 @@ def webrtcd_thread(host: str, port: int, follow_opview: bool = False):
   server.state = state
   server.loop = loop
   server.params = Params()
+  state.watching = Watching(server.params)
   try:
     from openpilot.top.system.opview_api.server import OpviewAPI
     server.opview_api = OpviewAPI()
@@ -652,6 +670,7 @@ def webrtcd_thread(host: str, port: int, follow_opview: bool = False):
     if shutting_down:
       return
     loop.call_later(1., check_pairing)  # first: whatever goes wrong with this one, there's a next
+    follow_watching(state)
     drop_unpaired(state, server.params)
   loop.call_later(1., check_pairing)
 

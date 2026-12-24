@@ -65,6 +65,13 @@ void encoder_request_keyframe(std::unique_ptr<Encoder> &e) {
   e->request_keyframe();
 }
 
+// TOP: the opview app only shows the road cameras: with it alone watching (webrtcd's OpviewWatching), the cabin's isn't
+// encoded. It is for comma connect (IsLiveStreaming), and a body
+bool cabin_watched() {
+  static Params params;
+  return params.getBool("IsLiveStreaming") || !params.getBool("OpviewWatching");
+}
+
 void encoder_thread(EncoderdState *s, const LogCameraInfo &cam_info) {
   util::set_thread_name(cam_info.thread_name);
 
@@ -75,6 +82,11 @@ void encoder_thread(EncoderdState *s, const LogCameraInfo &cam_info) {
   std::unique_ptr<JpegEncoder> jpeg_encoder;
 
   const bool live = std::all_of(cam_info.encoder_infos.begin(), cam_info.encoder_infos.end(), [](auto &e) { return e.is_live; });
+
+  if (live && cam_info.stream_type == VISION_STREAM_CABIN && !cabin_watched()) {
+    // for a while: this process ends too when the app does
+    for (int n = 0; n < 3 && !do_exit; n = cabin_watched() ? n + 1 : 0) util::sleep_for(500);
+  }
 
   int cur_seg = 0;
   while (!do_exit) {

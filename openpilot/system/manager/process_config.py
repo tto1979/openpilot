@@ -85,8 +85,8 @@ def fleetmanager(started: bool, params: Params, CP: car.CarParams) -> bool:
   return params.get_bool("fleetmanager")
 
 def opview(started: bool, params: Params, CP: car.CarParams) -> bool:
-  # stream the road camera and HUD data to the opview phone app while driving
-  return started and params.get_bool("dp_dev_opview")
+  # stream the road cameras to the opview phone app while driving, with one watching (webrtcd's Watching)
+  return started and params.get_bool("dp_dev_opview") and params.get_bool("OpviewWatching")
 
 def opview_api(started: bool, params: Params, CP: car.CarParams) -> bool:
   # webrtcd also serves the opview app's settings, drives and downloads (top/system/opview_api), offroad too

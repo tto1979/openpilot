@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass
 import struct
 import time
@@ -47,6 +48,7 @@ class LiveStreamVideoStreamTrack(TiciVideoStreamTrack):
     self.params = Params()
     self._seen_keyframe = False
     self.video_enabled = video_enabled
+    self._on_switched: Callable[[], None] | None = None  # TOP
 
   def stop(self) -> None:
     super().stop()
@@ -55,8 +57,14 @@ class LiveStreamVideoStreamTrack(TiciVideoStreamTrack):
   def _make_sock(self, camera_type: str) -> messaging.SubSocket:
     return messaging.sub_sock(self.camera_to_sock_mapping[camera_type], conflate=True)
 
-  def switch_camera(self, camera_type: str) -> None:
+  def switch_camera(self, camera_type: str, on_switched: Callable[[], None] | None = None) -> None:
+    """TOP: with on_switched, its pictures go out from its next keyframe on (asked for): what comes before can't be decoded
+    after the other camera's. Called as that one goes out"""
     self._sock = self._make_sock(camera_type)
+    self._on_switched = on_switched
+    if on_switched is not None:
+      self._seen_keyframe = False
+      self.request_keyframe()
 
   def enable(self, enabled: bool):
     self.video_enabled = enabled
@@ -90,7 +98,13 @@ class LiveStreamVideoStreamTrack(TiciVideoStreamTrack):
       assert self._sock is not None
       msg = messaging.recv_one_or_none(self._sock)
       if msg is not None:
-        if not self._seen_keyframe and (getattr(msg, msg.which()).idx.flags & V4L2_BUF_FLAG_KEYFRAME):
+        keyframe = bool(getattr(msg, msg.which()).idx.flags & V4L2_BUF_FLAG_KEYFRAME)
+        if self._on_switched is not None:  # TOP
+          if not keyframe:
+            continue
+          on_switched, self._on_switched = self._on_switched, None
+          on_switched()
+        if not self._seen_keyframe and keyframe:
           self._seen_keyframe = True
           self.params.put("LivestreamRequestKeyframe", False, block=False)
         break

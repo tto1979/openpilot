@@ -7,14 +7,15 @@ from typing import Any
 import capnp
 
 from openpilot.cereal import messaging
-from openpilot.top.system.opview_api.stream import MAX_BUFFERED_BYTES, MAX_RATE_HZ, model_for_display, rate_limited, raw_sockets, \
-                                                   shared_submaster
+from openpilot.top.system.opview_api.stream import MAX_BUFFERED_BYTES, MAX_RATE_HZ, message_for_display, model_for_display, rate_limited, \
+                                                   raw_sockets, shared_submaster
 
 
 class CerealOutgoingMessageProxy:
-  def __init__(self, services: list[str], enabled: bool = True, raw: bool = False):
+  def __init__(self, services: list[str], enabled: bool = True, raw: bool = False, display: bool = False):
     self.logger = logging.getLogger("webrtcd")
     self.raw = raw
+    self.display = display  # TOP: for the opview app, only what it draws (message_for_display)
     # TOP (B-57): webrtcd's one socket per service (opview_api/stream.py), not the session's own: a reconnecting client
     # (opview switching camera), or one asking for other service sets, subscribing again pushed carState over msgq's
     # 15 reader slots and evicted openpilot's own subscribers
@@ -71,12 +72,17 @@ class CerealOutgoingMessageProxy:
       if not channels:
         continue
       msg = self.sm[service]
-      msg_dict = model_for_display(msg) if service == "modelV2" else self.to_json(msg)
+      if self.display:
+        msg_dict = message_for_display(service, msg)
+        if msg_dict is None:
+          continue
+      else:
+        msg_dict = model_for_display(msg) if service == "modelV2" else self.to_json(msg)
       mono_time, valid = self.sm.logMonoTime[service], self.sm.valid[service]
       # TOP: as the name the client asked for (the opview app uses pre-0.11.2 names, see RENAMED_SERVICES)
       for name in self.names.get(service, [service]):
         outgoing_msg = {"type": name, "logMonoTime": mono_time, "valid": valid, "data": msg_dict}
-        encoded_msg = json.dumps(outgoing_msg).encode()
+        encoded_msg = json.dumps(outgoing_msg, separators=(",", ":") if self.display else None).encode()
         for channel in channels:
           channel.send(encoded_msg)
 

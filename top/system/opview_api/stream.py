@@ -4,6 +4,7 @@ TOP: webrtcd helpers for the opview app's live view (system/webrtc/webrtcd.py ca
 import ipaddress
 import os
 import struct
+import time
 from typing import Any
 
 import capnp
@@ -221,3 +222,81 @@ def model_for_display(model) -> dict:
     "roadEdgeStds": list(model.roadEdgeStds),
     "leadsV3": [{"prob": lead.prob, "x": list(lead.x), "y": list(lead.y), "a": list(lead.a)} for lead in model.leadsV3],
   }, 3)
+
+
+# TOP: the opview app's sessions (from the LAN): only what it draws, of the services that are mostly something else: the
+# full messages were 1.6 of the live view's 2.5 Mbit/s of data. A field the app starts to use has to be added here (README).
+# Not in it: sent in full (small, or rare). None: the value; a dict: a struct's own
+_LEAD = dict.fromkeys(("present", "dRel", "yRel", "vRel", "vLead", "aLeadK", "modelProb", "radar"))
+_CONTROLLER = dict.fromkeys(("state", "enabled", "active", "vTarget"))
+DISPLAY_FIELDS: dict[str, dict] = {
+  "carState": dict.fromkeys(("vEgo", "vEgoCluster", "vCruiseCluster", "aEgo", "steeringAngleDeg", "standstill", "gasPressed", "brakePressed",
+                             "gearShifter", "brakeLights", "leftBlinker", "rightBlinker", "leftBlindspot", "rightBlindspot")),
+  "carControl": {"enabled": None, "latActive": None, "longActive": None, "cruiseControl": {"override": None}},
+  "controlsState": {},  # what the app has from it isn't in it any more (vCruiseDEPRECATED): not sent
+  "radarState": {"leadOne": _LEAD, "leadTwo": _LEAD},
+  "longitudinalPlan": {"allowThrottle": None},
+  "deviceState": dict.fromkeys(("deviceType", "started", "memoryUsagePercent", "maxTempC", "freeSpacePercent", "thermalStatus", "networkType")),
+  "narrowRoadCameraState": {"sensor": None},
+  "topControlsState": {"alkaActive": None},
+  "longitudinalPlanTOP": {
+    "accelPersonality": None,
+    "speedLimit": {
+      "resolver": dict.fromkeys(("speedLimit", "distToSpeedLimit", "source", "speedLimitOffset", "speedLimitLast", "speedLimitFinal",
+                                 "speedLimitFinalLast", "speedLimitValid", "speedLimitLastValid")),
+      "assist": _CONTROLLER,
+    },
+    "smartCruiseControl": {"vision": _CONTROLLER, "map": _CONTROLLER, "nav": _CONTROLLER},
+  },
+}
+
+
+def _pick(struct, fields: dict) -> dict:
+  picked = {}
+  for name, inner in fields.items():
+    value = getattr(struct, name)
+    if inner is not None:
+      picked[name] = _pick(value, inner)
+    elif isinstance(value, float):
+      picked[name] = float(f"{value:.7g}")  # about a Float32's own digits: 0.3, not 0.30000001192092896
+    elif isinstance(value, bool | int):
+      picked[name] = value
+    else:
+      picked[name] = str(value)  # an enum's name, as to_dict's
+  return picked
+
+
+def message_for_display(service: str, msg) -> dict | None:
+  """A service's message with what the opview app draws from it (DISPLAY_FIELDS), None for one that isn't sent"""
+  if service == "modelV2":
+    return model_for_display(msg)
+  fields = DISPLAY_FIELDS.get(service)
+  if fields is None:
+    return msg.to_dict()
+  return _pick(msg, fields) if fields else None
+
+
+# TOP: the camera whose pictures the app gets from now on, on its data channel after its livestreamCameraSwitch: it draws
+# the lanes for that camera from then. The app looks for this text's start, spaces and all
+CAMERA_SWITCHED = '{"type": "livestreamCamera", "data": {"camera": "%s"}}'
+
+
+class Watching:
+  """TOP: whether an opview app has the live view open (OpviewWatching): the livestream encoder runs for it only then
+  (process_config.py's opview). It ran for the whole drive, a tenth of a core, with no phone there. It stays on for a while
+  after: a phone that's back (from the app's drives and settings, another app) has its picture at once, not after the
+  encoder's start"""
+  PARAM = "OpviewWatching"
+  LINGER = 120.  # s
+
+  def __init__(self, params: Params):
+    self.params = params
+    self.last: float | None = None
+
+  def update(self, watching: bool) -> None:
+    now = time.monotonic()
+    if watching:
+      self.last = now
+    on = self.last is not None and now - self.last < self.LINGER
+    if self.params.get_bool(self.PARAM) != on:
+      self.params.put_bool(self.PARAM, on)

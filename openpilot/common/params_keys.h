@@ -158,6 +158,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"PandaFlashRequest", {CLEAR_ON_MANAGER_START, FLOAT}},  // "Flash Panda" in settings asks pandad.py to reflash, by this time.monotonic()
     {"PandaFlashResult", {CLEAR_ON_MANAGER_START, STRING}},  // pandad.py's answer: "ok" or what failed
     {"OpviewPairingCode", {PERSISTENT | DONT_LOG, STRING}},  // opview app API (top/system/opview_api)
+    {"OpviewWatching", {CLEAR_ON_MANAGER_START | DONT_LOG, BOOL}},  // an opview app has the live view open (webrtcd)
     {"OpviewStreamPairing", {PERSISTENT, BOOL, "1"}},  // the live view (/stream) needs that code from the LAN too
     {"NavMapboxToken", {PERSISTENT | DONT_LOG, STRING}},  // navigation without comma prime: the user's Mapbox public token (top/selfdrive/navigation)
     {"NavPlaces", {PERSISTENT | DONT_LOG, JSON}},  // navigation: recent and favorite destinations (opview /nav), not in the logs

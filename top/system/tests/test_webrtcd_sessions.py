@@ -272,7 +272,7 @@ class TestLanOnlyWatches(OpenpilotTestCase):
     assert not sent.send.called and not raw_sent.send.called
     # what's only the live view's goes on: another camera
     session.message_handler(json.dumps({"type": "livestreamCameraSwitch", "data": {"camera": "driver"}}))
-    session.video_tracks[0].switch_camera.assert_called_once_with("driver")
+    session.video_tracks[0].switch_camera.assert_called_once_with("driver", mock.ANY)
 
   def test_comma_connect_as_before(self):
     from openpilot.cereal import messaging

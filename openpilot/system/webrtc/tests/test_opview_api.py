@@ -217,6 +217,7 @@ class TestOpviewAPI(OpenpilotTestCase):
     assert status == 200
     assert data["isOffroad"] is True
     assert data["top"]["api"] == server.API_VERSION
+    assert data["top"]["camera_switch"] is True  # topview asks for the other camera on the same connection
 
   def test_init_hud_settings(self):
     self.params.put_bool("IsMetric", False, block=True)
