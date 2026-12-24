@@ -5,6 +5,14 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 LIMIT_ADAPT_ACC = -1.  # m/s^2 Ideal acceleration for the adapting (braking) phase when approaching speed limits.
+# TOP: s of driving the adapting phase starts earlier than LIMIT_ADAPT_ACC alone takes: the plan, the car and the map's
+# messages take their time. Without it, 70 to 60 km/h started 49 m before the sign and was done 35 m after it (C3X log)
+LIMIT_ADAPT_LEAD_TIME = 2.5
+# TOP: what the dash shows over the car's own speed (carState.vEgoCluster / vEgo), see DashRatio: at most this (UN R39 lets
+# a dash show 10 % + 4 km/h more), measured over DASH_RATIO_MIN_SPEED (it shows whole km/h) and averaged over DASH_RATIO_RC
+DASH_RATIO_MAX = 1.15
+DASH_RATIO_MIN_SPEED = 8.  # m/s
+DASH_RATIO_RC = 10.  # s
 LIMIT_MAX_MAP_DATA_AGE = 10.  # s Maximum time to hold to map data, then consider it invalid inside limits controllers.
 LIMIT_MIN_SPEED = 8.33  # m/s, Minimum speed limit to provide as solution on limit controllers.
 # TOP (F-06): m driven without a limit from any source, after which the last one is dropped. It bridges short gaps

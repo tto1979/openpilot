@@ -10,10 +10,12 @@ from typing import Protocol
 from openpilot.cereal import messaging, custom
 from opendbc.car import structs
 from openpilot.common.constants import CV
+from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.top.selfdrive.controls.lib.accel_personality.accel_controller import AccelController
 from openpilot.top.selfdrive.controls.lib.curve_speed.learner import CurveSpeedLearner
 from openpilot.top.selfdrive.controls.lib.smart_cruise_control.smart_cruise_control import SmartCruiseControl
+from openpilot.top.selfdrive.controls.lib.speed_limit.helpers import DashRatio
 from openpilot.top.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist
 from openpilot.top.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver
 from openpilot.selfdrive.selfdrived.events import Events
@@ -44,6 +46,7 @@ class LongitudinalPlannerTOP:
     self.scc = SmartCruiseControl(self.curve_learner.comfort)
     self.resolver = SpeedLimitResolver()
     self.sla = SpeedLimitAssist(CP)
+    self.dash_ratio = DashRatio()  # TOP: a limit is a speed on the dash
     self.source = LongitudinalPlanSource.cruise
     self._long_enabled_prev = False
 
@@ -82,13 +85,15 @@ class LongitudinalPlannerTOP:
     if long_enabled and not self._long_enabled_prev:
       self.resolver.forget_last()  # TOP (F-06): engaging starts without a limit kept from before
     self._long_enabled_prev = long_enabled
-    self.resolver.update(v_ego, sm)
+    dash_ratio = self.dash_ratio.update(CS.vEgo, CS.vEgoCluster, DT_MDL)
+    self.resolver.update(v_ego, sm, dash_ratio)
 
     # Speed Limit Assist
     has_speed_limit = self.resolver.speed_limit_valid or self.resolver.speed_limit_last_valid
     self.sla.update(long_enabled, long_override, v_ego, a_ego, v_cruise_cluster, self.resolver.speed_limit,
                     self.resolver.speed_limit_final_last, has_speed_limit, self.resolver.distance, self.events,
-                    dt=self.resolver.dt)  # TOP (B-26): the time since the last update, its timers by it
+                    dt=self.resolver.dt,  # TOP (B-26): the time since the last update, its timers by it
+                    dash_ratio=dash_ratio)
 
     targets = {
       LongitudinalPlanSource.cruise: (v_cruise, a_ego),

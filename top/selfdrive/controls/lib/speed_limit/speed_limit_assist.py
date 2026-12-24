@@ -75,6 +75,7 @@ class SpeedLimitAssist:
     self._has_speed_limit = False
     self._speed_limit = 0.
     self._speed_limit_final_last = 0.
+    self.dash_ratio = 1.  # TOP: the dash's speed, the limits', over the car's own (helpers.DashRatio)
     self.speed_limit_prev = 0.
     self.speed_limit_final_last_conv = 0
     self.prev_speed_limit_final_last_conv = 0
@@ -120,7 +121,7 @@ class SpeedLimitAssist:
     # TOP (H5): only once active, on PCM cars too: preActive waits for the driver to confirm (the set speed to the max),
     # and the planner slowed down to the limit before that
     if self._has_speed_limit and self.is_active:
-      return self._speed_limit_final_last
+      return self.v_limit
 
     # Fallback
     return V_CRUISE_UNSET
@@ -136,6 +137,11 @@ class SpeedLimitAssist:
     if self.is_active:
       return float(self.acceleration_solutions[self.state]())
     return None
+
+  @property
+  def v_limit(self) -> float:
+    """TOP: the car's own speed with the limit on the dash"""
+    return self._speed_limit_final_last / self.dash_ratio
 
   def update_params(self) -> None:
     if self.frame % int(PARAMS_UPDATE_PERIOD / DT_MDL) == 0:
@@ -191,7 +197,7 @@ class SpeedLimitAssist:
     self.v_cruise_cluster = v_cruise_cluster
 
     # Update current velocity offset (error)
-    self.v_offset = self._speed_limit_final_last - self.v_ego
+    self.v_offset = self.v_limit - self.v_ego
 
     self.speed_limit_final_last_conv = round(self._speed_limit_final_last * speed_conv)
     self.v_cruise_cluster_conv = round(self.v_cruise_cluster * speed_conv)
@@ -219,7 +225,7 @@ class SpeedLimitAssist:
 
   def get_adapting_state_target_acceleration(self) -> float:
     if self._distance > 0:
-      return (self._speed_limit_final_last ** 2 - self.v_ego ** 2) / (2. * self._distance)
+      return (self.v_limit ** 2 - self.v_ego ** 2) / (2. * self._distance)
 
     return self.v_offset / float(ModelConstants.T_IDXS[CONTROL_N])
 
@@ -419,8 +425,10 @@ class SpeedLimitAssist:
           events.add(EventName.speedLimitChanged)
 
   def update(self, long_enabled: bool, long_override: bool, v_ego: float, a_ego: float, v_cruise_cluster: float, speed_limit: float,
-             speed_limit_final_last: float, has_speed_limit: bool, distance: float, events: Events, dt: float = DT_MDL) -> None:
+             speed_limit_final_last: float, has_speed_limit: bool, distance: float, events: Events, dt: float = DT_MDL,
+             dash_ratio: float = 1.) -> None:
     self.long_enabled = long_enabled
+    self.dash_ratio = dash_ratio
     self.dt = dt  # TOP (B-26): s since the last update
     self.v_ego = v_ego
     self.a_ego = a_ego

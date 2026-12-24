@@ -16,7 +16,7 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.swaglog import cloudlog
 from openpilot.top import PARAMS_UPDATE_PERIOD
-from openpilot.top.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE, LIMIT_ADAPT_ACC, LIMIT_MIN_SPEED, \
+from openpilot.top.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE, LIMIT_ADAPT_ACC, LIMIT_ADAPT_LEAD_TIME, LIMIT_MIN_SPEED, \
                                                              LIMIT_LAST_MAX_DISTANCE, LIMIT_LAST_OTHER_ROAD_DISTANCE, \
                                                              LIMIT_LAST_OTHER_ROAD_MESSAGES, MAX_SPEED_LIMIT
 from openpilot.top.selfdrive.controls.lib.speed_limit.common import Policy, OffsetType
@@ -121,6 +121,7 @@ class SpeedLimitResolver:
     self.speed_limit_final_last = 0.
     self.speed_limit_offset = 0.
     self.v_ego = 0.
+    self.dash_ratio = 1.  # TOP: the dash's speed, the limits', over v_ego (helpers.DashRatio)
     self.distance_without_limit = 0.  # m, since the last limit from any source (TOP, F-06)
     # TOP: the road (road_of) the map's last limit was on; None if the last limit wasn't the map's
     self.last_map_road: str | None = None
@@ -285,10 +286,12 @@ class SpeedLimitResolver:
     # speed the car is heading for: this limit, or its own if it's faster. It went by the speed alone: at 80 km/h in a 50
     # zone a 70 ahead was taken 58 m before it, the target raised while still in the 50; and at 45 km/h in a 90 zone a
     # 50 ahead wasn't until the car, heading for 90, was over 50, with little room left to slow down
-    v_ref = max(self.v_ego, speed_limit)
-    if 0. < next_speed_limit < (speed_limit if speed_limit > 0. else self.v_ego):
-      adapt_time = (next_speed_limit - v_ref) / LIMIT_ADAPT_ACC
-      adapt_distance = v_ref * adapt_time + 0.5 * LIMIT_ADAPT_ACC * adapt_time ** 2
+    # TOP: the limits as the car's own speed there, and LIMIT_ADAPT_LEAD_TIME earlier
+    v_limit, v_next = speed_limit / self.dash_ratio, next_speed_limit / self.dash_ratio
+    v_ref = max(self.v_ego, v_limit)
+    if 0. < v_next < (v_limit if v_limit > 0. else self.v_ego):
+      adapt_time = (v_next - v_ref) / LIMIT_ADAPT_ACC
+      adapt_distance = v_ref * (adapt_time + LIMIT_ADAPT_LEAD_TIME) + 0.5 * LIMIT_ADAPT_ACC * adapt_time ** 2
 
       if distance_to_speed_limit_ahead <= adapt_distance:
         self.limit_solutions[SpeedLimitSource.map] = next_speed_limit
@@ -331,8 +334,9 @@ class SpeedLimitResolver:
       return DT_MDL
     return min((t - prev) * 1e-9, MAX_FRAME_DT)
 
-  def update(self, v_ego: float, sm: messaging.SubMaster) -> None:
+  def update(self, v_ego: float, sm: messaging.SubMaster, dash_ratio: float = 1.) -> None:
     self.v_ego = v_ego
+    self.dash_ratio = dash_ratio
     self.dt = self._frame_dt(sm)
     self.update_params()
 

@@ -5,7 +5,10 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 
+import math
+
 from openpilot.common.constants import CV
+from openpilot.top.selfdrive.controls.lib.speed_limit import DASH_RATIO_MAX, DASH_RATIO_MIN_SPEED, DASH_RATIO_RC
 
 GPS_SERVICES = ("gpsLocationExternal", "gpsLocation")
 
@@ -40,6 +43,23 @@ def message_age(sm, service: str, now_service: str = "modelV2") -> float:
   if not isinstance(times, dict) or not times.get(service) or not times.get(now_service):
     return 0.
   return max(0., (times[now_service] - times[service]) * 1e-9)
+
+
+class DashRatio:
+  """TOP: the dash's speed over the car's own (carState.vEgoCluster / vEgo), 1 until it's known. A limit is a speed on the
+  dash, as the set speed: the driver reads it there and the HUD's overspeed goes by it. SLA took it for the car's own, and
+  held a Prius v at 76 on the dash in a 70 zone (1.09, the GPS 73-74)"""
+  def __init__(self):
+    self.ratio = 1.
+    self._known = False
+
+  def update(self, v_ego, v_ego_cluster, dt: float) -> float:
+    if all(isinstance(v, (int, float)) and math.isfinite(v) for v in (v_ego, v_ego_cluster)) and \
+       v_ego >= DASH_RATIO_MIN_SPEED and v_ego_cluster > 0.:
+      ratio = min(max(v_ego_cluster / v_ego, 1.), DASH_RATIO_MAX)
+      self.ratio += (ratio - self.ratio) * (dt / (DASH_RATIO_RC + dt) if self._known else 1.)
+      self._known = True
+    return self.ratio
 
 
 def compare_cluster_target(v_cruise_cluster: float, target_set_speed: float, is_metric: bool) -> tuple[bool, bool]:
