@@ -2,12 +2,13 @@
 button, with or without the navigation panel (it narrows the camera's part: left of the speed they ran into the sign)"""
 import math
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 import unittest
 from unittest import mock
 
 import raylib_nb as rl
 from openpilot.selfdrive.ui.onroad.hud_renderer import UI_CONFIG
+from openpilot.selfdrive.ui.onroad import augmented_road_view as arv
 from openpilot.selfdrive.ui.onroad import top_hud
 from openpilot.selfdrive.ui.onroad.top_hud import SCC_BADGE_ORDERS, SCC_BADGE_WIDTH, scc_badge_rect
 from openpilot.selfdrive.ui.onroad.top_navigation import split_rect
@@ -89,6 +90,7 @@ class TestAccelPersonality(unittest.TestCase):
       return None
     assert app.texture.call_args.args == (f"icons/accel_{name}.png",)
     pos = draw.call_args.args[1]
+    assert (hud._accel_box.x, hud._accel_box.y, hud._accel_box.width, hud._accel_box.height) == (pos.x, pos.y, 194, 128)  # what a tap goes by
     return rl.Rectangle(pos.x, pos.y, 194, 128), hud._personality_center(rect)
 
   def test_beside_the_driving_personality(self):
@@ -108,6 +110,18 @@ class TestAccelPersonality(unittest.TestCase):
 
   def test_none(self):
     assert self._draw(SCREEN, False, None) is None
+
+  def test_tap(self):
+    # before the map's double tap, whose right third it is on, and before the bottom left corner and the sidebar
+    view = cast(Any, arv.AugmentedRoadView.__new__(arv.AugmentedRoadView))
+    for button, on_map, gauge, taken in ((False, False, True, 0), (False, False, False, 3), (True, False, True, None), (False, True, True, None)):
+      hud = mock.Mock(user_interacting=lambda button=button: button, tap_accel_personality=mock.Mock(return_value=gauge))
+      after = mock.Mock(return_value=False)
+      view.__dict__.update(_hud_renderer=hud, _navigation=mock.Mock(road_level=mock.Mock(tap=lambda pos, on_map=on_map: on_map)),
+                           _handle_map_tap=after, _handle_top_tap=after, _click_callback=after)
+      view._handle_mouse_press(SimpleNamespace(x=1700, y=950))
+      assert hud.tap_accel_personality.called == (taken is not None) and after.call_count == (taken or 0), (button, on_map, gauge)
+    assert 2 * arv.ACCEL_TAP_MARGIN <= top_hud.ACCEL_GAP  # not on the driving personality's icon
 
 
 if __name__ == "__main__":

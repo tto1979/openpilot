@@ -28,7 +28,7 @@ from openpilot.top.system.opview_api import routes
 from openpilot.top.system.opview_api.pairing import TOKEN_HEADER, PairingGuard, pairing_code, stream_pairing
 from openpilot.top.system.opview_api.i18n import Translator, resolve_language
 from openpilot.top.system.opview_api.nav import NavAPI, NavError
-from openpilot.top.system.opview_api.settings import SettingError, SettingsAPI
+from openpilot.top.system.opview_api.settings import SettingError, SettingsAPI, long_available
 
 API_VERSION = 1
 NAV_PAGE = "/nav"  # TOP: navigation from the phone's browser (nav.html: a page, no data, it asks for the pairing code)
@@ -110,6 +110,7 @@ def hud_settings(params: Params) -> dict:
     "speed_limit_mode": speed_limit_mode,
     "tim_signals": params.get_bool("TimSignals"),
     "personality_wheel": params.get_bool("DrivingPersonalitiesUIWheel"),
+    "long_control": long_available(params) is not False,
   }
 
 

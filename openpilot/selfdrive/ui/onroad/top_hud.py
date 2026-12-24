@@ -5,7 +5,8 @@
   upcoming speed limit box and the speed limit assist +/- arrows
 - Smart Cruise Control V-TSC / M-TSC / N-TSC badges, right of the current speed
 - set speed colors for speed limit assist
-- driving personality icon (DrivingPersonalitiesUIWheel), the acceleration personality's gauge left of it
+- driving personality icon (DrivingPersonalitiesUIWheel), the acceleration personality's gauge left of it (a tap changes it:
+  augmented_road_view.py)
 - turn signal / blind spot animation (TimSignals)
 """
 import math
@@ -97,6 +98,7 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
     button_y = rect.y + UI_CONFIG.border_size
     self._exp_button.render(rl.Rectangle(button_x, button_y, UI_CONFIG.button_size, UI_CONFIG.button_size))
 
+    self._accel_box = None
     if ui_state.driving_personalities_ui_wheel and not self.hide_bottom_icons:
       self._draw_personality(rect)
       self._draw_accel_personality(rect)
@@ -324,7 +326,8 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
     center = self._personality_center(rect)
     # on the same line as the icon. The picture is a little larger (194 x 128): its dark edge and round top looked smaller at the same size
     left, bottom = center.x - PERSONALITY_ICON_SIZE[0] / 2, center.y + PERSONALITY_ICON_SIZE[1] / 2
-    rl.draw_texture_v(img, rl.Vector2(left - ACCEL_GAP - img.width, bottom - img.height), rl.WHITE)
+    self._accel_box = rl.Rectangle(left - ACCEL_GAP - img.width, bottom - img.height, img.width, img.height)
+    rl.draw_texture_v(img, rl.Vector2(self._accel_box.x, self._accel_box.y), rl.WHITE)
 
   def _draw_personality(self, rect: rl.Rectangle) -> None:
     now = time.monotonic()

@@ -43,6 +43,7 @@ ROAD_CAM_MIN_SPEED = 10.0  # m/s (22 mph)
 
 CAM_Y_OFFSET = 20
 LEFT_COLUMN_WIDTH = 92
+ACCEL_TAP_MARGIN = 12  # TOP: around the acceleration personality's gauge, small for a finger
 
 
 class BookmarkIcon(Widget):
@@ -172,6 +173,7 @@ class AugmentedRoadView(CameraView):
     self._cached_matrix: np.ndarray | None = None
     self._content_rect = rl.Rectangle()
     self._last_click_time = 0.0
+    self._accel_pressed = False  # TOP
 
     # Bookmark icon with swipe gesture
     self._bookmark_icon = BookmarkIcon(bookmark_callback)
@@ -215,8 +217,14 @@ class AugmentedRoadView(CameraView):
       self._offroad_label.set_font_size(46)
       self._offroad_sublabel.set_text(tr("to use openpilot"))
 
+  def _handle_mouse_press(self, mouse_pos: MousePos):
+    self._accel_pressed = self._hud_renderer.on_accel_personality(mouse_pos, ACCEL_TAP_MARGIN)  # TOP
+
   def _handle_mouse_release(self, mouse_pos: MousePos):
     if self._navigation.road_level.tap(mouse_pos):  # TOP: on the map, not the way home
+      return
+    # TOP: nor on the acceleration personality's gauge. Pressed on it as well: a swipe from the right edge (the bookmark) can end there
+    if self._accel_pressed and self._hud_renderer.tap_accel_personality(mouse_pos, ACCEL_TAP_MARGIN):
       return
     # Don't trigger click callback if bookmark was triggered
     if not self._bookmark_icon.interacting():

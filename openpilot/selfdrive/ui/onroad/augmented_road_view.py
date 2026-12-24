@@ -40,6 +40,7 @@ INDICATOR_WIDTH = 0.2  # share of the screen width
 PERSONALITY_TAP_X = 124  # bottom left corner, same area as the Qt UI
 PERSONALITY_TAP_Y = 70
 PERSONALITY_TAP_DISTANCE = 384  # manhattan distance
+ACCEL_TAP_MARGIN = 24  # around the acceleration personality's gauge: half of what's between it and the driving personality's icon
 DOUBLE_TAP_TIME = 0.5  # s
 DOUBLE_TAP_DISTANCE = 250  # between the two, on the 2160 wide screen: further apart they're two taps
 
@@ -155,6 +156,8 @@ class AugmentedRoadView(CameraView):
     if self._hud_renderer.user_interacting():
       return
     if self._navigation.road_level.tap(mouse_pos):  # TOP: on the map, before its double tap
+      return
+    if self._hud_renderer.tap_accel_personality(mouse_pos, ACCEL_TAP_MARGIN):  # TOP: on the right third too, before its double tap
       return
     if self._handle_map_tap(mouse_pos):
       return

@@ -10,7 +10,8 @@ import raylib_nb as rl
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.ui.mici.onroad import SIDE_PANEL_WIDTH, hud_renderer, top_hud
 from openpilot.selfdrive.ui.mici.onroad import navigation as nav
-from openpilot.selfdrive.ui.mici.onroad.augmented_road_view import LEFT_COLUMN_WIDTH
+from openpilot.selfdrive.ui.mici.onroad.augmented_road_view import ACCEL_TAP_MARGIN, LEFT_COLUMN_WIDTH, AugmentedRoadView
+from openpilot.selfdrive.ui.onroad.road_level import C4_SIZE
 from openpilot.selfdrive.ui.mici.onroad.torque_bar import TORQUE_ANGLE_SPAN
 from openpilot.selfdrive.ui.mici.onroad.top_hud import TopHudRendererMici
 from openpilot.selfdrive.ui.onroad.top_state import SPEED_LIMIT_MODE_OFF, SPEED_LIMIT_MODE_WARNING, AssistState
@@ -109,13 +110,31 @@ class TestHudLayout(OpenpilotTestCase):
                                                  ("sport", True, 1., WIDE, False), ("sport", True, 1., BESIDE_MAP, True)):
       hud.accel_personality_name = lambda name=name: name
       hud._chestnut_alpha_filter = SimpleNamespace(x=gpu_icon)
+      hud._accel_box = None
       app = mock.Mock()
       with mock.patch.multiple(top_hud, ui_state=SimpleNamespace(driving_personalities_ui_wheel=setting), gui_app=app), \
            mock.patch.object(top_hud.rl, "draw_texture_v") as draw:
         hud._draw_accel_personality(rect)
-      assert draw.called == shown, (name, setting, gpu_icon, rect.width)
+      assert draw.called == shown and (hud._accel_box is not None) == shown, (name, setting, gpu_icon, rect.width)
       if shown:
         assert app.texture.call_args.args == (f"icons_mici/onroad/accel_{name}.png", *(top_hud.ACCEL_SIZE if rect is WIDE else top_hud.ACCEL_SIZE_NARROW))
+
+  def test_accel_gauge_tap(self):
+    # pressed and let go on it. Elsewhere, or a swipe that ends on it, does what it did: the way home, the bookmark
+    view = cast(Any, AugmentedRoadView.__new__(AugmentedRoadView))
+    gauge, elsewhere = SimpleNamespace(x=100, y=200), SimpleNamespace(x=300, y=100)
+    for press, release, on_map, tapped, home in ((gauge, gauge, False, True, False), (elsewhere, gauge, False, False, True),
+                                                 (gauge, elsewhere, False, False, True), (gauge, gauge, True, False, False)):
+      hud = mock.Mock(on_accel_personality=lambda pos, margin: pos is gauge, tap_accel_personality=mock.Mock(side_effect=lambda pos, margin: pos is gauge))
+      view.__dict__.update(_hud_renderer=hud, _navigation=mock.Mock(road_level=mock.Mock(tap=lambda pos, on_map=on_map: on_map)),
+                           _bookmark_icon=mock.Mock(interacting=lambda: False), _click_delay=None, _click_callback=mock.Mock())
+      view._handle_mouse_press(press)
+      view._handle_mouse_release(release)
+      assert (hud.tap_accel_personality.called and release is gauge) == tapped, (press, release, on_map)
+      assert view._click_callback.called == home, (press, release, on_map)
+    # beside the navigation panel, its margin is clear of 高架 / 平面 on the map
+    box = cast(Any, TopHudRendererMici.__new__(TopHudRendererMici))._accel_rect(BESIDE_MAP)
+    assert box.x + box.width + ACCEL_TAP_MARGIN < WIDTH - nav.PANEL_WIDTH + 8 + C4_SIZE["margin"]
 
   def test_torque_bar_clear_of_the_wheel(self):
     wheel_right = BESIDE_MAP.x + (LEFT_COLUMN_WIDTH + hud_renderer.WHEEL_SIZE) / 2

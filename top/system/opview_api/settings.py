@@ -119,7 +119,7 @@ class Setting:
   confirm_button: str = ""
 
 
-def _long_available(params: Params) -> bool | None:
+def long_available(params: Params) -> bool | None:
   """openpilot longitudinal control, like ui_state.has_longitudinal_control. None before the car was ever seen."""
   cp_bytes = params.get("CarParamsPersistent")
   if not cp_bytes:
@@ -218,7 +218,7 @@ class SettingsAPI:
       return curve_speed_progress_text(p)
     if s.type == "toggle_item":
       if s.key == "ExperimentalMode":  # TOP (B-53): kept on a car without openpilot longitudinal, off there as it is
-        return p.get_bool(s.key) and _long_available(p) is not False
+        return p.get_bool(s.key) and long_available(p) is not False
       return p.get_bool(s.key)
     if s.type == "select_item":
       return p.get(s.key, return_default=True) or s.default
@@ -246,7 +246,7 @@ class SettingsAPI:
       return ONROAD_LOCKED_REASON
     if s.key == "DisableLateralLagLearning" and lag_learning_locked(p):
       return LOCKED_BY_NNFF_REASON
-    if s.key in ("ExperimentalMode", "LongitudinalPersonality") and _long_available(p) is False:
+    if s.key in ("ExperimentalMode", "LongitudinalPersonality") and long_available(p) is False:
       return LONG_UNAVAILABLE_REASON
     return None
 
@@ -336,6 +336,6 @@ class SettingsAPI:
   def _put_experimental_mode(self, enabled: bool) -> None:
     p = self.params
     if enabled:
-      if not _long_available(p):
+      if not long_available(p):
         raise SettingError(409, LONG_UNAVAILABLE_REASON)
     p.put_bool("ExperimentalMode", enabled, block=True)

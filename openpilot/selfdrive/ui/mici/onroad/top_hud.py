@@ -4,7 +4,8 @@
   red when over the limit in warning mode, the upcoming limit below it and the speed limit assist arrow
 - V-TSC / M-TSC / N-TSC chips next to the sign, blinking while they slow the car down
 - blinker (green) / blind spot (yellow) strips on the left and right edge
-- the acceleration personality's gauge left of the torque bar, right of it beside the navigation panel
+- the acceleration personality's gauge left of the torque bar, right of it beside the navigation panel (a tap changes it:
+  augmented_road_view.py)
 - steering wheel icon in teal while lateral only (ALKA) is active, upstream dims it when disengaged
 
 State comes from TopOnroadState, shared with the comma 3/3X HUD.
@@ -93,6 +94,7 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
       # beside the navigation panel the set speed takes their place for the moment it's shown, as the driver's face does
       if not (self._narrow(rect) and self.drawing_top_icons()):
         self._draw_scc_chips(rect, sign_rect)
+    self._accel_box = None
     if self._can_draw_top_icons:
       self._draw_accel_personality(rect)
 
@@ -139,7 +141,7 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
       return
     if not self._narrow(rect) and self._chestnut_alpha_filter.x > 1e-2:  # the external GPU's icon, there for a moment
       return
-    r = self._accel_rect(rect)
+    r = self._accel_box = self._accel_rect(rect)
     rl.draw_texture_v(gui_app.texture(f"icons_mici/onroad/accel_{name}.png", int(r.width), int(r.height)), rl.Vector2(r.x, r.y), rl.WHITE)
 
   # *** helpers ***

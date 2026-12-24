@@ -5,6 +5,8 @@ import struct
 from types import SimpleNamespace
 from unittest import mock
 
+import raylib_nb as rl
+
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.ui.mici.onroad.top_hud import ACCEL_SIZE
@@ -57,6 +59,42 @@ class TestTopState(OpenpilotTestCase):
       with mock.patch.object(top_state, "ui_state", SimpleNamespace(has_longitudinal_control=long)):
         assert hud.accel_personality_name() == name, (sm.alive, car_state, long)
     assert ACCEL_PERSONALITY_NAMES == {v: k for k, v in AccelPersonality.schema.enumerants.items()}
+
+  def test_accel_personality_tap(self):
+    # a tap on the gauge sets the next one, in the order of the settings' buttons and of topview's gauge, and shows it at once
+    now, put = [100.], mock.Mock()
+    state = SimpleNamespace(has_longitudinal_control=True, started=True, params=SimpleNamespace(put=put))
+    hud = HUD()
+    on, off = SimpleNamespace(x=150., y=150.), SimpleNamespace(x=90., y=150.)
+    with mock.patch.object(top_state, "ui_state", state), mock.patch.object(top_state.time, "monotonic", lambda: now[0]):
+      hud.accel_personality = AccelPersonality.normal
+      assert not hud.tap_accel_personality(on, 0)  # not drawn
+      hud._accel_box = rl.Rectangle(100, 100, 100, 60)
+      assert not hud.tap_accel_personality(off, 0) and not put.called
+      assert hud.tap_accel_personality(off, 12)  # close to it
+      assert put.call_args.args == ("AccelPersonality", AccelPersonality.eco) and hud.accel_personality_name() == "eco"
+      for value, name in ((AccelPersonality.stock, "stock"), (AccelPersonality.sport, "sport"), (AccelPersonality.normal, "normal"),
+                          (AccelPersonality.eco, "eco")):  # quick ones, before plannerd took the first
+        assert hud.tap_accel_personality(on, 0)
+        assert put.call_args.args == ("AccelPersonality", value) and hud.accel_personality_name() == name, name
+      now[0] += 1.
+      hud.accel_personality = AccelPersonality.stock  # one of the taps before the last, on its way
+      assert hud.accel_personality_name() == "eco"
+      hud.accel_personality = AccelPersonality.eco  # taken
+      assert hud.accel_personality_name() == "eco"
+      hud.accel_personality = AccelPersonality.sport  # and changed elsewhere since: the settings, topview, the car's button
+      assert hud.accel_personality_name() == "sport"
+      hud.tap_accel_personality(on, 0)
+      now[0] += top_state.ACCEL_TAKE_S  # never taken: what it drives with
+      assert hud.accel_personality_name() == "sport"
+      # not without the gauge: the car off, its own cruise control, no plan
+      put.reset_mock()
+      state.started = False
+      assert not hud.tap_accel_personality(on, 0)
+      state.started, state.has_longitudinal_control = True, False
+      assert not hud.tap_accel_personality(on, 0)
+      state.has_longitudinal_control, hud.accel_personality = True, None
+      assert not hud.tap_accel_personality(on, 0) and not put.called
 
   def test_accel_personality_pictures(self):
     # a picture each, in git and not a Git LFS pointer (.gitattributes): TOP can't push to the LFS server

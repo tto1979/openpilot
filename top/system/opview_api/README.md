@@ -54,12 +54,13 @@ fleetmanager（port 8082：行程、rlog、錯誤紀錄和導航頁）用的是�
 ```json
 {"isOffroad": true,
  "top": {"api": 1, "pairing": true, "stream_pairing": false, "device_type": "tici", "version": "0.11.1", "dongle_id": "...",
-         "hud": {"is_metric": true, "speed_limit_mode": 1, "tim_signals": true, "personality_wheel": true}}}
+         "hud": {"is_metric": true, "speed_limit_mode": 1, "tim_signals": true, "personality_wheel": true,
+                 "long_control": true}}}
 ```
 
 `top.stream_pairing`：`/stream` 要不要帶配對碼（`true` 要）。沒有這個欄位是舊版 TOP，不用帶。
 
-`top.hud` 是即時畫面畫 TOP HUD 用的裝置顯示設定：`is_metric`（公制）、`speed_limit_mode`（0 關／1 資訊／2 警告／3 輔助）、`tim_signals`（方向燈動畫）、`personality_wheel`（駕駛風格圖示）。
+`top.hud` 是即時畫面畫 TOP HUD 用的裝置顯示設定：`is_metric`（公制）、`speed_limit_mode`（0 關／1 資訊／2 警告／3 輔助）、`tim_signals`（方向燈動畫）、`personality_wheel`（駕駛風格圖示和加速油門錶）、`long_control`（openpilot 控制油門煞車；`false` 時不顯示加速油門錶。沒有這個欄位是舊版 TOP，當作 `true`）。
 
 有 `top` 欄位就是 TOP 裝置；dashy（dragonpilot）沒有這個欄位，回的是 `{"dp_dev_dashy": ..., "isOffroad": ...}`。
 
@@ -167,6 +168,8 @@ HLS 播放清單，給 `video_player` 之類的播放器：
 - 選擇只在這段路有效：上下匝道、轉彎或只剩一條路時自動解除，不用再按一次。沒有第二條路（`none`）時送了也沒作用，也不會留到後面的路段。
 
 實驗模式和駕駛風格（跟車距離）用 `POST /api/settings/params/ExperimentalMode`（`true`／`false`）和 `LongitudinalPersonality`（0 積極、1 標準、2 從容），現在的值在即時畫面的 `selfdriveState`。
+
+加速個性用 `POST /api/settings/params/AccelPersonality`（0 運動、1 普通、2 節能、3 預設）。現在實際在用的是即時畫面的 `longitudinalPlanTOP.accelPersonality`（`sport`／`normal`／`eco`／`stock`），送出後約 1 秒內會跟上；車上的駕駛模式按鈕（`ToyotaDriveMode`）也會改它。點一下油門錶換下一個，裝置和 topview 的順序一樣：運動→普通→節能→預設。
 
 ### `POST /stream`
 

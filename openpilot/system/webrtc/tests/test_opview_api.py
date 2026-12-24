@@ -225,7 +225,22 @@ class TestOpviewAPI(OpenpilotTestCase):
     self.params.put_bool("DrivingPersonalitiesUIWheel", False, block=True)
     status, data = self.json("GET", "/api/init", auth=False)
     assert status == 200
-    assert data["top"]["hud"] == {"is_metric": False, "speed_limit_mode": 2, "tim_signals": True, "personality_wheel": False}
+    assert data["top"]["hud"] == {"is_metric": False, "speed_limit_mode": 2, "tim_signals": True, "personality_wheel": False,
+                                  "long_control": True}  # no car yet
+    # the acceleration personality's gauge isn't there on a car with its own cruise control, as on the device
+    for CP, alpha, there in ((car.CarParams(openpilotLongitudinalControl=True), False, True), (car.CarParams(), False, False),
+                             (car.CarParams(alphaLongitudinalAvailable=True), False, False), (car.CarParams(alphaLongitudinalAvailable=True), True, True)):
+      self.params.put("CarParamsPersistent", CP.to_bytes(), block=True)
+      self.params.put_bool("AlphaLongitudinalEnabled", alpha, block=True)
+      _, data = self.json("GET", "/api/init", auth=False)
+      assert data["top"]["hud"]["long_control"] == there, (CP, alpha)
+
+  def test_acceleration_personality(self):
+    # a tap on topview's gauge
+    for value in (0, 1, 2, 3):
+      status, data = self.json("POST", "/api/settings/params/AccelPersonality", json={"value": value})
+      assert status == 200 and data["value"] == value and self.params.get("AccelPersonality") == value
+    assert self.json("POST", "/api/settings/params/AccelPersonality", json={"value": 4})[0] == 400
 
   @parameterized.expand([("/api/settings",), ("/api/files",), ("/api/routes",), (f"/media/{ROUTE}--0/qcamera.ts",),
                          (f"/download/{ROUTE}--0/fcamera.hevc",), ("/api/settings/params/QuietDrive",)])
