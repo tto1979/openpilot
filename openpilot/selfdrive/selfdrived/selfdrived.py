@@ -53,13 +53,17 @@ MonitoringPolicy = log.DriverMonitoringState.MonitoringPolicy
 IGNORED_SAFETY_MODES = (SafetyModel.silent, SafetyModel.noOutput)
 
 
+# TOP: nothing drives by these: one that crashed (manager starts it again) is no reason to take openpilot off
+DISPLAY_ONLY_PROCESSES = {'freeway_traffic', }
+
+
 def ignored_processes(device_type: str) -> set[str]:
   """loggerd on a comma three that has an NVMe or should: its NVMe drops out mid-drive and loggerd crashes on write (a
   dropout takes /dev/nvme0n1 away too, so not that alone). TOP (B-54): a lite unit has none and isn't one: lite by
   comma's marker, or TOP's LITE (set_lite_hw: an O3 Lite, without the marker), whose loggerd crashing went unseen"""
   lite = os.path.isfile("/persist/comma/living-in-the-moment") or bool(os.getenv("LITE"))
   nvme_expected = os.path.exists('/dev/nvme0n1') or not lite
-  return {'loggerd', } if device_type == 'tici' and nvme_expected else set()
+  return DISPLAY_ONLY_PROCESSES | ({'loggerd', } if device_type == 'tici' and nvme_expected else set())
 
 
 class SelfdriveD(CruiseHelper):

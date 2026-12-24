@@ -86,6 +86,23 @@
       <div class="error" id="tokenError"></div>
     </section>
 
+    <section id="freeway" class="hidden">
+      <h2 data-t="freewayTitle"></h2>
+      <div class="switch"><span data-t="freewayOn"></span><input type="checkbox" id="freewayEnabled"></div>
+      <p class="muted" data-t="freewayHelp"></p>
+      <div id="tdx" class="hidden">
+        <h2 data-t="tdxTitle"></h2>
+        <p class="muted" data-t="tdxHelp"></p>
+        <p class="muted" id="tdxNow"></p>
+        <form id="tdxForm">
+          <input id="tdxId" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Client Id">
+          <div class="row" style="margin-top:8px"><input id="tdxSecret" class="grow" type="password" autocomplete="off" placeholder="Client Secret"><button class="primary" data-t="save"></button></div>
+        </form>
+        <div class="row" style="margin-top:8px"><button class="small hidden" id="tdxClear" data-t="tdxRemove"></button></div>
+      </div>
+      <div class="error" id="tdxError"></div>
+    </section>
+
     <section>
       <h2 data-t="offlineTitle"></h2>
       <p class="muted" id="offlineNow"></p>
@@ -108,7 +125,10 @@ const STRINGS = {
     offlineHelp: "Optional: a Protomaps basemap extract of your area (pmtiles extract, max zoom 15) copied to this path is used before mapd's maps (more road types), without any network.",
     offlinePresent: "On the device ({size}).", offlineMapd: "Using mapd's offline maps (the country picked in the OSM settings), without any network.",
     offlineMissing: "None: pick a country in the OSM settings (mapd), or copy a Protomaps file to the path below.", set: "Destination set: {name}", noResults: "Nothing found",
+    freewayTitle: "Taiwan freeway traffic", freewayOn: "Traffic ahead on freeways", freewayHelp: "On a freeway in Taiwan the driving screen and topview show the slow stretches, accidents and roadworks ahead. The Freeway Bureau's data needs no key.",
+    tdxTitle: "TDX key (optional)", tdxHelp: "With a free membership of the Ministry of Transportation's TDX (tdx.transportdata.tw → Member Center → API keys), accidents and roadworks also say which lanes are blocked, and TDX stands in when the Freeway Bureau doesn't answer.", tdxSet: "A key is set.", tdxNone: "No key.", tdxRemove: "Remove key", tdxSaved: "Key saved.", tdxUnchecked: "Key saved. TDX couldn't be asked whether it's right (no internet?).", tdxRemoved: "Key removed.",
     errors: {
+      tdx_format: "Enter both the Client Id and the Client Secret.", tdx_invalid: "TDX didn't take this key. Check that the two aren't swapped.",
       bad_coordinates: "Not a place on the map.", query_required: "Type something to search for.",
       link_away: "Only Google Maps and Apple Maps links.", link_failed: "Couldn't open the link (no internet on the device?).",
       link_no_map: "The link doesn't lead to a map.", link_no_place: "No place in the link.",
@@ -129,7 +149,10 @@ const STRINGS = {
     offlineHelp: "可選：把你所在地區的 Protomaps 地圖檔（用 pmtiles extract 切出，最大縮放 15）放到這個位置，會比 mapd 的地圖優先使用（道路分類較完整），完全不用連網。",
     offlinePresent: "裝置上已有（{size}）。", offlineMapd: "使用 mapd 的離線地圖（設定「導航地圖」選的國家），完全不用連網。",
     offlineMissing: "沒有：可以在設定「導航地圖」選國家下載（mapd），或把 Protomaps 地圖檔放到下面的位置。", set: "已設定目的地：{name}", noResults: "找不到",
+    freewayTitle: "國道即時路況", freewayOn: "顯示國道前方路況", freewayHelp: "在國道上，行駛畫面和 topview 會顯示前方的車多、壅塞、事故和施工。高速公路局的資料不用金鑰。",
+    tdxTitle: "TDX 金鑰（可不填）", tdxHelp: "免費加入交通部 TDX 會員（tdx.transportdata.tw → 會員中心 → 資料服務 → API 金鑰）就有。填了之後，事故和施工會顯示占用哪個車道；高速公路局沒有回應時，也會改用 TDX 的車速。", tdxSet: "已設定金鑰。", tdxNone: "還沒有金鑰。", tdxRemove: "移除金鑰", tdxSaved: "金鑰已儲存。", tdxUnchecked: "金鑰已儲存，但問不到 TDX 對不對（裝置沒有網路？）。", tdxRemoved: "金鑰已移除。",
     errors: {
+      tdx_format: "Client Id 和 Client Secret 都要填。", tdx_invalid: "TDX 不接受這組金鑰，請確認兩個沒有填反。",
       bad_coordinates: "不是地圖上的位置。", query_required: "請輸入要找的地點。",
       link_away: "只接受 Google Maps 和 Apple Maps 的連結。", link_failed: "打不開連結（裝置沒有網路？）。",
       link_no_map: "這個連結沒有指向地圖。", link_no_place: "連結裡沒有地點。",
@@ -150,7 +173,10 @@ const STRINGS = {
     offlineHelp: "可选：把你所在地区的 Protomaps 地图文件（用 pmtiles extract 切出，最大缩放 15）放到这个位置，会比 mapd 的地图优先使用（道路分类较完整），完全不用联网。",
     offlinePresent: "设备上已有（{size}）。", offlineMapd: "使用 mapd 的离线地图（设置“导航地图”选的国家），完全不用联网。",
     offlineMissing: "没有：可以在设置“导航地图”选国家下载（mapd），或把 Protomaps 地图文件放到下面的位置。", set: "已设置目的地：{name}", noResults: "找不到",
+    freewayTitle: "台湾高速公路实时路况", freewayOn: "显示高速公路前方路况", freewayHelp: "在台湾的高速公路上，行驶画面和 topview 会显示前方的缓行、拥堵、事故和施工。高速公路局的数据不用密钥。",
+    tdxTitle: "TDX 密钥（可不填）", tdxHelp: "免费加入台湾交通部 TDX 会员（tdx.transportdata.tw → 会员中心 → 资料服务 → API 金钥）就有。填了之后，事故和施工会显示占用哪个车道；高速公路局没有响应时，也会改用 TDX 的车速。", tdxSet: "已设置密钥。", tdxNone: "还没有密钥。", tdxRemove: "移除密钥", tdxSaved: "密钥已保存。", tdxUnchecked: "密钥已保存，但问不到 TDX 对不对（设备没有网络？）。", tdxRemoved: "密钥已移除。",
     errors: {
+      tdx_format: "Client Id 和 Client Secret 都要填。", tdx_invalid: "TDX 不接受这组密钥，请确认两个没有填反。",
       bad_coordinates: "不是地图上的位置。", query_required: "请输入要找的地点。",
       link_away: "只接受 Google Maps 和 Apple Maps 的链接。", link_failed: "打不开链接（设备没有网络？）。",
       link_no_map: "这个链接没有指向地图。", link_no_place: "链接里没有地点。",
@@ -274,6 +300,12 @@ function render() {
   renderList("favorites", state.favorites);
   renderList("recent", state.recent);
   $("tokenNow").textContent = state.token || S.noToken;
+  const freeway = state.freeway || {};
+  $("freeway").classList.toggle("hidden", !freeway.available);
+  $("freewayEnabled").checked = !!freeway.enabled;
+  $("tdx").classList.toggle("hidden", !freeway.enabled);
+  $("tdxNow").textContent = freeway.tdx_key ? S.tdxSet : S.tdxNone;
+  $("tdxClear").classList.toggle("hidden", !freeway.tdx_key);
   const offline = state.offline_map || {};
   $("offlineNow").textContent = offline.present ? S.offlinePresent.replace("{size}", formatSize(offline.size))
     : offline.mapd ? S.offlineMapd : S.offlineMissing;
@@ -349,6 +381,24 @@ function init() {
   });
   $("tokenClear").addEventListener("click", async () => {
     try { await api("/api/nav/token", {token: ""}); await load(); say($("tokenError"), S.tokenRemoved, true); } catch (e) { say($("tokenError"), errorText(e)); }
+  });
+  $("freewayEnabled").addEventListener("change", async (ev) => {
+    $("tdxError").textContent = "";
+    try { await api("/api/nav/freeway", {enabled: ev.target.checked}); await load(); } catch (e) { ev.target.checked = !ev.target.checked; say($("tdxError"), errorText(e)); }
+  });
+  $("tdxForm").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    $("tdxError").textContent = "";
+    try {
+      if (!$("tdxId").value.trim() || !$("tdxSecret").value.trim()) throw {code: "tdx_format"};
+      const answer = await api("/api/nav/tdx_key", {client_id: $("tdxId").value, client_secret: $("tdxSecret").value});
+      $("tdxId").value = $("tdxSecret").value = "";
+      await load();
+      say($("tdxError"), answer.verified ? S.tdxSaved : S.tdxUnchecked, true);
+    } catch (e) { say($("tdxError"), errorText(e)); }
+  });
+  $("tdxClear").addEventListener("click", async () => {
+    try { await api("/api/nav/tdx_key", {client_id: "", client_secret: ""}); await load(); say($("tdxError"), S.tdxRemoved, true); } catch (e) { say($("tdxError"), errorText(e)); }
   });
 
   // on the fleet manager (data-home) the browser may have been paired on its other pages: it says so

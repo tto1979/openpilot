@@ -82,6 +82,7 @@ class UIState:
         "topControlsState",
         "carStateTOP",
         "deviceStateTOP",
+        "freewayTrafficTOP",
       ]
     )
 

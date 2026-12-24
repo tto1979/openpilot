@@ -135,6 +135,10 @@ msgstr "查看錯誤日誌"
 msgid "Access the device remotely using your SSH keys."
 msgstr "使用您的 SSH 金鑰遠端存取裝置。"
 
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "Accident"
+msgstr "事故"
+
 #: openpilot/selfdrive/ui/widgets/offroad_alerts.py
 msgid "Acknowledge Excessive Actuation"
 msgstr "確認過度作動"
@@ -255,6 +259,10 @@ msgstr "避開施工護欄、三角錐或行人。"
 msgid "Back"
 msgstr "返回"
 
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "Bad weather"
+msgstr "天候不良"
+
 #: openpilot/selfdrive/ui/widgets/prime.py
 msgid "Become a comma prime member at connect.comma.ai"
 msgstr "前往 connect.comma.ai 成為 comma prime 會員"
@@ -294,6 +302,10 @@ msgstr "將 connect.comma.ai 加到主畫面，像 App 一樣使用"
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "Both steering and distance to the lead car will be managed by openpilot until you press the brake pedal or your car's cancel button."
 msgstr "在踩下煞車踏板或按下車上的取消鍵之前，轉向與前車距離都會由 openpilot 控制。"
+
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "Breakdown"
+msgstr "故障車"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "CAN Bus Disconnected"
@@ -493,6 +505,10 @@ msgstr "點選「add new device」，掃描右側 QR 碼"
 msgid "Close"
 msgstr "關閉"
 
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "Closed"
+msgstr "封閉"
+
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
 msgid "Combined"
@@ -614,6 +630,10 @@ msgstr "行車片段（每分鐘一段）"
 msgid "Database Update"
 msgstr "資料庫更新"
 
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "Debris"
+msgstr "散落物"
+
 #: openpilot/system/ui/lib/tr_filled.py
 msgid "Dec"
 msgstr "12 月"
@@ -666,6 +686,10 @@ msgstr "關閉轉向延遲學習"
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Disable your car's stock LKAS to engage"
 msgstr "請關閉原廠 LKAS 後再啟用"
+
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "Disaster"
+msgstr "災變"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "Disengage at any time by pressing the brake or your car's cancel button."
@@ -1002,6 +1026,10 @@ msgstr "作動過度"
 msgid "Exit"
 msgstr "離開"
 
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "Exit jam"
+msgstr "出口壅塞"
+
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 #: top/system/opview_api/settings.py
 msgid "Experimental Mode"
@@ -1167,6 +1195,18 @@ msgstr "要忘記 Wi‑Fi 網路「{}」嗎？"
 msgid "Forget the learned turn speeds?"
 msgstr "要清除已學的彎道速度嗎？"
 
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "Freeway Bureau"
+msgstr "高公局"
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "Freeway Traffic Ahead"
+msgstr "國道即時路況"
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "From the next freeway on"
+msgstr "上國道後開始更新"
+
 #: openpilot/selfdrive/ui/layouts/sidebar.py
 msgid "GOOD"
 msgstr "良好"
@@ -1298,6 +1338,10 @@ msgstr "請立即連上網路以檢查更新。若未連上網路，TOP 將在 %
 msgid "Improve Driver Monitoring"
 msgstr "改善駕駛監控"
 
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "Incident"
+msgstr "異常狀況"
+
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
 msgid "Info."
@@ -1343,6 +1387,10 @@ msgstr "編譯失敗兩次，不再編譯。重新選擇它即可再試一次。
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "It works with an attentive driver, not without one. You must be ready to take over at all times."
 msgstr "它需要專心的駕駛者，不能沒有駕駛者。您必須隨時準備接手。"
+
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "Jam"
+msgstr "壅塞"
 
 #: openpilot/system/ui/lib/tr_filled.py
 msgid "Jan"
@@ -1633,7 +1681,7 @@ msgstr "導航轉彎減速"
 msgid "Navigation Turns"
 msgstr "導航轉彎"
 
-#: openpilot/selfdrive/ui/onroad/top_state.py
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
 msgid "Near"
 msgstr "接近"
 
@@ -1751,6 +1799,10 @@ msgstr "離線地圖預計下載時間"
 #: top/system/opview_api/settings.py
 msgid "Offset"
 msgstr "偏移量"
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "On a freeway in Taiwan, the driving screen and topview show what's ahead: slow and jammed stretches, accidents, closures and roadworks that block a lane. From the Freeway Bureau, which needs no key, and the Ministry of Transportation's TDX with your own free key (entered on the navigation page). One stands in for the other. Up to 10 MB of data an hour on a freeway. Only shown: openpilot doesn't drive by it."
+msgstr "在國道上，行駛畫面和 topview 會顯示前方路況：車多、壅塞、事故、封閉，以及占用車道的施工。資料來自高速公路局（不用金鑰）和交通部 TDX（在導航頁填入自己的免費金鑰），其中一個沒有回應時改用另一個。在國道上每小時最多用 10 MB 流量。只做顯示，openpilot 不會依路況加減速。"
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "On certain supported cars, openpilot controls your speed."
@@ -2120,6 +2172,10 @@ msgstr ""
 "請重新發動車輛再試一次，\n"
 "仍可使用小模型"
 
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "Restrictions"
+msgstr "管制"
+
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Reverse"
 msgstr "倒車"
@@ -2135,6 +2191,10 @@ msgstr "檢視訓練指南"
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "Review the rules, features, and limitations of openpilot"
 msgstr "檢視 openpilot 的規則、功能與限制"
+
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "Roadworks"
+msgstr "施工"
 
 #: openpilot/selfdrive/ui/mici/onroad/navigation.py
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
@@ -2268,6 +2328,10 @@ msgstr "沒有設定目的地時，也在駕駛畫面右側顯示地圖，不需
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Sleep Detected"
 msgstr "偵測到打瞌睡"
+
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "Slow"
+msgstr "車多"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Slow down for the navigation route's turns ahead: 23 km/h for a left or right turn, 16 km/h for a sharp one, 8 km/h for a U-turn and 19 km/h for a roundabout, braking gently from far enough before. Needs navigation with a destination, a GPS fix (not in a tunnel) and openpilot controlling the speed; the gas pedal overrides it. Shows N-TSC on the driving screen."
@@ -2692,6 +2756,10 @@ msgstr "請握住方向盤"
 #: openpilot/selfdrive/ui/mici/onroad/cabin_camera_dialog.py
 msgid "Touch Steering Wheel: No Face Detected"
 msgstr "請握住方向盤：未偵測到臉部"
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "Traffic Data"
+msgstr "路況資料"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "Turn the car off to flash the Panda."
@@ -3499,11 +3567,15 @@ msgstr "強制停車模式"
 msgid "forgetting..."
 msgstr "正在忘記..."
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "freeway traffic"
+msgstr "國道即時路況"
+
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "freeways"
 msgstr "國道"
 
-#: openpilot/selfdrive/ui/onroad/top_state.py
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
 msgid "ft"
 msgstr "英尺"
 
@@ -3526,6 +3598,14 @@ msgstr "資訊"
 #: openpilot/selfdrive/ui/mici/layouts/settings/initial_cruise_speed.py
 msgid "initial max speed"
 msgstr "初始最高車速"
+
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "inside lane"
+msgstr "內側車道"
+
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "inside {} lanes"
+msgstr "內側{}車道"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/software.py
 msgid "install now"
@@ -3551,12 +3631,17 @@ msgstr ""
 "搖桿\n"
 "除錯模式"
 
-#: openpilot/selfdrive/ui/onroad/top_state.py
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "key refused"
+msgstr "金鑰錯誤"
+
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
 msgid "km"
 msgstr "公里"
 
 #: openpilot/selfdrive/ui/layouts/settings/initial_cruise_speed.py
 #: openpilot/selfdrive/ui/mici/onroad/hud_renderer.py
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
 #: openpilot/selfdrive/ui/onroad/hud_renderer.py
 #: openpilot/selfdrive/ui/onroad/top_hud.py
 msgid "km/h"
@@ -3573,6 +3658,14 @@ msgstr "強制車道線置中"
 #: openpilot/selfdrive/ui/mici/layouts/settings/driving.py
 msgid "lane departure warnings"
 msgstr "偏離車道警示"
+
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "lane {}"
+msgstr "第{}車道"
+
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "lanes {}"
+msgstr "第{}車道"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "language"
@@ -3630,7 +3723,7 @@ msgstr "縱向操作模式"
 msgid "looking for driver"
 msgstr "正在尋找駕駛者"
 
-#: openpilot/selfdrive/ui/onroad/top_state.py
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
 msgid "m"
 msgstr "公尺"
 
@@ -3683,7 +3776,7 @@ msgstr "地圖"
 msgid "metered"
 msgstr "計量"
 
-#: openpilot/selfdrive/ui/onroad/top_state.py
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
 msgid "mi"
 msgstr "英里"
 
@@ -3691,6 +3784,7 @@ msgstr "英里"
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 #: openpilot/selfdrive/ui/mici/layouts/settings/initial_cruise_speed.py
 #: openpilot/selfdrive/ui/mici/onroad/hud_renderer.py
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
 #: openpilot/selfdrive/ui/onroad/hud_renderer.py
 #: openpilot/selfdrive/ui/onroad/top_hud.py
 msgid "mph"
@@ -3749,6 +3843,10 @@ msgstr "無"
 #: openpilot/selfdrive/ui/mici/layouts/offroad_alerts.py
 msgid "no alerts"
 msgstr "沒有警示"
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "no answer"
+msgstr "沒有回應"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "no error log"
@@ -4186,6 +4284,10 @@ msgstr "請先選擇地圖國家"
 msgid "serial"
 msgstr "序號"
 
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "shoulder"
+msgstr "路肩"
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/__init__.py
 msgid "sim"
 msgstr "SIM"
@@ -4383,6 +4485,10 @@ msgstr ""
 "Toyota\n"
 "原廠縱向控制"
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "traffic data"
+msgstr "路況資料"
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/prime.py
 msgid ""
 "try prime for\n"
@@ -4557,11 +4663,19 @@ msgid_plural "{} hours ago"
 msgstr[0] "{} 小時前"
 msgstr[1] "{} 小時前"
 
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "{} long"
+msgstr "長{}"
+
 #: openpilot/selfdrive/ui/layouts/settings/software.py
 msgid "{} minute ago"
 msgid_plural "{} minutes ago"
 msgstr[0] "{} 分鐘前"
 msgstr[1] "{} 分鐘前"
+
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "{} more"
+msgstr "還有{}"
 
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
 msgid "{}% frames dropped"

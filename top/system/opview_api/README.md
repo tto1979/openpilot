@@ -176,9 +176,17 @@ HLS 播放清單，給 `video_player` 之類的播放器：
 - 現在實際在用的是即時畫面的 `longitudinalPlanTOP.accelPersonality`（`sport`／`normal`／`eco`／`stock`），送出後約 1 秒內會跟上；車上的駕駛模式按鈕（`ToyotaDriveMode`）也會改它，只會是前三段。
 - 油門錶只在開啟時顯示：`stock` 不顯示，也沒得點。點一下換下一段：運動→普通→節能→運動，不會點到「預設」。開和關都在設定頁。
 
+**國道即時路況**（`top/mapd/freeway_traffic`）：即時畫面的 `freewayTrafficTOP`，每秒一次，只在設定 `FreewayTraffic`（「導航地圖」裡，選了台灣地圖才有）打開並且行駛中時才有。`valid` 是 `false` 就不要顯示（不在國道上，或還沒有資料）。
+
+- `items` 最重要的在前面，最多 4 筆。車機只顯示前兩筆，再照距離排。
+- `kind`：`jam`（低於 40）、`slow`（低於 60）、`closed`、`accident`、`roadwork`、`control`、`obstacle`（散落物）、`breakdown`（故障車）、`disaster`、`weather`、`exitJam`（出口壅塞）、`other`。
+- `distance` 公尺，0 是已經在裡面；`length` 公尺，從那裡（或車子這裡）開始還有多長，0 是一個點；`speed` km/h，0 是不知道。
+- `lanes` 占用的車道，從內側數起的 `1,2,3`，`LS`、`RS` 是內、外側路肩，`all` 全部，空的是沒有或沒說。`place` 是路段（`林口–桃園`）或交流道名稱。
+- `road`（`1`、`1H` 是國道 1 號高架、`2A` 是國道 2 甲…）、`kilometresUp`（`true` 是南下、東向）、`kilometre` 是車子在哪裡；`speedSource`、`eventSource` 是 `freewayBureau`（高公局）、`tdx` 或 `none`。
+
 ### `POST /stream`
 
-即時畫面，維持 opview 現有格式。TOP 的 HUD 另外要 `bridge_services_out` 加上 `longitudinalPlanTOP`、`liveMapDataTOP`、`topControlsState`、`carControl`（只對 TOP 裝置要求：dragonpilot 的 webrtcd 沒有這些服務會回錯誤）。
+即時畫面，維持 opview 現有格式。TOP 的 HUD 另外要 `bridge_services_out` 加上 `longitudinalPlanTOP`、`liveMapDataTOP`、`topControlsState`、`carControl`，要國道路況的話再加 `freewayTrafficTOP`（只對 TOP 裝置要求：dragonpilot 的 webrtcd 沒有這些服務會回錯誤）。
 
 **配對碼**：由裝置的「opview 即時畫面需要配對碼」開關決定（`OpviewStreamPairing`，TOP 設定頁，也能從 `/api/settings` 改）。預設開啟（2026-12-24 起；`map` 分支更早的版本預設關閉，那時存下的「關」更新後不會變，要自己打開）。舊版 opview 不會帶，看不到即時畫面：topview 0.2.0（含）以前都是，`main` 的 21e0373 起會帶。這種手機要更新 App，或在裝置上關掉這個開關。
 
@@ -208,6 +216,7 @@ comma connect 經過裝置上的 athenad（127.0.0.1）連進來，不檢查配�
 - 開關導航（`NavigationEnabled`，同設定「導航地圖」頁最上面的「導航（alpha）」）
 - 找目的地：貼 Google 地圖／Apple 地圖的分享連結（整段分享文字也可以，會找出裡面的網址；短網址只跟著轉到 Google、Apple 的網域；連結不限 256 字，地點的座標常在很長的名稱後面），或輸入「緯度, 經度」；這兩種不需要 Mapbox token。輸入地名搜尋要 Mapbox token（Search Box API，以目前位置附近優先）。
 - 設定、清除目的地，最近 10 個、最愛 20 個（`NavPlaces`）
+- 選了台灣地圖時，開關國道即時路況，填交通部 TDX 的金鑰（可不填）
 - 填 Mapbox token（`NavMapboxToken`，只接受 `pk.` 開頭的公開 token；存之前用 Mapbox 的 Tokens API 驗證，連不上就先存著）。頁面和 log 只出現遮住的 `pk.eyJ1…abcd`。
 
 路線和地圖的來源（`top/selfdrive/navigation/sources.py`）：
@@ -236,12 +245,14 @@ scp taiwan.pmtiles comma@<裝置 IP>:/data/navigation/offline.pmtiles
 
 | 路徑 | 說明 |
 |---|---|
-| `GET /api/nav` | 狀態：`enabled`、`destination`、`token`（遮住的）、`offline_map`（`present`、`size`：PMTiles 檔；`mapd`：有 mapd 的離線地圖）、`position`、`recent`、`favorites` |
+| `GET /api/nav` | 狀態：`enabled`、`destination`、`token`（遮住的）、`offline_map`（`present`、`size`：PMTiles 檔；`mapd`：有 mapd 的離線地圖）、`freeway`（`available`：選了台灣地圖、`enabled`、`tdx_key`：有沒有金鑰）、`position`、`recent`、`favorites` |
 | `POST /api/nav/search` | `{"query": "...", "language": "zh-Hant"}` → `{"source": "coordinates" \| "link" \| "mapbox", "results": [...]}` |
 | `POST /api/nav/destination` | `{"latitude", "longitude", "name"}`，寫 `NavDestination` |
 | `POST /api/nav/destination/clear` | 清除目的地 |
 | `POST /api/nav/favorite` | `{"action": "add" \| "remove", "latitude", "longitude", "name"}` |
 | `POST /api/nav/token` | `{"token": "pk...."}`，空字串是移除 |
+| `POST /api/nav/freeway` | `{"enabled": true}`，開關國道即時路況（`FreewayTraffic`） |
+| `POST /api/nav/tdx_key` | `{"client_id": "...", "client_secret": "..."}`，交通部 TDX 的金鑰，兩個都空是移除。回 `{"tdx_key": true, "verified": true}`（`null`：問不到 TDX，先存著）；TDX 不接受回 400 `tdx_invalid`，少填或格式不對回 400 `tdx_format`。任何地方都不會回傳金鑰本身 |
 | `POST /api/nav/enabled` | `{"enabled": true}`，開關導航（`NavigationEnabled`） |
 
 導航只顯示，不會依路線轉向或煞車。

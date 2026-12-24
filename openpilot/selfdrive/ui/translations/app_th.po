@@ -133,6 +133,10 @@ msgstr ""
 msgid "Access the device remotely using your SSH keys."
 msgstr ""
 
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "Accident"
+msgstr ""
+
 #: openpilot/selfdrive/ui/widgets/offroad_alerts.py
 msgid "Acknowledge Excessive Actuation"
 msgstr "รับทราบการดำเนินการที่มากเกินไป"
@@ -253,6 +257,10 @@ msgstr ""
 msgid "Back"
 msgstr "กลับ"
 
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "Bad weather"
+msgstr ""
+
 #: openpilot/selfdrive/ui/widgets/prime.py
 msgid "Become a comma prime member at connect.comma.ai"
 msgstr "เป็นสมาชิกจุลภาคไพรม์ที่ Connect.comma.ai"
@@ -291,6 +299,10 @@ msgstr "คั่นหน้า Connect.comma.ai ไปที่หน้าจ
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "Both steering and distance to the lead car will be managed by openpilot until you press the brake pedal or your car's cancel button."
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "Breakdown"
 msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
@@ -484,6 +496,10 @@ msgstr "คลิก \"add new device\" และสแกนโค้ด QR ท
 msgid "Close"
 msgstr "ปิด"
 
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "Closed"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
 msgid "Combined"
@@ -605,6 +621,10 @@ msgstr ""
 msgid "Database Update"
 msgstr ""
 
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "Debris"
+msgstr ""
+
 #: openpilot/system/ui/lib/tr_filled.py
 msgid "Dec"
 msgstr ""
@@ -656,6 +676,10 @@ msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Disable your car's stock LKAS to engage"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "Disaster"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
@@ -991,6 +1015,10 @@ msgstr ""
 msgid "Exit"
 msgstr ""
 
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "Exit jam"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 #: top/system/opview_api/settings.py
 msgid "Experimental Mode"
@@ -1140,6 +1168,18 @@ msgstr "ลืมเครือข่าย Wi-Fi \"{}\" หรือไม่"
 msgid "Forget the learned turn speeds?"
 msgstr ""
 
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "Freeway Bureau"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "Freeway Traffic Ahead"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "From the next freeway on"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/sidebar.py
 msgid "GOOD"
 msgstr "ดี"
@@ -1269,6 +1309,10 @@ msgstr ""
 msgid "Improve Driver Monitoring"
 msgstr ""
 
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "Incident"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
 msgid "Info."
@@ -1313,6 +1357,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "It works with an attentive driver, not without one. You must be ready to take over at all times."
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "Jam"
 msgstr ""
 
 #: openpilot/system/ui/lib/tr_filled.py
@@ -1589,7 +1637,7 @@ msgstr ""
 msgid "Navigation Turns"
 msgstr ""
 
-#: openpilot/selfdrive/ui/onroad/top_state.py
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
 msgid "Near"
 msgstr ""
 
@@ -1706,6 +1754,10 @@ msgstr ""
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
 msgid "Offset"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "On a freeway in Taiwan, the driving screen and topview show what's ahead: slow and jammed stretches, accidents, closures and roadworks that block a lane. From the Freeway Bureau, which needs no key, and the Ministry of Transportation's TDX with your own free key (entered on the navigation page). One stands in for the other. Up to 10 MB of data an hour on a freeway. Only shown: openpilot doesn't drive by it."
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
@@ -2067,6 +2119,10 @@ msgid ""
 "small model is still available"
 msgstr ""
 
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "Restrictions"
+msgstr ""
+
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Reverse"
 msgstr ""
@@ -2082,6 +2138,10 @@ msgstr "ทบทวนคู่มือการฝึกอบรม"
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "Review the rules, features, and limitations of openpilot"
 msgstr "ตรวจสอบกฎ คุณสมบัติ และข้อจำกัดของ openpilot"
+
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "Roadworks"
+msgstr ""
 
 #: openpilot/selfdrive/ui/mici/onroad/navigation.py
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
@@ -2212,6 +2272,10 @@ msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Sleep Detected"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "Slow"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
@@ -2622,6 +2686,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/onroad/cabin_camera_dialog.py
 msgid "Touch Steering Wheel: No Face Detected"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "Traffic Data"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
@@ -3391,11 +3459,15 @@ msgstr ""
 msgid "forgetting..."
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "freeway traffic"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "freeways"
 msgstr ""
 
-#: openpilot/selfdrive/ui/onroad/top_state.py
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
 msgid "ft"
 msgstr ""
 
@@ -3417,6 +3489,14 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/initial_cruise_speed.py
 msgid "initial max speed"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "inside lane"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "inside {} lanes"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/software.py
@@ -3441,12 +3521,17 @@ msgid ""
 "mode"
 msgstr ""
 
-#: openpilot/selfdrive/ui/onroad/top_state.py
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "key refused"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
 msgid "km"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/initial_cruise_speed.py
 #: openpilot/selfdrive/ui/mici/onroad/hud_renderer.py
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
 #: openpilot/selfdrive/ui/onroad/hud_renderer.py
 #: openpilot/selfdrive/ui/onroad/top_hud.py
 msgid "km/h"
@@ -3462,6 +3547,14 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/driving.py
 msgid "lane departure warnings"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "lane {}"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "lanes {}"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
@@ -3520,7 +3613,7 @@ msgstr ""
 msgid "looking for driver"
 msgstr ""
 
-#: openpilot/selfdrive/ui/onroad/top_state.py
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
 msgid "m"
 msgstr ""
 
@@ -3571,7 +3664,7 @@ msgstr ""
 msgid "metered"
 msgstr "คิดค่าบริการตามปริมาณ"
 
-#: openpilot/selfdrive/ui/onroad/top_state.py
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
 msgid "mi"
 msgstr ""
 
@@ -3579,6 +3672,7 @@ msgstr ""
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 #: openpilot/selfdrive/ui/mici/layouts/settings/initial_cruise_speed.py
 #: openpilot/selfdrive/ui/mici/onroad/hud_renderer.py
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
 #: openpilot/selfdrive/ui/onroad/hud_renderer.py
 #: openpilot/selfdrive/ui/onroad/top_hud.py
 msgid "mph"
@@ -3630,6 +3724,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/offroad_alerts.py
 msgid "no alerts"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "no answer"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
@@ -4043,6 +4141,10 @@ msgstr ""
 msgid "serial"
 msgstr ""
 
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "shoulder"
+msgstr ""
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/__init__.py
 msgid "sim"
 msgstr ""
@@ -4222,6 +4324,10 @@ msgstr ""
 msgid "toyota stock longitudinal"
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "traffic data"
+msgstr ""
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/prime.py
 msgid ""
 "try prime for\n"
@@ -4387,10 +4493,18 @@ msgid "{} hour ago"
 msgid_plural "{} hours ago"
 msgstr[0] "{} ชั่วโมงที่แล้ว"
 
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "{} long"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/software.py
 msgid "{} minute ago"
 msgid_plural "{} minutes ago"
 msgstr[0] "{} นาทีที่แล้ว"
+
+#: openpilot/selfdrive/ui/onroad/freeway_traffic.py
+msgid "{} more"
+msgstr ""
 
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
 msgid "{}% frames dropped"

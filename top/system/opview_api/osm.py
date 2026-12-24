@@ -8,7 +8,7 @@ import time
 from collections.abc import Callable
 
 from openpilot.common.swaglog import cloudlog
-from openpilot.selfdrive.ui.layouts.settings.osm_common import NATIONS_MENU, US_STATES_MENU, NONE_LOCATION, ALL_STATES, OsmState, \
+from openpilot.selfdrive.ui.layouts.settings.osm_common import FREEWAY_TRAFFIC, NATIONS_MENU, US_STATES_MENU, NONE_LOCATION, ALL_STATES, OsmState, \
   TW_LIMITS_SOURCE, TW_LIMITS_UPDATE, fetch_locations
 from openpilot.system.ui.lib.multilang import tr_noop
 
@@ -22,7 +22,9 @@ COUNTRY = "OsmLocationTitle"
 STATE = "OsmStateTitle"
 TW_UPDATE = TW_LIMITS_UPDATE  # TOP: Taiwan's speed limits (top/mapd/tw_limits), with Taiwan's maps
 TW_SOURCE = TW_LIMITS_SOURCE
-KEYS = {MAPD_VERSION, MAPS, DB_UPDATE, COUNTRY, STATE, TW_UPDATE}  # TW_SOURCE is a plain setting
+FREEWAY = FREEWAY_TRAFFIC  # TOP: the traffic ahead on Taiwan's freeways (top/mapd/freeway_traffic), with Taiwan's maps
+FREEWAY_STATUS = "FreewayTrafficStatus"  # and while it's on, how it goes with its sources
+KEYS = {MAPD_VERSION, MAPS, DB_UPDATE, COUNTRY, STATE, TW_UPDATE, FREEWAY_STATUS}  # TW_SOURCE and FREEWAY are plain settings
 
 FETCH_FAILED = tr_noop("Unable to fetch the list. Check the internet connection.")
 ONROAD_REASON = tr_noop("Not available while driving.")  # server.py's ONROAD_TEXT, translated
@@ -83,6 +85,10 @@ class OsmSettings:
       keys.append(STATE)
     if self.osm.tw_limits_shown():
       keys += [TW_UPDATE, TW_SOURCE]
+    if self.osm.freeway_shown():
+      keys.append(FREEWAY)
+    if self.osm.freeway_status_shown():
+      keys.append(FREEWAY_STATUS)
     return keys
 
   def refresh(self):
@@ -119,6 +125,8 @@ class OsmSettings:
       return p.get(STATE) or ALL_STATES[0]
     if key == TW_UPDATE:
       return self.osm.tw_limits_text(tr)
+    if key == FREEWAY_STATUS:
+      return self.osm.freeway_text(tr)
     raise KeyError(key)
 
   def _status(self, tr: Callable[[str], str]) -> str:
@@ -138,7 +146,7 @@ class OsmSettings:
 
   def disabled_reason(self, key: str) -> str | None:
     """None when it can be changed now, else why not (untranslated, "" = no reason shown)"""
-    if key == MAPD_VERSION:
+    if key in (MAPD_VERSION, FREEWAY_STATUS):
       return None  # text, nothing to change
     if key == TW_UPDATE:
       return "" if self.osm.tw_limits_updating() else None  # without internet, the update says so

@@ -35,7 +35,7 @@ class FakeSM(dict):
       longitudinalPlanTOP=plan(),
     )
     self.alive = {"longitudinalPlanTOP": plan_alive, "liveMapDataTOP": map_alive, "carState": car_alive, "carControl": car_alive,
-                  "driverMonitoringState": car_alive}
+                  "driverMonitoringState": car_alive, "freewayTrafficTOP": False}
     self.recv_frame = {"longitudinalPlanTOP": 10, "liveMapDataTOP": 10}
     self.updated = {"liveMapDataTOP": True}
 

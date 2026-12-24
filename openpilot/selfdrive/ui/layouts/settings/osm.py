@@ -9,7 +9,8 @@ import raylib_nb as rl
 
 from openpilot.cereal import log
 from openpilot.common.swaglog import cloudlog
-from openpilot.selfdrive.ui.layouts.settings.osm_common import NATIONS_MENU, US_STATES_MENU, NONE_LOCATION, ALL_STATES, OsmState, \
+from openpilot.selfdrive.ui.layouts.settings.osm_common import FREEWAY_DESC, FREEWAY_STATUS_TITLE, FREEWAY_TITLE, FREEWAY_TRAFFIC, \
+  NATIONS_MENU, US_STATES_MENU, NONE_LOCATION, ALL_STATES, OsmState, \
   TW_LIMITS_CONFIRM, TW_LIMITS_SOURCE, TW_LIMITS_SOURCE_DESC, TW_LIMITS_SOURCE_TITLE, TW_LIMITS_SOURCES, TW_LIMITS_TITLE, \
   fetch_locations, format_size
 from openpilot.selfdrive.ui.layouts.settings.speed_limit import SpeedLimitLayout
@@ -90,13 +91,19 @@ class OsmLayout(Widget):
                                                   selected_index=self._tw_limits_source_index(),
                                                   callback=lambda index: self._params.put(TW_LIMITS_SOURCE, index))
     self._tw_limits_source.set_visible(self._osm.tw_limits_shown)
+    # TOP: the traffic ahead on Taiwan's freeways, and while it's on how it goes with its sources
+    self._freeway = toggle_item(lambda: tr(FREEWAY_TITLE), lambda: tr(FREEWAY_DESC), self._params.get_bool(FREEWAY_TRAFFIC),
+                                callback=lambda state: self._params.put_bool(FREEWAY_TRAFFIC, state, block=True))
+    self._freeway.set_visible(self._osm.freeway_shown)
+    self._freeway_status = text_item(lambda: tr(FREEWAY_STATUS_TITLE), self._osm.freeway_text)
+    self._freeway_status.set_visible(self._osm.freeway_status_shown)
     self._speed_limit_btn = button_item(lambda: tr("Speed Limit"), lambda: tr("CONFIGURE"),
                                         lambda: tr("Configure speed limit settings including source policy, mode, and offset options."),
                                         callback=lambda: self._show_speed_limit(True))
 
     self._scroller = Scroller([self._navigation, *self._nav_driving.values(), self._map_always_on, self._version, self._delete_btn, self._eta,
                                self._elapsed, self._update_btn,
-                               self._country_btn, self._state_btn, self._tw_limits_btn, self._tw_limits_source,
+                               self._country_btn, self._state_btn, self._tw_limits_btn, self._tw_limits_source, self._freeway, self._freeway_status,
                                self._speed_limit_btn], line_separator=True, spacing=0)
 
   # *** state ***
@@ -280,6 +287,7 @@ class OsmLayout(Widget):
     for param, item in self._nav_driving.items():
       item.action_item.set_state(self._params.get_bool(param))
     self._tw_limits_source.action_item.set_selected_button(self._tw_limits_source_index())
+    self._freeway.action_item.set_state(self._params.get_bool(FREEWAY_TRAFFIC))
     self._scroller.show_event()
 
   def _render(self, rect: rl.Rectangle):

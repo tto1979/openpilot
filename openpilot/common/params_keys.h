@@ -230,6 +230,11 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"TwLimitsSource", {PERSISTENT, INT, "0"}},  // 0: the government's, OSM's where it has none. 1: the government's only. 2: OSM's only
     {"TwLimitsStatus", {CLEAR_ON_MANAGER_START, JSON}},
     {"TwLimitsUpdate", {CLEAR_ON_MANAGER_START, BOOL}},
+    // TOP: the traffic ahead on Taiwan's freeways (top/mapd/freeway_traffic)
+    {"FreewayTraffic", {PERSISTENT, BOOL, "0"}},
+    {"FreewayTrafficStatus", {CLEAR_ON_MANAGER_START, JSON}},  // how it went with each source, for the settings
+    {"TdxClientId", {PERSISTENT | DONT_LOG, STRING}},  // the user's own key for 交通部's TDX
+    {"TdxClientSecret", {PERSISTENT | DONT_LOG, STRING}},
     // Smart Cruise Control
     {"SmartCruiseControlMap", {PERSISTENT, BOOL, "0"}},
     {"SmartCruiseControlVision", {PERSISTENT, BOOL, "1"}},

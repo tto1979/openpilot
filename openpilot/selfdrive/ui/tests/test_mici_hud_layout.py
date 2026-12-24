@@ -11,6 +11,8 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.ui.mici.onroad import SIDE_PANEL_WIDTH, hud_renderer, top_hud
 from openpilot.selfdrive.ui.mici.onroad import navigation as nav
 from openpilot.selfdrive.ui.mici.onroad.augmented_road_view import ACCEL_TAP_MARGIN, LEFT_COLUMN_WIDTH, AugmentedRoadView
+from openpilot.selfdrive.ui.onroad import freeway_traffic
+from openpilot.selfdrive.ui.onroad.freeway_traffic import KINDS, Line
 from openpilot.selfdrive.ui.onroad.road_level import C4_SIZE
 from openpilot.selfdrive.ui.mici.onroad.torque_bar import TORQUE_ANGLE_SPAN
 from openpilot.selfdrive.ui.mici.onroad.top_hud import TopHudRendererMici
@@ -31,7 +33,7 @@ def overlap(a: rl.Rectangle, b: rl.Rectangle) -> bool:
 
 
 class TestHudLayout(OpenpilotTestCase):
-  def _draw(self, rect, metric, assist, mode, set_speed_shown, personality=None):
+  def _draw(self, rect, metric, assist, mode, set_speed_shown, personality=None, freeway=()):
     """what's drawn at the top: (texts at the left, the sign with its bubble and arrow, the chips)"""
     hud = cast(Any, TopHudRendererMici.__new__(TopHudRendererMici))
 
@@ -41,9 +43,14 @@ class TestHudLayout(OpenpilotTestCase):
       _font_bold=None, _font_semi_bold=None, _font_display=None, _font_medium=None, _personality=personality or "", _show_personality=personality is not None,
       _set_speed_changed_time=0, _can_draw_top_icons=True, _status=mock.Mock(weight=mock.Mock(return_value=0.)), is_cruise_set=True, is_cruise_available=True,
       _set_speed_alpha_filter=alpha(set_speed_shown and personality is None), _personality_alpha_filter=alpha(set_speed_shown and personality is not None),
-      _set_speed_alpha=0., set_speed=110., _torque_bar=mock.Mock(), _draw_model_source=mock.Mock(), _draw_edges=mock.Mock(),
+      _set_speed_alpha=0., freeway=list(freeway), set_speed=110., _torque_bar=mock.Mock(), _draw_model_source=mock.Mock(), _draw_edges=mock.Mock(),
       speed_limit_assist_state=AssistState.preActive if assist else AssistState.inactive, scc_vision_enabled=True, scc_map_enabled=True, scc_nav_enabled=True)
     texts, chips = [], []
+    self.freeway_boxes, self.freeway_sizes = [], []
+
+    def draw_freeway(box, rows, size):
+      self.freeway_boxes.append((box, rows))
+      self.freeway_sizes.append(size)
     state = SimpleNamespace(is_metric=metric, speed_limit_mode=mode)
     with mock.patch.multiple(top_hud, ui_state=state):
       sign = hud._sign_rect(rect)
@@ -62,7 +69,8 @@ class TestHudLayout(OpenpilotTestCase):
       m = measure(font, text, size)
       texts.append(rl.Rectangle(pos.x, pos.y, m.x, m.y))
     with mock.patch.multiple(hud_renderer, ui_state=state, _draw_text=draw_text, measure_text_cached=measure, tr=lambda t: t), \
-         mock.patch.multiple(top_hud, ui_state=state), mock.patch.object(hud_renderer.rl, "get_time", lambda: 1.):
+         mock.patch.multiple(top_hud, ui_state=state, draw_freeway_lines=draw_freeway), \
+         mock.patch.object(freeway_traffic, "measure_text_cached", measure), mock.patch.object(hud_renderer.rl, "get_time", lambda: 1.):
       hud._render(rect)
       shown = hud._sign_shown()
     return texts, group if shown else None, chips, hud._torque_bar.render.call_args.args[0]
@@ -88,6 +96,41 @@ class TestHudLayout(OpenpilotTestCase):
       texts, *_ = self._draw(rect, True, False, SPEED_LIMIT_MODE_WARNING, True)
       sizes[rect.width] = round(texts[0].height / 1.16)
     assert sizes[WIDE.width] == hud_renderer.FONT_SIZES.set_speed and sizes[BESIDE_MAP.width] >= 64
+
+  def test_freeway(self):
+    # the traffic ahead: clear of everything, in Chinese and in English, the longest there is. Not while the set speed is shown
+    lines = {"zh": [Line("12.4公里", "出口壅塞", "第2,3,4車道", "長12.3公里", rl.WHITE), Line("900公尺", "壅塞", "25km/h", "長6.1公里", rl.WHITE)],
+             "en": [Line("12.4km", "Restrictions", "inside 2 lanes", "12.3km long", rl.WHITE), Line("", "Jam", "12.3km more", "shoulder", rl.WHITE)]}
+    for rect, metric, assist, mode, shown, language, count in itertools.product(
+        (WIDE, BESIDE_MAP), (True, False), (False, True), (SPEED_LIMIT_MODE_OFF, SPEED_LIMIT_MODE_WARNING), (False, True), lines, (1, 2)):
+      case = (rect.width, metric, assist, mode, shown, language, count)
+      texts, sign, chips, _ = self._draw(rect, metric, assist, mode, shown, freeway=lines[language][:count])
+      assert len(self.freeway_boxes) == (not shown), case
+      for box, rows in self.freeway_boxes:
+        assert len(rows) == count and all(len(words) >= 2 for words in rows), case
+        assert rect.x <= box.x and box.x + box.width <= rect.x + rect.width, case
+        assert not any(overlap(box, other) for other in [*texts, *chips]), case
+        if sign is not None:
+          ahead = rl.Rectangle(sign.x + sign.width - top_hud.SIGN_SIZE / 2 - 34, sign.y + 12 + top_hud.SIGN_SIZE + 6, 68, top_hud.AHEAD_HEIGHT)
+          assert not overlap(box, sign) and not overlap(box, ahead), case
+        hud = cast(Any, TopHudRendererMici.__new__(TopHudRendererMici))
+        assert not overlap(box, hud._accel_rect(rect)), case
+        wheel_left = LEFT_COLUMN_WIDTH / 2 - hud_renderer.WHEEL_SIZE / 2
+        assert not overlap(box, rl.Rectangle(wheel_left, HEIGHT - 10 - hud_renderer.WHEEL_SIZE, hud_renderer.WHEEL_SIZE, hud_renderer.WHEEL_SIZE)), case
+    # with the usual ones nothing's left out but how long it is
+    for rect in (WIDE, BESIDE_MAP):
+      self._draw(rect, True, False, SPEED_LIMIT_MODE_WARNING, False, freeway=[Line("3.2公里", "壅塞", "25km/h", "長6.1公里", rl.WHITE)])
+      assert self.freeway_sizes == [top_hud.FREEWAY_SIZE if rect is WIDE else top_hud.FREEWAY_SIZE_NARROW]
+      assert [w[0] for w in self.freeway_boxes[0][1][0]][:3] == ["3.2公里", "壅塞", "25km/h"], rect.width
+
+  def test_freeway_not_under_an_alert(self):
+    hud = cast(Any, TopHudRendererMici.__new__(TopHudRendererMici))
+    hud.__dict__.update(is_cruise_available=False, freeway=[Line("1km", "Closed", "", "", KINDS["closed"][1])], _draw_edges=mock.Mock(), _accel_box=None,
+                        accel_personality_name=lambda: None, drawing_top_icons=lambda: False, _freeway_box=lambda rect: (rect, [], 22))
+    with mock.patch.object(hud_renderer.HudRenderer, "_render"), mock.patch.object(top_hud, "draw_freeway_lines") as draw:
+      for hud._can_draw_top_icons, times in ((True, 1), (False, 1), (True, 2)):
+        hud._render(WIDE)
+        assert draw.call_count == times
 
   def test_accel_gauge(self):
     # clear of what's at the bottom at any torque: the bar grows upwards and is as wide, so what counts is beside it
@@ -122,7 +165,7 @@ class TestHudLayout(OpenpilotTestCase):
   def test_accel_gauge_not_under_an_alert(self):
     # nor is where it was tapped
     hud = cast(Any, TopHudRendererMici.__new__(TopHudRendererMici))
-    hud.__dict__.update(is_cruise_available=False, _draw_edges=mock.Mock(), _accel_box=None, _chestnut_alpha_filter=SimpleNamespace(x=0.),
+    hud.__dict__.update(is_cruise_available=False, freeway=[], _draw_edges=mock.Mock(), _accel_box=None, _chestnut_alpha_filter=SimpleNamespace(x=0.),
                         accel_personality_name=lambda: "eco")
     with mock.patch.multiple(top_hud, ui_state=SimpleNamespace(driving_personalities_ui_wheel=True), gui_app=mock.Mock()), \
          mock.patch.object(hud_renderer.HudRenderer, "_render"), mock.patch.object(top_hud.rl, "draw_texture_v"):

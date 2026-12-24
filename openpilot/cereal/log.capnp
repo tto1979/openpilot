@@ -2680,7 +2680,7 @@ struct Event {
     carParamsTOP @112 :Custom.CarParamsTOP;
     deviceStateTOP @113 :Custom.DeviceStateTOP;
     selfdriveStateTOP @114 :Custom.SelfdriveStateTOP;
-    customReserved8 @115 :Custom.CustomReserved8;
+    freewayTrafficTOP @115 :Custom.FreewayTrafficTOP;
     customReserved9 @116 :Custom.CustomReserved9;
     customReserved10 @136 :Custom.CustomReserved10;
     customReserved11 @137 :Custom.CustomReserved11;

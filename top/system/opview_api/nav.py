@@ -9,6 +9,9 @@ set it. A place is found from:
   - a search on Mapbox, with the user's own public token (NavMapboxToken), which also routes and maps when comma
     won't (top/selfdrive/navigation/sources.py).
 Recent and favorite places are kept in NavPlaces. The token is never sent back whole, nor logged.
+
+With Taiwan's maps, also the traffic ahead on its freeways (top/mapd/freeway_traffic): on or off, and the user's own TDX key, which is
+never sent back at all.
 """
 import json
 import math
@@ -22,6 +25,7 @@ import requests
 
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
+from openpilot.top.mapd.freeway_traffic.sources import key_good
 from openpilot.top.navd.helpers import coordinate_from_param
 from openpilot.top.selfdrive.navigation.mapd_offline import mapd_maps_present
 from openpilot.top.selfdrive.navigation.sources import MAPBOX_HOST, REFUSED, TOKEN_PARAM, mask_token, offline_map_path, user_token, valid_token
@@ -29,6 +33,9 @@ from openpilot.top.selfdrive.navigation.sources import MAPBOX_HOST, REFUSED, TOK
 PLACES_PARAM = "NavPlaces"
 DESTINATION_PARAM = "NavDestination"
 ENABLED_PARAM = "NavigationEnabled"
+FREEWAY_PARAM = "FreewayTraffic"
+TDX_PARAMS = ("TdxClientId", "TdxClientSecret")
+TDX_KEY_RE = re.compile(r"[\x21-\x7e]{8,200}")
 MAX_RECENT = 10
 MAX_FAVORITES = 20
 MAX_QUERY = 256  # sent to Mapbox
@@ -323,6 +330,11 @@ class NavAPI:
       "destination": self.destination(),
       "token": mask_token(token),
       "offline_map": offline,
+      "freeway": {
+        "available": self.params.get("OsmLocationName") == "TW",
+        "enabled": self.params.get_bool(FREEWAY_PARAM),
+        "tdx_key": all(self.params.get(p) for p in TDX_PARAMS),
+      },
       **self.places(),
     }
 
@@ -363,6 +375,8 @@ class NavAPI:
       "favorite": self.favorite,
       "token": self.set_token,
       "enabled": self.set_enabled,
+      "freeway": self.set_freeway,
+      "tdx_key": self.set_tdx_key,
     }
 
   def favorite(self, body: dict) -> dict:
@@ -399,6 +413,31 @@ class NavAPI:
     self.params.put(TOKEN_PARAM, token, block=True)
     cloudlog.info(f"opview: Mapbox token set ({mask_token(token)})")
     return {"token": mask_token(token), "verified": verified}
+
+  def set_freeway(self, body: dict) -> dict:
+    """FreewayTraffic, the toggle with Taiwan's maps in the OSM settings"""
+    enabled = body.get("enabled")
+    if not isinstance(enabled, bool):
+      raise NavError(400, "bad_value", "enabled: true or false")
+    self.params.put_bool(FREEWAY_PARAM, enabled, block=True)
+    return {"enabled": enabled}
+
+  def set_tdx_key(self, body: dict) -> dict:
+    """the user's key of 交通部's TDX, both empty: removed. The answer says only that there's one"""
+    key = tuple(str(body.get(name) or "").strip() for name in ("client_id", "client_secret"))
+    if not any(key):
+      for param in TDX_PARAMS:
+        self.params.remove(param)
+      return {"tdx_key": False}
+    if not all(TDX_KEY_RE.fullmatch(part) for part in key):
+      raise NavError(400, "tdx_format", "a TDX Client Id and Client Secret are needed")
+    verified = key_good(self.session, *key)
+    if verified is False:
+      raise NavError(400, "tdx_invalid", "TDX didn't take the key")
+    for param, part in zip(TDX_PARAMS, key, strict=True):
+      self.params.put(param, part, block=True)
+    cloudlog.info("opview: TDX key set")
+    return {"tdx_key": True, "verified": verified}
 
   def _check_token(self, token: str) -> bool | None:
     """True or False as Mapbox says, None when it couldn't be asked (saved then: no network on the hotspot yet)"""

@@ -45,6 +45,17 @@ TW_LIMITS_REFUSED = tr_noop("{}: the website doesn't give programs the file now 
 TW_LIMITS_FAILED = tr_noop("{}: the download failed. Try again later.")
 TW_LIMITS_KEPT = tr_noop("The data of {} stays in use.")
 
+# TOP: the traffic ahead on Taiwan's freeways (top/mapd/freeway_traffic), with Taiwan's maps picked. How it goes with its sources
+# (FreewayTrafficStatus) is shown while it's on
+FREEWAY_TRAFFIC = "FreewayTraffic"
+FREEWAY_TITLE = tr_noop("Freeway Traffic Ahead")
+FREEWAY_DESC = tr_noop("On a freeway in Taiwan, the driving screen and topview show what's ahead: slow and jammed stretches, accidents, closures " +
+                       "and roadworks that block a lane. From the Freeway Bureau, which needs no key, and the Ministry of Transportation's TDX with " +
+                       "your own free key (entered on the navigation page). One stands in for the other. Up to 10 MB of data an hour on a freeway. " +
+                       "Only shown: openpilot doesn't drive by it.")
+FREEWAY_STATUS_TITLE = tr_noop("Traffic Data")
+FREEWAY_SOURCES = {"freewayBureau": tr_noop("Freeway Bureau"), "tdx": "TDX"}
+
 
 def fetch_locations(menu: str, first: tuple[str, str], path: str = DOWNLOAD_MENU) -> list[tuple[str, str]]:
   """[(full name, code)] of mapd's download menu (NATIONS_MENU, US_STATES_MENU), sorted by name, with `first` on top"""
@@ -212,6 +223,32 @@ class OsmState:
 
   def update_tw_limits(self):
     self.params.put_bool(TW_LIMITS_UPDATE, True)
+
+  # *** TOP: the traffic ahead on Taiwan's freeways ***
+
+  def freeway_shown(self) -> bool:
+    return self.params.get("OsmLocationName") == "TW"
+
+  def freeway_status_shown(self) -> bool:
+    return self.freeway_shown() and self.params.get_bool(FREEWAY_TRAFFIC)
+
+  def freeway_text(self, tr: Callable[[str], str] = tr) -> str:
+    """each source: when its newest data is from, or that it didn't answer"""
+    status = self.params.get("FreewayTrafficStatus")
+    parts: dict[str, str] = {}
+    try:
+      feeds = [f for f in [*status["speeds"], *status["events"]] if f["asked"] and f["source"] in FREEWAY_SOURCES]
+      for f in sorted(feeds, key=lambda f: (f["error"] == "", f["time"])):  # its newest that went well, else what went wrong
+        if not f["error"]:
+          text = time.strftime("%H:%M", time.localtime(f["time"]))
+        elif f["source"] == "tdx" and f["error"] in ("HTTP 400", "HTTP 401"):
+          text = tr(tr_noop("key refused"))
+        else:
+          text = tr(tr_noop("no answer"))
+        parts[f["source"]] = f"{tr(FREEWAY_SOURCES[f['source']])} {text}"
+    except (TypeError, KeyError, ValueError, OverflowError, OSError):
+      parts = {}
+    return ", ".join(parts[s] for s in FREEWAY_SOURCES if s in parts) or tr(tr_noop("From the next freeway on"))
 
   def refresh(self):
     """Call every few seconds (every second while downloading)."""

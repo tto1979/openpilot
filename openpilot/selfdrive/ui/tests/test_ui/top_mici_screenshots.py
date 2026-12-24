@@ -33,7 +33,7 @@ def setup_params():
   params.put("SpeedLimitValueOffset", 5)
   params.put("CarModel", "TOYOTA_COROLLA_TSS2")
   params.put_bool("NNFF", True)
-  for param in ("dp_dev_opview", "fleetmanager", "CurveSpeedLearning"):  # with their options
+  for param in ("dp_dev_opview", "fleetmanager", "CurveSpeedLearning", "FreewayTraffic"):  # with their options
     params.put_bool(param, True)
   try:
     os.makedirs(os.path.dirname(ERROR_LOG_PATH), exist_ok=True)

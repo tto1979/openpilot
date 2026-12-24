@@ -188,7 +188,7 @@ class TestDrivingPersonality(unittest.TestCase):
     hud.__dict__.update({name: mock.Mock() for name in ("_draw_road_name", "_draw_set_speed", "_draw_scc_badges", "_draw_speed_limit",
                                                         "_draw_current_speed", "_draw_turn_signals", "_exp_button")})
     hud.__dict__.update(brake_lights=False, is_cruise_available=False, turn_signal_left=False, turn_signal_right=False, accel_personality=1,
-                        _accel_box=None, _accel_tapped=None)
+                        _accel_box=None, _accel_tapped=None, freeway=[])
     with mock.patch.object(top_state, "ui_state", self.state), mock.patch.object(top_hud.rl, "draw_rectangle_gradient_v"):
       for setting, alert, there in ((True, False, True), (True, True, False), (True, False, True), (False, False, False)):
         self.state.driving_personalities_ui_wheel, self.state.tim_signals, hud.hide_bottom_icons = setting, False, alert

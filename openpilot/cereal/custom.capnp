@@ -196,7 +196,44 @@ struct SelfdriveStateTOP @0xb86e6369214c01c8 {
   buttonsReleaseToggle @1 :UInt16;  # bit flips on every release, so a 20 Hz reader never misses one
 }
 
-struct CustomReserved8 @0xf416ec09499d9d19 {
+struct FreewayTrafficTOP @0xf416ec09499d9d19 {
+  # what's ahead on the freeway in Taiwan the car is on (top/mapd/freeway_traffic), to be shown only
+  road @0 :Text;  # "1", "1H" the elevated 國道1號, "2A" 國道2甲. "" not on one
+  kilometresUp @1 :Bool;  # south, east
+  kilometre @2 :Float32;
+  speedSource @3 :Source;
+  eventSource @4 :Source;
+  items @5 :List(Item);  # the most important first
+
+  enum Source {
+    none @0;
+    freewayBureau @1;  # 高速公路局
+    tdx @2;  # 交通部 TDX
+  }
+
+  struct Item {
+    kind @0 :Kind;
+    distance @1 :Float32;  # m, 0 in it
+    length @2 :Float32;  # m from there (or the car) on, 0 for a place
+    speed @3 :Float32;  # km/h, 0 not known
+    lanes @4 :Text;  # those blocked: "1,2,RS" from the inside, LS and RS the shoulders. "all". "" none or not known
+    place @5 :Text;  # "林口–桃園", or the interchange's name
+  }
+
+  enum Kind {
+    other @0;
+    jam @1;  # below 40 km/h
+    slow @2;  # below 60 km/h
+    closed @3;
+    accident @4;
+    roadwork @5;
+    control @6;
+    obstacle @7;  # something on the road
+    breakdown @8;  # a car that stopped
+    disaster @9;
+    weather @10;
+    exitJam @11;  # an exit's queue
+  }
 }
 
 struct CustomReserved9 @0xa1680744031fdb2d {

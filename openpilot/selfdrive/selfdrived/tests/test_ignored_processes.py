@@ -4,6 +4,9 @@ from unittest import mock
 
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.selfdrived import selfdrived
+from openpilot.system.manager.process_config import managed_processes
+
+DISPLAY_ONLY = {"freeway_traffic"}  # nothing drives by it
 
 
 class TestIgnoredProcesses(OpenpilotTestCase):
@@ -25,10 +28,15 @@ class TestIgnoredProcesses(OpenpilotTestCase):
       (False, True, "1"): True,
     }
     for (marker, nvme, lite_env), ignored in cases.items():
-      assert (self._ignored("tici", marker, nvme, lite_env) == {"loggerd"}) is ignored, (marker, nvme, lite_env)
+      assert (self._ignored("tici", marker, nvme, lite_env) == {"loggerd", *DISPLAY_ONLY}) is ignored, (marker, nvme, lite_env)
+
+  def test_display_only(self):
+    # started again when it crashes, without openpilot going off for it. Its message isn't one selfdrived, or any that drives, waits for
+    assert selfdrived.DISPLAY_ONLY_PROCESSES == DISPLAY_ONLY <= set(managed_processes)
+    assert all(managed_processes[p].restart_if_crash for p in DISPLAY_ONLY)
 
   def test_other_devices(self):
     for device in ("tizi", "mici", "pc"):
       for marker in (False, True):
         for nvme in (False, True):
-          assert self._ignored(device, marker, nvme) == set(), (device, marker, nvme)
+          assert self._ignored(device, marker, nvme) == DISPLAY_ONLY, (device, marker, nvme)

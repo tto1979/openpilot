@@ -6,6 +6,8 @@
 - blinker (green) / blind spot (yellow) strips on the left and right edge
 - the acceleration personality's gauge left of the torque bar, right of it beside the navigation panel (a tap changes it:
   augmented_road_view.py)
+- the traffic ahead on the freeway (freeway_traffic.py) in the set speed's place while that isn't shown; beside the navigation
+  panel below the speed limit sign
 - steering wheel icon in teal while lateral only (ALKA) is active, upstream dims it when disengaged
 
 State comes from TopOnroadState, shared with the comma 3/3X HUD.
@@ -15,6 +17,7 @@ import time
 
 import raylib_nb as rl
 from openpilot.selfdrive.ui.mici.onroad.hud_renderer import HudRenderer
+from openpilot.selfdrive.ui.onroad.freeway_traffic import draw_freeway_lines, freeway_box
 from openpilot.selfdrive.ui.onroad.top_state import TopOnroadState, AssistState, SPEED_LIMIT_MODE_OFF, SPEED_LIMIT_MODE_WARNING, \
   nearbyint
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
@@ -47,6 +50,10 @@ NARROW_TORQUE_BAR_WIDTH = 200
 # the torque bar. Clear of the bar at any torque (it grows upwards) and of the confidence ball on the right
 ACCEL_SIZE, ACCEL_SIZE_NARROW = (84, 58), (64, 44)
 ACCEL_MARGIN_X, ACCEL_MARGIN_Y = 4, 10
+
+# the freeway ahead: the text's size, and beside the navigation panel, between the limit ahead and the bottom's icons
+FREEWAY_SIZE, FREEWAY_SIZE_NARROW = 22, 17
+FREEWAY_Y, FREEWAY_X_NARROW, FREEWAY_Y_NARROW = 12, 8, 128
 
 EDGE_WIDTH = 26
 BLINKER_COLOR = rl.Color(0, 255, 0, 200)
@@ -97,6 +104,8 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
     self._accel_box = None
     if self._can_draw_top_icons:
       self._draw_accel_personality(rect)
+      if self.freeway and not self.drawing_top_icons():  # the set speed takes its place for the moment it's shown
+        draw_freeway_lines(*self._freeway_box(rect))
 
   # *** where things are ***
 
@@ -132,6 +141,13 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
     width, height = ACCEL_SIZE_NARROW if self._narrow(rect) else ACCEL_SIZE
     x = rect.x + rect.width - ACCEL_MARGIN_X - width if self._narrow(rect) else rect.x + ACCEL_MARGIN_X
     return rl.Rectangle(x, rect.y + rect.height - ACCEL_MARGIN_Y - height, width, height)
+
+  def _freeway_box(self, rect: rl.Rectangle):
+    if self._narrow(rect):
+      return freeway_box(self.freeway, rect.x + FREEWAY_X_NARROW, FREEWAY_SIZE_NARROW, rect.width - 2 * FREEWAY_X_NARROW, self._font_bold,
+                         self._font_semi_bold, top=rect.y + FREEWAY_Y_NARROW)
+    return freeway_box(self.freeway, rect.x + TOP_LEFT_X, FREEWAY_SIZE, self._top_left_width(rect), self._font_bold, self._font_semi_bold,
+                       top=rect.y + FREEWAY_Y)
 
   # *** acceleration personality ***
 

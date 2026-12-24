@@ -21,7 +21,8 @@ from typing import Any
 
 from opendbc.car.structs import car
 from openpilot.common.params import Params
-from openpilot.selfdrive.ui.layouts.settings.osm_common import TW_LIMITS_CONFIRM, TW_LIMITS_DESC, TW_LIMITS_SOURCE_DESC, TW_LIMITS_SOURCE_TITLE, \
+from openpilot.selfdrive.ui.layouts.settings.osm_common import FREEWAY_DESC, FREEWAY_STATUS_TITLE, FREEWAY_TITLE, \
+  TW_LIMITS_CONFIRM, TW_LIMITS_DESC, TW_LIMITS_SOURCE_DESC, TW_LIMITS_SOURCE_TITLE, \
   TW_LIMITS_SOURCES, TW_LIMITS_TITLE
 from openpilot.selfdrive.ui.layouts.settings.top_common import CURVE_SPEED_RESET, CURVE_SPEED_RESET_BUTTON, CURVE_SPEED_RESET_CONFIRM, \
   CURVE_SPEED_RESET_CONFIRM_BUTTON, CURVE_SPEED_RESET_DESC, CURVE_SPEED_RESET_TITLE, curve_speed_progress_text, reset_curve_speed
@@ -198,6 +199,8 @@ class SettingsAPI:
                              confirm=TW_LIMITS_CONFIRM, confirm_button=tr_noop("Start Download")),
       osm.TW_SOURCE: Setting(osm.TW_SOURCE, "text_spin_button_item", TW_LIMITS_SOURCE_TITLE, TW_LIMITS_SOURCE_DESC,
                              options=list(TW_LIMITS_SOURCES), default=0),
+      osm.FREEWAY: Setting(osm.FREEWAY, "toggle_item", FREEWAY_TITLE, FREEWAY_DESC),
+      osm.FREEWAY_STATUS: Setting(osm.FREEWAY_STATUS, "text_item", FREEWAY_STATUS_TITLE),
     }
     param, title, desc, icon = NAVIGATION_TOGGLE
     driving = [Setting(p, "toggle_item", t, d, i) for p, t, d, i in NAV_DRIVING_TOGGLES]  # TOP: right after navigation

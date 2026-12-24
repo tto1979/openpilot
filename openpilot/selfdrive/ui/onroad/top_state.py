@@ -9,9 +9,9 @@ import raylib_nb as rl
 
 from openpilot.cereal import custom
 from openpilot.common.constants import CV
+from openpilot.selfdrive.ui.onroad.freeway_traffic import Line, distance_text, freeway_lines
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
-from openpilot.system.ui.lib.multilang import tr
 
 AccelPersonality = custom.LongitudinalPlanTOP.AccelerationPersonality
 AssistState = custom.LongitudinalPlanTOP.SpeedLimit.AssistState
@@ -25,9 +25,6 @@ TAKE_S = 2.0  # what was tapped is shown for this long, until it's driven with (
 SPEED_LIMIT_MODE_OFF = 0
 SPEED_LIMIT_MODE_WARNING = 2
 SPEED_LIMIT_AHEAD_VALID_FRAME_THRESHOLD = 5
-
-METER_TO_FOOT = 3.28084
-METER_TO_MILE = 0.000621371
 
 
 def nearbyint(v: float) -> int:
@@ -51,6 +48,7 @@ class TopOnroadState:
     self.right_hand_dm = False
     self.hide_bottom_icons = False
     self.road_name = ""
+    self.freeway: list[Line] = []  # the traffic ahead on the freeway (freeway_traffic.py)
     self.personality = 1
     self.accel_personality: int | None = None  # the one plannerd drives with, None without its plan
     self._accel_box: rl.Rectangle | None = None  # its gauge as drawn, None while it isn't
@@ -110,6 +108,7 @@ class TopOnroadState:
 
     lmd = sm['liveMapDataTOP']
     self.road_name = lmd.roadName if sm.alive['liveMapDataTOP'] and sm.recv_frame['liveMapDataTOP'] > 0 else ""
+    self.freeway = freeway_lines(sm)
 
     if not ui_state.received_since_started('carState'):
       self.brake_lights = False
@@ -240,23 +239,4 @@ class TopOnroadState:
                 self._speed_limit_ahead_valid_frame > 0 and self.speed_limit_source == SpeedLimitSource.map)
 
   def _ahead_distance_text(self) -> str:
-    d = self.speed_limit_ahead_distance
-
-    def round_to(distance: float, interval: int, threshold: int) -> int:
-      base = int(distance / interval) * interval
-      return base + interval if distance - base >= threshold else base
-
-    if ui_state.is_metric:
-      if d < 50:
-        return tr("Near")
-      if d >= 1000:
-        return f"{d / 1000:.1f}" + tr("km")
-      rounded = max(10, round_to(d, 10, 5)) if d < 200 else round_to(d, 100, 50)
-      return f"{rounded}" + tr("m")
-    ft = d * METER_TO_FOOT
-    if ft < 100:
-      return tr("Near")
-    if ft >= 900:
-      return f"{d * METER_TO_MILE:.1f}" + tr("mi")
-    rounded = max(50, round_to(ft, 50, 25)) if ft < 500 else round_to(ft, 100, 50)
-    return f"{rounded}" + tr("ft")
+    return distance_text(self.speed_limit_ahead_distance)

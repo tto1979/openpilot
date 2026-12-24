@@ -71,6 +71,10 @@ def navigation_panel(started: bool, params: Params, CP: car.CarParams) -> bool:
   # With navigation, or the map always on (MapAlwaysOn: the panel without a destination, navigation off too)
   return started and (params.get_bool("NavigationEnabled") or params.get_bool("MapAlwaysOn")) and big_ui_device()
 
+def freeway_traffic(started: bool, params: Params, CP: car.CarParams) -> bool:
+  # TOP: the traffic ahead on Taiwan's freeways (top/mapd/freeway_traffic), asked for only while driving on one
+  return started and params.get_bool("FreewayTraffic")
+
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started
 
@@ -157,6 +161,7 @@ procs = [
   # TOP (B-76): restarted too: a dead mapd_manager stopped liveMapDataTOP (the speed limits) for the rest of the drive, a
   # dead locationd_llk the map position, and model_manager left its DrivingModelStatus (busy: on for an hour offroad)
   PythonProcess("mapd_manager", "openpilot.top.mapd.mapd_manager", always_run, restart_if_crash=True),
+  PythonProcess("freeway_traffic", "openpilot.top.mapd.freeway_traffic.trafficd", freeway_traffic, restart_if_crash=True),
   # downloads and compiles the driving model picked in settings (top/selfdrive/modeld)
   PythonProcess("model_manager", "openpilot.top.selfdrive.modeld.model_manager", always_run, restart_if_crash=True),
   NativeProcess("locationd_llk", "top/selfdrive/locationd", ["./locationd"], only_onroad, restart_if_crash=True),

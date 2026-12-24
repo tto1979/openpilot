@@ -321,6 +321,43 @@ class TestNavAPI(OpenpilotTestCase):
     assert TOKEN not in json.dumps(api.status()) and api.status()["token"] == "pk.eyJ1…stuv"
     assert api.set_token({"token": ""}) == {"token": ""} and "NavMapboxToken" not in params.values
 
+  def test_tdx_key(self):
+    # the user's own key of 交通部's TDX: asked about at TDX, kept, never sent back nor logged
+    def answers(*replies):
+      return mock.Mock(request=mock.Mock(side_effect=[
+        r if isinstance(r, Exception) else mock.MagicMock(__enter__=lambda s, r=r: response(r[0], text=r[1])) for r in replies]))
+    KEY = {"client_id": "user-1a2b3c4d-1a2b", "client_secret": "5e6f7a8b-secret-9c0d"}
+    session = answers((200, '{"access_token": "abc", "expires_in": 86400}'), (401, '{"error": "invalid_client"}'), requests.ConnectionError("x"))
+    api, params = self.api(session, OsmLocationName="TW")
+    assert api.status()["freeway"] == {"available": True, "enabled": False, "tdx_key": False}
+    with mock.patch.object(nav, "cloudlog") as log:
+      assert api.set_tdx_key({k: f" {v}\n" for k, v in KEY.items()}) == {"tdx_key": True, "verified": True}
+      call = session.request.call_args
+      assert call.args == ("POST", "https://tdx.transportdata.tw/auth/realms/TDXConnect/protocol/openid-connect/token")
+      assert call.kwargs["data"] == {"grant_type": "client_credentials", **KEY} and call.kwargs["allow_redirects"] is False
+      assert (params.values["TdxClientId"], params.values["TdxClientSecret"]) == tuple(KEY.values())
+      with self.assertRaises(NavError) as e:
+        api.set_tdx_key({**KEY, "client_secret": "another-one"})
+      assert e.exception.code == "tdx_invalid" and params.values["TdxClientSecret"] == KEY["client_secret"]
+      assert api.set_tdx_key({**KEY, "client_secret": "no-network-now"}) == {"tdx_key": True, "verified": None}  # kept
+      for bad in ({"client_id": KEY["client_id"]}, {"client_secret": "only-this-one"}, {**KEY, "client_id": "with a space"}, {**KEY, "client_id": "短"},
+                  {**KEY, "client_secret": "x" * 201}, {**KEY, "client_id": 5}):
+        with self.assertRaises(NavError) as e:
+          api.set_tdx_key(bad)
+        assert e.exception.code == "tdx_format", bad
+    assert "1a2b" not in str(log.mock_calls) and "secret" not in str(log.mock_calls).lower()
+    status = api.status()
+    assert status["freeway"]["tdx_key"] is True and not any(v in json.dumps(status) for v in (*KEY.values(), "no-network-now"))
+    assert api.set_tdx_key({"client_id": "", "client_secret": ""}) == {"tdx_key": False} and "TdxClientId" not in params.values
+    assert "TdxClientSecret" not in params.values and session.request.call_count == 3
+
+  def test_freeway(self):
+    api, params = self.api(OsmLocationName="JP")
+    assert api.status()["freeway"]["available"] is False
+    assert api.set_freeway({"enabled": True}) == {"enabled": True} and params.values["FreewayTraffic"] is True and api.status()["freeway"]["enabled"]
+    with self.assertRaises(NavError):
+      api.set_freeway({"enabled": "yes"})
+
   def test_search_without_token(self):
     api, _ = self.api()
     assert api.search({"query": "25.0330, 121.5654"}) == {"source": "coordinates", "results": [
@@ -409,7 +446,7 @@ class TestNavAPI(OpenpilotTestCase):
         api.set_enabled(bad)
       assert e.exception.code == "bad_value"
     # what both servers answer (the opview API, the fleet manager)
-    assert set(api.actions()) == {"search", "destination", "destination/clear", "favorite", "token", "enabled"}
+    assert set(api.actions()) == {"search", "destination", "destination/clear", "favorite", "token", "enabled", "freeway", "tdx_key"}
     assert api.actions()["destination/clear"]({}) == {}
 
   def test_page_has_every_error(self):

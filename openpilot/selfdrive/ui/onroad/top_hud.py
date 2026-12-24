@@ -8,11 +8,13 @@
 - driving personality icon (DrivingPersonalitiesUIWheel), the acceleration personality's gauge left of it (a tap on either
   takes the next one: augmented_road_view.py)
 - turn signal / blind spot animation (TimSignals)
+- the traffic ahead on the freeway, above the driver monitoring icon (freeway_traffic.py)
 """
 import math
 import time
 
 import raylib_nb as rl
+from openpilot.selfdrive.ui.onroad.freeway_traffic import draw_freeway_lines, freeway_box
 from openpilot.selfdrive.ui.onroad.hud_renderer import HudRenderer, UI_CONFIG, FONT_SIZES, COLORS, CRUISE_DISABLED_CHAR
 from openpilot.selfdrive.ui.onroad.top_state import TopOnroadState, AssistState, SPEED_LIMIT_MODE_OFF, SPEED_LIMIT_MODE_WARNING, \
   TAKE_S, near, nearbyint as _round
@@ -39,6 +41,10 @@ SCC_BADGE_WIDTH = 160
 SCC_BADGE_ORDERS = (-150, -70, 10)  # y offsets of the badges shown, in turn: V-, M-, N-TSC from the top, as on C4
 SCC_BADGE_GAP = 24  # from the widest current speed, three digits
 TURN_SIGNAL_FRAME_TIME = 0.4  # s per animation frame
+
+FREEWAY_SIZE = 54
+FREEWAY_X = 60  # the set speed's
+FREEWAY_BOTTOM = 246  # clear of the driver monitoring icon, and with two lines of the blind spot animation above
 
 GREEN = rl.Color(0, 255, 0, 255)
 OVERRIDE_GREY = rl.Color(0x91, 0x9b, 0x95, 0xf1)
@@ -104,6 +110,8 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
     if ui_state.driving_personalities_ui_wheel and not self.hide_bottom_icons:
       self._draw_personality(rect)
       self._draw_accel_personality(rect)
+
+    self._draw_freeway(rect)
 
     if ui_state.tim_signals and (self.turn_signal_left or self.turn_signal_right):
       self._draw_turn_signals(rect)
@@ -372,6 +380,16 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
     if image_opacity > 0:
       img = gui_app.texture(PERSONALITY_IMAGES[index])
       rl.draw_texture_v(img, rl.Vector2(x - img.width / 2, y - img.height / 2), rl.Color(255, 255, 255, int(255 * image_opacity)))
+
+  # ---------- the freeway ahead ----------
+
+  def _freeway_box(self, rect: rl.Rectangle):
+    return freeway_box(self.freeway, rect.x + FREEWAY_X, FREEWAY_SIZE, rect.width - 2 * FREEWAY_X, self._font_bold, self._font_semi_bold,
+                       bottom=rect.y + rect.height - FREEWAY_BOTTOM)
+
+  def _draw_freeway(self, rect: rl.Rectangle) -> None:
+    if self.freeway and not self.hide_bottom_icons:
+      draw_freeway_lines(*self._freeway_box(rect))
 
   # ---------- turn signals ----------
 
