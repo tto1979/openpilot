@@ -9,8 +9,12 @@ from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr
 
+AccelPersonality = custom.LongitudinalPlanTOP.AccelerationPersonality
 AssistState = custom.LongitudinalPlanTOP.SpeedLimit.AssistState
 SpeedLimitSource = custom.LongitudinalPlanTOP.SpeedLimit.Source
+
+# the acceleration personality's gauge, a picture each: accel_<name>.png in icons (C3) and icons_mici/onroad (C4)
+ACCEL_PERSONALITY_NAMES = {AccelPersonality.sport: "sport", AccelPersonality.normal: "normal", AccelPersonality.eco: "eco", AccelPersonality.stock: "stock"}
 
 SPEED_LIMIT_MODE_OFF = 0
 SPEED_LIMIT_MODE_WARNING = 2
@@ -37,6 +41,7 @@ class TopOnroadState:
     self.hide_bottom_icons = False
     self.road_name = ""
     self.personality = 1
+    self.accel_personality: int | None = None  # the one plannerd drives with, None without its plan
 
     # speed limit
     self.speed_limit = 0.0
@@ -73,7 +78,8 @@ class TopOnroadState:
     self.blind_spot_right = False
 
   def _reset_top_plan(self) -> None:
-    """what the HUD shows without plannerd's TOP plan: no speed limit, SCC and the assist off"""
+    """what the HUD shows without plannerd's TOP plan: no speed limit, SCC and the assist off, no acceleration personality"""
+    self.accel_personality = None
     self.speed_limit = self.speed_limit_last = self.speed_limit_offset = self.speed_limit_final_last = 0.0
     self.speed_limit_valid = self.speed_limit_last_valid = False
     self.speed_limit_source = SpeedLimitSource.none
@@ -120,6 +126,7 @@ class TopOnroadState:
       lp_top = sm['longitudinalPlanTOP']
       resolver = lp_top.speedLimit.resolver
       assist = lp_top.speedLimit.assist
+      self.accel_personality = lp_top.accelPersonality.raw
       self.speed_limit = resolver.speedLimit * conv
       self.speed_limit_last = resolver.speedLimitLast * conv
       self.speed_limit_offset = resolver.speedLimitOffset * conv
@@ -160,6 +167,13 @@ class TopOnroadState:
     """Blink at 1 Hz, on 60% of the time."""
     fps = max(gui_app.target_fps, 1)
     return bool(frame % fps >= fps / 2.5)
+
+  def accel_personality_name(self) -> str | None:
+    """the acceleration personality to show: openpilot has the gas and brake, and plannerd says which it drives with (the
+    setting, or the car's drive mode button: ToyotaDriveMode). It isn't the param, which may not be in use yet"""
+    if not ui_state.has_longitudinal_control or self.accel_personality is None:
+      return None
+    return ACCEL_PERSONALITY_NAMES.get(self.accel_personality)
 
   def has_speed_limit(self) -> bool:
     return bool(self.speed_limit_valid or self.speed_limit_last_valid)

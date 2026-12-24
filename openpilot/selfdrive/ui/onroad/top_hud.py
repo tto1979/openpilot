@@ -5,7 +5,7 @@
   upcoming speed limit box and the speed limit assist +/- arrows
 - Smart Cruise Control V-TSC / M-TSC / N-TSC badges, right of the current speed
 - set speed colors for speed limit assist
-- driving personality icon (DrivingPersonalitiesUIWheel)
+- driving personality icon (DrivingPersonalitiesUIWheel), the acceleration personality's gauge left of it
 - turn signal / blind spot animation (TimSignals)
 """
 import math
@@ -28,6 +28,8 @@ PERSONALITY_IMAGES = ("aggressive.png", "standard.png", "relaxed.png")
 PERSONALITY_NAMES = (tr_noop("Aggressive"), tr_noop("Standard"), tr_noop("Relaxed"))
 PERSONALITY_TEXT_DURATION = 3.0
 PERSONALITY_FADE_DURATION = 1.0
+
+ACCEL_GAP = 12  # between the acceleration personality's gauge and the driving personality's icon, both 188 x 122
 
 TURN_SIGNAL_SIZE = 142
 
@@ -96,6 +98,7 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
 
     if ui_state.driving_personalities_ui_wheel and not self.hide_bottom_icons:
       self._draw_personality(rect)
+      self._draw_accel_personality(rect)
 
     if ui_state.tim_signals and (self.turn_signal_left or self.turn_signal_right):
       self._draw_turn_signals(rect)
@@ -307,6 +310,19 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
 
   # ---------- personality ----------
 
+  def _personality_center(self, rect: rl.Rectangle) -> rl.Vector2:
+    """same spot as the Qt UI: bottom right, moved left of the driver monitoring icon for RHD"""
+    right = rect.x + rect.width
+    return rl.Vector2(right - 113 - 60 - 250 if self.right_hand_dm else right - 77 - 60, rect.y + rect.height - 30 - 80)
+
+  def _draw_accel_personality(self, rect: rl.Rectangle) -> None:
+    name = self.accel_personality_name()
+    if name is None:
+      return
+    img = gui_app.texture(f"icons/accel_{name}.png")
+    center = self._personality_center(rect)
+    rl.draw_texture_v(img, rl.Vector2(center.x - img.width * 1.5 - ACCEL_GAP, center.y - img.height / 2), rl.WHITE)
+
   def _draw_personality(self, rect: rl.Rectangle) -> None:
     now = time.monotonic()
     index = max(0, min(2, self.personality))
@@ -315,10 +331,8 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
       self._last_personality = index
     elapsed = now - self._personality_changed_t
 
-    # same spot as the Qt UI: bottom right, moved left of the driver monitoring icon for RHD
-    right = rect.x + rect.width
-    x = right - 113 - 60 - 250 if self.right_hand_dm else right - 77 - 60
-    y = rect.y + rect.height - 30 - 80
+    center = self._personality_center(rect)
+    x, y = center.x, center.y
 
     text_opacity = max(0.0, min(1.0, 1.0 - (elapsed - PERSONALITY_TEXT_DURATION) / PERSONALITY_FADE_DURATION))
     image_opacity = max(0.0, min(1.0, (elapsed - PERSONALITY_TEXT_DURATION) / PERSONALITY_FADE_DURATION))

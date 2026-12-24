@@ -85,6 +85,7 @@ def build_messages(scenario: str) -> dict:
   r.source = "map"
   if scenario == "assist":
     lp.speedLimit.assist.state = "preActive"
+  lp.accelPersonality = "normal"
   scc = lp.smartCruiseControl
   scc.vision.enabled = scc.map.enabled = True
   scc.map.active = True
@@ -105,6 +106,7 @@ def render_scene(name: str, metric: bool, scenario: str):
   params = Params()
   params.put_bool("IsMetric", metric, block=True)
   params.put("SpeedLimitMode", 2, block=True)
+  params.put_bool("DrivingPersonalitiesUIWheel", True, block=True)
 
   view = AugmentedRoadView()
   view._model_renderer.set_visible(False)  # no camera or model data, HUD only

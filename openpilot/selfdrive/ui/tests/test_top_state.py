@@ -1,11 +1,15 @@
 """TOP (F-26): the HUD's speed limit, SCC and assist come from a plannerd that is still sending. (B-71) the car's lights,
 blinkers, blind spots, the override and the driver monitoring side from daemons still sending too"""
+import os
+import struct
 from types import SimpleNamespace
 from unittest import mock
 
+from openpilot.common.basedir import BASEDIR
 from openpilot.common.test import OpenpilotTestCase
+from openpilot.selfdrive.ui.mici.onroad.top_hud import ACCEL_SIZE
 from openpilot.selfdrive.ui.onroad import top_state
-from openpilot.selfdrive.ui.onroad.top_state import AssistState, SpeedLimitSource, TopOnroadState
+from openpilot.selfdrive.ui.onroad.top_state import ACCEL_PERSONALITY_NAMES, AccelPersonality, AssistState, SpeedLimitSource, TopOnroadState
 
 
 def plan():
@@ -13,7 +17,7 @@ def plan():
                              speedLimitLastValid=True, speedLimitFinalLast=25., source=SimpleNamespace(raw=SpeedLimitSource.map))
   assist = SimpleNamespace(state=SimpleNamespace(raw=AssistState.active), active=True)
   on = SimpleNamespace(enabled=True, active=True)
-  return SimpleNamespace(speedLimit=SimpleNamespace(resolver=resolver, assist=assist),
+  return SimpleNamespace(accelPersonality=SimpleNamespace(raw=AccelPersonality.eco), speedLimit=SimpleNamespace(resolver=resolver, assist=assist),
                          smartCruiseControl=SimpleNamespace(vision=on, map=on, nav=on))
 
 
@@ -43,6 +47,24 @@ class TestTopState(OpenpilotTestCase):
     ui = SimpleNamespace(sm=sm, is_metric=True, received_since_started=lambda service: car_state or service != 'carState')
     with mock.patch.object(top_state, "ui_state", ui):
       hud._update_top_state()
+
+  def test_accel_personality(self):
+    # the gauge shows the one plannerd drives with, not the param, and nothing without a plannerd sending or openpilot's gas
+    hud = HUD()
+    for sm, car_state, long, name in ((FakeSM(), True, True, "eco"), (FakeSM(plan_alive=False), True, True, None), (FakeSM(), True, False, None),
+                                      (FakeSM(), True, True, "eco"), (FakeSM(), False, True, None)):  # the last: the last drive's plan
+      self._update(hud, sm, car_state)
+      with mock.patch.object(top_state, "ui_state", SimpleNamespace(has_longitudinal_control=long)):
+        assert hud.accel_personality_name() == name, (sm.alive, car_state, long)
+    assert ACCEL_PERSONALITY_NAMES == {v: k for k, v in AccelPersonality.schema.enumerants.items()}
+
+  def test_accel_personality_pictures(self):
+    # a picture each, in git and not a Git LFS pointer (.gitattributes): TOP can't push to the LFS server
+    for folder, size in (("icons", (188, 122)), ("icons_mici/onroad", ACCEL_SIZE)):
+      for name in ACCEL_PERSONALITY_NAMES.values():
+        with open(os.path.join(BASEDIR, "openpilot/selfdrive/assets", folder, f"accel_{name}.png"), "rb") as f:
+          header = f.read(24)
+        assert header[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", header[16:24]) == size, (folder, name)
 
   def test_assist_arrow(self):
     # with PCM cruise the limits are confirmed at 120 km/h or more: the arrow pointed to the limit, down, the alert asking for 120

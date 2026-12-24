@@ -4,6 +4,7 @@
   red when over the limit in warning mode, the upcoming limit below it and the speed limit assist arrow
 - V-TSC / M-TSC / N-TSC chips next to the sign, blinking while they slow the car down
 - blinker (green) / blind spot (yellow) strips on the left and right edge
+- the acceleration personality's gauge left of the torque bar, right of it beside the navigation panel
 - steering wheel icon in teal while lateral only (ALKA) is active, upstream dims it when disengaged
 
 State comes from TopOnroadState, shared with the comma 3/3X HUD.
@@ -40,6 +41,11 @@ TOP_LEFT_X, TOP_LEFT_GAP = 17, 8  # the set speed's left edge (HudRenderer), wha
 # the camera beside the navigation panel (536 - PANEL_WIDTH), and its torque bar: clear of the steering wheel left of it
 NARROW_WIDTH = 400
 NARROW_TORQUE_BAR_WIDTH = 200
+
+# the acceleration personality's gauge: the picture's size, and beside the navigation panel, where the steering wheel is left of
+# the torque bar. Clear of the bar at any torque (it grows upwards) and of the confidence ball on the right
+ACCEL_SIZE, ACCEL_SIZE_NARROW = (84, 58), (64, 44)
+ACCEL_MARGIN_X, ACCEL_MARGIN_Y = 4, 10
 
 EDGE_WIDTH = 26
 BLINKER_COLOR = rl.Color(0, 255, 0, 200)
@@ -87,6 +93,8 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
       # beside the navigation panel the set speed takes their place for the moment it's shown, as the driver's face does
       if not (self._narrow(rect) and self.drawing_top_icons()):
         self._draw_scc_chips(rect, sign_rect)
+    if self._can_draw_top_icons:
+      self._draw_accel_personality(rect)
 
   # *** where things are ***
 
@@ -117,6 +125,22 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
     if not self._narrow(rect):
       return rect
     return rl.Rectangle(rect.x + (rect.width - NARROW_TORQUE_BAR_WIDTH) / 2, rect.y, NARROW_TORQUE_BAR_WIDTH, rect.height)
+
+  def _accel_rect(self, rect: rl.Rectangle) -> rl.Rectangle:
+    width, height = ACCEL_SIZE_NARROW if self._narrow(rect) else ACCEL_SIZE
+    x = rect.x + rect.width - ACCEL_MARGIN_X - width if self._narrow(rect) else rect.x + ACCEL_MARGIN_X
+    return rl.Rectangle(x, rect.y + rect.height - ACCEL_MARGIN_Y - height, width, height)
+
+  # *** acceleration personality ***
+
+  def _draw_accel_personality(self, rect: rl.Rectangle) -> None:
+    name = self.accel_personality_name()
+    if name is None or not ui_state.driving_personalities_ui_wheel:
+      return
+    if not self._narrow(rect) and self._chestnut_alpha_filter.x > 1e-2:  # the external GPU's icon, there for a moment
+      return
+    r = self._accel_rect(rect)
+    rl.draw_texture_v(gui_app.texture(f"icons_mici/onroad/accel_{name}.png", int(r.width), int(r.height)), rl.Vector2(r.x, r.y), rl.WHITE)
 
   # *** helpers ***
 

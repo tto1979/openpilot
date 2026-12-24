@@ -88,6 +88,35 @@ class TestHudLayout(OpenpilotTestCase):
       sizes[rect.width] = round(texts[0].height / 1.16)
     assert sizes[WIDE.width] == hud_renderer.FONT_SIZES.set_speed and sizes[BESIDE_MAP.width] >= 64
 
+  def test_accel_gauge(self):
+    # clear of what's at the bottom at any torque: the bar grows upwards and is as wide, so what counts is beside it
+    hud = cast(Any, TopHudRendererMici.__new__(TopHudRendererMici))
+    for rect in (WIDE, BESIDE_MAP):
+      gauge = hud._accel_rect(rect)
+      assert rect.x <= gauge.x and gauge.x + gauge.width <= rect.x + rect.width and gauge.y + gauge.height <= HEIGHT, rect.width
+      texts, sign, _, bar = self._draw(rect, True, True, SPEED_LIMIT_MODE_WARNING, True)
+      assert not any(overlap(gauge, box) for box in [*texts, sign]), rect.width
+      assert gauge.y > sign.y + sign.height + 6 + top_hud.AHEAD_HEIGHT, rect.width  # the next limit under the sign
+      half = 1200 * 3.1416 / 180 * TORQUE_ANGLE_SPAN * bar.width / (WIDTH - SIDE_PANEL_WIDTH) / 2
+      center = bar.x + bar.width / 2
+      assert gauge.x + gauge.width <= center - half + 1 or gauge.x >= center + half - 1, rect.width
+    assert hud._accel_rect(WIDE).x + top_hud.ACCEL_SIZE[0] < WIDTH - 42  # and of the confidence ball on the right
+    assert hud._accel_rect(BESIDE_MAP).x > LEFT_COLUMN_WIDTH  # and of the steering wheel, left of the bar there
+
+  def test_accel_gauge_shown(self):
+    hud = cast(Any, TopHudRendererMici.__new__(TopHudRendererMici))
+    for name, setting, gpu_icon, rect, shown in (("eco", True, 0., WIDE, True), (None, True, 0., WIDE, False), ("eco", False, 0., WIDE, False),
+                                                 ("sport", True, 1., WIDE, False), ("sport", True, 1., BESIDE_MAP, True)):
+      hud.accel_personality_name = lambda name=name: name
+      hud._chestnut_alpha_filter = SimpleNamespace(x=gpu_icon)
+      app = mock.Mock()
+      with mock.patch.multiple(top_hud, ui_state=SimpleNamespace(driving_personalities_ui_wheel=setting), gui_app=app), \
+           mock.patch.object(top_hud.rl, "draw_texture_v") as draw:
+        hud._draw_accel_personality(rect)
+      assert draw.called == shown, (name, setting, gpu_icon, rect.width)
+      if shown:
+        assert app.texture.call_args.args == (f"icons_mici/onroad/accel_{name}.png", *(top_hud.ACCEL_SIZE if rect is WIDE else top_hud.ACCEL_SIZE_NARROW))
+
   def test_torque_bar_clear_of_the_wheel(self):
     wheel_right = BESIDE_MAP.x + (LEFT_COLUMN_WIDTH + hud_renderer.WHEEL_SIZE) / 2
     *_, bar = self._draw(BESIDE_MAP, True, False, SPEED_LIMIT_MODE_WARNING, False)

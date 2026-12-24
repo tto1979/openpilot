@@ -26,6 +26,7 @@ openpilot/selfdrive/assets/aggressive.png !filter !diff !merge
 openpilot/selfdrive/assets/body/awake.gif !filter !diff !merge
 openpilot/selfdrive/assets/body/sleep.gif !filter !diff !merge
 openpilot/selfdrive/assets/icons/acc_change.png !filter !diff !merge
+openpilot/selfdrive/assets/icons/accel_*.png !filter !diff !merge
 openpilot/selfdrive/assets/icons/arrow-right.png !filter !diff !merge
 openpilot/selfdrive/assets/icons/backspace.png !filter !diff !merge
 openpilot/selfdrive/assets/icons/calibration.png !filter !diff !merge
@@ -88,6 +89,7 @@ openpilot/selfdrive/assets/icons/wifi_strength_medium.png !filter !diff !merge
 openpilot/selfdrive/assets/icons/wifi_strength_medium.svg !filter !diff !merge
 openpilot/selfdrive/assets/icons/wifi_uploading.png !filter !diff !merge
 openpilot/selfdrive/assets/icons/wifi_uploading.svg !filter !diff !merge
+openpilot/selfdrive/assets/icons_mici/onroad/accel_*.png !filter !diff !merge
 openpilot/selfdrive/assets/images/button_continue_triangle.png !filter !diff !merge
 openpilot/selfdrive/assets/images/button_continue_triangle.svg !filter !diff !merge
 openpilot/selfdrive/assets/images/button_flag.png !filter !diff !merge
