@@ -4725,10 +4725,6 @@ msgid "彎道超出自駕範圍"
 msgstr "弯道超出自驾范围"
 
 #: openpilot/selfdrive/selfdrived/events.py
-msgid "手動將設定時速調整至 {} {} 以啟動速限控制"
-msgstr "请手动将设定时速调整至 {} {} 以启动限速控制"
-
-#: openpilot/selfdrive/selfdrived/events.py
 msgid "手握方向盤"
 msgstr "手握方向盘"
 
@@ -4893,8 +4889,8 @@ msgid "記憶體過低: 請重新開啟您的裝置"
 msgstr "内存过低: 请重新打开您的设备"
 
 #: openpilot/selfdrive/selfdrived/events.py
-msgid "設定車速已變更"
-msgstr "设定车速已变更"
+msgid "設定車速調到 {} {} 以上即啟動速限控制"
+msgstr "设定车速调到 {} {} 以上即启动限速控制"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "調整至 {} {} 速限"
@@ -4959,6 +4955,10 @@ msgstr "转向控制暂时失效"
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "轉向輔助控制暫時失效"
 msgstr "转向辅助控制暂时失效"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "速限已變更，調整車速"
+msgstr "限速已变更，调整车速"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "速限輔助: 需要啟動"

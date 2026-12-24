@@ -13,11 +13,16 @@ from unittest.mock import MagicMock
 from opendbc.car.honda.interface import CarInterface
 from opendbc.car.honda.values import CAR
 from opendbc.car.structs import car
+from opendbc.car.toyota.interface import CarInterface as ToyotaInterface
+from opendbc.car.toyota.values import CAR as TOYOTA
 from openpilot.cereal import custom, log
 from openpilot.common.constants import CV
+from openpilot.common.params import Params
+from openpilot.common.realtime import DT_MDL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
 from openpilot.top.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerTOP, LongitudinalPlanSource, set_speed_kph
+from openpilot.top.selfdrive.controls.lib.speed_limit.common import Mode
 
 SpeedLimitSource = custom.LongitudinalPlanTOP.SpeedLimit.Source
 MANEUVER = "openpilot.selfdrive.test.longitudinal_maneuvers.maneuver"
@@ -132,7 +137,22 @@ class TestSetSpeedsThatArentOnes(OpenpilotTestCase):
         for _ in range(3):
           v_target, a_target = planner.update_targets(sm, 20., 0., 30.)
         assert math.isfinite(v_target) and math.isfinite(a_target), (cluster, enabled)
-        assert planner.sla.v_cruise_cluster == V_CRUISE_MAX * CV.KPH_TO_MS, (cluster, enabled)  # as an unset one
+        assert planner.sla.v_cruise_cluster == 0., (cluster, enabled)  # as an unset one
+
+  def test_unset_speed_confirms_no_limit(self):
+    # SLA took an unset one as V_CRUISE_MAX: with PCM cruise 120 km/h or more confirms the limits, the driver hadn't
+    Params().put("SpeedLimitMode", int(Mode.assist), block=True)
+    Params().put_bool("IsMetric", True, block=True)
+    CP = ToyotaInterface.get_non_essential_params(TOYOTA.TOYOTA_PRIUS_V)
+    CP.openpilotLongitudinalControl = CP.pcmCruise = True
+    for cluster, active in ((255., False), (-1., False), (math.nan, False), (0., False), (110., False), (120., True), (145., True)):
+      planner = LongitudinalPlannerTOP(CP)
+      sm: Any = messages(car_limit=25., enabled=True)
+      sm['carState'] = car.CarState(vEgo=20., vCruise=100., vCruiseCluster=cluster)
+      for _ in range(int(1. / DT_MDL)):
+        planner.update_targets(sm, 20., 0., 30.)
+      assert planner.sla.is_active == active, (cluster, planner.sla.state)
+      assert planner.sla.is_enabled, cluster  # asking for it
 
   def test_nan_cruise_doesnt_keep_the_lead(self):
     # B-28: min() keeps a NaN it meets first (cruise's), so SCC/SLA never led and their braking was lost

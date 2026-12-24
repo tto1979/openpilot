@@ -13,7 +13,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.top import PARAMS_UPDATE_PERIOD
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N
 from openpilot.selfdrive.selfdrived.events import Events
-from openpilot.top.selfdrive.controls.lib.speed_limit import PCM_LONG_REQUIRED_MAX_SET_SPEED, CONFIRM_SPEED_THRESHOLD
+from openpilot.top.selfdrive.controls.lib.speed_limit import PCM_LONG_CONFIRM_SET_SPEED, CONFIRM_SPEED_THRESHOLD
 from openpilot.top.selfdrive.controls.lib.speed_limit.common import Mode
 from openpilot.top.selfdrive.controls.lib.speed_limit.helpers import compare_cluster_target
 from openpilot.selfdrive.modeld.constants import ModelConstants
@@ -115,6 +115,8 @@ class SpeedLimitAssist:
 
   @property
   def target_set_speed_confirmed(self) -> bool:
+    if self.pcm_op_long:
+      return bool(self.v_cruise_cluster_conv >= self.target_set_speed_conv)  # TOP: PCM_LONG_CONFIRM_SET_SPEED or over
     return bool(self.v_cruise_cluster_conv == self.target_set_speed_conv)
 
   def get_v_target_from_control(self) -> float:
@@ -151,8 +153,7 @@ class SpeedLimitAssist:
   def _cluster_changed_by_driver(self) -> bool:
     """TOP (B-21, B-22): the driver changed the set speed, ending the session. Not when it's now the target: SLA set it
     itself (without PCM cruise, cruise.py sets it to a new limit: inactive for a frame, then active again, the events
-    sent again), or the driver set it to the target (with PCM cruise, a limit over CONFIRM_SPEED_THRESHOLD raises the
-    max set speed the target needs, 120 to 130 km/h: setting it ended SLA for the rest of the engagement)"""
+    sent again), or the driver set it to one that confirms too (with PCM cruise, any from PCM_LONG_CONFIRM_SET_SPEED up)"""
     return self.v_cruise_cluster_changed and not self.target_set_speed_confirmed
 
   def update_buttons(self, release_toggle: int, t: float | None = None) -> None:
@@ -202,12 +203,8 @@ class SpeedLimitAssist:
     self.speed_limit_final_last_conv = round(self._speed_limit_final_last * speed_conv)
     self.v_cruise_cluster_conv = round(self.v_cruise_cluster * speed_conv)
 
-    cst_low, cst_high = PCM_LONG_REQUIRED_MAX_SET_SPEED[self.is_metric]
-    pcm_long_required_max = cst_low if self._has_speed_limit and self.speed_limit_final_last_conv < CONFIRM_SPEED_THRESHOLD[self.is_metric] else \
-                            cst_high
-    pcm_long_required_max_set_speed_conv = round(pcm_long_required_max * speed_conv)
-
-    self.target_set_speed_conv = pcm_long_required_max_set_speed_conv if self.pcm_op_long else self.speed_limit_final_last_conv
+    self.target_set_speed_conv = round(PCM_LONG_CONFIRM_SET_SPEED[self.is_metric] * speed_conv) if self.pcm_op_long else \
+                                 self.speed_limit_final_last_conv
 
   @property
   def apply_confirm_speed_threshold(self) -> bool:
@@ -282,7 +279,8 @@ class SpeedLimitAssist:
             # TOP (B-19): the limit gone (and the last one dropped): back to waiting for one, as at the start. Active
             # stayed with a target of 0: no target, but its accel (-v_ego / 2.8 s) floored the cruise braking (B-02)
             self.state = SpeedLimitAssistState.pending
-          elif self.speed_limit_changed and self.apply_confirm_speed_threshold:
+          # TOP: what the set speed confirms already isn't asked for: preActive for a frame, its alert flashing, the target let go
+          elif self.speed_limit_changed and self.apply_confirm_speed_threshold and not self.target_set_speed_confirmed:
             self.state = SpeedLimitAssistState.preActive
             self.pre_active_timer = int(PRE_ACTIVE_GUARD_PERIOD / DT_MDL)
           elif self.v_offset < LIMIT_SPEED_OFFSET_TH:
@@ -294,7 +292,7 @@ class SpeedLimitAssist:
             self.state = SpeedLimitAssistState.inactive
           elif not self._has_speed_limit:
             self.state = SpeedLimitAssistState.pending  # TOP (B-19): adapting to a limit of 0 it never left
-          elif self.speed_limit_changed and self.apply_confirm_speed_threshold:
+          elif self.speed_limit_changed and self.apply_confirm_speed_threshold and not self.target_set_speed_confirmed:
             self.state = SpeedLimitAssistState.preActive
             self.pre_active_timer = int(PRE_ACTIVE_GUARD_PERIOD / DT_MDL)
           elif self.v_offset >= LIMIT_SPEED_OFFSET_TH:

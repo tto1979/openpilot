@@ -13,7 +13,7 @@ from openpilot.common.constants import CV
 from openpilot.common.git import get_short_branch
 from openpilot.common.realtime import DT_CTRL
 from openpilot.selfdrive.locationd.calibrationd import MIN_SPEED_FILTER
-from openpilot.top.selfdrive.controls.lib.speed_limit import PCM_LONG_REQUIRED_MAX_SET_SPEED, CONFIRM_SPEED_THRESHOLD
+from openpilot.top.selfdrive.controls.lib.speed_limit import PCM_LONG_CONFIRM_SET_SPEED
 from openpilot.top.selfdrive.controls.lib.speed_limit.helpers import compare_cluster_target
 from openpilot.top.selfdrive.car.car_params_top import get_car_params_top
 from openpilot.common.hardware import HARDWARE
@@ -435,17 +435,13 @@ def speed_limit_adjust_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.
 
 
 def speed_limit_pre_active_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
-  speed_conv = CV.MS_TO_KPH if metric else CV.MS_TO_MPH
   speed_limit_final_last = sm['longitudinalPlanTOP'].speedLimit.resolver.speedLimitFinalLast
-  speed_limit_final_last_conv = round(speed_limit_final_last * speed_conv)
 
   if CP.openpilotLongitudinalControl and CP.pcmCruise:
     # PCM long
-    cst_low, cst_high = PCM_LONG_REQUIRED_MAX_SET_SPEED[metric]
-    pcm_long_required_max = cst_low if speed_limit_final_last_conv < CONFIRM_SPEED_THRESHOLD[metric] else cst_high
-    pcm_long_required_max_set_speed_conv = round(pcm_long_required_max * speed_conv)
+    confirm_set_speed_conv = round(PCM_LONG_CONFIRM_SET_SPEED[metric] * (CV.MS_TO_KPH if metric else CV.MS_TO_MPH))
     speed_unit = "km/h" if metric else "mph"
-    alert_2_str = f"手動將設定時速調整至 {pcm_long_required_max_set_speed_conv} {speed_unit} 以啟動速限控制"
+    alert_2_str = f"設定車速調到 {confirm_set_speed_conv} {speed_unit} 以上即啟動速限控制"
   else:
     # Non PCM long
     v_cruise_cluster = CS.vCruiseCluster * CV.KPH_TO_MS
@@ -1162,7 +1158,7 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
 
   EventName.speedLimitChanged: {
     ET.WARNING: Alert(
-      "設定車速已變更",
+      "速限已變更，調整車速",
       "",
       AlertStatus.normal, AlertSize.small,
       Priority.LOW, VisualAlert.none, AudibleAlert.none, 5.),

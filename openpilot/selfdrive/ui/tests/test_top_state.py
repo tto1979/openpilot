@@ -44,6 +44,18 @@ class TestTopState(OpenpilotTestCase):
     with mock.patch.object(top_state, "ui_state", ui):
       hud._update_top_state()
 
+  def test_assist_arrow(self):
+    # with PCM cruise the limits are confirmed at 120 km/h or more: the arrow pointed to the limit, down, the alert asking for 120
+    hud = HUD()
+    hud.speed_limit_final_last = 70.
+    pcm = SimpleNamespace(openpilotLongitudinalControl=True, pcmCruise=True)
+    own = SimpleNamespace(openpilotLongitudinalControl=True, pcmCruise=False)
+    stock = SimpleNamespace(openpilotLongitudinalControl=False, pcmCruise=True)
+    for CP, set_speed, up in ((pcm, 100., True), (pcm, 70., True), (pcm, 40., True), (own, 100., False), (own, 40., True), (own, 70.4, None),
+                              (stock, 100., False), (None, 100., False)):
+      with mock.patch.object(top_state, "ui_state", SimpleNamespace(CP=CP)):
+        assert hud.assist_arrow_up(set_speed) is up, (CP, set_speed)
+
   def test_next_drive_before_its_car_state(self):
     # the last drive's plan stayed up until this one's car state came
     hud = HUD()

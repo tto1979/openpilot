@@ -6,6 +6,7 @@ See the LICENSE.md file in the root directory for more details.
 """
 import time
 from types import SimpleNamespace
+from typing import Any
 from unittest import mock
 
 from openpilot.cereal import custom
@@ -18,11 +19,11 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET, VCruiseHelper
 from openpilot.top.selfdrive.controls.lib.speed_limit.common import Mode
-from openpilot.top.selfdrive.controls.lib.speed_limit import PCM_LONG_REQUIRED_MAX_SET_SPEED
+from openpilot.top.selfdrive.controls.lib.speed_limit import PCM_LONG_CONFIRM_SET_SPEED
 from openpilot.top.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist, \
   PRE_ACTIVE_GUARD_PERIOD, ACTIVE_STATES, CRUISE_BUTTON_CONFIRM_HOLD
 from openpilot.top.selfdrive.selfdrived.button_state_tracker import ButtonStateTracker
-from openpilot.selfdrive.selfdrived.events import Events, EventName
+from openpilot.selfdrive.selfdrived.events import Events, EventName, speed_limit_pre_active_alert
 from openpilot.common.test import OpenpilotTestCase
 
 ButtonEvent = car.CarState.ButtonEvent
@@ -49,7 +50,7 @@ class TestSpeedLimitAssist(OpenpilotTestCase):
     CI = self._setup_platform(TOYOTA.TOYOTA_RAV4_TSS2)
     self.sla = SpeedLimitAssist(CI.CP)
     self.sla.pre_active_timer = int(PRE_ACTIVE_GUARD_PERIOD / DT_MDL)
-    self.pcm_long_max_set_speed = PCM_LONG_REQUIRED_MAX_SET_SPEED[self.sla.is_metric][1]  # use 80 MPH for now
+    self.pcm_long_max_set_speed = PCM_LONG_CONFIRM_SET_SPEED[self.sla.is_metric]
     self.speed_conv = CV.MS_TO_KPH if self.sla.is_metric else CV.MS_TO_MPH
 
   def teardown_method(self):
@@ -171,7 +172,7 @@ class TestSpeedLimitAssist(OpenpilotTestCase):
     expected_cruise = SPEED_LIMITS['highway']
     self.sla.v_cruise_cluster_prev = expected_cruise
 
-    different_cruise = SPEED_LIMITS['highway'] + 5
+    different_cruise = SPEED_LIMITS['highway'] - 5
     self.sla.update(True, False, SPEED_LIMITS['city'], 0, different_cruise, SPEED_LIMITS['city'], SPEED_LIMITS['city'], True, 0, self.events)
     assert self.sla.state == SpeedLimitAssistState.inactive
 
@@ -547,8 +548,8 @@ class TestSpeedLimitAssistReview(OpenpilotTestCase):
       assert sla.state in ACTIVE_STATES and sla.output_v_target == 65 * CV.MPH_TO_MS, limit
       assert EventName.speedLimitActive not in self.events.names, limit  # nor said again when it's back
     self._update(sla, 80, 0, 65)
-    self._update(sla, 80, 35, 35)  # another one after a gap (under the threshold: confirmed again)
-    assert sla.state == SpeedLimitAssistState.preActive
+    self._update(sla, 80, 35, 35)  # another one after a gap
+    assert sla.state in ACTIVE_STATES and EventName.speedLimitChanged in self.events.names
     # inactive without PCM cruise asked to confirm a limit that wasn't there
     sla = non_pcm_sla()
     self._active(sla, SpeedLimitAssistState.inactive, 70, 65)
@@ -576,17 +577,49 @@ class TestSpeedLimitAssistReview(OpenpilotTestCase):
     self._update(sla, 70, 65, 65)  # the driver's
     assert sla.state == SpeedLimitAssistState.inactive
 
-  def test_pcm_set_to_the_new_max(self):
-    # B-22: a limit over the threshold raises the max set speed the target needs (70 to 80 mph), unasked: setting it
-    # ended SLA for the rest of the engagement
+  def test_pcm_confirmed_at_or_over(self):
+    # the set speed had to be the target and nothing else (120 km/h, 130 from a limit of 80): 125, a press too many, ended SLA
+    # for the rest of the engagement
+    self.params.put_bool("IsMetric", True, block=True)
+    mph = 1.609344
+    for limit in (50, 70, 80, 110):
+      for cluster, confirms in ((100, False), (119, False), (120, True), (125, True), (130, True), (145, True)):
+        for state in (SpeedLimitAssistState.preActive, SpeedLimitAssistState.pending):
+          sla = self._pcm_sla()
+          self._active(sla, state, cluster / mph, limit / mph)
+          sla.prev_v_cruise_cluster_conv, sla.pre_active_timer = cluster, 100
+          self._update(sla, cluster / mph, limit / mph, limit / mph)
+          assert (sla.state in ACTIVE_STATES) == confirms, (limit, cluster, state, sla.state)
     sla = self._pcm_sla()
-    self._active(sla, SpeedLimitAssistState.active, 70, 45)
-    self._update(sla, 70, 55, 55)
-    assert sla.state in ACTIVE_STATES
-    self._update(sla, 80, 55, 55)
-    assert sla.state in ACTIVE_STATES
-    self._update(sla, 75, 55, 55)  # another speed: the driver's
+    self._active(sla, SpeedLimitAssistState.active, 120 / mph, 70 / mph)
+    sla.prev_v_cruise_cluster_conv = 120
+    for cluster in (125, 130, 145, 120):
+      self._update(sla, cluster / mph, 70 / mph, 70 / mph)
+      assert sla.state in ACTIVE_STATES and abs(sla.output_v_target - 70 * CV.KPH_TO_MS) < 1e-3, cluster
+    self._update(sla, 119 / mph, 70 / mph, 70 / mph)  # under it: the driver ends SLA
     assert sla.state == SpeedLimitAssistState.inactive
+
+  def test_pcm_alert(self):
+    CP = car.CarParams(openpilotLongitudinalControl=True, pcmCruise=True)
+    for limit in (13., 30.):
+      plan = custom.LongitudinalPlanTOP()
+      plan.speedLimit.resolver.speedLimitFinalLast = limit
+      for metric, text in ((True, "120 km/h 以上"), (False, "70 mph 以上")):
+        sm: Any = {'longitudinalPlanTOP': plan}
+        assert text in speed_limit_pre_active_alert(CP, car.CarState(), sm, metric, 0, 0).alert_text_2, limit
+
+  def test_pcm_not_asked_again(self):
+    # what the set speed confirms already isn't asked for at each new limit: preActive for a frame, its alert flashing, and the
+    # target let go
+    sla = self._pcm_sla()
+    self._active(sla, SpeedLimitAssistState.active, 80, 65)
+    for limit in (45, 35, 65, 25):
+      for state in (SpeedLimitAssistState.active, SpeedLimitAssistState.adapting):
+        sla.state = state
+        self._update(sla, 80, limit, limit)
+        assert sla.state in ACTIVE_STATES and sla.output_v_target == limit * CV.MPH_TO_MS, (limit, state)
+        assert EventName.speedLimitPreActive not in self.events.names, (limit, state)
+        assert (EventName.speedLimitChanged in self.events.names) == (state == SpeedLimitAssistState.active), (limit, state)
 
   def test_timers_by_the_time_that_passed(self):
     # B-26: modelV2 at 10 Hz: preActive asked for 30 s, PRE_ACTIVE_GUARD_PERIOD counted in frames of DT_MDL

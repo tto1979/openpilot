@@ -167,6 +167,15 @@ class TopOnroadState:
   def speed_limit_overspeed(self) -> bool:
     return self.has_speed_limit() and nearbyint(self.speed_limit_final_last) < nearbyint(self.speed)
 
+  def assist_arrow_up(self, set_speed: float) -> bool | None:
+    """preActive: the way to press the set speed (as shown) to confirm the assist, None when it's there. With PCM cruise up to
+    PCM_LONG_CONFIRM_SET_SPEED, whatever the limit: it pointed to the limit, down, with the alert asking for 120 km/h"""
+    CP = ui_state.CP
+    if CP is not None and CP.openpilotLongitudinalControl and CP.pcmCruise:
+      return True
+    limit = nearbyint(self.speed_limit_final_last)
+    return None if nearbyint(set_speed) == limit else nearbyint(set_speed) < limit
+
   def speed_limit_text(self) -> str:
     return str(nearbyint(self.speed_limit_last)) if self.has_speed_limit() else "---"
 

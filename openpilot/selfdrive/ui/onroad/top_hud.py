@@ -294,13 +294,11 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
     self._text_centered(self._font_normal, self._ahead_distance_text(), 40, cx, r.y + 110, rl.Color(180, 180, 180, 255))
 
   def _draw_pre_active_arrow(self, sign_rect: rl.Rectangle) -> None:
-    set_speed = _round(self.set_speed)
-    limit = _round(self.speed_limit_final_last)
-    if set_speed == limit:
+    up = self.assist_arrow_up(self.set_speed)
+    if up is None:
       return
     fps = max(gui_app.target_fps, 1)
     bounce = 20 * math.sin(self._speed_limit_assist_frame * 2.0 * math.pi / fps)
-    up = set_speed < limit
     img = gui_app.texture("../../top/selfdrive/assets/img_plus_arrow_up.png" if up else "../../top/selfdrive/assets/img_minus_arrow_down.png",
                           105, 105)
     x = sign_rect.x + sign_rect.width + 36

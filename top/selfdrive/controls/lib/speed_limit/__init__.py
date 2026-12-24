@@ -30,9 +30,12 @@ LIMIT_LAST_OTHER_ROAD_MESSAGES = 5
 MAX_SPEED_LIMIT = (150 + 1) / 3.6
 
 # Speed Limit Assist constants
-PCM_LONG_REQUIRED_MAX_SET_SPEED = {
-  True: (33.3333, 36.1111),  # km/h, (120, 130)
-  False: (31.2928, 35.7632),  # mph, (70, 80)
+# TOP: with PCM cruise the set speed is the car's own, and one at this or over it confirms the limits. It had to be 120 km/h
+# (70 mph) and nothing else under CONFIRM_SPEED_THRESHOLD, 130 (80) from it: a press too many, 125, ended SLA for the rest
+# of the engagement
+PCM_LONG_CONFIRM_SET_SPEED = {
+  True: 33.3333,   # m/s, 120 km/h
+  False: 31.2928,  # m/s, 70 mph
 }
 
 CONFIRM_SPEED_THRESHOLD = {

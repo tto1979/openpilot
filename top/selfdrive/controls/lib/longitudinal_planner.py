@@ -67,9 +67,9 @@ class LongitudinalPlannerTOP:
   def _update_targets(self, sm: messaging.SubMaster, v_ego: float, a_ego: float, v_cruise: float) -> tuple[float, float]:
     CS = sm['carState']
     # TOP (B-23): min(NaN, V_CRUISE_MAX) is NaN, and SLA's round() raised on it (on -inf too): plannerd crashed every
-    # frame, SLA off too. One that isn't a set speed is taken as an unset one always was, V_CRUISE_MAX
-    v_cruise_cluster_kph = set_speed_kph(CS.vCruiseCluster)
-    v_cruise_cluster = (V_CRUISE_MAX if v_cruise_cluster_kph is None else v_cruise_cluster_kph) * CV.KPH_TO_MS
+    # frame, SLA off too. One that isn't a set speed, as an unset one, is 0: V_CRUISE_MAX, as it was taken, confirms the
+    # limits with PCM cruise (PCM_LONG_CONFIRM_SET_SPEED or over)
+    v_cruise_cluster = (set_speed_kph(CS.vCruiseCluster) or 0.) * CV.KPH_TO_MS
 
     long_enabled = sm['carControl'].enabled
     long_override = sm['carControl'].cruiseControl.override

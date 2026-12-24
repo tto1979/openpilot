@@ -209,11 +209,9 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
     return sign_rect
 
   def _draw_assist_arrow(self, sign_rect: rl.Rectangle) -> None:
-    set_speed = self.set_speed * (1.0 if ui_state.is_metric else 0.621371)
-    target = nearbyint(self.speed_limit_final_last)
-    if nearbyint(set_speed) == target:
+    up = self.assist_arrow_up(self.set_speed * (1.0 if ui_state.is_metric else 0.621371))
+    if up is None:
       return
-    up = nearbyint(set_speed) < target
     fps = max(gui_app.target_fps, 1)
     bounce = 5 * math.sin(self._speed_limit_assist_frame * 2.0 * math.pi / fps)
     cx = sign_rect.x - 22
