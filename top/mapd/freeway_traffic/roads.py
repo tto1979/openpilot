@@ -87,6 +87,13 @@ class Side:
         return found
     return nearest(self.line, (lat, lon))
 
+  def place(self, m: float) -> tuple[float, float]:
+    """(lat, lon) at m, of its ends past them"""
+    i = min(max(bisect.bisect(self.starts, m), 1), len(self.line) - 1)
+    (m0, lat0, lon0), (m1, lat1, lon1) = self.line[i - 1:i + 1]
+    t = min(max((m - m0) / max(m1 - m0, 1e-6), 0.), 1.)
+    return lat0 + t * (lat1 - lat0), lon0 + t * (lon1 - lon0)
+
 
 class Network:
   def __init__(self, data: dict):

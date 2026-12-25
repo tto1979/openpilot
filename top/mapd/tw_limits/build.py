@@ -9,6 +9,7 @@ import math
 import re
 from collections.abc import Iterable
 
+from openpilot.top.mapd.freeway_traffic.roads import network
 from openpilot.top.mapd.tw_limits import check
 from openpilot.top.mapd.tw_limits.check import LIMITS, M_PER_DEG, SUFFIXES, highest, in_taiwan, is_expressway
 
@@ -410,6 +411,7 @@ BOTH_WAYS = 1000
 BOTH_WAYS_UNKNOWN = -1
 HEADINGS = {"北": 0, "東北": 45, "東": 90, "東南": 135, "南": 180, "西南": 225, "西": 270, "西北": 315}
 _COMPASS = "東北|東南|西北|西南|東|西|南|北"
+_WHOLE = r"(?=$|方向|[向下上行側,、/()]|車道)"  # after it: 往南, 往南方向. Not a place's name: 往南崁
 _NUMERALS = "一二三四五六七八九十"
 _ROUTE_IN_ADDRESS = re.compile(rf"台\s*(\d{{1,2}}|[{_NUMERALS}]{{1,3}})\s*([{SUFFIXES}]?)\s*線")
 _FREEWAY_IN_ADDRESS = re.compile(rf"國道\s*(\d{{1,2}}|[{_NUMERALS}]{{1,3}})\s*(甲?)")
@@ -418,9 +420,12 @@ _OFF_THE_ROAD = re.compile(r"匝道|高架下|下方|橋下|橋墩|平面|側車
 # 429.5-433K, 110k+960m至蘇澳鎮台9線108k+224m
 _STRETCH_KM = r"(\d+(?:\.\d+)?)(?:([Kk]|公里)(?:\+(\d{1,3})[Mm]?)?)?"
 _STRETCH_IN_ADDRESS = re.compile(rf"(?<![\d.+Kk]){_STRETCH_KM}(?:處|主線)?(?:至|到|~|-)(?:[^,;/()]{{0,8}}?線)??{_STRETCH_KM}")
+_KILOMETRE_IN_ADDRESS = re.compile(r"(\d+(?:\.\d+)?)公里")  # 國道's: 國道一號北向172.8公里
+FREEWAY_CAMERA_OFFSET = 150.  # m from 國道's line, of a road with ramps and side roads: further it isn't there
+FREEWAY_CAMERA_ALONG = 1000.  # m between its place and its address' kilometre: the ones on their road have less, but two
 # 區間測速: the limit is for the average speed over a stretch. At the end of its cameras' address
 SECTION_MARK = "(區間測速)"
-CAMERAS_FORM = 2  # what cameras() makes of the file: a newer one goes before an older one's of a newer file (newest_data)
+CAMERAS_FORM = 3  # what cameras() makes of the file: a newer one goes before an older one's of a newer file (newest_data)
 
 
 def camera_heading(text: str) -> int | None:
@@ -434,10 +439,24 @@ def camera_heading(text: str) -> int | None:
     return BOTH_WAYS + 90
   if re.search(r"雙向|多向", text):
     return BOTH_WAYS_UNKNOWN
-  for pattern in (rf"(?:{_COMPASS})(?:往|向|至)({_COMPASS})", rf"往({_COMPASS})", rf"({_COMPASS})(?:向|下|上)"):
+  for pattern in (rf"(?:{_COMPASS})(?:往|向|至)({_COMPASS}){_WHOLE}", rf"往({_COMPASS}){_WHOLE}", rf"({_COMPASS})(?:向|下|上)"):
     if m := re.search(pattern, text):
       return HEADINGS[m[1]]
   return None
+
+
+def limits_by_heading(text: str) -> list[tuple[int, int]]:
+  """(heading, limit) of a camera with a limit for each way, 南向60北向70; none if it isn't all of what it says"""
+  found = re.findall(rf"({_COMPASS})向(\d+)", text)
+  out = {HEADINGS[way]: limit_in(limit) for way, limit in found}
+  whole = "".join(f"{way}向{limit}" for way, limit in found) == text
+  return list(out.items()) if whole and len(out) == len(found) and all(out.values()) else []
+
+
+def address_heading(address: str) -> int | None:
+  """the one way an address (halfwidth, without spaces) says in brackets: 金門大橋5K至0.5K(西向)"""
+  found = {camera_heading(part) for part in re.findall(r"\(([^()]*)\)", address)} - {None}
+  return found.pop() if len(found) == 1 else None
 
 
 def _road_number(text: str) -> int:
@@ -466,6 +485,34 @@ def stretches(address: str) -> list[tuple[int, int]]:
   return out
 
 
+def from_dms(value: float) -> float | None:
+  """degrees of 25.02599 that means 25°02'59.9", None if it can't"""
+  degrees, rest = divmod(round(value * 1e8), 10 ** 8)  # whole numbers: 0.29 is a little less than 29 minutes otherwise
+  minutes, seconds = divmod(rest, 10 ** 6)
+  return degrees + minutes / 60 + seconds / 1e4 / 3600 if minutes < 60 and seconds < 60 * 10 ** 4 else None
+
+
+def freeway_place(address: str, route: str, heading: int, pos: tuple[float, float]) -> tuple[float, float]:
+  """where a 國道's camera is: some are written km away from it (Dec 2026: 9 of 166). As degrees, minutes and seconds, if that's
+  on the road about where its address says (all but two), or at its address' kilometre"""
+  roads = network()
+  name = route.removeprefix("國").replace("甲", "A")
+  up = heading % BOTH_WAYS in (90, 180)
+  sides = [side for (road, _), side in roads.sides.items() if road == name]  # the elevated 國道1號 is less far from it than that
+  if not sides or min(side.locate(*pos)[1] for side in sides) <= FREEWAY_CAMERA_OFFSET:
+    return pos
+  m = _KILOMETRE_IN_ADDRESS.search(address)
+  side = roads.sides.get((name + "H" if "高架" in address else name, up)) or roads.sides.get((name, up))
+  if m is None or side is None or not side.low <= (at := float(m[1]) * 1000) <= side.high:
+    return pos
+  lat, lon = (from_dms(value) for value in pos)
+  if lat is not None and lon is not None:
+    along, off, _ = side.locate(lat, lon)
+    if off <= FREEWAY_CAMERA_OFFSET and abs(along - at) <= FREEWAY_CAMERA_ALONG:
+      return lat, lon
+  return side.place(at)
+
+
 def cameras(raw: bytes) -> dict:
   """測速執法設置點 (7320): [lat, lon, limit, heading (camera_heading), route ("" a street), from m, to m (0, 0 not a stretch), address].
   more: those that only warn (cameras.py): 國道's, whose limits have a table, a road's that don't say which way they look, and the
@@ -478,16 +525,23 @@ def cameras(raw: bytes) -> dict:
     address = halfwidth(row["Address"]).replace(" ", "")
     if pos is None or not limit:
       continue
+    if heading is None:
+      heading = address_heading(address)
     route = "" if _OFF_THE_ROAD.search(address) else road_in(address)
-    numbered = re.search(r"\d", direct) is not None  # 南向50北向60: more than one limit
-    where = round(pos[0] * 1e6), round(pos[1] * 1e6), limit
     if "國道" in address:
       if route and heading is not None:
-        more.append([*where, heading, route, 0, 0, address])
+        lat, lon = freeway_place(address, route, heading, pos)
+        more.append([round(lat * 1e6), round(lon * 1e6), limit, heading, route, 0, 0, address])
+      continue
+    lat_lon = round(pos[0] * 1e6), round(pos[1] * 1e6)
+    where = *lat_lon, limit
+    if each := limits_by_heading(direct):
+      out += [[*lat_lon, its_limit, way, route, 0, 0, address] for way, its_limit in each]
       continue
     if heading is None:
-      if not numbered:  # 往大溪方向: a street's limit is both ways' nearly always, a road's maybe not
-        (more if route else out).append([*where, BOTH_WAYS_UNKNOWN, route, 0, 0, address])
+      # 往大溪方向: a street's limit is both ways' nearly always, a road's maybe not. Nor with other numbers in it
+      warn_only = route or re.search(r"\d", direct) is not None
+      (more if warn_only else out).append([*where, BOTH_WAYS_UNKNOWN, route, 0, 0, address])
       continue
     found = stretches(address) if route else []
     if (found or "區間" in direct or "區間" in address) and "區間測速" not in address:

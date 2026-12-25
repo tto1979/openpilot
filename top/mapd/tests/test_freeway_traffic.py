@@ -16,7 +16,7 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.system.manager.process_config import managed_processes
 from openpilot.top.mapd.freeway_traffic import ahead as ahead_module, sources, trafficd
 from openpilot.top.mapd.freeway_traffic.ahead import CLOSED, Event, Item, Traffic, ahead
-from openpilot.top.mapd.freeway_traffic.roads import Locator, Place, Position, heading_difference, metres, network, road_of
+from openpilot.top.mapd.freeway_traffic.roads import Locator, Place, Position, Side, heading_difference, metres, network, road_of
 from openpilot.top.mapd.freeway_traffic.sources import SourceError, Sources, wall_time, when
 
 NOW = when("2026-10-21T13:00:00+08:00") or 0.
@@ -88,6 +88,12 @@ class TestRoads(unittest.TestCase):
     section = next(s for s in roads.sides["5", True].sections if s.id == "0369")
     self.assertEqual((section.start, section.end), ("坪林交控", "頭城"))
     self.assertAlmostEqual(section.low, 14700., delta=100.)
+
+  def test_place(self):
+    side = Side("1", True, [[0, 24000000, 121000000], [1000, 24009000, 121000000], [3000, 24009000, 121020000]], [])
+    for m, place in ((0., (24., 121.)), (500., (24.0045, 121.)), (1000., (24.009, 121.)), (2000., (24.009, 121.01)), (3000., (24.009, 121.02)),
+                     (-50., (24., 121.)), (3050., (24.009, 121.02))):  # its ends, past them
+      assert max(abs(a - b) for a, b in zip(side.place(m), place, strict=True)) < 1e-9, m
 
   def test_road_of(self):
     for ref, highway, name, road in (("1", "motorway", "", "1"), ("1甲", "motorway", "", "1H"), ("1;1甲", "motorway", "", "1H"), ("3甲", "motorway", "", "3A"),

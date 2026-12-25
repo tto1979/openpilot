@@ -2,7 +2,8 @@
 from unittest import mock
 
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.top.mapd.tw_limits import build
+from openpilot.top.mapd.freeway_traffic.roads import network
+from openpilot.top.mapd.tw_limits import SHIPPED_PATH, build, read_data
 from openpilot.top.mapd.tw_limits.build import BOTH_WAYS, BOTH_WAYS_UNKNOWN, BuildError
 
 SIGN_COLUMNS = ("公路編號", "坐標-E-WGS84", "坐標-N-WGS84", "起點樁號", "性質", "牌面內容", "現況", "備註", "牌面方向", "設置位置")
@@ -259,10 +260,65 @@ class TestFreeway(OpenpilotTestCase):
 class TestCameras(OpenpilotTestCase):
   def test_headings(self):
     for text, heading in (("南向北", 0), ("北往南", 180), ("往東", 90), ("西向", 270), ("南下方向", 180), ("北上車道", 0), ("東南向西北", 315),
-                          ("介壽路往北", 0),
+                          ("介壽路往北", 0), ("往南下方向", 180), ("往北上方向", 0), ("東往西(雙向)", BOTH_WAYS_UNKNOWN), ("往東(超速)", 90),
+                          ("北向南車道", 180),
+                          # places' names, not ways
+                          ("往南崁方向", None), ("往東勢", None), ("往西螺方向", None), ("往北投、石牌", None), ("由北往南投", None),
                           ("南北雙向", BOTH_WAYS), ("東西雙向(區間測速)", BOTH_WAYS + 90), ("東西向", BOTH_WAYS + 90), ("雙向", BOTH_WAYS_UNKNOWN),
                           ("往大溪方向", None), ("單向", None), ("南向50北向60", None), ("", None)):
       assert build.camera_heading(text) == heading, text
+
+  def test_limits_by_heading(self):
+    for text, limits in (("南向60北向70", [(180, 60), (0, 70)]), ("東向50西向40", [(90, 50), (270, 40)]), ("北向70", [(0, 70)]),
+                         # not all of it is that, a limit no road has, or two for one way
+                         ("南向60北向70(區間測速)", []), ("南向60北向", []), ("南向60北向71", []), ("南向60南向70", []), ("南北雙向", []), ("", [])):
+      assert build.limits_by_heading(text) == limits, text
+
+  def test_address_heading(self):
+    for address, heading in (("金門大橋5K至0.5K(西向)", 270), ("金門大橋0.4K至5.1K(東向)", 90), ("中正路(往北)", 0), ("向上路(東向)(近中興路)", 90),
+                             # two ways, no way, or not in brackets
+                             ("台21線53.8K至51.1K(北向)/台21線51.1K至53.9K(南向)", None), ("自強路(往南崁方向)", None), ("西向路100號", None),
+                             ("中正路(近東山路)", None), ("中正路", None)):
+      assert build.address_heading(address) == heading, address
+
+  def test_from_dms(self):
+    # 24°55'04.3", 121°10'03.1"; 60 minutes or seconds there are none
+    for value, degrees in ((24.55043, 24 + 55 / 60 + 4.3 / 3600), (121.10031, 121 + 10 / 60 + 3.1 / 3600), (23., 23.),
+                           (24.29, 24 + 29 / 60), (21.15, 21.25)):  # not 14'100"
+      assert abs((build.from_dms(value) or 0.) - degrees) < 1e-9, value
+    for value in (121.6, 25.106504):
+      assert build.from_dms(value) is None, value
+
+  def test_freeway_place(self):
+    def m_from(place, road, up, m):
+      return build.metres(place, network().sides[road, up].place(m))
+
+    for address, route, heading, pos, road, up, m, most in (
+      # degrees, minutes and seconds
+      ("國道一號南向68公里", "國1", 180, (24.55043, 121.10031), "1", True, 68000, 250),
+      ("國道一號北向172.8公里", "國1", 0, (24.124218, 120.401024), "1", False, 172800, 150),
+      ("國道三號南向218.9公里", "國3", 180, (23.59276, 120.39066), "3", True, 218900, 250),
+      # another place's altogether; one that's more than FREEWAY_CAMERA_ALONG from its kilometre as degrees, minutes and seconds
+      ("國道一號南向279公里", "國1", 180, (25.042383, 121.53301), "1", True, 279000, 1),
+      ("國道一號北向66.6公里", "國1", 0, (24.55137, 121.10067), "1", False, 66600, 1),
+      ("國道一號五楊高架北向50公里", "國1", 0, (25.5, 121.5), "1H", False, 50000, 1),
+      ("國道三號高架橋南向30公里", "國3", 180, (25.5, 121.5), "3", True, 30000, 1),  # no elevated one of its own
+      ("國道三甲西向2.3公里", "國3甲", 270, (25.5, 121.5), "3A", False, 2300, 1),
+      ("國道10號東西向10公里", "國10", BOTH_WAYS + 90, (25.5, 121.5), "10", True, 10000, 1)):
+      place = build.freeway_place(address, route, heading, pos)
+      assert m_from(place, road, up, m) <= most, (address, place, m_from(place, road, up, m))
+    # what it means, not the kilometre's place: that's only its address'. Unless it's off the road there
+    assert build.freeway_place("國道一號南向68公里", "國1", 180, (24.55043, 121.10031)) == (build.from_dms(24.55043), build.from_dms(121.10031))
+    lat, lon = there = network().sides["3", True].place(218900)
+    beside = [int(v) + int(v % 1 * 60) / 100 + v * 60 % 1 * 60 / 10000 for v in (lat, lon + 0.004)]
+    assert build.metres((build.from_dms(beside[0]) or 0., build.from_dms(beside[1]) or 0.), there) > 300.
+    assert build.freeway_place("國道三號南向218.9公里", "國3", 180, (beside[0], beside[1])) == there
+    # on its road: as it's written, whatever its kilometre says (two of 國道8號's say others)
+    here = network().sides["8", True].place(6587.)
+    assert build.freeway_place("國道八號東向4.2公里", "國8", 90, here) == here
+    # nothing to go by: no kilometre, one past the road's end, a freeway there's no line of
+    for address, route in (("國道一號南向", "國1"), ("國道一號南向400公里", "國1"), ("國道七號南向3公里", "國7")):
+      assert build.freeway_place(address, route, 180, (25.5, 121.5)) == (25.5, 121.5), address
 
   def test_rows(self):
     columns = ("CityName", "RegionName", "Address", "DeptNm", "BranchNm", "Longitude", "Latitude", "direct", "limit")
@@ -274,7 +330,8 @@ class TestCameras(OpenpilotTestCase):
             row("臺７乙線5.3K至8.1K", "南北雙向(區間測速)", 40), row("台9線68k+600m至56k+600m", "北向南", 60), row("台61線8.6公里處", "往新店方向", 80),
             row("國道1號南向2公里", "北往南", 100),
             row("中環路2段台65線高架下", "南向北"), row("台62甲線孝東匝道口", "南向北", 40),
-            row("中山路", "南向北", 0), row("中山路", "南向北", 50, 0, 0), row("中山路", "南向50北向60")]
+            row("中山路", "南向北", 0), row("中山路", "南向北", 50, 0, 0), row("中山路", "南向50北向60"),
+            row("蘆興南路408號旁", "往南崁方向"), row("金門大橋5K至0.5K(西向)", "大金往烈嶼(區間測速)", 60)]
     with ANY_COUNT:
       found = build.cameras(csv_file(columns, rows, "utf-8-sig"))["list"]
     assert found == sorted([[24900000, 121200000, 50, BOTH_WAYS_UNKNOWN, "", 0, 0, "介壽路941號前"],
@@ -282,7 +339,11 @@ class TestCameras(OpenpilotTestCase):
                             [24900000, 121200000, 60, 180, "台9", 56600, 68600, "台9線68k+600m至56k+600m(區間測速)"],
                             # under the expressway, or on its ramp: a street's, not the expressway's
                             [24900000, 121200000, 50, 0, "", 0, 0, "中環路2段台65線高架下"],
-                            [24900000, 121200000, 40, 0, "", 0, 0, "台62甲線孝東匝道口"]])
+                            [24900000, 121200000, 40, 0, "", 0, 0, "台62甲線孝東匝道口"],
+                            # a limit for each way; a place's name for a way; the way only in the address
+                            [24900000, 121200000, 50, 180, "", 0, 0, "中山路"], [24900000, 121200000, 60, 0, "", 0, 0, "中山路"],
+                            [24900000, 121200000, 50, BOTH_WAYS_UNKNOWN, "", 0, 0, "蘆興南路408號旁"],
+                            [24900000, 121200000, 60, 270, "", 0, 0, "金門大橋5K至0.5K(西向)(區間測速)"]])
     with self.assertRaises(BuildError):
       build.cameras(csv_file(columns, rows, "utf-8-sig"))
 
@@ -292,7 +353,8 @@ class TestCameras(OpenpilotTestCase):
     rows = [(address, 121.2, 24.9, direct, limit) for address, direct, limit in (
       ("國道一號北向41.6公里", "往北", 100), ("國道一號五楊高架南向50公里", "往南", 100), ("國道三甲西向2.3公里", "往西", 80),
       ("國道十號東向13公里", "往東", 100), ("國道三號北向122.5公里匝道", "往北", 40), ("國道8號東西向3公里", "往東西向", 90),
-      ("台27線74.3K興安段", "往高雄", 70), ("台27線62.1K", "南向60北向70", 60), ("台64線快速公路東向21.4K主線至23.2K", "東向(區間測速)", 70),
+      ("台27線74.3K興安段", "往高雄", 70), ("台27線62.1K", "南向60北向70", 60), ("中正路1號", "往大溪(1090801啟用)", 50),
+      ("台64線快速公路東向21.4K主線至23.2K", "東向(區間測速)", 70),
       ("台61線北向122.6公里至115.6公里及台61線122.2公里至130.2公里", "南向北(區間測速) 北向南(區間測速)", 90),
       ("台3線103.2公里至108公里及台3線114.3公里至123.6公里", "南北雙向(區間測速)", 60), ("自強隧道區間測速", "南北雙向", 50),
       ("濱海路廣興段845號前", "台15線南北雙向", 70), ("快速路一段與986巷口(台66線快速道路24k+160下方)", "往大溪方向", 50))]
@@ -305,13 +367,31 @@ class TestCameras(OpenpilotTestCase):
     assert found["list"] == sorted([
       [*here, 70, 90, "台64", 21400, 23200, "台64線快速公路東向21.4K主線至23.2K(區間測速)"], [*here, 90, 0, "台61", 115600, 122600, two],
       [*here, 60, BOTH_WAYS, "台3", 103200, 108000, both], [*here, 50, BOTH_WAYS, "", 0, 0, "自強隧道區間測速"],
+      [*here, 60, 180, "台27", 0, 0, "台27線62.1K"], [*here, 70, 0, "台27", 0, 0, "台27線62.1K"],
       [*here, 70, BOTH_WAYS, "", 0, 0, "濱海路廣興段845號前"],
       [*here, 50, BOTH_WAYS_UNKNOWN, "", 0, 0, "快速路一段與986巷口(台66線快速道路24k+160下方)"]])
+
+    def at(road, up, m):  # none of 國道's is at 24.9, 121.2: at their kilometres
+      return [round(degrees * 1e6) for degrees in network().sides[road, up].place(m)]
+
     assert found["more"] == sorted([
-      [*here, 100, 0, "國1", 0, 0, "國道一號北向41.6公里"], [*here, 100, 180, "國1", 0, 0, "國道一號五楊高架南向50公里"],
-      [*here, 80, 270, "國3甲", 0, 0, "國道三甲西向2.3公里"], [*here, 100, 90, "國10", 0, 0, "國道十號東向13公里"],
-      [*here, 90, BOTH_WAYS + 90, "國8", 0, 0, "國道8號東西向3公里"], [*here, 70, BOTH_WAYS_UNKNOWN, "台27", 0, 0, "台27線74.3K興安段"],
+      [*at("1", False, 41600), 100, 0, "國1", 0, 0, "國道一號北向41.6公里"],
+      [*at("1H", True, 50000), 100, 180, "國1", 0, 0, "國道一號五楊高架南向50公里"],
+      [*at("3A", False, 2300), 80, 270, "國3甲", 0, 0, "國道三甲西向2.3公里"], [*at("10", True, 13000), 100, 90, "國10", 0, 0, "國道十號東向13公里"],
+      [*at("8", True, 3000), 90, BOTH_WAYS + 90, "國8", 0, 0, "國道8號東西向3公里"],
+      [*here, 70, BOTH_WAYS_UNKNOWN, "台27", 0, 0, "台27線74.3K興安段"], [*here, 50, BOTH_WAYS_UNKNOWN, "", 0, 0, "中正路1號"],
       [*here, 90, 180, "台61", 122200, 130200, two], [*here, 60, BOTH_WAYS, "台3", 114300, 123600, both]])
+
+  def test_shipped(self):
+    # made anew when what cameras() makes of its file changes, with none of 國道's away from its road
+    data = read_data(SHIPPED_PATH)
+    assert data is not None and data["cameras"]["form"] == build.CAMERAS_FORM
+    freeway = [c for c in data["cameras"]["more"] if c[4].startswith("國")]
+    assert len(freeway) > 150
+    for lat, lon, _, _, route, _, _, address in freeway:
+      name = route[1:].replace("甲", "A")
+      off = min(side.locate(lat * 1e-6, lon * 1e-6)[1] for (road, _), side in network().sides.items() if road in (name, name + "H"))
+      assert off <= build.FREEWAY_CAMERA_OFFSET, (address, off)
 
   def test_stretches(self):
     for address, found in (("台64線快速公路25.2k至28.2k(雙向)", [(25200, 28200)]), ("台9線129k+404m至136k+883m(觀音隧道)", [(129404, 136883)]),
