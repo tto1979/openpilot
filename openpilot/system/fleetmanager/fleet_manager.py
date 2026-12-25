@@ -80,7 +80,9 @@ PAIRING_COOKIE_S = 365 * 24 * 3600
 PAIRING_MAX_BODY = 4096
 # not asked for by the pages' own check: the logo, the page that asks for it, and navigation, whose page has nothing in it and
 # whose API always needs the code (nav_api)
-PAIRING_OWN = {None, "static", "pair", "nav_page", "nav_status", "nav_action"}
+PAIRING_OWN = {None, "static", "pair", "nav_page", "nav_status", "nav_action", "settings_status", "settings_change"}
+# asked for whatever FleetManagerPairing says: the device's settings
+PAIRING_ALWAYS = {"settings_page"}
 _pairing: PairingGuard | None = None  # its own count of wrong codes: webrtcd is another process
 _pairing_lock = threading.Lock()
 # TOP: navigation from the phone, the opview /nav page and its API (top/system/opview_api/nav.py), with opview's pairing
@@ -91,6 +93,10 @@ NAV_MAX_BODY = 64 * 1024
 NAV_TOKEN_HEADER = TOKEN_HEADER
 _nav = None
 _nav_lock = threading.Lock()
+# TOP: the device's settings in a browser (an iPhone has no topview), the opview app's API (top/system/opview_api/settings.py)
+SETTINGS_MAX_BODY = 4096
+_settings = None
+_settings_lock = threading.Lock()
 # TOP: the pages in the phone's language (?lang=, else the browser's Accept-Language, else the device's), from the UI's
 # .po files (selfdrive/ui/translations, update_translations.py collects tr() here and in the templates)
 HTML_LANG = {"zh-CHT": "zh-Hant", "zh-CHS": "zh-Hans"}
@@ -182,7 +188,7 @@ def ask_for_code(refusal: Refusal, back: str, given: bool) -> Response:
 def paired():
   if request.endpoint in PAIRING_OWN:
     return None
-  linked, required = "token" in request.args, pairing_required()
+  linked, required = "token" in request.args, request.endpoint in PAIRING_ALWAYS or pairing_required()
   if not required and not linked:
     return None
   refusal = pairing_refusal(device_params())
@@ -390,7 +396,11 @@ def nav_api():
 
 def nav_refusal(api):
   """None for a request with opview's pairing code (the page sends the one it was given), else what it's answered"""
-  refusal = pairing_refusal(api.params)
+  return api_refusal(api.params)
+
+
+def api_refusal(params):
+  refusal = pairing_refusal(params)
   return (refusal.body, refusal.status, refusal.headers) if refusal is not None else None
 
 
@@ -428,6 +438,46 @@ def nav_action(action):
     return handler(body)
   except NavError as e:
     return {"error": e.message, "code": e.code}, e.status
+
+
+def settings_api():
+  """made when first used, as nav_api"""
+  global _settings
+  with _settings_lock:
+    if _settings is None:
+      from openpilot.top.system.opview_api.settings import WEB_READ_ONLY, SettingsAPI
+      _settings = SettingsAPI(device_params(), WEB_READ_ONLY)
+    return _settings
+
+
+@app.route("/settings")
+def settings_page():
+  return Response(render_template("settings.html"), headers={"Cache-Control": "no-store"})
+
+
+@app.route("/api/settings")
+def settings_status():
+  if (refused := api_refusal(device_params())) is not None:
+    return refused
+  return settings_api().schema(g.translator)
+
+
+@app.route("/api/settings/params/<key>", methods=["POST"])
+def settings_change(key):
+  if (refused := api_refusal(device_params())) is not None:
+    return refused
+  if (request.content_length or 0) > SETTINGS_MAX_BODY:
+    return {"error": "request body too large"}, 413
+  body = request.get_json(silent=True)
+  if not isinstance(body, dict) or "value" not in body:
+    return {"error": "value is required in body"}, 400
+  from openpilot.top.system.opview_api.settings import SettingError
+  try:
+    value = settings_api().put(key, body["value"])
+  except SettingError as e:
+    return {"error": tr(e.message) if e.status == 409 else e.message}, e.status
+  cloudlog.info(f"fleet_manager: {key} = {value!r}")
+  return {"status": "success", "key": key, "value": value}
 
 
 @app.route("/error_logs")

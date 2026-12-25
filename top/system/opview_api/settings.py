@@ -25,21 +25,23 @@ from openpilot.common.params import Params
 from openpilot.selfdrive.ui.layouts.settings.osm_common import FREEWAY_DESC, FREEWAY_STATUS_TITLE, FREEWAY_TITLE, \
   TW_LIMITS_CONFIRM, TW_LIMITS_DESC, TW_LIMITS_SOURCE_DESC, TW_LIMITS_SOURCE_TITLE, \
   TW_LIMITS_SOURCES, TW_LIMITS_TITLE
-from openpilot.selfdrive.ui.layouts.settings.speed_limit import CAMERA_VOICE_DESC, CAMERA_VOICE_TITLE, SIGN_ASSIST_DESC, SIGN_DESC, SIGN_OPTIONS, \
+from openpilot.selfdrive.ui.layouts.settings.speed_limit_common import CAMERA_VOICE_DESC, CAMERA_VOICE_TITLE, SIGN_ASSIST_DESC, SIGN_DESC, SIGN_OPTIONS, \
   SIGN_TITLE, SPEED_CAMERA_VOICE, SPEED_LIMIT_SIGN, cameras_shown, sign_shown
 from openpilot.selfdrive.ui.layouts.settings.top_common import CURVE_SPEED_RESET, CURVE_SPEED_RESET_BUTTON, CURVE_SPEED_RESET_CONFIRM, \
   CURVE_SPEED_RESET_CONFIRM_BUTTON, CURVE_SPEED_RESET_DESC, CURVE_SPEED_RESET_TITLE, curve_speed_progress_text, reset_curve_speed
 from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, SUB_SETTINGS, MAP_ALWAYS_ON_TOGGLE, NAVIGATION_TOGGLE, \
   NAV_DRIVING_TOGGLES, NOT_SELECTED, CAR_MODEL_DESC, \
-  apply_toggle, lag_learning_locked, load_car_list
+  apply_toggle, lag_learning_locked, load_car_list, opview_locked
 from openpilot.system.ui.lib.multilang import multilang, tr_noop
 from openpilot.top.system.opview_api import osm
 from openpilot.top.system.opview_api.i18n import Translator
 
 LITE = os.getenv("LITE") is not None
 
-# turning these off from the phone would cut the phone off (webrtcd stops with opview)
+# turning these off from the phone would cut the phone off: the app from webrtcd, which stops with opview, and the web page
+# (fleetmanager's /settings) from the fleet manager
 READ_ONLY = {"dp_dev_opview"}
+WEB_READ_ONLY = {"fleetmanager"}
 
 # TOP: shown only where they do something, as on the device
 SHOWN = {SPEED_LIMIT_SIGN: sign_shown, SPEED_CAMERA_VOICE: cameras_shown}
@@ -72,7 +74,7 @@ LITE_HIDDEN = {"AlwaysOnDM", "RecordFront", "RecordAudio"}  # comma three withou
 # running (selfdrive/ui/lib/language.py)
 LANGUAGE = "LanguageSetting"
 LANGUAGE_DESC = tr_noop("The language of the comma device's screen, alerts and speed camera voice. The screen changes in a few seconds. " +
-                        "This app stays in the phone's language.")
+                        "topview and the web page stay in the phone's language.")
 
 LONG_PERSONALITY_DESC = tr_noop(
   "Standard is recommended. In aggressive mode, openpilot will follow lead cars closer and be more aggressive with the gas and brake. " +
@@ -103,6 +105,7 @@ SPEED_LIMIT_OFFSET_DESC = [
 
 ONROAD_LOCKED_REASON = tr_noop("Change this on the device, or after the car is off.")
 LONG_UNAVAILABLE_REASON = tr_noop("Experimental mode is currently unavailable on this car since the car's stock ACC is used for longitudinal control.")
+LOCKED_BY_NAVIGATION_REASON = tr_noop("Always on with navigation.")
 LOCKED_BY_NNFF_REASON = tr_noop("Always on with NNFF Torque Control.")
 
 
@@ -132,6 +135,14 @@ class Setting:
   confirm_button: str = ""
 
 
+def description(text: str, tr: Translator) -> str:
+  """translated, as HTML. The speed limit's are a line for each option, each a text of its own in the .po files"""
+  translated = tr(text)
+  if translated == text:
+    translated = "<br>".join(tr(line) for line in text.split("<br>"))
+  return translated.replace("\n", "<br>")
+
+
 def long_available(params: Params) -> bool | None:
   """openpilot longitudinal control, like ui_state.has_longitudinal_control. None before the car was ever seen."""
   cp_bytes = params.get("CarParamsPersistent")
@@ -144,8 +155,9 @@ def long_available(params: Params) -> bool | None:
 
 
 class SettingsAPI:
-  def __init__(self, params: Params | None = None):
+  def __init__(self, params: Params | None = None, read_only: set[str] = READ_ONLY):
     self.params = params or Params()
+    self.read_only = read_only
     self._cars: list[str] | None = None
     self._cars_lock = threading.Lock()
     self._osm: osm.OsmSettings | None = None
@@ -257,8 +269,10 @@ class SettingsAPI:
     p = self.params
     if s.key in osm.KEYS:
       return self.osm.disabled_reason(s.key)
-    if s.key in READ_ONLY:
+    if s.key in self.read_only:
       return ""
+    if s.key == "dp_dev_opview" and opview_locked(p.get_bool("NavigationEnabled")):
+      return LOCKED_BY_NAVIGATION_REASON
     try:
       if p.get_bool(s.key + "Lock"):
         return ""
@@ -282,7 +296,7 @@ class SettingsAPI:
           continue  # TOP: an option of a setting that's off, as on the device
         if s.key in SHOWN and not SHOWN[s.key](self.params):
           continue
-        item: dict[str, Any] = {"key": s.key, "type": s.type, "title": tr(s.title), "description": tr(s.description).replace("\n", "<br>"),
+        item: dict[str, Any] = {"key": s.key, "type": s.type, "title": tr(s.title), "description": description(s.description, tr),
                                 "current_value": self.osm.value(s.key, tr) if s.key in osm.KEYS else self.value(s)}
         if s.key == SPEED_LIMIT_SIGN:
           item["description"] += "<br>" + tr(SIGN_ASSIST_DESC)

@@ -32,6 +32,7 @@ TR = {"tr", "trn", "tr_noop"}
 # the comma four's screens: its own (mici), and what it shares with the comma three's
 C4_FILES = (f"{UI}/mici/", f"{UI}/body/", f"{UI}/lib/", f"{UI}/onroad/alert_renderer.py", f"{UI}/onroad/road_level.py",
             f"{UI}/layouts/settings/osm_common.py", f"{UI}/layouts/settings/top_common.py", f"{UI}/layouts/settings/common.py",
+            f"{UI}/layouts/settings/speed_limit_common.py",
             "openpilot/system/ui/text.py", "openpilot/system/ui/spinner.py", "openpilot/system/ui/widgets/")
 # AGNOS's own programs (setup, reset) and comma's updater, built with their text: the copies here aren't what a device runs
 NOT_RUN = ("mici_setup.py", "mici_reset.py", "mici_updater.py", "tici_setup.py", "tici_reset.py", "tici_updater.py")

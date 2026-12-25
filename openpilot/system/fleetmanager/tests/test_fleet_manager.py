@@ -6,6 +6,7 @@ import os
 import time
 import threading
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -429,7 +430,8 @@ class TestPairing(unittest.TestCase):
 
   def test_every_page(self):
     # by the routes there are: one added without the check fails here
-    values = {"cameratype": "fcamera", "route": "0" * 20, "segment": "0" * 20 + "--0", "file_name": "x", "action": "enabled"}
+    values = {"cameratype": "fcamera", "route": "0" * 20, "segment": "0" * 20 + "--0", "file_name": "x", "action": "enabled",
+              "key": "QuietDrive"}
     pages = [rule for rule in fm.app.url_map.iter_rules() if rule.endpoint not in ("static", "pair", "nav_page")]
     assert len(pages) >= 12
     with mock.patch.object(fm, "_nav", SimpleNamespace(params=self.params)), mock.patch.object(fm, "take_ffmpeg_turn") as ffmpeg:
@@ -511,6 +513,67 @@ class TestPairing(unittest.TestCase):
       # the cookie, sent by the browser from another site's page: the page's name says it (local_only)
       forged = other.post("/api/nav/enabled", json={"enabled": True}, headers={"Origin": "http://evil.example"})
       assert forged.status_code == 403
+
+  def _settings(self):
+    from openpilot.top.system.opview_api.settings import WEB_READ_ONLY, SettingsAPI
+    params = Params()
+    for key, value in (("IsOffroad", True), ("NavigationEnabled", False), ("QuietDrive", False)):
+      params.put_bool(key, value, block=True)
+    for patch in (mock.patch.object(fm, "_settings", SettingsAPI(params, WEB_READ_ONLY)), mock.patch.object(SettingsAPI, "_cars_list", return_value=["TOYOTA_X"]),
+                  mock.patch("openpilot.top.system.opview_api.osm.fetch_locations", side_effect=OSError)):
+      patch.start()
+      self.addCleanup(patch.stop)
+    return params
+
+  def _items(self, **kwargs):
+    response = self.client.get("/api/settings", **kwargs)
+    assert response.status_code == 200
+    return {item["key"]: item for section in response.json["settings"] for item in section["settings"]}
+
+  def test_settings(self):
+    params = self._settings()
+    self._pair(self.CODE)
+    page = self.client.get("/settings", headers={"Accept-Language": "zh-TW"}).get_data(as_text=True)
+    assert "裝置設定" in page and 'lang="zh-Hant"' in page and "https://" not in page  # works without the internet
+    items = self._items(headers={"Accept-Language": "zh-TW"})
+    assert items["LanguageSetting"]["title"] == "裝置語言" and items["QuietDrive"]["current_value"] is False
+    answer = self.client.post("/api/settings/params/QuietDrive", json={"value": True})
+    assert answer.status_code == 200 and answer.json == {"status": "success", "key": "QuietDrive", "value": True}
+    assert params.get_bool("QuietDrive") and self._items()["QuietDrive"]["current_value"] is True
+    for key, sent, status in (("QuietDrive", {"json": {"value": 1}}, 400), ("QuietDrive", {"json": {}}, 400), ("QuietDrive", {"json": [1]}, 400),
+                              ("QuietDrive", {"data": '{"value": false}'}, 400),  # a form's, from another page
+                              ("DongleId", {"json": {"value": "x"}}, 403), ("QuietDrive", {"data": "x" * (fm.SETTINGS_MAX_BODY + 1)}, 413)):
+      assert self.client.post(f"/api/settings/params/{key}", **sent).status_code == status, (key, sent)
+    assert self.client.post("/api/settings/params/QuietDrive", json={"value": False}, headers={"Origin": "http://evil.example"}).status_code == 403
+    assert params.get_bool("QuietDrive")
+    params.put_bool("IsOffroad", False, block=True)
+    refused = self.client.post("/api/settings/params/NNFF", json={"value": True}, headers={"Accept-Language": "zh-TW"})
+    assert refused.status_code == 409 and re.search("[\u4e00-\u9fff]", refused.json["error"])
+
+  def test_settings_that_would_close_the_page(self):
+    # the fleet manager's own; opview can be turned on and off here (not from the app), but not off with navigation
+    params = self._settings()
+    self._pair(self.CODE)
+    assert self._items()["fleetmanager"]["enabled"] is False and self._items()["dp_dev_opview"]["enabled"] is True
+    assert self.client.post("/api/settings/params/fleetmanager", json={"value": False}).status_code == 409
+    params.put_bool("NavigationEnabled", True, block=True)
+    item = self._items()["dp_dev_opview"]
+    assert item["enabled"] is False and item["disabled_reason"]
+    assert self.client.post("/api/settings/params/dp_dev_opview", json={"value": False}).status_code == 409
+
+  def test_settings_always_need_the_code(self):
+    self._settings()
+    self.params.values[fm.FLEETMANAGER_PAIRING_PARAM] = False
+    page = self.client.get("/settings")
+    assert page.status_code == 401 and 'action="/pair"' in page.get_data(as_text=True) and 'value="/settings"' in page.get_data(as_text=True)
+    assert self.client.get("/api/settings").status_code == self.client.post("/api/settings/params/QuietDrive", json={"value": True}).status_code == 401
+    self._pair(self.CODE, "/settings")
+    assert self.client.get("/settings").status_code == self.client.get("/api/settings").status_code == 200
+
+  def test_settings_without_the_ui(self):
+    # ui_state subscribes to every message the UI shows: one more reader of each here, of the 25 msgq has
+    code = "import sys; import openpilot.top.system.opview_api.settings; print([m for m in sys.modules if m.endswith(('.ui_state', 'raylib_nb'))])"
+    assert subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, cwd=BASEDIR).stdout.strip().endswith("[]")
 
   def test_wrong_codes_limited(self):
     from openpilot.top.system.opview_api.pairing import WRONG_LIMIT

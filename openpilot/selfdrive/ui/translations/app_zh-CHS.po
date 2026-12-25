@@ -194,13 +194,17 @@ msgstr "允许移动数据漫游。"
 msgid "Alongside this path, lane lines are displayed in white and road edges are displayed in red."
 msgstr "路径两旁，车道线以白色显示，道路边缘以红色显示。"
 
-#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
 msgid "Always"
 msgstr "始终显示"
 
 #: top/system/opview_api/settings.py
 msgid "Always on with NNFF Torque Control."
 msgstr "使用 NNFF 扭力控制时固定开启。"
+
+#: top/system/opview_api/settings.py
+msgid "Always on with navigation."
+msgstr "使用导航时固定打开。"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 #: top/system/opview_api/settings.py
@@ -252,7 +256,7 @@ msgstr "用浏览器看行程视频、rlog 和错误日志前要输入配对码�
 msgid "Assist"
 msgstr "辅助"
 
-#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
 #: top/system/opview_api/settings.py
 msgid "Assist: Adjusts the vehicle's cruise speed based on the current road's speed limit when operating the +/- buttons."
 msgstr "辅助：操作 +/- 按钮时，依目前道路的速限调整巡航速度。"
@@ -403,6 +407,7 @@ msgstr "校准无效"
 msgid "Camera Malfunction"
 msgstr "摄像头故障"
 
+#: openpilot/system/fleetmanager/templates/settings.html
 #: openpilot/system/ui/widgets/confirm_dialog.py
 #: openpilot/system/ui/widgets/keyboard.py
 #: openpilot/system/ui/widgets/network.py
@@ -693,6 +698,12 @@ msgstr "设备语言"
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Device Remount Detected: Recalibrating"
 msgstr "设备位置有变动：重新校准中"
+
+#: openpilot/system/fleetmanager/templates/index.html
+#: openpilot/system/fleetmanager/templates/layout.html
+#: openpilot/system/fleetmanager/templates/settings.html
+msgid "Device Settings"
+msgstr "设备设置"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "Device must be registered with the comma.ai backend to pair."
@@ -1145,7 +1156,7 @@ msgstr "修正Toyota盲点侦测讯号"
 msgid "Fixed"
 msgstr "固定值"
 
-#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
 #: top/system/opview_api/settings.py
 msgid "Fixed: Adds a fixed offset [Speed Limit + Offset]"
 msgstr "固定：加上固定偏移量 [速限 + 偏移量]"
@@ -1378,7 +1389,7 @@ msgstr "异常情况"
 msgid "Info."
 msgstr "资讯"
 
-#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
 #: top/system/opview_api/settings.py
 msgid "Information: Displays the current road's speed limit."
 msgstr "资讯：显示目前道路的速限。"
@@ -1541,6 +1552,7 @@ msgid "Limited Features"
 msgstr "功能受限"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
+#: openpilot/system/fleetmanager/templates/settings.html
 #: top/system/opview_api/osm.py
 msgid "Loading..."
 msgstr "载入中..."
@@ -1724,11 +1736,11 @@ msgstr "导航转弯"
 msgid "Near"
 msgstr "接近"
 
-#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
 msgid "Near Cameras"
 msgstr "测速点前"
 
-#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
 msgid ""
 "Near Cameras: The sign comes with a speed camera ahead, with its limit and how far it is, and goes when it's passed. In an average speed zone it stays to the end, with your average and the distance left.\n"
 "Always: The road's limit stays on the screen too."
@@ -1778,7 +1790,7 @@ msgstr "找不到符合关键字的结果：{}"
 msgid "None"
 msgstr "无调整"
 
-#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
 #: top/system/opview_api/settings.py
 msgid "None: No Offset"
 msgstr "无：不加偏移量"
@@ -1837,7 +1849,7 @@ msgstr "10 月"
 msgid "Off"
 msgstr "关闭"
 
-#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
 #: top/system/opview_api/settings.py
 msgid "Off: Disables the Speed Limit functions."
 msgstr "关闭：停用速限功能。"
@@ -1979,7 +1991,7 @@ msgstr "请保持专注"
 msgid "Percent"
 msgstr "百分比"
 
-#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
 #: top/system/opview_api/settings.py
 msgid "Percent: Adds a percent offset [Speed Limit + (Offset % Speed Limit)]"
 msgstr "百分比：加上百分比偏移量 [速限 + (偏移量 % 速限)]"
@@ -2290,6 +2302,10 @@ msgstr "请用与装置在同一网路的手机扫描 QR 码，或开启："
 msgid "Scanning Wi-Fi networks..."
 msgstr "正在扫描 Wi‑Fi 网络…"
 
+#: openpilot/system/fleetmanager/templates/settings.html
+msgid "Search"
+msgstr "搜索"
+
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
 msgid "Search Country"
 msgstr "搜寻国家"
@@ -2416,7 +2432,7 @@ msgstr "软件"
 msgid "Special thanks to:"
 msgstr "特别感谢："
 
-#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
 msgid "Speed Camera Voice"
 msgstr "测速点语音"
 
@@ -2439,7 +2455,7 @@ msgstr "速限模式"
 msgid "Speed Limit Offset"
 msgstr "速限容许值"
 
-#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
 msgid "Speed Limit Sign"
 msgstr "限速牌"
 
@@ -2701,11 +2717,15 @@ msgstr "资料无法保存"
 msgid "The data of {} stays in use."
 msgstr "先沿用 {} 的数据。"
 
+#: openpilot/system/fleetmanager/templates/settings.html
+msgid "The device didn't answer. Check that the phone is on the same network."
+msgstr "设备没有响应，请确认手机和设备在同一个网络。"
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
 msgid "The device is not compatible with this eSIM profile."
 msgstr "设备不支持这个 eSIM 配置文件。"
 
-#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
 msgid "The device tells the speed camera ahead, how far it is and its limit, and to slow down if you're faster, until it's passed. In an average speed zone your average near its end, and the last 10 seconds counted down. In Chinese; with another language set, short sounds. topview can change them to your phone's voice."
 msgstr "测速点前约一分钟，设备就会用语音告诉你距离和限速，接近时再报几次距离，车速太快会提醒减速，直到通过。区间测速快到终点时报平均车速，最后 10 秒倒数。语音是中文；选择其他语言时只有短提示音。想换口音，可以在 topview 改用手机的声音。"
 
@@ -2718,8 +2738,8 @@ msgid "The distance to the lead car will no longer be a fixed reaction time, but
 msgstr "与前车的距离不再是固定的反应时间，而是依车速动态调整。"
 
 #: top/system/opview_api/settings.py
-msgid "The language of the comma device's screen, alerts and speed camera voice. The screen changes in a few seconds. This app stays in the phone's language."
-msgstr "comma 设备的屏幕、警示和测速点语音使用的语言。选好后，设备屏幕几秒内会切换。这个 App 的文字仍跟随手机语言。"
+msgid "The language of the comma device's screen, alerts and speed camera voice. The screen changes in a few seconds. topview and the web page stay in the phone's language."
+msgstr "comma 设备的屏幕、警示和测速点语音使用的语言。选好后，设备屏幕几秒内会切换。topview 和网页的文字仍跟随手机语言。"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "The lead car indicator is displayed as a triangle under the lead car."
@@ -3057,7 +3077,7 @@ msgstr ""
 msgid "Warning"
 msgstr "提示"
 
-#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
 #: top/system/opview_api/settings.py
 msgid "Warning: Provides a warning when exceeding the current road's speed limit."
 msgstr "警告：超过目前道路速限时发出警告。"
@@ -3120,7 +3140,7 @@ msgstr "openpilot 启用时，随时都可以踩下刹车踏板或按下车上�
 msgid "While openpilot is engaged, you can override the accelerator and steering at any time."
 msgstr "openpilot 启用时，您随时可以自己踩油门或转动方向盘接管。"
 
-#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
 msgid "While the sign isn't there, the limit the assist drives at is in the MAX box."
 msgstr "限速牌没出现时，限速辅助正在用的限速显示在“最大”框里。"
 
@@ -4812,27 +4832,27 @@ msgstr "{}：下载失败，请稍后再试。"
 msgid "{}: the website doesn't give programs the file now (it asks to show you're a person, for one). Try again later."
 msgstr "{}：网站现在不给程序下载（例如要求人机验证），可以晚点再试。"
 
-#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
 #: top/system/opview_api/settings.py
 msgid "• Car First: Use Speed Limit data from Car if available, else use from OpenStreetMaps"
 msgstr "• 车资优先：优先使用车辆速限资料，若无则使用 OpenStreetMaps 资料"
 
-#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
 #: top/system/opview_api/settings.py
 msgid "• Car Only: Use Speed Limit data only from Car"
 msgstr "• 仅用车资：仅使用来自车辆的速限资料"
 
-#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
 #: top/system/opview_api/settings.py
 msgid "• Combined: Use combined Speed Limit data from Car & OpenStreetMaps"
 msgstr "• 合并资料：使用结合车辆与 OpenStreetMaps 的速限资料"
 
-#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
 #: top/system/opview_api/settings.py
 msgid "• Map First: Use Speed Limit data from OpenStreetMaps if available, else use from Car"
 msgstr "• 图资优先：优先使用 OpenStreetMaps 速限资料，若无则使用车辆资料"
 
-#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
 #: top/system/opview_api/settings.py
 msgid "• Map Only: Use Speed Limit data only from OpenStreetMaps"
 msgstr "• 仅用图资：仅使用来自地图的速限资料"

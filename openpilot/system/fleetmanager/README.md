@@ -25,3 +25,13 @@ comma four). It needs the pairing code with `FleetManagerPairing` off too, to re
 recent and favorite places) and to change it (the destination, favorites, the token, navigation on or off), as opview's
 `/nav` on port 5001: the page asks for it if the browser isn't paired yet. The code is under Navigation on the comma 3/3X
 (Settings > OSM) and on the comma four's maps page (pairing code). Requests from other sites' pages are refused (F-27).
+
+## TOP: device settings
+
+`/settings` has the device's settings (its language, TOP, toggles, speed limit, maps), for a phone without topview (iPhone): the
+page is `templates/settings.html`, with nothing from the internet, its API `/api/settings` and `/api/settings/params/<key>`, opview's
+`SettingsAPI` (`top/system/opview_api/settings.py`, the format is in its README). A setting added there is on the page too.
+
+- Needs the pairing code with `FleetManagerPairing` off too
+- The fleet manager's own toggle can't be changed here (it would close the page): change it on the device or in topview
+- On an iPhone: Safari, Share, Add to Home Screen. It opens full screen from there, and asks for the pairing code once more

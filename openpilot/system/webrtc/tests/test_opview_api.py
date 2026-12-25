@@ -2,6 +2,7 @@ import base64
 import datetime
 import json
 import os
+import re
 import shutil
 import tempfile
 import threading
@@ -387,6 +388,10 @@ class TestOpviewAPI(OpenpilotTestCase):
     zh = self.settings(params={"lang": "zh-CHT"})
     assert zh["dp_dev_opview"]["title"] == "啟用 opview"
     assert zh["LongitudinalPersonality"]["title"] != en["LongitudinalPersonality"]["title"]
+    for key in ("SpeedLimitMode", "SpeedLimitPolicy", "SpeedLimitOffsetType"):  # a line for each option
+      lines = zh[key]["description"].split("<br>")
+      assert len(lines) == len(zh[key]["options"]) and all(re.search("[\u4e00-\u9fff]", line) for line in lines), lines
+      assert en[key]["description"].count("<br>") == len(lines) - 1
     tw = self.settings(headers={"Accept-Language": "zh-TW,zh;q=0.9"})
     assert tw["dp_dev_opview"]["title"] == "啟用 opview"
 
