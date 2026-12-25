@@ -1380,6 +1380,7 @@ msgid "No results found for keywords: {}"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
+#: top/system/opview_api/settings.py
 msgid "Device"
 msgstr ""
 
@@ -4063,6 +4064,10 @@ msgid "Not available while driving."
 msgstr ""
 
 #: top/system/opview_api/settings.py
+msgid "The language of the comma device's screen, alerts and speed camera voice. The screen changes in a few seconds. This app stays in the phone's language."
+msgstr ""
+
+#: top/system/opview_api/settings.py
 msgid "Change this on the device, or after the car is off."
 msgstr ""
 
@@ -4076,6 +4081,10 @@ msgstr ""
 
 #: top/system/opview_api/settings.py
 msgid "Upload data from the driver facing camera and help improve the driver monitoring algorithm."
+msgstr ""
+
+#: top/system/opview_api/settings.py
+msgid "Device Language"
 msgstr ""
 
 #: openpilot/system/fleetmanager/fleet_manager.py

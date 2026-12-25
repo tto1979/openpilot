@@ -72,6 +72,10 @@ fleetmanager（port 8082：行程、rlog、錯誤紀錄和導航頁）用的是�
 
 ```json
 {"settings": [
+  {"title": "裝置", "settings": [
+    {"key": "LanguageSetting", "type": "text_spin_button_item", "title": "裝置語言",
+     "options": ["English", "...", "中文（繁體）", "..."], "current_value": 8, "enabled": true}
+  ]},
   {"title": "TOP", "settings": [
     {"key": "NNFF", "type": "toggle_item", "title": "開啟 NNFF 控制器", "description": "...",
      "current_value": false, "icon": "...png", "enabled": true},
@@ -100,6 +104,7 @@ fleetmanager（port 8082：行程、rlog、錯誤紀錄和導航頁）用的是�
 
 - `description` 是 HTML（`<br>`、`<b>`）。
 - `enabled: false` 表示目前不能從手機改，`disabled_reason` 說明原因（已翻譯）；沒有 `disabled_reason` 是唯讀項目（例如 `dp_dev_opview`，關掉會讓 App 斷線）。
+- 裝置語言（`LanguageSetting`）：車機自己的語言，值是 `options` 的索引，不是語言代碼；只能在 openpilot 沒上路時改。C3／C3X 的畫面直接換，C4 的畫面會重新啟動（`selfdrive/ui/lib/language.py`）。API 回的文字照樣跟手機語言。
 - 子選項只有母選項開啟時才有：`CurveSpeedReset`（`CurveSpeedLearning`）、`FleetManagerPairing`（`fleetmanager`）、`OpviewStreamPairing`（`dp_dev_opview`）。所以改完一項要重新讀，項目會增減。
 - 內容與裝置上的 TOP 設定頁、openpilot 常用開關、速限設定、導航地圖（OSM）頁一致。
 - 導航地圖：`NavigationEnabled`（導航（alpha），最上面）、`SmartCruiseControlNav`（導航轉彎減速）、`NavTurnDesire`（導航轉彎）、`MapdVersion`、`OsmMaps`（刪除地圖）、`OsmDbUpdate`（下載／更新，選好國家才有）、`OsmLocationTitle`（國家）、
@@ -131,13 +136,15 @@ Body `{"value": <值>}`，成功回 `{"status": "success", "key": "NNFF", "value
 ```json
 {"routes": [
   {"route": "0000002a--b4c8e1f2d3", "start": "2026-11-27 08:01", "end": "2026-11-27 08:40",
+   "start_time": 1795766460.0, "end_time": 1795768800.0,
    "duration": 2340, "size": 1234567890, "playable": true,
    "segments": [{"name": "0000002a--b4c8e1f2d3--0", "index": 0, "size": 61234567,
                  "files": {"qcamera.ts": 2345678, "fcamera.hevc": 55555555, "qlog.zst": 123456}}]}
 ]}
 ```
 
-- `start`/`end` 是由檔案時間推算的本地時間；裝置沒對時前，時間可能不準。
+- `start_time`/`end_time`：由檔案時間推算的 Unix 時間（秒），App 用它換成手機的時區；整趟都沒對時的是 `null`。舊版 TOP 沒有這兩個欄位。
+- `start`/`end`：同一個時間的文字，是裝置的時區（UTC），不是使用者的；沒對時的是空字串。`/api/files` 的 `mtime` 也是 UTC。
 - 片段檔案：`qcamera.ts`（小，可直接播）、`fcamera.hevc`（前鏡頭原始畫質）、`ecamera.hevc`（廣角）、`dcamera.hevc`（車內）、`qlog.zst` / `rlog.zst`（紀錄）。
 
 ### `GET /api/files?path=<路徑>`（dashy）

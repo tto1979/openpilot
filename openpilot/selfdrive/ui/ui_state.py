@@ -12,6 +12,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.lib.prime_state import PrimeState
 from openpilot.selfdrive.ui.lib.notifications import Notifications
 from openpilot.system.ui.lib.application import gui_app
+from openpilot.system.ui.lib.multilang import multilang
 from openpilot.common.hardware import HARDWARE, PC
 from openpilot.common.hardware.usb import cable_connected, get_usb_state, is_chestnut_usb_id, usb_host_connected
 from openpilot.selfdrive.modeld.helpers import chestnut_compiled
@@ -100,6 +101,7 @@ class UIState:
     self.is_metric: bool = self.params.get_bool("IsMetric")
     self.initial_cruise_speed: int = self.params.get("InitialCruiseSpeedKph", return_default=True)
     self.is_release = self.params.get_bool("IsReleaseBranch")
+    self.saved_language: str = multilang.language  # TOP: topview can change it (lib/language.py)
     self.always_on_dm: bool = self.params.get_bool("AlwaysOnDM")
     self.experimental_mode: bool = self.params.get_bool("ExperimentalMode")
     self.navigation_enabled: bool = self.params.get_bool("NavigationEnabled")
@@ -330,6 +332,7 @@ class UIState:
     self.onroad_screen_off = self.params.get_bool("OnroadScreenOff")
 
     # TOP
+    self.saved_language = multilang.saved_language()
     self.speed_limit_mode = self.params.get("SpeedLimitMode", return_default=True) or 0
     self.speed_limit_sign_always = self.params.get("SpeedLimitSign", return_default=True) == 1
     self.tim_signals = self.params.get_bool("TimSignals")

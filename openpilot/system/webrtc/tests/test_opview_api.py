@@ -19,6 +19,7 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.ui import camera_voice, camera_voice_own
 from openpilot.selfdrive.ui.layouts.settings.top_common import SUB_SETTINGS
 from openpilot.selfdrive.ui.tests.test_camera_voice_own import wav
+from openpilot.system.ui.lib.multilang import multilang
 from openpilot.system.webrtc import webrtcd
 from openpilot.system.webrtc.webrtcd import WebrtcdHandler, WebrtcdHTTPServer, watch_opview_host
 from openpilot.top.system.opview_api import osm, server, update
@@ -389,6 +390,27 @@ class TestOpviewAPI(OpenpilotTestCase):
     tw = self.settings(headers={"Accept-Language": "zh-TW,zh;q=0.9"})
     assert tw["dp_dev_opview"]["title"] == "啟用 opview"
 
+  def test_device_language(self):
+    # the device's own, not the phone's: the names are in their own languages, in the UI's order
+    codes = list(multilang.languages.values())
+    first = self.json("GET", "/api/settings", params={"lang": "zh-CHT"})[1]["settings"][0]
+    assert first["title"] == "裝置" and [s["key"] for s in first["settings"]] == ["LanguageSetting"]
+    item = first["settings"][0]
+    assert item["title"] == "裝置語言" and item["options"] == list(multilang.languages) and item["enabled"]
+    assert item["current_value"] == codes.index("en")
+    assert self.put("LanguageSetting", codes.index("zh-CHT")) == \
+      (200, {"status": "success", "key": "LanguageSetting", "value": codes.index("zh-CHT")})
+    assert self.params.get("LanguageSetting") == "zh-CHT"
+    assert self.settings()["LanguageSetting"]["current_value"] == codes.index("zh-CHT")
+    self.params.put("LanguageSetting", "main_ja", block=True)  # as older versions saved it
+    assert self.settings()["LanguageSetting"]["current_value"] == codes.index("ja")
+    for value in (len(codes), -1, "zh-CHT", True, None):
+      assert self.put("LanguageSetting", value)[0] == 400, value
+    self.params.put_bool("IsOffroad", False, block=True)
+    item = self.settings()["LanguageSetting"]
+    assert not item["enabled"] and item["disabled_reason"]
+    assert self.put("LanguageSetting", 0)[0] == 409 and self.params.get("LanguageSetting") == "main_ja"
+
   def test_toggle(self):
     assert self.put("QuietDrive", True) == (200, {"status": "success", "key": "QuietDrive", "value": True})
     assert self.params.get_bool("QuietDrive")
@@ -620,6 +642,10 @@ class TestOpviewAPI(OpenpilotTestCase):
     assert routes["00000011--bbbbbbbbbb"]["start"] == datetime.datetime.fromtimestamp(now - 2 * 86400).strftime(fmt)
     assert routes["00000010--aaaaaaaaaa"]["start"] == datetime.datetime.fromtimestamp(now - 3 * 86400).strftime(fmt)
     assert routes["00000012--cccccccccc"]["start"] == ""
+    # as timestamps too, for the phone's time zone
+    assert abs(routes["00000011--bbbbbbbbbb"]["start_time"] - (now - 2 * 86400)) < 1
+    assert abs(routes["00000011--bbbbbbbbbb"]["end_time"] - (now - 2 * 86400 + 180)) < 1
+    assert routes["00000012--cccccccccc"]["start_time"] is None and routes["00000012--cccccccccc"]["end_time"] is None
 
   def test_route_manifest(self):
     resp, body = self.request("GET", "/api/manifest.m3u8", params={"route": ROUTE})

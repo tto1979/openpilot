@@ -2,6 +2,7 @@
 Settings for the opview app, in dashy's /api/settings format (dragonpilot), so one app works on both.
 
 Same settings and rules as the device's own settings pages:
+- the device's language
 - TOP panel: TOP_TOGGLES (+ car model), with apply_toggle's side effects (NNFF)
 - common openpilot toggles, driving / acceleration personality
 - speed limit settings
@@ -31,7 +32,7 @@ from openpilot.selfdrive.ui.layouts.settings.top_common import CURVE_SPEED_RESET
 from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, SUB_SETTINGS, MAP_ALWAYS_ON_TOGGLE, NAVIGATION_TOGGLE, \
   NAV_DRIVING_TOGGLES, NOT_SELECTED, CAR_MODEL_DESC, \
   apply_toggle, lag_learning_locked, load_car_list
-from openpilot.system.ui.lib.multilang import tr_noop
+from openpilot.system.ui.lib.multilang import multilang, tr_noop
 from openpilot.top.system.opview_api import osm
 from openpilot.top.system.opview_api.i18n import Translator
 
@@ -66,6 +67,12 @@ OPENPILOT_TOGGLES: dict[str, tuple[str, str, str, bool]] = {
   "IsMetric": (tr_noop("Use Metric System"), tr_noop("Display speed in km/h instead of mph."), "metric.png", False),
 }
 LITE_HIDDEN = {"AlwaysOnDM", "RecordFront", "RecordAudio"}  # comma three without driver camera / microphone
+
+# TOP: the device's own language, as its settings have it (C3: Change Language, C4: language). The UI takes it over while
+# running (selfdrive/ui/lib/language.py)
+LANGUAGE = "LanguageSetting"
+LANGUAGE_DESC = tr_noop("The language of the comma device's screen, alerts and speed camera voice. The screen changes in a few seconds. " +
+                        "This app stays in the phone's language.")
 
 LONG_PERSONALITY_DESC = tr_noop(
   "Standard is recommended. In aggressive mode, openpilot will follow lead cars closer and be more aggressive with the gas and brake. " +
@@ -189,7 +196,10 @@ class SettingsAPI:
               options=[tr_noop("None"), tr_noop("Fixed"), tr_noop("Percent")], default=0),
       Setting("SpeedLimitValueOffset", "spin_button_item", tr_noop("Offset"), min_val=-30, max_val=30, step=1, default=0),
     ]
-    return [("TOP", top), (tr_noop("Toggles"), openpilot), (tr_noop("Speed Limit"), speed_limit), (tr_noop("OSM"), self._osm_settings())]
+    device = [Setting(LANGUAGE, "text_spin_button_item", tr_noop("Device Language"), LANGUAGE_DESC, options=list(multilang.languages),
+                      offroad_only=True)]
+    return [(tr_noop("Device"), device), ("TOP", top), (tr_noop("Toggles"), openpilot), (tr_noop("Speed Limit"), speed_limit),
+            (tr_noop("OSM"), self._osm_settings())]
 
   def _osm_settings(self) -> list[Setting]:
     items = {
@@ -230,6 +240,8 @@ class SettingsAPI:
       if s.key == "ExperimentalMode":  # TOP (B-53): kept on a car without openpilot longitudinal, off there as it is
         return p.get_bool(s.key) and long_available(p) is not False
       return p.get_bool(s.key)
+    if s.key == LANGUAGE:
+      return list(multilang.languages.values()).index(multilang.saved_language(p))
     if s.type == "select_item":
       return p.get(s.key, return_default=True) or s.default
     v = p.get(s.key, return_default=True)
@@ -340,7 +352,7 @@ class SettingsAPI:
       lo, hi = (0, len(s.options) - 1) if s.type == "text_spin_button_item" else (s.min_val, s.max_val)
       if not lo <= value <= hi:
         raise SettingError(400, f"value must be between {lo} and {hi}")
-      p.put(key, value, block=True)
+      p.put(key, list(multilang.languages.values())[value] if key == LANGUAGE else value, block=True)
     elif s.type == "select_item":
       if not isinstance(value, str) or value not in (NOT_SELECTED, *self._cars_list()):
         raise SettingError(400, "unknown car model")

@@ -101,6 +101,8 @@ def list_routes(root: str | None = None) -> list[dict]:
     r["segments"].sort(key=lambda s: s["index"])
     r["duration"] = len(r["segments"]) * SEGMENT_SECONDS
     r["playable"] = any(PLAYABLE in s["files"] for s in r["segments"])
+    # the device's clock has no time zone (UTC): the app shows start_time / end_time in the phone's
+    r["start_time"], r["end_time"] = r["start"], r["end"]
     r["start"] = _format_time(r["start"])
     r["end"] = _format_time(r["end"])
     del r["sort_time"]

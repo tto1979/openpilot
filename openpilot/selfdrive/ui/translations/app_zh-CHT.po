@@ -682,8 +682,13 @@ msgid "Developer"
 msgstr "開發人員"
 
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
+#: top/system/opview_api/settings.py
 msgid "Device"
 msgstr "裝置"
+
+#: top/system/opview_api/settings.py
+msgid "Device Language"
+msgstr "裝置語言"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Device Remount Detected: Recalibrating"
@@ -2687,6 +2692,10 @@ msgstr "裝置時間尚未設定"
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "The distance to the lead car will no longer be a fixed reaction time, but will be dynamically adjusted based on the speed of the vehicle."
 msgstr "與前車的距離不再是固定的反應時間，而是依車速動態調整。"
+
+#: top/system/opview_api/settings.py
+msgid "The language of the comma device's screen, alerts and speed camera voice. The screen changes in a few seconds. This app stays in the phone's language."
+msgstr "comma 裝置的畫面、警示和測速點語音使用的語言。選好後，裝置畫面幾秒內會切換。這個 App 的文字仍跟著手機語言。"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "The lead car indicator is displayed as a triangle under the lead car."

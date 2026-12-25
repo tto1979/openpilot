@@ -9,6 +9,7 @@ from openpilot.common.hardware import COMMA_HARDWARE
 from openpilot.common.realtime import Priority, config_realtime_process
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.selfdrive.ui.layouts.main import MainLayout
+from openpilot.selfdrive.ui.lib.language import LanguageFollower
 from openpilot.selfdrive.ui.mici.layouts.main import MiciMainLayout
 from openpilot.selfdrive.ui.ui_state import ui_state
 
@@ -46,10 +47,12 @@ def main():
   else:
     MiciMainLayout()
 
+  language = LanguageFollower(BIG_UI)  # TOP: changed from topview
   pm = messaging.PubMaster(['uiDebug'])
   for should_render, frame_time, cpu_time in gui_app.render():
     extra_start = time.monotonic()
     ui_state.update()
+    language.update()
 
     if should_render:
       # reaffine after power save offlines our core

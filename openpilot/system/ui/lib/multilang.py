@@ -181,8 +181,17 @@ class Multilang:
 
   def change_language(self, language_code: str) -> None:
     self._params.put("LanguageSetting", language_code, block=True)
+    self.show_language(language_code)
+
+  def show_language(self, language_code: str) -> None:
     self._language = language_code
     self.setup()
+
+  def saved_language(self, params: "Params | None" = None) -> str:
+    """TOP: LanguageSetting as it is now: topview can have changed it (this process still shows self.language)"""
+    params = params or self._params
+    lang = str(params.get("LanguageSetting") if params is not None else "").removeprefix("main_")
+    return lang if lang in self.codes else "en"
 
   def tr(self, text: str) -> str:
     return self._translations.get(text, text) or text
@@ -200,10 +209,7 @@ class Multilang:
       self.languages = json.load(f)
     self.codes = {v: k for k, v in self.languages.items()}
 
-    if self._params is not None:
-      lang = str(self._params.get("LanguageSetting")).removeprefix("main_")
-      if lang in self.codes:
-        self._language = lang
+    self._language = self.saved_language()
 
 
 multilang = Multilang()

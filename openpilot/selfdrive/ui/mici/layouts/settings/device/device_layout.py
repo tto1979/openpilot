@@ -21,6 +21,7 @@ from openpilot.selfdrive.ui.mici.layouts.onboarding import TrainingGuide, TermsP
 from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callback
 from openpilot.system.ui.lib.application import gui_app, MousePos
 from openpilot.system.ui.lib.multilang import multilang, tr
+from openpilot.selfdrive.ui.lib.language import FLASH_PANDA_THREAD
 from openpilot.selfdrive.ui.ui_state import device, ui_state
 from openpilot.system.ui.widgets.html_render import HtmlRenderer
 from openpilot.system.athena.registration import UNREGISTERED_DONGLE_ID
@@ -349,7 +350,7 @@ class DeviceLayoutMici(NavScroller):
         time.sleep(3)
         self._flash_status = ""
 
-    threading.Thread(target=flash, daemon=True).start()
+    threading.Thread(target=flash, name=FLASH_PANDA_THREAD, daemon=True).start()
 
   def _show_error_log(self):
     text = read_error_log()

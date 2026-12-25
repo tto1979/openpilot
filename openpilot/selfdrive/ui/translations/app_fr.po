@@ -673,8 +673,13 @@ msgid "Developer"
 msgstr "Développeur"
 
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
+#: top/system/opview_api/settings.py
 msgid "Device"
 msgstr "Appareil"
+
+#: top/system/opview_api/settings.py
+msgid "Device Language"
+msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Device Remount Detected: Recalibrating"
@@ -2621,6 +2626,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "The distance to the lead car will no longer be a fixed reaction time, but will be dynamically adjusted based on the speed of the vehicle."
+msgstr ""
+
+#: top/system/opview_api/settings.py
+msgid "The language of the comma device's screen, alerts and speed camera voice. The screen changes in a few seconds. This app stays in the phone's language."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
