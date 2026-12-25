@@ -297,6 +297,34 @@ class TestParsing(unittest.TestCase):
                          ("NA", None), (1, "2")):
       self.assertEqual(sources.lanes_blocked(value), lanes, value)
 
+  def test_bureau_lanes(self):
+    # a digit for each lane, not TDX's numbers: all 0 was taken for its lane 0, the inside one (Dec 2026)
+    for value, lanes in (("0" * 20, ""), ("0", ""), ("01000000000000000000", None), ("0" * 19 + "1", None), ("NA", None), ("", None), (None, None)):
+      self.assertEqual(sources.bureau_lanes_blocked(value), lanes, value)
+
+    def told(type_, name, lanes):
+      event = sources.bureau_event({**INCIDENT, "inc_type_name": type_, "inc_name": name, "inc_blockage": lanes})
+      return [(e.kind, e.lanes) for e in event]
+    none, one = "0" * 20, "01000000000000000000"
+    self.assertEqual(told("天候事件", "濃霧", none), [("weather", "")])
+    self.assertEqual(told("一般事件", "事故", none), [("accident", "")])
+    self.assertEqual(told("一般事件", "事故", one), [("accident", "")])
+    self.assertEqual(told("施工維護", "施工", one), [("roadwork", "")])
+    self.assertEqual(told("交通管制", "車道管制", one), [("control", "")])
+    for type_, name in (("施工維護", "施工"), ("交通管制", "車道管制")):  # beside the road
+      self.assertEqual(told(type_, name, none), [])
+
+  def test_the_shoulder_open(self):
+    for name in ("開放路肩", "路肩開放通行"):
+      for type_ in ("交通管制", "其他事件", ""):
+        self.assertIsNone(sources.event_kind(f"{type_} {name}", 4), (type_, name))
+      self.assertIsNone(self.tdx(EventTitle="交通管制事件", Description=name, EventType=4, BlockedLanes=""), name)
+    # something else happened too
+    self.assertEqual(sources.event_kind("施工事件 外側車道施工，開放路肩通行", 2), "roadwork")
+    self.assertEqual(sources.event_kind("事故事件 開放路肩通行", 1), "accident")
+    self.assertEqual(sources.event_kind("外側車道封閉 開放路肩通行", 4), "control")
+    self.assertEqual(sources.event_kind("交通管制 路肩管制", 4), "control")
+
   def test_speeds(self):
     updated, speeds = sources.parse_bureau_speeds(SPEEDS_XML.encode(), NOW)
     self.assertEqual(updated, when("2026-10-21T12:59:00+08:00"))
@@ -319,6 +347,8 @@ class TestParsing(unittest.TestCase):
       self.assertEqual(events, [Event("accident", "1", False, 145420., 145420.), Event("roadwork", "1H", True, 145420., 145420.),
                                 Event("roadwork", "1H", False, 145420., 145420.)])
     self.assertEqual(sources.parse_bureau_events(b'<XML_Head updatetime="2026-10-21 12:59:00"/>', NOW)[1], [])
+    file = b'<XML_Head updatetime="2026-10-21 12:59:00"><Road freewayId="1"><Info freewayId="1" incidentId="7"/></Road></XML_Head>'
+    self.assertEqual(sources.bureau_records(file), (when("2026-10-21T12:59:00+08:00"), [{"freewayId": "1", "incidentId": "7"}]))
 
   def test_not_the_files(self):
     page = b"<!DOCTYPE html><html><body>x</body></html>"

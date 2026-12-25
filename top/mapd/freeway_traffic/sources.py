@@ -149,6 +149,12 @@ def lanes_blocked(value) -> str | None:
   return ",".join([*(["LS"] if "LS" in shoulders else []), *(str(n) for n in sorted(lanes)), *(["RS"] if "RS" in shoulders else [])])
 
 
+def bureau_lanes_blocked(value) -> str | None:
+  """高速公路局's: a digit for each lane, "01000000000000000000", 1 if it's blocked. "" if none are. Which digit is which lane isn't
+  published: None, not said, for the others"""
+  return "" if re.fullmatch(r"0+", str(value if value is not None else "").strip()) else None
+
+
 # what's in the words is looked at first: they say more than the type's number
 _WORDS = (("closed", ("封閉",)), ("obstacle", ("散落物", "掉落物", "落石", "障礙物", "動物")), ("breakdown", ("故障", "拋錨")),
           ("accident", ("事故", "車禍", "追撞", "翻車", "火燒車")), ("disaster", ("災", "坍", "崩塌")),
@@ -161,11 +167,12 @@ def event_kind(words: str, type_: int | None = None) -> str | None:
     return "exitJam" if "出口" in words else None
   if any(w in words for w in ("解除", "已排除", "匝道")):
     return None  # over, or not on the road itself
+  shoulder_open = "路肩" in words and "開放" in words  # to traffic: a lane more, and nothing else happened. Comes as a restriction
   for kind, known in _WORDS:
-    if any(w in words for w in known):
+    if any(w in words for w in known) and not (kind == "control" and shoulder_open):
       # a lane closed for roadworks isn't the road closed
       return kind if kind != "closed" else "roadwork" if "施工" in words else "control"
-  return _TYPES.get(type_ or 0)
+  return None if shoulder_open else _TYPES.get(type_ or 0)
 
 
 def as_event(kind: str | None, road: str | None, up: bool | None, first: float | None, last: float | None, lanes: str | None,
@@ -221,7 +228,8 @@ def bureau_event(e: dict[str, str]) -> list[Event]:
   place = e.get("interchange", "")
   events = []
   for up in {"1": (True,), "2": (False,), "3": (True,), "4": (False,), "5": (True, False), "6": (True, False)}.get(e.get("directionId", ""), ()):
-    event = as_event(event_kind(words), road if road in ROADS else None, up, first, last, lanes_blocked(e.get("inc_blockage")),
+    event = as_event(event_kind(words), road if road in ROADS else None, up, first, last,
+                     bureau_lanes_blocked(e.get("inc_blockage")),
                      "" if place == "NA" else place[:12])
     if event is not None:
       events.append(event)
@@ -257,25 +265,27 @@ def parse_bureau_speeds(file: bytes, now: float) -> tuple[float, dict[str, float
   return speeds_of(records, when(root.findtext("UpdateTime") or root.get("UpdateTime")))
 
 
-def parse_bureau_events(file: bytes, now: float) -> tuple[float, list[Event]]:
-  """its records' element isn't the same as in its other files: found by what every one has (its number and its road)"""
+def bureau_records(file: bytes) -> tuple[float | None, list[dict[str, str]]]:
+  """(when it's from, its events as they came). Their element isn't the same as in its other files: found by what every one has (its
+  number and its road)"""
   root, _ = xml_records(file, "")
-  events, seen, newest = [], 0, None
+  records, newest = [], None
   for element in root.iter():
     record = {**element.attrib, **{c.tag: (c.text or "").strip() for c in element if len(c) == 0}}
-    if "freewayId" not in record or "incidentId" not in record:
-      if (t := when(record.get("time") or record.get("updatetime"))) is not None:
-        newest = max(t, newest or t)
-      continue
-    seen += 1
-    if (t := when(record.get("time"))) is not None:
+    if "freewayId" in record and "incidentId" in record:
+      records.append(record)
+    if (t := when(record.get("time") or record.get("updatetime"))) is not None:
       newest = max(t, newest or t)
-    events += bureau_event(record)
-  if not seen and root.tag.lower() == "html":
+  if not records and root.tag.lower() == "html":
     raise SourceError("a web page, not the file", refused=True)
-  if not seen and len(root) > 0 and newest is None:
+  if not records and len(root) > 0 and newest is None:
     raise SourceError("no events in it that are known")
-  return newest if newest is not None else now, events
+  return newest, records
+
+
+def parse_bureau_events(file: bytes, now: float) -> tuple[float, list[Event]]:
+  newest, records = bureau_records(file)
+  return newest if newest is not None else now, [event for record in records for event in bureau_event(record)]
 
 
 def tdx_records(file: bytes, wrapper: str) -> tuple[dict, list[dict]]:

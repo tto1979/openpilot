@@ -16,8 +16,15 @@ import time
 from openpilot.common.params import Params
 from openpilot.top.mapd.freeway_traffic.ahead import Traffic, ahead, level
 from openpilot.top.mapd.freeway_traffic.roads import Place, network
-from openpilot.top.mapd.freeway_traffic.sources import TAIPEI, Feed, SourceError, Sources, wall_time
+from openpilot.top.mapd.freeway_traffic.sources import TAIPEI, Feed, SourceError, Sources, bureau_records, wall_time
 from openpilot.top.mapd.freeway_traffic.trafficd import credentials
+
+
+def print_words(file: bytes) -> None:
+  """高速公路局's events in its own words, how many of each: what there is a kind for, and which lanes its digits are"""
+  said = collections.Counter((r.get("inc_type_name", ""), r.get("inc_name", ""), r.get("inc_blockage", "")) for r in bureau_records(file)[1])
+  for (type_, name, lanes), n in said.most_common(40):
+    print(f"  {n:3} {type_} / {name} / {lanes}")
 
 
 def ask[T](feed: Feed[T], what: str, save: str | None) -> T | None:
@@ -38,6 +45,8 @@ def ask[T](feed: Feed[T], what: str, save: str | None) -> T | None:
     return None
   age = f"{datetime.datetime.fromtimestamp(feed.time, TAIPEI):%m-%d %H:%M}{'' if feed.fresh(wall_time()) else ' (too old)'}"
   print(f"{name}: {len(file) / 1024.:.0f} KB in {time.monotonic() - start:.1f} s, from {age}")
+  if what == "events" and feed.source == "freewayBureau":
+    print_words(file)
   return feed.data
 
 
@@ -58,7 +67,7 @@ def main() -> None:
   for feed in sources.events:
     if (events := ask(feed, "events", args.save)) is not None:
       print(f"  {len(events)} on the freeways: {dict(collections.Counter(e.kind for e in events))}")
-      for e in events[:8]:
+      for e in events[:20]:
         print(f"  {e.kind} 國{e.road} {'S/E' if e.up else 'N/W'} {e.low / 1000.:.1f}-{e.high / 1000.:.1f} km lanes {e.lanes or '-'} {e.place}")
   if args.kilometre is not None:
     speed_feed, event_feed = sources.best(sources.speeds), sources.best(sources.events)
