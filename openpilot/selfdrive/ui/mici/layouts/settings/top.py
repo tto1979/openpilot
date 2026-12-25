@@ -20,7 +20,7 @@ from openpilot.system.ui.widgets.scroller import NavScroller
 from openpilot.top.system.opview_api.pairing import pairing_code, reset_pairing_code
 
 # short card titles in the mici style, same order as TOP_TOGGLES
-DESCRIBED_TOGGLES = ("CurveSpeedLearning", "FleetManagerPairing", "OpviewStreamPairing")
+DESCRIBED_TOGGLES = ("CurveSpeedLearning", "FleetManagerPairing", "OpviewStreamPairing", "LaneCentering")
 MICI_TITLES = {
   "QuietDrive": tr_noop("quiet drive"),
   "OnroadScreenOff": tr_noop("driving screen off"),

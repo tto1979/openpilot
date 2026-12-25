@@ -3089,8 +3089,8 @@ msgid "When it's safe, gently nudge the steering wheel towards your desired lane
 msgstr "确认安全后，将方向盘朝想要的车道轻推。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "When the driving model keeps the car off the middle of a marked lane, cutting curves or hugging a line, steer it back toward the lane centre. Only from 45 km/h (full from 60 km/h) in normal-width lanes: off in alleys and slow streets, during lane changes, while you steer and where the lane lines are faint. Changing this setting will restart openpilot."
-msgstr "当驾驶模型让车辆偏离标线车道中央（切弯或贴着车道线）时，将车辆导回车道中央。仅在一般宽度车道、时速 45 km/h 以上作用（60 km/h 以上完全作用）：巷弄与慢速街道、变换车道中、您正在转动方向盘，以及车道线模糊时不作用。变更此设置会重新启动 openpilot。"
+msgid "When the driving model keeps the car off the middle of a marked lane, cutting curves or hugging a line, steer it back toward the lane centre. Lets go while the model moves over to go around something. Only from 45 km/h (full from 60 km/h) in normal-width lanes: off in alleys and slow streets, during lane changes, while you steer and where the lane lines are faint. Changing this setting will restart openpilot."
+msgstr "当驾驶模型让车辆偏离标线车道中央（切弯或贴着车道线）时，将车辆导回车道中央。模型往旁边移动、绕过障碍物时会放手，不把车拉回来。仅在一般宽度车道、时速 45 km/h 以上作用（60 km/h 以上完全作用）：巷弄与慢速街道、变换车道中、您正在转动方向盘，以及车道线模糊时不作用。变更此设置会重新启动 openpilot。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid ""

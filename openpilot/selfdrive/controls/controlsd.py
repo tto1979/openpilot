@@ -267,6 +267,7 @@ class Controls:
     ncs.laneCenteringHeld = self.lane_centering.held
     ncs.laneCenteringRecovery = float(self.lane_centering.recovery)
     ncs.laneCenteringEdge = float(self.lane_centering.edge)
+    ncs.laneCenteringAround = float(self.lane_centering.kept)
     if self.calibrated_pose is not None:  # before the first deviceMotion: 0.0, as carControl.orientationNED's
       ncs.pitch = float(self.pitch_offset.corrected(float(self.calibrated_pose.orientation.xyz[1])))
     ncs.pitchOffset = float(self.pitch_offset.offset)

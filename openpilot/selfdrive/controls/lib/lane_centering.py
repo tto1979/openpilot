@@ -75,6 +75,24 @@ closed loop on the 11 rlogs: the request lane centering adds (with the model's r
 0.011 m/s^2; wheel within 0.2 m of a line 4.0% -> 5.1%, over it 2.1% -> 2.6% (without lane centering 15% / 9.4%),
 the long curve 0.12 m inside; a held wheel (0.1 / 0.2 m/s^2) swings 0.13 / 0.41 m (0.10 / 0.27 m unsmoothed); when
 the model steers round something it gets 0.20 m over instead of 0.11 m.
+
+Going round something: a model that moves over for a truck or a parked car wants to be off centre, and pulling it back
+left it 40% of the way there and swung the car 0.25 m past the centre afterwards. The plan's usual offset in the lane is
+learned (USUAL_TC); where the plan goes further off it than the car is now, the correction, integral included, fades out
+over AROUND and the car goes where the model wants. It comes back once the plan is near its usual offset again, or once
+the new offset has become the usual one (a model that stays off centre is centred after 15 s instead of 6). In a curve
+(AROUND_CURVE) a plan further inside is cutting it, and where a line opens up (AROUND_OPENS) the model drifts along with
+it, which is what centring is for: no letting go there. Idea from sunnypilot's Blendful (James Vecellio-Grant and
+others, sunnypilot#2073, read 2026-12-25; written anew here); there a bend of 0.1 m counts as a curve and most moves to
+the inside of a nearly straight road were pulled back.
+
+Simulated as above on 37 min of Prius v rlogs without lane centering (routes 0000005b, 00000071, 0000007f and others, up
+to 91 km/h; the model pulls back at 0.42 m/s^2 per m and 1.07 per m/s, R2 0.98; 0.45 s of steering delay): a move of
+0.6 m over 2.5 s on nearly straight road (150 of them, from 50 km/h) gets 102% of the way (worst tenth 84%), 38% (33%)
+before, and swings 0.08 m past the usual place afterwards, 0.25 m before. In curves from 0.3 m/s^2 43-48%, 38-41% before.
+Without such moves nothing changes: from 60 km/h 0.066 m off the centre on average, 0.064 m before, 0.117 m without lane
+centering. A model that cuts corners by 0.4 of their bend has a wheel over the line 2.5% of the time, 1.8% before, 11.9%
+without lane centering.
 """
 import math
 from collections import deque
@@ -114,6 +132,15 @@ EDGE_FACTORS = (1.0, 0.75, 0.5, 0.25)
 HISTORY = 150          # commands kept, at DT_CTRL (1.5 s)
 PROPORTIONAL_TC = 1.0  # s: the proportional part follows the offset this slowly
 
+AROUND = (0.2, 0.45)   # m further off its usual offset than the car is now: the model goes round something, lets go .. all of it
+AROUND_BEND = 0.25     # share of the lane's bend over the aim distance the plan may move in a curve before that
+AROUND_CURVE = 0.3     # m of bend: a curve, where a plan further inside is cutting it, not going round something
+AROUND_TURN = 0.9      # m of bend: a sharper curve, and for AROUND_TURN_T after it: not held as going round something
+AROUND_TURN_T = 2.0    # s
+AROUND_OPENS = 0.5     # m wider than the learned lane: a line opens up (a turn bay), the model drifting with it isn't either
+USUAL_TC, USUAL_TC_AROUND = 10.0, 20.0  # s: the usual offset is learned this slowly, slower while going round something
+USUAL_FORGET_T = 1.0   # s without centring (no lines, slow, narrow): learned anew
+
 
 class LaneCentering:
   def __init__(self) -> None:
@@ -133,6 +160,12 @@ class LaneCentering:
     self.centre_y = np.zeros(0)
     self.history: deque[tuple[float, float]] = deque(maxlen=HISTORY)  # (model's curvature, command)
     self.proportional = 0.0  # 1/m, smoothed
+    self.usual: float | None = None  # the plan's usual offset in this lane (m)
+    self.around = False      # the model is going round something
+    self.kept = 1.0          # share of the correction kept: less while it is
+    self.since_turn = 0.0    # s
+    self.idle = 0.0          # s without centring
+    self.opens = False       # a line opens up at the aim point
 
   def reset(self) -> None:
     """TOP (B-01): back to no correction, the learned lane width kept (it only learns finite widths)."""
@@ -159,6 +192,7 @@ class LaneCentering:
     width = right - left
     if both >= 1.0 and LANE_WIDTH_MIN <= width <= LANE_WIDTH_MAX:
       self.lane_width += (width - self.lane_width) * DT_MDL / LANE_WIDTH_TC
+    self.opens = width > self.lane_width + AROUND_OPENS
     half = self.lane_width / 2
     centre = (p_left * (left + half) + p_right * (right - half)) / (p_left + p_right)
     xs = np.asarray(lines[1].x, dtype=float)
@@ -226,6 +260,31 @@ class LaneCentering:
         return f
     return 0.0
 
+  def around_share(self, offset: float, v_ego: float) -> float:
+    """Share of the correction kept while the model may be going round something; learns the plan's usual offset."""
+    if self.usual is None:
+      self.usual = offset
+    dist = float(np.clip(v_ego * LOOKAHEAD_T, LOOKAHEAD_MIN, LOOKAHEAD_MAX))
+    here, half, aim = (float(np.interp(x, self.centre_x, self.centre_y)) for x in (0.0, dist / 2, dist))
+    curve = 2.0 * (aim - 2.0 * half + here)  # how far the lane bends sideways by the aim point (m, right positive)
+    bend = abs(curve)
+    self.since_turn = 0.0 if bend > AROUND_TURN else self.since_turn + DT_MDL
+    moved = offset - self.usual
+    swerve = abs(moved) - AROUND_BEND * bend
+    away = swerve - abs(-here - self.usual)  # the car itself is at y = 0
+    drifts = self.opens or (bend > AROUND_CURVE and moved * curve > 0.0)  # what centring is for
+    if drifts or swerve < AROUND[0] / 2:
+      self.around = False
+    elif away > AROUND[0] and self.since_turn > AROUND_TURN_T:
+      self.around = True
+    tc = USUAL_TC_AROUND if self.around else USUAL_TC
+    self.usual += moved * DT_MDL / (tc + DT_MDL)
+    if drifts:
+      return 1.0
+    if self.around:
+      return float(np.interp(swerve, (AROUND[0] / 2, AROUND[0]), (1.0, 0.0)))
+    return float(np.interp(away, AROUND, (1.0, 0.0)))
+
   def update(self, enabled: bool, model_v2, model_updated: bool, v_ego: float, steering_pressed: bool,
              curvature: float | None = None, model_curvature: float | None = None, lat_delay: float | None = None) -> float:
     """curvature: measured; model_curvature: the model's desired curvature; lat_delay: steering delay (s). Without
@@ -236,21 +295,29 @@ class LaneCentering:
     limit = MAX_LAT_ACCEL / max(v_ego, 1.0) ** 2
     if model_updated:
       p, self.offset, self.weight = self.compute(model_v2, v_ego)
+      self.kept = 1.0
       if active and self.weight > 0.0:
+        self.idle = 0.0
+        self.kept = self.around_share(self.offset, v_ego)
+        p *= self.kept
         self.proportional += (p - self.proportional) * DT_MDL / PROPORTIONAL_TC
       else:
         self.proportional = 0.0
-      p = self.proportional
+        self.around = False
+        self.idle += DT_MDL
+        if not active or self.idle > USUAL_FORGET_T:
+          self.usual = None
+      p = self.proportional * self.kept
       self.held, self.recovery, self.edge = False, 1.0, 1.0
       if active and self.weight > 0.0:
         grow = p * DT_MDL / INTEGRAL_T
         if curvature is not None and model_curvature is not None and lat_delay is not None:
           if self.lagging(p, curvature, v_ego, lat_delay):
             grow, self.held = 0.0, True
-          self.recovery = self.recovery_share(model_curvature + self.integral, p, curvature, v_ego, lat_delay)
+          self.recovery = self.recovery_share(model_curvature + self.integral * self.kept, p, curvature, v_ego, lat_delay)
           if self.recovery < 1.0:
             grow, p = 0.0, p * self.recovery
-          target = float(np.clip(p + self.integral + grow, -limit, limit))
+          target = float(np.clip(p + (self.integral + grow) * self.kept, -limit, limit))
           self.edge = self.edge_share(model_v2, model_curvature, target, curvature, v_ego, lat_delay)
           if self.edge < 1.0:
             grow = 0.0
@@ -258,7 +325,7 @@ class LaneCentering:
       else:
         self.integral = 0.0
       self.integral = float(np.clip(self.integral, -limit, limit))
-      self.target = float(np.clip(p + self.integral, -limit, limit)) * self.edge
+      self.target = float(np.clip(p + self.integral * self.kept, -limit, limit)) * self.edge
     if not active:
       self.target, self.weight, self.integral = 0.0, 0.0, 0.0
       self.history.clear()

@@ -51,7 +51,8 @@ TOP_TOGGLES: list[tuple[str, str, str, str]] = [
    "road.png"),
   ("LaneCentering", tr_noop("Lane Centering Correction"),
    tr_noop("When the driving model keeps the car off the middle of a marked lane, cutting curves or hugging a line, " +
-           "steer it back toward the lane centre. Only from 45 km/h (full from 60 km/h) in normal-width lanes: " +
+           "steer it back toward the lane centre. Lets go while the model moves over to go around something. " +
+           "Only from 45 km/h (full from 60 km/h) in normal-width lanes: " +
            "off in alleys and slow streets, during lane changes, while you steer and where the lane lines are faint. " +
            "Changing this setting will restart openpilot."),
    "road.png"),

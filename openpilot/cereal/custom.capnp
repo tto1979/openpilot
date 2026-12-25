@@ -20,6 +20,7 @@ struct TopControlsState @0x81c2f05a394cf4af {
   laneCenteringEdge @6 :Float32;       # share of the correction kept by the road edge limit
   pitch @7 :Float32;                   # the calibrated pitch without the learned offset (rad, downhill negative): TOP's downhill features
   pitchOffset @8 :Float32;             # the offset learned against locationd_llk (top/selfdrive/controls/lib/pitch_offset.py)
+  laneCenteringAround @9 :Float32;     # share of the correction kept: less while the model goes round something
 }
 
 struct LongitudinalPlanTOP @0xaedffd8f31e7b55d {

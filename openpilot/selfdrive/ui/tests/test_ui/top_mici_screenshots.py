@@ -95,7 +95,8 @@ def main():
     ("top_2", scroll(top, -1300)),
     # the opview pairing code card, left edge of the screen
     ("top_opview_code", lambda: scroll(top, top._scroller.scroll_panel.get_offset() - (top._opview_code_btn.rect.x - top.rect.x) + 40)()),
-    ("top_car_brand_picker", lambda: (setattr(top, "_car_list", CARS), top._show_car_dialog())),
+    ("top_lane_centering_description", long_press(top._toggles["LaneCentering"])),
+    ("top_car_brand_picker", lambda: (show(top)(), setattr(top, "_car_list", CARS), top._show_car_dialog())),
     ("top_car_model_picker", lambda: (show(top)(), top._show_model_dialog("TOYOTA"))),
     ("maps", show(maps)),
     ("maps_2", scroll(maps, -1300)),

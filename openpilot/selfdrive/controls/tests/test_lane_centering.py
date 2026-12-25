@@ -14,16 +14,16 @@ V = 20.0
 
 
 def model(plan_y=0.0, left=-1.6, right=1.6, probs=(0.95, 0.95), lane_change=log.LaneChangeState.off, stds=(0.06, 0.06),
-          edges=(-6.0, 6.0), edge_stds=(0.5, 0.5)):
-  """Straight lane, lines at left/right (y right positive), plan parallel at plan_y, road edges at edges."""
+          edges=(-6.0, 6.0), edge_stds=(0.5, 0.5), curvature=0.0):
+  """Lane of this curvature, lines at left/right (y right positive), plan parallel at plan_y, road edges at edges."""
   msg = messaging.new_message('modelV2')
   md = msg.modelV2
   lines = md.init('laneLines', 4)
   for line, y in zip(lines, (left - 3.2, left, right, right + 3.2), strict=True):
-    line.x, line.y = X.tolist(), [y] * len(X)
+    line.x, line.y = X.tolist(), (y + curvature * X ** 2 / 2).tolist()
   md.laneLineProbs = [0.1, probs[0], probs[1], 0.1]
   md.laneLineStds = [0.3, stds[0], stds[1], 0.3]
-  md.position.x, md.position.y = X.tolist(), [plan_y] * len(X)
+  md.position.x, md.position.y = X.tolist(), (plan_y + curvature * X ** 2 / 2).tolist()
   road_edges = md.init('roadEdges', 2)
   for edge, y in zip(road_edges, edges, strict=True):
     edge.x, edge.y = X.tolist(), [y] * len(X)
@@ -186,6 +186,120 @@ class TestLaneCentering(OpenpilotTestCase):
     for k in range(300):
       L.update(True, model(plan_y=0.1 if (k // 5) % 2 else -0.1), k % 5 == 0, V, False)
     assert abs(L.curvature) * V ** 2 < 0.01
+
+
+class TestGoingRoundSomething(OpenpilotTestCase):
+  """The model moves over for a truck, a parked car: the correction lets go instead of pulling the car back"""
+  def driven(self, usual=0.0, curvature=0.0, secs=20.0):
+    L = LaneCentering()
+    settle(L, model(plan_y=usual, curvature=curvature), secs=secs)
+    return L
+
+  def test_lets_go_either_way_and_centres_again_afterwards(self):
+    for side in (1.0, -1.0):
+      L = self.driven()
+      for _ in range(3):
+        settle(L, model(plan_y=0.6 * side), secs=1.0)
+        assert L.kept == 0.0 and L.curvature == 0.0
+      settle(L, model(plan_y=0.0), secs=0.5)
+      assert L.kept == 1.0
+      assert abs(L.curvature) * V ** 2 < 0.02  # nothing piled up meanwhile: no swing past the centre
+      # not off for good: half as far off is within what it corrects
+      assert settle(L, model(plan_y=-0.15), secs=2.0) > 0.0
+
+  def test_the_integral_lets_go_too_and_is_back_afterwards(self):
+    # a model usually left of the centre, held off by the integral, goes round something on its left
+    L = self.driven(usual=-0.3)
+    held = L.integral
+    assert held * V ** 2 > 0.05 and L.curvature > 0.0
+    settle(L, model(plan_y=0.4), secs=2.0)
+    assert L.kept == 0.0 and L.curvature == 0.0
+    assert 0.5 * held < L.integral < held
+    assert settle(L, model(plan_y=-0.3), secs=2.0) > 0.5 * held
+
+  def test_a_model_that_stays_off_centre_is_centred_after_a_while(self):
+    L = self.driven()
+    assert settle(L, model(plan_y=-0.5), secs=5.0) == 0.0
+    assert settle(L, model(plan_y=-0.5), secs=40.0) * V ** 2 > 0.2
+
+  def test_a_slow_drift_is_corrected_all_along(self):
+    L = self.driven()
+    for k in range(1, 41):  # 0.4 m over 40 s
+      settle(L, model(plan_y=-0.01 * k), secs=1.0)
+      assert L.kept == 1.0
+    assert L.curvature > 0.0
+
+  def test_cutting_a_curve_is_no_reason_to_let_go(self):
+    for side in (1.0, -1.0):
+      bend = side * 0.5 / V ** 2  # 0.5 m/s^2: 1 m sideways by the aim point
+      L = self.driven(curvature=bend)
+      assert settle(L, model(plan_y=0.9 * side, curvature=bend), secs=0.5) * side < 0.0 and L.kept == 1.0
+      # nor is running wide by a share of the bend
+      L = self.driven(curvature=bend)
+      assert settle(L, model(plan_y=-0.4 * side, curvature=bend), secs=0.5) * side > 0.0 and L.kept == 1.0
+      # to the outside it isn't cutting: more than the curve explains lets go, though not for long in a curve this sharp
+      L = self.driven(curvature=bend)
+      settle(L, model(plan_y=-0.8 * side, curvature=bend), secs=0.5)
+      assert L.kept < 0.1 and not L.around
+      # going round something as a curve begins: from there on it counts as cutting it
+      L = self.driven()
+      settle(L, model(plan_y=0.6 * side), secs=1.0)
+      assert L.around
+      settle(L, model(plan_y=0.6 * side, curvature=bend), secs=0.1)
+      assert not L.around and L.kept == 1.0
+
+  def test_a_nearly_straight_road_is_no_curve(self):
+    for side in (1.0, -1.0):
+      bend = side * 0.1 / V ** 2  # 0.2 m by the aim point
+      L = self.driven(curvature=bend)
+      settle(L, model(plan_y=0.6 * side, curvature=bend), secs=2.0)
+      assert L.kept == 0.0 and L.curvature == 0.0
+
+  def test_not_held_as_going_round_something_right_after_a_curve(self):
+    bend = 0.6 / V ** 2
+    L = self.driven(curvature=bend)
+    settle(L, model(plan_y=-0.35), secs=1.0)
+    assert not L.around and 0.0 < L.kept < 1.0
+    settle(L, model(plan_y=-0.35), secs=1.5)
+    assert L.around and L.kept == 0.0
+
+  def test_drifting_with_a_line_that_opens_up_is_corrected(self):
+    # both lines still clear, the right one 0.7 m out: within a normal lane's width, wider than this one
+    L = self.driven()
+    assert settle(L, model(plan_y=-0.3, right=2.3), secs=0.5) > 0.0 and L.kept == 1.0
+
+  def test_the_usual_offset_is_learned_anew_after_a_break(self):
+    # after an override, a lane change, a stretch without lines or a slow one the lane may be another
+    for pause in ({"pressed": True}, {"md": model(lane_change=log.LaneChangeState.laneChangeStarting)}, {"enabled": False},
+                  {"md": model(probs=(0.1, 0.1)), "secs": 1.5}, {"v": 5.0, "secs": 1.5}):
+      L = self.driven()
+      settle(L, model(plan_y=0.6), secs=0.5)
+      assert L.around
+      settle(L, **{"md": model(), "secs": 0.2, **pause})
+      assert L.usual is None and not L.around
+      assert settle(L, model(plan_y=-0.5), secs=1.0) > 0.0 and L.kept == 1.0
+    # half a second without lines isn't a break, however often
+    L = self.driven()
+    for _ in range(4):
+      settle(L, model(), secs=0.5)
+      settle(L, model(probs=(0.1, 0.1)), secs=0.5)
+    settle(L, model(plan_y=-0.6), secs=1.0)
+    assert L.kept == 0.0
+
+  def test_no_road_edge_limit_on_a_correction_that_let_go(self):
+    # the integral would push toward a barrier on the right, but it has let go
+    L = LaneCentering()
+    settle_full(L, model(**OFF_CENTRE), secs=5.0)
+    assert L.integral > 0.0
+    settle_full(L, model(**dict(OFF_CENTRE, plan_y=0.9, edges=(-6.0, 1.1), edge_stds=(0.5, 0.1))), secs=2.0)
+    assert L.kept == 0.0 and L.edge == 1.0 and L.curvature == 0.0
+
+  def test_capped_all_along(self):
+    rng = np.random.default_rng(1)
+    for _ in range(20):
+      L = self.driven(usual=float(rng.uniform(-0.3, 0.3)), secs=5.0)
+      settle(L, model(plan_y=float(rng.uniform(-1.2, 1.2)), curvature=float(rng.uniform(-1.0, 1.0)) / V ** 2), secs=2.0)
+      assert 0.0 <= L.kept <= 1.0 and abs(L.curvature) * V ** 2 <= lc.MAX_LAT_ACCEL + 1e-9
 
 
 class TestLaneCenteringNotFinite(OpenpilotTestCase):
