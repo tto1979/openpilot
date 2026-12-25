@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 from openpilot.common.basedir import BASEDIR
+from openpilot.top.system.opview_api import update
 
 RELEASE = os.path.join(BASEDIR, "tools", "release")
 # build_release.sh leaves tools/release/ out of release branches: these tests are for the main branches
@@ -144,6 +145,12 @@ class TestBuildRelease(unittest.TestCase):
     self.assertNotIn("after", proc.stdout)
 
 
+  def topview(self) -> None:
+    """top/TOPVIEW in the source"""
+    os.makedirs(os.path.join(self.tmp, "top"))
+    with open(os.path.join(self.tmp, "top", "TOPVIEW"), "w") as f:
+      f.write("topview 0.9.8:\nhttps://github.com/CT921/opview\n")
+
   def test_install_url(self):
     # bit.ly/top1000 was taken: a release's link is bit.ly/ct921_ and its branch in lower case. The naming step as it
     # is in the script, on a version.h of each kind
@@ -152,6 +159,7 @@ class TestBuildRelease(unittest.TestCase):
     assert step is not None
     version_h = os.path.join(self.tmp, "openpilot", "common", "version.h")
     os.makedirs(os.path.dirname(version_h))
+    self.topview()
     env = {k: v for k, v in os.environ.items() if k not in ("RELEASE_BRANCH", "INSTALL_URL")}
     for version, extra, branch, url in (
         ("1.0.0.0 DEV. - 2026.12.17 (Scarab Model)", {}, "TOP1000", "https://bit.ly/ct921_top1000"),
@@ -172,6 +180,7 @@ class TestBuildRelease(unittest.TestCase):
     assert step is not None
     version_h = os.path.join(self.tmp, "openpilot", "common", "version.h")
     os.makedirs(os.path.dirname(version_h))
+    self.topview()
     with open(version_h, "w") as f:
       f.write('#define COMMA_VERSION "1.0.0.1 DEV. - 2026.12.24 (Scarab Model)"\n')
     env = {k: v for k, v in os.environ.items() if k not in ("RELEASE_BRANCH", "INSTALL_URL")}
@@ -179,8 +188,11 @@ class TestBuildRelease(unittest.TestCase):
     proc = subprocess.run(["bash", "-c", code], capture_output=True, text=True, cwd=self.tmp, env={**env, **GIT_ENV, "SOURCE_DIR": self.tmp})
     self.assertEqual(proc.returncode, 0, proc.stderr)
     message = "Update to T.O.P v1.0.0.1 DEV. - 2026.12.24\n\nScarab Model\n\nInstall URL:\nhttps://bit.ly/ct921_top1001\n\n" + \
-              "topview 0.2.1:\nhttps://github.com/CT921/opview"
+              "topview 0.9.8:\nhttps://github.com/CT921/opview"
     self.assertEqual(proc.stdout.strip(), message)
+    # and the phone app finds in it what it looks for (top/system/opview_api/update.py)
+    self.assertEqual(update.commit_of("TOP1001", "a", 5, proc.stdout).version, "1.0.0.1 DEV. - 2026.12.24")
+    self.assertTrue(update.commit_of("TOP1001", "a", 5, proc.stdout).release)
 
   def test_release_branch_name_checked_before_anything(self):
     # TOP (B-90): a prebuilt force-pushed to gh-pages, models or main-... had nothing in the way

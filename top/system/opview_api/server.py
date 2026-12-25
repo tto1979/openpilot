@@ -27,8 +27,10 @@ from openpilot.top.system.connection_limit import Turns
 from openpilot.top.system.opview_api import routes
 from openpilot.top.system.opview_api.pairing import TOKEN_HEADER, PairingGuard, pairing_code, stream_pairing
 from openpilot.top.system.opview_api.i18n import Translator, resolve_language
-from openpilot.top.system.opview_api.nav import NavAPI, NavError
+from openpilot.top.system.opview_api.errors import ApiError
+from openpilot.top.system.opview_api.nav import NavAPI
 from openpilot.top.system.opview_api.settings import SettingError, SettingsAPI, long_available
+from openpilot.top.system.opview_api.update import UpdateAPI
 
 API_VERSION = 1
 NAV_PAGE = "/nav"  # TOP: navigation from the phone's browser (nav.html: a page, no data, it asks for the pairing code)
@@ -123,7 +125,9 @@ class OpviewAPI:
     pairing_code(self.params)
     self.pairing = PairingGuard(self.params)
     self.settings = SettingsAPI(self.params)
-    self.nav = NavAPI(self.params)  # TOP
+    # TOP: a state (GET /api/<name>), and what changes it (POST /api/<name>/<action>)
+    self.nav = NavAPI(self.params)
+    self.update = UpdateAPI(self.params)
 
   @staticmethod
   def handles(path: str) -> bool:
@@ -160,8 +164,9 @@ class OpviewAPI:
 
     if path == NAV_PAGE:
       return self.nav_page(req) if get else req.error(405, "method not allowed")
-    if path == "/api/nav" or path.startswith("/api/nav/"):
-      return self.nav_api(req, get)
+    for name, api in (("/api/nav", self.nav), ("/api/update", self.update)):
+      if path == name or path.startswith(name + "/"):
+        return self.actions(req, name, api, get)
 
     if (m := PARAM_PATH_RE.match(path)) is not None:
       if get:
@@ -199,11 +204,12 @@ class OpviewAPI:
     with open(NAV_HTML, "rb") as f:
       req.send(200, f.read(), "text/html; charset=utf-8", {"Cache-Control": "no-cache"})
 
-  def nav_api(self, req: Request, get: bool) -> None:
-    """TOP: GET /api/nav (state), POST /api/nav/<action> (NavAPI.actions: search, destination, favorite, token, ...)"""
-    if req.path == "/api/nav":
-      return req.json(self.nav.status()) if get else req.error(405, "method not allowed")
-    action = self.nav.actions().get(req.path.removeprefix("/api/nav/"))
+  def actions(self, req: Request, name: str, api: NavAPI | UpdateAPI, get: bool) -> None:
+    """TOP: GET /api/nav (state), POST /api/nav/<action> (NavAPI.actions: search, destination, favorite, token, ...). /api/update
+    the same (UpdateAPI.actions: check, start, install)"""
+    if req.path == name:
+      return req.json(api.status()) if get else req.error(405, "method not allowed")
+    action = api.actions().get(req.path.removeprefix(name + "/"))
     if action is None:
       return req.error(404, "not found")
     if req.method != "POST":
@@ -216,7 +222,7 @@ class OpviewAPI:
       return req.error(400, "body must be a JSON object")
     try:
       req.json(action(body))
-    except NavError as e:
+    except ApiError as e:
       req.error(e.status, e.message, code=e.code)
 
   def settings_schema(self, req: Request) -> None:

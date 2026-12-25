@@ -29,6 +29,7 @@ from openpilot.top.mapd.freeway_traffic.sources import key_answer
 from openpilot.top.navd.helpers import coordinate_from_param
 from openpilot.top.selfdrive.navigation.mapd_offline import mapd_maps_present
 from openpilot.top.selfdrive.navigation.sources import MAPBOX_HOST, REFUSED, TOKEN_PARAM, mask_token, offline_map_path, user_token, valid_token
+from openpilot.top.system.opview_api.errors import ApiError
 
 PLACES_PARAM = "NavPlaces"
 DESTINATION_PARAM = "NavDestination"
@@ -77,14 +78,8 @@ PAGE_HEADERS = {"User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.3
                 "Accept-Language": "en"}
 
 
-class NavError(Exception):
-  """status and a code the /nav page shows in the phone's language, message for everything else"""
-
-  def __init__(self, status: int, code: str, message: str):
-    super().__init__(message)
-    self.status = status
-    self.code = code
-    self.message = message
+class NavError(ApiError):
+  pass
 
 
 def valid_coordinate(lat: Any, lon: Any) -> tuple[float, float] | None:

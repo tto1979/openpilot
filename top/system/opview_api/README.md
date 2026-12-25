@@ -256,3 +256,37 @@ scp taiwan.pmtiles comma@<裝置 IP>:/data/navigation/offline.pmtiles
 | `POST /api/nav/enabled` | `{"enabled": true}`，開關導航（`NavigationEnabled`） |
 
 導航只顯示，不會依路線轉向或煞車。
+
+## 軟體更新（TOP）
+
+手機上看有沒有新版 TOP、下載並安裝（`update.py`）。跟其他路徑一樣要配對碼；安裝只能在停車時。
+
+| 端點 | 用途 |
+|---|---|
+| `GET /api/update` | 目前狀態。停車時，超過 1 小時沒查過會順便在背景查（`checking` 是 true，過一下再問一次） |
+| `POST /api/update/check` | 馬上再查一次 |
+| `POST /api/update/start` | `{"branch": "TOP1002", "commit": "b1513ce"}`，下載這一版，好了就重開機換上。只接受 `updates` 裡有的 |
+| `POST /api/update/install` | 已經下載好的（`ready`），重開機換上 |
+
+```json
+{
+  "offroad": true, "disabled": false, "metered": false,
+  "installed": {"version": "1.0.0.1 DEV. - 2026.12.24 (Scarab Model)", "branch": "TOP1001", "commit": "b1513ce",
+                "topview": "0.2.1", "topview_url": "https://github.com/CT921/opview", "topview_out": true},
+  "updates": [{"kind": "release", "branch": "TOP1002", "commit": "1a2b3c4", "version": "1.0.0.2 DEV. - 2026.12.30",
+               "model": "Scarab Model", "date": 1798600000, "summary": "Update to T.O.P v1.0.0.2 DEV. - 2026.12.30", "release": true}],
+  "checking": false, "checked_ago": 42, "check_failed": false,
+  "state": "", "target": "", "ready": null, "failed": "", "error": ""
+}
+```
+
+- **怎麼算新版**：看車機的 `origin`（ct921 裝的看 ct921，tto1979 裝的看 tto1979）上 `TOP` 加數字的分支，比 commit 標題裡的版本號（`Update to T.O.P v1.0.0.2 …`），不比分支名稱（`TOP010110` 是 0.10.1.10）。只抓這些 commit，不動 `/data/openpilot`。
+- `updates`：`kind` 是 `release`（版本號比較新，換到那個分支）或 `branch`（目前這個分支有新的 commit）。`release` 是 false 的是開發分支，topview 只列在更新頁，不跳提示。
+- `state`：空字串、`starting`、`downloading`、`finalizing`、`restarting`。車機自己在下載時也會是 `downloading`。
+- `failed`：`update_failed`（`error` 是 git 的原因）、`update_no_answer`（更新程式沒回應）、`update_onroad`（車子發動了，中斷）。失敗時目前的版本不受影響，目標分支會改回來。
+- 不能做時回 409：`onroad`、`update_busy`、`update_gone`（不是查到的版本，請再查一次）、`update_disabled`（`DisableUpdates`）。
+- `installed.topview` 是這版 TOP 搭配的 topview，寫在 `top/TOPVIEW`；`topview_out` 是那一版發佈了沒有。`updates` 不帶搭配的 topview：**TOP 更新完，topview 才提示更新自己**。
+
+真正的下載和安裝是官方的 `updated.py`，跟車機「軟體」頁按下載、安裝一樣（包含 AGNOS）。
+
+發新版時，要換搭配的 topview 就改 `top/TOPVIEW`（`tools/release/build_release.sh` 把它原樣寫進發佈的 commit）。

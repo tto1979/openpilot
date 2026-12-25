@@ -18,7 +18,7 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.ui.layouts.settings.top_common import SUB_SETTINGS
 from openpilot.system.webrtc import webrtcd
 from openpilot.system.webrtc.webrtcd import WebrtcdHandler, WebrtcdHTTPServer, watch_opview_host
-from openpilot.top.system.opview_api import osm, server
+from openpilot.top.system.opview_api import osm, server, update
 from openpilot.top.system.opview_api.pairing import WRONG_LIMIT, WRONG_WINDOW_S, pairing_code
 from openpilot.top.system.opview_api.settings import SettingsAPI
 from openpilot.top.selfdrive.controls.lib.curve_speed.learned import CALIBRATION_SAMPLES, CURVATURES, LearnedCurve
@@ -102,6 +102,35 @@ class TestOpviewAPI(OpenpilotTestCase):
     assert self.json("GET", "/api/road_level")[0] == 405
     assert self.json("POST", "/api/road_level", auth=False, json={"level": "elevated"})[0] == 401
     assert self.params.get("MapRoadLevel")["level"] == "surface"
+
+  def test_update(self):
+    # TOP: a newer TOP, from the phone. With the code only, parked only, and only what was found (test_opview_update.py)
+    api = self.server.opview_api.update
+    for key, value in (("Version", "1.0.0.1 DEV."), ("GitBranch", "TOP1001"), ("GitCommit", "a" * 40), ("UpdaterState", "idle")):
+      self.params.put(key, value, block=True)
+    asked = {"branch": "TOP1002", "commit": "bbbbbbb"}
+    with mock.patch.object(update, "look", return_value=[update.Commit("TOP1002", "b" * 40, 5, "x", "1.0.0.2 DEV.")]) as look, \
+         mock.patch.object(update, "topviews", return_value=set()), mock.patch.object(api, "_start_thread") as run:
+      for method, path in (("GET", "/api/update"), ("POST", "/api/update/check"), ("POST", "/api/update/start"), ("POST", "/api/update/install")):
+        assert self.json(method, path, auth=False, json=asked)[0] == 401, path
+      assert not look.called and not run.called
+      assert self.json("POST", "/api/update/start", json=asked)[1]["code"] == "update_gone"  # not looked for yet
+      status, body = self.json("GET", "/api/update")
+      assert status == 200 and body["offroad"] is True and body["installed"]["topview"]
+      for _ in range(100):
+        if not (body := self.json("GET", "/api/update")[1])["checking"]:
+          break
+        time.sleep(0.02)
+      assert [(u["kind"], u["branch"], u["commit"]) for u in body["updates"]] == [("release", "TOP1002", "bbbbbbb")]
+      self.params.put_bool("IsOffroad", False, block=True)
+      status, body = self.json("POST", "/api/update/start", json=asked)
+      assert status == 409 and body["code"] == "onroad" and not run.called
+      self.params.put_bool("IsOffroad", True, block=True)
+      assert self.json("GET", "/api/update/start")[0] == 405 and self.json("POST", "/api/update", json={})[0] == 405
+      assert self.json("POST", "/api/update/other", json={})[0] == 404 and self.json("POST", "/api/update/start", json=[1])[0] == 400
+      assert self.json("POST", "/api/update/start", json={**asked, "branch": "main"})[1]["code"] == "update_gone" and not run.called
+      status, body = self.json("POST", "/api/update/start", json=asked)
+      assert status == 200 and body["state"] == "starting" and body["target"] == "TOP1002" and run.call_count == 1
 
   def test_lan_needs_opview_on(self):
     # TOP (M1): webrtcd runs on for livestream or notcar with opview off: nothing for the LAN then, on every request

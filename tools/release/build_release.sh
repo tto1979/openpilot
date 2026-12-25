@@ -55,11 +55,11 @@ BRANCH=$(awk -F'"' '/COMMA_VERSION/{split($2,a," "); v=a[1]; gsub(/[^0-9]/,"",v)
 RELEASE_BRANCH="${RELEASE_BRANCH:-TOP$BRANCH}"
 COMMIT_TITLE="Update to T.O.P v$VERSION"
 INSTALL_URL="${INSTALL_URL:-https://bit.ly/ct921_${RELEASE_BRANCH,,}}"
-# the phone app this version goes with: change it here when a release needs another one
-TOPVIEW_VERSION="0.2.1"
-TOPVIEW_URL="https://github.com/CT921/opview"
-COMMIT_MESSAGE=(-m "$COMMIT_TITLE" -m "$MODEL" -m "Install URL:"$'\n'"$INSTALL_URL" -m "topview $TOPVIEW_VERSION:"$'\n'"$TOPVIEW_URL")
-echo "[-] $RELEASE_BRANCH: \"$COMMIT_TITLE\" / \"$MODEL\" / $INSTALL_URL / topview $TOPVIEW_VERSION"
+# the phone app this version goes with: change top/TOPVIEW when a release needs another one. The app says so on a device with
+# this version when it's an older one itself (top/system/opview_api/update.py)
+TOPVIEW="$(< "$SOURCE_DIR/top/TOPVIEW")"
+COMMIT_MESSAGE=(-m "$COMMIT_TITLE" -m "$MODEL" -m "Install URL:"$'\n'"$INSTALL_URL" -m "$TOPVIEW")
+echo "[-] $RELEASE_BRANCH: \"$COMMIT_TITLE\" / \"$MODEL\" / $INSTALL_URL / ${TOPVIEW%%:*}"
 # TOP (B-90): a name a prebuilt can be force-pushed to (not gh-pages, models, main-..., comma's migrated names)
 python3 "$DIR/release_names.py" "$RELEASE_BRANCH"
 # TOP (B-90): the branch and commit of the last build that got through every check, written at the end:
