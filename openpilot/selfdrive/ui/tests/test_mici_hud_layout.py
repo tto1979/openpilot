@@ -11,7 +11,7 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.ui.mici.onroad import SIDE_PANEL_WIDTH, hud_renderer, top_hud
 from openpilot.selfdrive.ui.mici.onroad import navigation as nav
 from openpilot.selfdrive.ui.mici.onroad.augmented_road_view import ACCEL_TAP_MARGIN, LEFT_COLUMN_WIDTH, AugmentedRoadView
-from openpilot.selfdrive.ui.onroad import freeway_traffic
+from openpilot.selfdrive.ui.onroad import freeway_traffic, top_state
 from openpilot.selfdrive.ui.onroad.freeway_traffic import KINDS, Line
 from openpilot.selfdrive.ui.onroad.road_level import C4_SIZE
 from openpilot.selfdrive.ui.mici.onroad.torque_bar import TORQUE_ANGLE_SPAN
@@ -33,8 +33,9 @@ def overlap(a: rl.Rectangle, b: rl.Rectangle) -> bool:
 
 
 class TestHudLayout(OpenpilotTestCase):
-  def _draw(self, rect, metric, assist, mode, set_speed_shown, personality=None, freeway=()):
-    """what's drawn at the top: (texts at the left, the sign with its bubble and arrow, the chips)"""
+  def _draw(self, rect, metric, assist, mode, set_speed_shown, personality=None, freeway=(), camera=""):
+    """what's drawn at the top: (texts at the left, the sign with its bubble and arrow, the chips). camera: "ahead", or "stretch" for
+    區間測速's average in the sign's place, where the cameras are known"""
     hud = cast(Any, TopHudRendererMici.__new__(TopHudRendererMici))
 
     def alpha(on):
@@ -44,17 +45,21 @@ class TestHudLayout(OpenpilotTestCase):
       _set_speed_changed_time=0, _can_draw_top_icons=True, _status=mock.Mock(weight=mock.Mock(return_value=0.)), is_cruise_set=True, is_cruise_available=True,
       _set_speed_alpha_filter=alpha(set_speed_shown and personality is None), _personality_alpha_filter=alpha(set_speed_shown and personality is not None),
       _set_speed_alpha=0., freeway=list(freeway), set_speed=110., _torque_bar=mock.Mock(), _draw_model_source=mock.Mock(), _draw_edges=mock.Mock(),
-      speed_limit_assist_state=AssistState.preActive if assist else AssistState.inactive, scc_vision_enabled=True, scc_map_enabled=True, scc_nav_enabled=True)
+      speed_limit_assist_state=AssistState.preActive if assist else AssistState.inactive, scc_vision_enabled=True, scc_map_enabled=True, scc_nav_enabled=True,
+      cameras_known=bool(camera), camera_ahead=camera == "ahead", stretch=camera == "stretch", _assist_limit=None)
     texts, chips = [], []
     self.freeway_boxes, self.freeway_sizes = [], []
 
     def draw_freeway(box, rows, size):
       self.freeway_boxes.append((box, rows))
       self.freeway_sizes.append(size)
-    state = SimpleNamespace(is_metric=metric, speed_limit_mode=mode)
-    with mock.patch.multiple(top_hud, ui_state=state):
+    state = SimpleNamespace(is_metric=metric, speed_limit_mode=mode, speed_limit_sign_always=False, has_longitudinal_control=False)
+    with mock.patch.multiple(top_hud, ui_state=state), mock.patch.object(top_state, "ui_state", state):
       sign = hud._sign_rect(rect)
-    assert sign.width == (top_hud.SIGN_SIZE if metric else top_hud.SIGN_WIDTH_IMPERIAL)
+    if camera == "stretch" and not assist and mode != SPEED_LIMIT_MODE_OFF:
+      assert (sign.width, sign.height) == (top_hud.STRETCH_WIDTH, top_hud.STRETCH_HEIGHT)
+    else:
+      assert sign.width == (top_hud.SIGN_SIZE if metric else top_hud.SIGN_WIDTH_IMPERIAL)
     beside = 33 if assist else 14  # the arrow, or the bubble
     group = rl.Rectangle(sign.x - beside, sign.y - 12, sign.width + beside, sign.height + 12)
     hud._draw_speed_limit = lambda r: sign if hud._sign_shown() else None
@@ -68,7 +73,8 @@ class TestHudLayout(OpenpilotTestCase):
     def draw_text(font, text, pos, size, alpha, clip):
       m = measure(font, text, size)
       texts.append(rl.Rectangle(pos.x, pos.y, m.x, m.y))
-    with mock.patch.multiple(hud_renderer, ui_state=state, _draw_text=draw_text, measure_text_cached=measure, tr=lambda t: t), \
+    with mock.patch.object(top_state, "ui_state", state), \
+         mock.patch.multiple(hud_renderer, ui_state=state, _draw_text=draw_text, measure_text_cached=measure, tr=lambda t: t), \
          mock.patch.multiple(top_hud, ui_state=state, draw_freeway_lines=draw_freeway), \
          mock.patch.object(freeway_traffic, "measure_text_cached", measure), mock.patch.object(hud_renderer.rl, "get_time", lambda: 1.):
       hud._render(rect)
@@ -88,6 +94,27 @@ class TestHudLayout(OpenpilotTestCase):
         assert sign is None or not overlap(box, sign), case
         assert not any(overlap(box, chip) for chip in chips), case
       assert sign is None or not any(overlap(chip, sign) for chip in chips), case
+
+  def test_camera(self):
+    # the camera ahead's sign and the box below it, or the stretch's average: clear of the rest, in Chinese, in a wide unit too
+    lines = [Line("12.4公里", "出口壅塞", "第2,3,4車道", "長12.3公里", rl.WHITE), Line("900公尺", "壅塞", "25km/h", "長6.1公里", rl.WHITE)]
+    for rect, metric, camera, shown, freeway in itertools.product((WIDE, BESIDE_MAP), (True, False), ("ahead", "stretch"), (False, True), ((), lines)):
+      case = (rect.width, metric, camera, shown, bool(freeway))
+      texts, sign, chips, _ = self._draw(rect, metric, False, SPEED_LIMIT_MODE_WARNING, shown, freeway=freeway, camera=camera)
+      assert sign is not None, case
+      boxes = [sign]
+      if camera == "ahead":
+        hud, drawn = cast(Any, TopHudRendererMici.__new__(TopHudRendererMici)), []
+        hud.__dict__.update(_font_bold=None, _font_medium=None, _text_in_rect=mock.Mock())
+        sign_rect = rl.Rectangle(sign.x + 14, sign.y + 12, sign.width - 14, sign.height - 12)
+        with mock.patch.object(top_hud, "measure_text_cached", measure), \
+             mock.patch.object(top_hud.rl, "draw_rectangle_rounded", lambda r, *a, drawn=drawn: drawn.append(r)):
+          hud._draw_sign_box(sign_rect, "1.2公里", "區間測速")
+          hud._draw_sign_box(sign_rect, "600公尺", "測速照相")
+        assert all(rect.x <= r.x and r.x + r.width <= rect.x + rect.width for r in drawn) and len(drawn) == 2, case
+        boxes += drawn
+      others = [*texts, *chips, *(box for box, _ in self.freeway_boxes)]
+      assert not any(overlap(box, other) for box in boxes for other in others), case
 
   def test_readable(self):
     # made smaller only as much as it has to be
@@ -125,8 +152,9 @@ class TestHudLayout(OpenpilotTestCase):
 
   def test_freeway_not_under_an_alert(self):
     hud = cast(Any, TopHudRendererMici.__new__(TopHudRendererMici))
-    hud.__dict__.update(is_cruise_available=False, freeway=[Line("1km", "Closed", "", "", KINDS["closed"][1])], _draw_edges=mock.Mock(), _accel_box=None,
-                        accel_personality_name=lambda: None, drawing_top_icons=lambda: False, _freeway_box=lambda rect: (rect, [], 22))
+    hud.__dict__.update(is_cruise_available=False, _camera_shown=lambda: False, freeway=[Line("1km", "Closed", "", "", KINDS["closed"][1])],
+                        _draw_edges=mock.Mock(), _accel_box=None, accel_personality_name=lambda: None, drawing_top_icons=lambda: False,
+                        _freeway_box=lambda rect: (rect, [], 22))
     with mock.patch.object(hud_renderer.HudRenderer, "_render"), mock.patch.object(top_hud, "draw_freeway_lines") as draw:
       for hud._can_draw_top_icons, times in ((True, 1), (False, 1), (True, 2)):
         hud._render(WIDE)
@@ -165,8 +193,8 @@ class TestHudLayout(OpenpilotTestCase):
   def test_accel_gauge_not_under_an_alert(self):
     # nor is where it was tapped
     hud = cast(Any, TopHudRendererMici.__new__(TopHudRendererMici))
-    hud.__dict__.update(is_cruise_available=False, freeway=[], _draw_edges=mock.Mock(), _accel_box=None, _chestnut_alpha_filter=SimpleNamespace(x=0.),
-                        accel_personality_name=lambda: "eco")
+    hud.__dict__.update(is_cruise_available=False, _camera_shown=lambda: False, freeway=[], _draw_edges=mock.Mock(), _accel_box=None,
+                        _chestnut_alpha_filter=SimpleNamespace(x=0.), accel_personality_name=lambda: "eco")
     with mock.patch.multiple(top_hud, ui_state=SimpleNamespace(driving_personalities_ui_wheel=True), gui_app=mock.Mock()), \
          mock.patch.object(hud_renderer.HudRenderer, "_render"), mock.patch.object(top_hud.rl, "draw_texture_v"):
       for hud._can_draw_top_icons in (True, False, True):

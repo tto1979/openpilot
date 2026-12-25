@@ -54,7 +54,7 @@ fleetmanager（port 8082：行程、rlog、錯誤紀錄和導航頁）用的是�
 ```json
 {"isOffroad": true,
  "top": {"api": 1, "pairing": true, "stream_pairing": false, "camera_switch": true, "device_type": "tici", "version": "0.11.1", "dongle_id": "...",
-         "hud": {"is_metric": true, "speed_limit_mode": 1, "tim_signals": true, "personality_wheel": true,
+         "hud": {"is_metric": true, "speed_limit_mode": 1, "speed_limit_sign": "cameras", "tim_signals": true, "personality_wheel": true,
                  "long_control": true}}}
 ```
 
@@ -62,7 +62,7 @@ fleetmanager（port 8082：行程、rlog、錯誤紀錄和導航頁）用的是�
 
 `top.camera_switch`：`true` 是即時畫面可以在同一條連線上換鏡頭，換好會通知（見 `POST /stream`）。沒有這個欄位是舊版 TOP，用另一顆鏡頭重新連線。
 
-`top.hud` 是即時畫面畫 TOP HUD 用的裝置顯示設定：`is_metric`（公制）、`speed_limit_mode`（0 關／1 資訊／2 警告／3 輔助）、`tim_signals`（方向燈動畫）、`personality_wheel`（駕駛風格圖示和加速油門錶）、`long_control`（openpilot 控制油門煞車；`false` 時不顯示加速油門錶。沒有這個欄位是舊版 TOP，當作 `true`）。
+`top.hud` 是即時畫面畫 TOP HUD 用的裝置顯示設定：`is_metric`（公制）、`speed_limit_mode`（0 關／1 資訊／2 警告／3 輔助）、`speed_limit_sign`（`cameras`：即時畫面的 `liveMapDataTOP.speedCamera.known` 是 `true` 時，只在測速點前顯示速限牌；`always`：一直顯示。沒有這個欄位是舊版 TOP，當作 `always`）、`tim_signals`（方向燈動畫）、`personality_wheel`（駕駛風格圖示和加速油門錶）、`long_control`（openpilot 控制油門煞車；`false` 時不顯示加速油門錶。沒有這個欄位是舊版 TOP，當作 `true`）。
 
 有 `top` 欄位就是 TOP 裝置；dashy（dragonpilot）沒有這個欄位，回的是 `{"dp_dev_dashy": ..., "isOffroad": ...}`。
 
@@ -185,6 +185,8 @@ HLS 播放清單，給 `video_player` 之類的播放器：
 - `road`（`1`、`1H` 是國道 1 號高架、`2A` 是國道 2 甲…）、`kilometresUp`（`true` 是南下、東向）、`kilometre` 是車子在哪裡；`speedSource`、`eventSource` 是 `freewayBureau`（高公局）、`tdx` 或 `none`。
 
 ### `POST /stream`
+
+測速點：`liveMapDataTOP.speedCamera` 是現在要提示的測速點（說明在 `top/mapd/tw_limits/README.md` 的「測速點提示」）。`ahead` 為 `true` 時有 `limit`（m/s）、`distance`（m）、`average`（區間測速的起點）；`inStretch` 為 `true` 時在區間測速裡，有 `stretchLimit`、`stretchLeft`、`stretchAverage`（還不知道時是 0）。語音由車機說，App 只畫。
 
 即時畫面，維持 opview 現有格式。TOP 的 HUD 另外要 `bridge_services_out` 加上 `longitudinalPlanTOP`、`liveMapDataTOP`、`topControlsState`、`carControl`，要國道路況的話再加 `freewayTrafficTOP`（只對 TOP 裝置要求：dragonpilot 的 webrtcd 沒有這些服務會回錯誤）。
 

@@ -6,11 +6,13 @@ import wave
 
 from openpilot.cereal import log, messaging
 from openpilot.common.basedir import BASEDIR
+from openpilot.common.constants import CV
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import Ratekeeper
 from openpilot.common.utils import retry
 from openpilot.common.swaglog import cloudlog
 
+from openpilot.selfdrive.ui.camera_voice import LANGUAGES, CameraAnnouncer, CameraVoice
 from openpilot.system import micd
 from openpilot.common.params import Params
 from openpilot.common.hardware import HARDWARE
@@ -97,6 +99,28 @@ class Soundd:
     self.quiet_drive = False
     self.update_quiet_drive()
 
+    # TOP: the speed camera ahead, in words
+    self.camera_announcer = CameraAnnouncer()
+    self.camera_voice = CameraVoice(SAMPLE_RATE)
+    self.camera_voice_on = False
+    self.update_camera_voice_settings()
+
+  def update_camera_voice_settings(self):
+    # TOP: read again while running, as QuietDrive
+    self.camera_voice_on = self.params.get_bool("SpeedCameraVoice")
+    self.camera_voice.words = self.params.get("LanguageSetting", return_default=True) in LANGUAGES
+
+  def update_camera_voice(self, sm, now):
+    """TOP: what there is to say of the speed camera ahead"""
+    if not sm.updated['liveMapDataTOP']:
+      return
+    car_state, plan = sm['carState'], sm['longitudinalPlanTOP']
+    speed = max(car_state.vEgoCluster, car_state.vEgo) if sm.alive['carState'] else 0.
+    offset = max(plan.speedLimit.resolver.speedLimitOffset, 0.) if sm.alive['longitudinalPlanTOP'] else 0.
+    names, at_once = self.camera_announcer.update(sm['liveMapDataTOP'].speedCamera, speed * CV.MS_TO_KPH, offset * CV.MS_TO_KPH, now)
+    if names and self.camera_voice_on:
+      self.camera_voice.say(names, at_once)
+
   def update_quiet_drive(self):
     # TOP: read again while running (once a second in soundd_thread), the toggle may change onroad
     try:
@@ -119,9 +143,19 @@ class Soundd:
         length = wavefile.getnframes()
         self.loaded_sounds[sound] = np.frombuffer(wavefile.readframes(length), dtype=np.int16).astype(np.float32) / (2**16/2)
 
+  def alert_sounds(self) -> bool:
+    """TOP: whether an alert's sound is being played. One played once is over before its alert is"""
+    if self.current_alert == AudibleAlert.none:
+      return False
+    num_loops = sound_list[self.current_alert][1]
+    return num_loops is None or self.current_sound_frame < num_loops * len(self.loaded_sounds[self.current_sound])
+
   def get_sound_data(self, frames): # get "frames" worth of data from the current alert sound, looping when required
 
     ret = np.zeros(frames, dtype=np.float32)
+    camera = self.camera_voice.frames(frames, held=self.alert_sounds())  # TOP: where no alert sounds
+    if camera is not None:
+      return camera * self.current_volume
 
     if self.current_alert != AudibleAlert.none:
       num_loops = sound_list[self.current_alert][1]
@@ -201,7 +235,7 @@ class Soundd:
     import sounddevice as sd
     micd.patch_sounddevice(sd)
 
-    sm = messaging.SubMaster(['selfdriveState', 'soundPressure'])
+    sm = messaging.SubMaster(['selfdriveState', 'soundPressure', 'liveMapDataTOP', 'carState', 'longitudinalPlanTOP'])
 
     with self.get_stream(sd) as stream:
       rk = Ratekeeper(20)
@@ -213,13 +247,15 @@ class Soundd:
         # freeze volume during alerts to avoid mic feedback increasing volume
         if sm.updated['soundPressure']:
           self.spl_filter_weighted.update(sm["soundPressure"].soundPressureWeightedDb)
-          if self.current_alert == AudibleAlert.none:
+          if self.current_alert == AudibleAlert.none and not self.camera_voice.playing:
             self.current_volume = self.calculate_volume(float(self.spl_filter_weighted.x))
 
         if rk.frame % 20 == 0:
           self.update_quiet_drive()
+          self.update_camera_voice_settings()
 
         self.get_audible_alert(sm)
+        self.update_camera_voice(sm, time.monotonic())
 
         if self.current_alert in critical_max_sounds:
           elapsed = time.monotonic() - self.ramp_start_time

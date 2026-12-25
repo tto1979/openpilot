@@ -414,6 +414,70 @@ class TestTwLimits(OpenpilotTestCase):
     self.out.nextSpeedLimit, self.out.nextSpeedLimitDistance = 30 / 3.6, 200.
     assert self._kph(self._start(data, 100., 2500.)) == (40, "osm", (30, 200))
 
+  def _camera_drive(self, source: int = TW_LIMITS_GOVERNMENT_FIRST, m: float = 1500.):
+    """on 台3 at m, 15 m/s, a stretch from 2 km to 4 km ahead"""
+    where = round((24.9 + 2000 / M_PER_DEG) * 1e6), 121200000
+    data = self._data(source, cameras=[(*where, 60, 0, "台3", 2000, 4000, "台3線2K至4K(區間測速)")])
+    live = self._start(data, 100., m)
+    self.t, self.m = 100., m
+    return data, live
+
+  def _drive_to(self, data, m: float, **kw):
+    while self.m < m:
+      self.t, self.m = self.t + 0.2, self.m + 3.
+      live = self._at(data, self.t, self.m, **kw)
+    return live
+
+  def test_speed_camera(self):
+    # whatever the limits are: the one ahead with its limit and how far it is, then the stretch
+    for source in (TW_LIMITS_GOVERNMENT_FIRST, TW_LIMITS_GOVERNMENT_ONLY, TW_LIMITS_OSM_ONLY):
+      data, live = self._camera_drive(source)
+      camera = live.speedCamera
+      assert camera.known and not camera.ahead and camera.passedId == 0 and not camera.inStretch  # 500 m before: not yet, at this speed
+      live = self._drive_to(data, 1700.)
+      camera = live.speedCamera
+      assert camera.ahead and camera.average and round(camera.limit * 3.6) == 60 and abs(camera.distance - 300.) < 4. and camera.id > 0
+      assert round(live.speedLimit * 3.6) == (40 if source == TW_LIMITS_OSM_ONLY else 60)
+      camera_id = camera.id
+      camera = self._drive_to(data, 2500.).speedCamera
+      assert not camera.ahead and camera.passedId == camera_id and camera.inStretch and round(camera.stretchLimit * 3.6) == 60
+      assert abs(camera.stretchLeft - 1500.) < 6. and abs(camera.stretchAverage - 15.) < 0.1
+      camera = self._drive_to(data, 4010.).speedCamera
+      assert camera.known and not camera.inStretch and not camera.ahead and camera.stretchLeft == 0.
+
+  def test_speed_camera_without_a_position(self):
+    # a tunnel: the stretch goes on, with the localizer's speed if it has one
+    data, _ = self._camera_drive()
+    self._drive_to(data, 2100.)
+    for _ in range(100):
+      self.t += 0.2
+      llk = location(False, speed=15.)
+      llk.velocityNED = SimpleNamespace(valid=False, value=[0., 0., 0.])
+      vars(data).update(sm=FakeSM(llk, out=self.out))
+      with mock.patch.object(osm_map_data.time, "monotonic", return_value=self.t):
+        data.update_location()
+    data.publish()
+    camera = self.pm.send.call_args[0][1].liveMapDataTOP.speedCamera
+    assert camera.known and camera.inStretch and abs(camera.stretchLeft - 1600.) < 25. and abs(camera.stretchAverage - 15.) < 0.1
+
+  def test_speed_cameras_known(self):
+    # in Taiwan, with data of them, and maps to say which road the car is on; mapd without its map for a moment changes nothing
+    data, live = self._camera_drive()
+    assert live.speedCamera.known
+    self.out.tileLoaded = False
+    assert self._at(data, 105., 1500.).speedCamera.known
+    assert not self._at(data, 100. + osm_map_data.CAMERAS_KNOWN_S + 1., 1500.).speedCamera.known
+    self.out.tileLoaded = True
+    assert self._at(data, 112., 1500.).speedCamera.known
+    assert not self._start(self._data(), 100., 1500.).speedCamera.known
+    data, _ = self._camera_drive()
+    self._at(data, 101., 1500.)
+    vars(data).update(sm=FakeSM(location(True, 35., 139., speed=15.), out=self.out))
+    with mock.patch.object(osm_map_data.time, "monotonic", return_value=101.2):
+      data.update_location()
+    data.publish()
+    assert not self.pm.send.call_args[0][1].liveMapDataTOP.speedCamera.known
+
   def test_street_camera(self):
     lat, lon = round((24.9 + 1000 / M_PER_DEG) * 1e6), 121200000
     data = self._data(cameras=[(lat, lon, 50, 0, "", 0, 0, "中豐路100號前")])

@@ -11,7 +11,7 @@ from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.widgets.top_list import value_step_item
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.widgets import Widget
-from openpilot.system.ui.widgets.list_view import button_item, multiple_button_item
+from openpilot.system.ui.widgets.list_view import button_item, multiple_button_item, toggle_item
 from openpilot.system.ui.widgets.network import NavButton
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 
@@ -60,6 +60,27 @@ SOURCE_DESCRIPTIONS: dict[int, str] = {
   SpeedLimitSourcePolicy.MAP_FIRST: tr_noop("• Map First: Use Speed Limit data from OpenStreetMaps if available, else use from Car"),
   SpeedLimitSourcePolicy.COMBINED: tr_noop("• Combined: Use combined Speed Limit data from Car & OpenStreetMaps"),
 }
+
+# TOP: when the sign is on the driving screen (SpeedLimitSign), and the camera ahead told by the device (SpeedCameraVoice). For Taiwan,
+# whose cameras are known (top/mapd/tw_limits); the comma four's page and opview's API have them too
+SPEED_LIMIT_SIGN, SPEED_CAMERA_VOICE = "SpeedLimitSign", "SpeedCameraVoice"
+SIGN_TITLE = tr_noop("Speed Limit Sign")
+SIGN_OPTIONS = (tr_noop("Near Cameras"), tr_noop("Always"))
+SIGN_DESC = tr_noop("Near Cameras: The sign comes with a speed camera ahead, with its limit and how far it is, and goes when it's passed. " +
+                    "In an average speed zone your average so far is shown.\nAlways: The road's limit stays on the screen too.")
+SIGN_ASSIST_DESC = tr_noop("While the sign isn't there, the limit the assist drives at is in the MAX box.")  # C3 and topview; C4's in its osm.py
+CAMERA_VOICE_TITLE = tr_noop("Speed Camera Voice")
+CAMERA_VOICE_DESC = tr_noop("The device tells the speed camera ahead, how far it is and its limit, and to slow down if you're faster, until it's passed. " +
+                            "In Chinese; with another language set, short sounds.")
+
+
+def cameras_shown(params: Params) -> bool:
+  """the settings of Taiwan's cameras: with its maps, as its limits' (OsmState.tw_limits_shown)"""
+  return params.get("OsmLocationName") == "TW"
+
+
+def sign_shown(params: Params) -> bool:
+  return cameras_shown(params) and _param_int(params, "SpeedLimitMode", SpeedLimitMode.INFO) != SpeedLimitMode.OFF
 
 
 def _param_int(params: Params, key: str, default: int) -> int:
@@ -145,7 +166,21 @@ class SpeedLimitLayout(SubPage):
     )
     self._offset.set_visible(lambda: self._offset_type_value() != SpeedLimitOffsetType.NONE)
 
-    super().__init__([self._mode, self._source, self._offset_type, self._offset], back_callback)
+    # TOP
+    self._sign = multiple_button_item(
+      lambda: tr(SIGN_TITLE), lambda: (tr(SIGN_DESC) + "\n" + tr(SIGN_ASSIST_DESC)).replace("\n", "<br>"),
+      buttons=[lambda text=text: tr(text) for text in SIGN_OPTIONS],
+      button_width=300,
+      selected_index=_param_int(self._params, SPEED_LIMIT_SIGN, 0),
+      callback=lambda index: self._params.put(SPEED_LIMIT_SIGN, index),
+    )
+    self._sign.set_visible(lambda: sign_shown(self._params))
+    self._camera_voice = toggle_item(lambda: tr(CAMERA_VOICE_TITLE), lambda: tr(CAMERA_VOICE_DESC),
+                                     initial_state=self._params.get_bool(SPEED_CAMERA_VOICE),
+                                     callback=lambda state: self._params.put_bool(SPEED_CAMERA_VOICE, state))
+    self._camera_voice.set_visible(lambda: cameras_shown(self._params))
+
+    super().__init__([self._mode, self._sign, self._camera_voice, self._source, self._offset_type, self._offset], back_callback)
 
   def _mode_value(self) -> int:
     return _param_int(self._params, "SpeedLimitMode", SpeedLimitMode.INFO)
@@ -172,6 +207,8 @@ class SpeedLimitLayout(SubPage):
     super().show_event()
     self._mode.action_item.set_selected_button(self._mode_value())
     self._offset_type.action_item.set_selected_button(self._offset_type_value())
+    self._sign.action_item.set_selected_button(_param_int(self._params, SPEED_LIMIT_SIGN, 0))
+    self._camera_voice.action_item.set_state(self._params.get_bool(SPEED_CAMERA_VOICE))
 
   def _render(self, rect: rl.Rectangle):
     if self._showing_policy:

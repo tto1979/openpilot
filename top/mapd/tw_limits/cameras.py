@@ -1,0 +1,131 @@
+"""
+TOP: the fixed speed camera ahead, to warn of (liveMapDataTOP.speedCamera): from ALERT_TIME before it until it's passed, and gone
+then, as the warning apps do. Its limit isn't the road's: limits.py has that, with the cameras' where the signs say another.
+
+區間測速 (the average speed over a stretch) is the same at its start; from there the average so far is told to its end, if the
+data says where that is. Only from its start: a car that came onto the road in the middle of it wasn't timed from there.
+"""
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+KPH = 1 / 3.6
+
+ALERT_TIME = 32.  # s before a camera at the car's speed: 640 m at 72 km/h
+ALERT_MIN, ALERT_MAX = 200., 1200.  # m
+PASSED_TIME, PASSED_MIN = 1., 8.  # s, m to it: passed, with the position's age and the pole's place
+# m driven without finding it where the car is now: another road (the exit before it), not mapd's doubt for a moment
+UNSEEN_M, SECTION_UNSEEN_M = 60., 300.
+SAME_PLACE_M = 60.  # cameras this close are passed as one
+PASSED_KEEP_M = 1000.  # m a passed one isn't warned of again
+LOST_RESET_S = 300.  # s without a position: another drive
+AVERAGE_MIN_S = 5.  # s into a stretch before its average says anything
+
+
+@dataclass(frozen=True)
+class Spot:
+  """a camera, for the cars one way along its road"""
+  id: int
+  limit: int  # km/h
+  section: bool = False  # 區間測速: the start of its stretch
+  length: float = 0.  # m of the stretch, 0 if it isn't known
+  elevated: bool | None = None  # 國道1號's: the elevated road's or the one under it. None: no two of them
+
+
+@dataclass(frozen=True)
+class Found:
+  spot: Spot
+  distance: float  # m to it, below 0 behind
+
+
+@dataclass
+class Section:
+  spot: Spot
+  left: float
+  driven: float = 0.
+  seconds: float = 0.
+  unseen: float = 0.
+  timed: bool = True  # the speed was known all the way
+
+  @property
+  def average(self) -> float:
+    """m/s, 0 if it isn't known"""
+    return self.driven / self.seconds if self.timed and self.seconds >= AVERAGE_MIN_S else 0.
+
+
+def alert_distance(speed: float) -> float:
+  return min(max(speed * ALERT_TIME, ALERT_MIN), ALERT_MAX)
+
+
+def passed_distance(speed: float) -> float:
+  return max(speed * PASSED_TIME, PASSED_MIN)
+
+
+class CameraWatch:
+  """the camera warned of, from one update to the next"""
+  def __init__(self):
+    self.reset()
+
+  def reset(self) -> None:
+    self.ahead: Found | None = None
+    self.section: Section | None = None
+    self.last_passed = 0  # the id of the camera passed last, 0 for none
+    self._passed: dict[int, float] = {}  # id: m since
+    self._unseen = 0.
+    self._lost = 0.
+    self._speed = 0.
+
+  def update(self, dt: float, speed: float | None, found: Iterable[Found] | None) -> None:
+    """speed: m/s, None if it isn't known. found: the cameras around on the road the car is on; None without a position (a tunnel):
+    the one ahead, and the stretch, go on by the distance driven"""
+    self._lost = self._lost + dt if found is None else 0.
+    if self._lost > LOST_RESET_S:
+      self.reset()
+      return
+    timed = speed is not None
+    self._speed = speed = speed if speed is not None else self._speed
+    moved = speed * dt
+    near = {f.spot.id: f for f in found or ()}
+    self._passed = {i: m + moved for i, m in self._passed.items() if m + moved <= PASSED_KEEP_M}
+    self._update_section(dt, moved, timed, near, found is None)
+    self._update_ahead(speed, moved, near)
+
+  def _update_ahead(self, speed: float, moved: float, near: dict[int, Found]) -> None:
+    if self.ahead is not None:
+      seen = near.get(self.ahead.spot.id)
+      self._unseen = 0. if seen is not None else self._unseen + moved
+      self.ahead = seen or Found(self.ahead.spot, self.ahead.distance - moved)
+      if self.ahead.distance <= passed_distance(speed):
+        self._pass(self.ahead, near)
+      elif self._unseen > UNSEEN_M:
+        self.ahead = None
+    if self.ahead is None:
+      reach = alert_distance(speed)
+      self.ahead = min((f for f in near.values() if passed_distance(speed) < f.distance <= reach and f.spot.id not in self._passed),
+                       key=lambda f: f.distance, default=None)
+      self._unseen = 0.
+
+  def _pass(self, camera: Found, near: dict[int, Found]) -> None:
+    self.ahead = None
+    self.last_passed = camera.spot.id
+    self._passed[camera.spot.id] = 0.
+    for f in near.values():
+      if abs(f.distance - camera.distance) <= SAME_PLACE_M:
+        self._passed[f.spot.id] = 0.
+    if camera.spot.section and camera.spot.length > 0.:
+      self.section = Section(camera.spot, camera.spot.length + camera.distance)
+
+  def _update_section(self, dt: float, moved: float, timed: bool, near: dict[int, Found], lost: bool) -> None:
+    if self.section is None:
+      return
+    section = self.section
+    section.driven += moved
+    section.seconds += dt
+    section.timed = section.timed and timed
+    seen = near.get(section.spot.id)
+    if seen is not None:
+      section.left, section.unseen = section.spot.length + seen.distance, 0.
+    else:
+      section.left -= moved
+      section.unseen += 0. if lost else moved
+    if section.left <= 0. or section.unseen > SECTION_UNSEEN_M:
+      self.section = None

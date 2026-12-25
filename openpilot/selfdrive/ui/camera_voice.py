@@ -1,0 +1,162 @@
+"""
+TOP: the speed camera ahead (liveMapDataTOP.speedCamera) told in words, as the warning apps do: what it is, how far and its limit once,
+from half a minute before it, then the distance as it comes closer, and a short sound when it's passed. Faster than its limit: to slow
+down, then a sound every few seconds. In 區間測速 its start, its end, and an average over the limit.
+
+soundd plays them where no alert sounds. The words are Chinese, for the cameras there are data of (Taiwan's): with another language set,
+short sounds alone. How the clips were made: openpilot/selfdrive/assets/sounds/camera/README.md
+"""
+import os
+import wave
+
+import numpy as np
+
+from openpilot.common.basedir import BASEDIR
+
+SOUNDS = os.path.join(BASEDIR, "openpilot/selfdrive/assets/sounds/camera")
+CLIP_RATE = 24000
+LANGUAGES = ("zh-CHT", "zh-CHS")
+
+AHEAD_M = range(200, 1300, 100)  # "前方六百公尺": m, rounded down. Closer: "注意"
+CLOSER_M = (500, 300, 100)
+CLOSER_LATER_M = 150.  # not said this soon after how far it is at first
+LIMITS = (20, 25, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120)  # km/h
+TONES = ("passed", "fast")
+WORDS = (*(f"ahead_{m}" for m in AHEAD_M), "ahead", "camera", "average", *(f"limit_{limit}" for limit in LIMITS), *(f"at_{m}" for m in CLOSER_M),
+         "slow", "stretch", "stretch_end", "stretch_fast")
+
+OVER_KPH = 3.  # more than the limit, and the offset set for it
+OVER_AGAIN_S = 5.
+AVERAGE_AFTER_S, AVERAGE_AGAIN_S = 15., 30.  # into a stretch before an average over its limit is told, and then again
+STRETCH_END_M = 100.  # left when it was last seen: driven to its end, not left on the way
+
+GAP_S = 0.1  # between clips
+HOLD_S = 3.  # an alert's sound goes before the words: not said any more when it took longer
+
+
+class CameraAnnouncer:
+  """what to say of the camera, and when. No sound here"""
+  def __init__(self):
+    self.id = 0  # of the camera told of
+    self.closer: list[int] = []
+    self.told_over_t = 0.
+    self.passed_id: int | None = None  # as liveMapDataTOP last had it, None before the first
+    self.in_stretch = False
+    self.stretch_left = 0.
+    self.average_t = 0.  # the average may be told from here on
+
+  def update(self, camera, speed: float, allowed: float, now: float) -> tuple[list[str], bool]:
+    """(the clips to say, whether at once, over what's being said). speed: the dash's, km/h; allowed: km/h more than a limit, the
+    offset set for it"""
+    said: list[str] = []
+    passed = self.passed_id is not None and camera.passedId != self.passed_id
+    self.passed_id = camera.passedId
+
+    entered, left_it = camera.inStretch and not self.in_stretch, self.in_stretch and not camera.inStretch
+    self.in_stretch = camera.inStretch
+    if passed:
+      said += ["passed"]
+    if entered:
+      said += ["stretch"]
+      self.average_t = now + AVERAGE_AFTER_S
+    elif left_it and self.stretch_left <= STRETCH_END_M:
+      said += ["stretch_end"]
+    self.stretch_left = camera.stretchLeft
+
+    if not camera.ahead:
+      self.id = 0
+    elif camera.id != self.id:
+      self.id = camera.id
+      self.closer = [m for m in CLOSER_M if m < camera.distance - CLOSER_LATER_M]
+      m, limit = int(camera.distance // 100) * 100, round(camera.limit * 3.6)
+      said += [f"ahead_{min(m, AHEAD_M[-1])}" if m >= AHEAD_M[0] else "ahead", "average" if camera.average else "camera"]
+      if limit in LIMITS:
+        said += [f"limit_{limit}"]
+      if speed > limit + allowed + OVER_KPH:
+        said += ["slow"]
+      self.told_over_t = now
+    if said:
+      return said, True
+
+    if camera.ahead:
+      reached = [m for m in self.closer if camera.distance <= m]
+      if reached:
+        self.closer = [m for m in self.closer if m < reached[-1]]
+        return [f"at_{reached[-1]}"], False
+      if speed > camera.limit * 3.6 + allowed + OVER_KPH and now - self.told_over_t >= OVER_AGAIN_S:
+        self.told_over_t = now
+        return ["fast"], False
+    elif camera.inStretch and now >= self.average_t and camera.stretchAverage * 3.6 > camera.stretchLimit * 3.6 + allowed:
+      self.average_t = now + AVERAGE_AGAIN_S
+      return ["stretch_fast"], False
+    return [], False
+
+
+def read_clip(name: str, sample_rate: int) -> np.ndarray:
+  with wave.open(os.path.join(SOUNDS, f"{name}.wav"), "r") as f:
+    assert (f.getnchannels(), f.getsampwidth(), f.getframerate()) == (1, 2, CLIP_RATE), name
+    clip = np.frombuffer(f.readframes(f.getnframes()), dtype=np.int16).astype(np.float32) / 2**15
+  up, rest = divmod(sample_rate, CLIP_RATE)
+  assert rest == 0
+  if up > 1:  # the samples between: low pass, without the mirror image above CLIP_RATE / 2
+    wide = np.zeros(len(clip) * up, dtype=np.float32)
+    wide[::up] = clip
+    taps = np.arange(-24, 25)
+    clip = np.convolve(wide, np.sinc(taps / up) * np.hamming(len(taps)), "same").astype(np.float32)
+  return np.clip(clip, -1., 1.)
+
+
+class CameraVoice:
+  """the clips, and the ones being played. say() is soundd's own thread's, frames() the audio stream's"""
+  def __init__(self, sample_rate: int):
+    self.sample_rate = sample_rate
+    self.clips = {name: read_clip(name, sample_rate) for name in (*TONES, *WORDS)}
+    self.words = True
+    # what's played: the sound, where each of its clips starts, how far it is, how long an alert has held it
+    self._playing: tuple[np.ndarray, list[int]] | None = None
+    self._at = 0
+    self._held = 0
+
+  @property
+  def playing(self) -> bool:
+    return self._playing is not None
+
+  def say(self, names: list[str], at_once: bool) -> bool:
+    if self.playing and not at_once:
+      return False
+    if not self.words:
+      names = [name for name in names if name in TONES] or (["fast"] if any(n in ("camera", "average", "stretch_fast") for n in names) else [])
+    if not names:
+      return False
+    gap = np.zeros(round(GAP_S * self.sample_rate), dtype=np.float32)
+    parts, starts, at = [], [], 0
+    for name in names:
+      starts.append(at)
+      parts += [self.clips[name], gap]
+      at += len(self.clips[name]) + len(gap)
+    self._playing, self._at, self._held = None, 0, 0
+    self._playing = np.concatenate(parts), starts
+    return True
+
+  def stop(self) -> None:
+    self._playing = None
+
+  def frames(self, count: int, held: bool) -> np.ndarray | None:
+    """the next ones, None for silence. held: an alert sounds: the clip it cut into comes again after it"""
+    playing = self._playing
+    if playing is None:
+      return None
+    sound, starts = playing
+    if held:
+      self._held += count
+      self._at = max(start for start in starts if start <= self._at)
+      if self._held > HOLD_S * self.sample_rate:
+        self._playing = None
+      return None
+    out = np.zeros(count, dtype=np.float32)
+    part = sound[self._at:self._at + count]
+    out[:len(part)] = part
+    self._at += count
+    if self._at >= len(sound):
+      self._playing = None
+    return out

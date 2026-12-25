@@ -155,6 +155,23 @@ struct LiveMapDataTOP @0xda96579883444c35 {
   speedLimitSource @7 :SpeedLimitSource;  # TOP: whose speedLimit is
   roadLevel @8 :RoadLevel;  # TOP: mapd's: on a viaduct or the road under it, none without two of them here
   roadLevelChosen @9 :Bool;  # TOP: the driver's choice (MapRoadLevel)
+  speedCamera @10 :SpeedCamera;  # TOP
+
+  # TOP: the fixed speed camera to warn of (top/mapd/tw_limits/cameras.py), whatever the road's limit is
+  struct SpeedCamera {
+    known @0 :Bool;  # the data has this place's cameras: none ahead is none
+    ahead @1 :Bool;  # from some way before it until it's passed. What follows is of it:
+    id @2 :UInt32;
+    average @3 :Bool;  # 區間測速: the start of a stretch whose average speed is measured
+    limit @4 :Float32;  # m/s
+    distance @5 :Float32;  # m
+    passedId @6 :UInt32;  # the last one passed, 0 for none
+
+    inStretch @7 :Bool;  # in such a stretch, from its start
+    stretchLimit @8 :Float32;  # m/s
+    stretchLeft @9 :Float32;  # m
+    stretchAverage @10 :Float32;  # m/s since its start, 0 not known yet
+  }
 
   enum SpeedLimitSource {
     none @0;

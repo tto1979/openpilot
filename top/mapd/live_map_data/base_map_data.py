@@ -54,6 +54,9 @@ class BaseMapData(ABC):
     """TOP: (which of the roads one over the other here the map has the car on, whether the driver chose it)"""
     return "none", False
 
+  def fill_speed_camera(self, camera) -> None:
+    """TOP: liveMapDataTOP.speedCamera"""
+
   def mapd_running(self) -> bool:
     """TOP (F-06, F-08): mapd still running. Its outputs (the speed limits here, the curve speeds SCC reads) stay as
     they were when it stops or crashes (v1's params; v2's last message, which SubMaster keeps): an old road's, read as
@@ -87,6 +90,7 @@ class BaseMapData(ABC):
     live_map_data.roadKnown = self.get_road_known() and current
     self.road_level, chosen = self.get_road_level() if current else ("none", False)
     live_map_data.roadLevel, live_map_data.roadLevelChosen = self.road_level, chosen
+    self.fill_speed_camera(live_map_data.speedCamera)
 
     self.pm.send('liveMapDataTOP', mapd_top_send)
 

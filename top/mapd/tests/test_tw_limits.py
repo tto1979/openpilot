@@ -34,8 +34,9 @@ def road(up=(), down=(), line=None, length=20000, aside=0.):
   return {"line": line or [[point(0, aside), point(length, aside)]], "up": [list(s) for s in up], "down": [list(s) for s in down]}
 
 
-def data(provincial=None, freeway=None, cameras=(), streets=None, built="2026-12-23"):
-  groups = {"provincial": {"routes": provincial or {}}, "freeway": {"routes": freeway or {}}, "cameras": {"list": [list(c) for c in cameras]},
+def data(provincial=None, freeway=None, cameras=(), streets=None, built="2026-12-23", more=()):
+  groups = {"provincial": {"routes": provincial or {}}, "freeway": {"routes": freeway or {}},
+            "cameras": {"list": [list(c) for c in cameras], "more": [list(c) for c in more]},
             "taipei": {"streets": streets or {}}}
   return {"version": tw_limits.VERSION, "built": built} | {g: contents | {"date": built} for g, contents in groups.items()}
 
@@ -55,6 +56,13 @@ class Drive:
     self.t += dt
     found = self.limits.update(self.t, *at(m, aside), heading, moved, way or Way("3", "primary"))
     return round(found.limit / KPH), round(found.ahead / KPH), round(found.ahead_distance), found.source
+
+  def cameras(self, m, heading=NORTH, way: Way | None = None, aside=0.):
+    """[(limit, m to it, 區間測速, its length)] of the cameras to warn of from there, those ahead"""
+    way = way or Way("3", "primary")
+    self.at(m, heading, way, aside=aside)
+    found = self.limits.cameras(*at(m, aside), heading, way)
+    return sorted([(f.spot.limit, round(f.distance), f.spot.section, round(f.spot.length)) for f in found if f.distance > 0.], key=lambda f: f[1])
 
 
 class TestRefs(OpenpilotTestCase):
@@ -225,6 +233,24 @@ class TestCameras(OpenpilotTestCase):
     drive = Drive(data({"台3": road(up=[(0, 60, 0)])}, cameras=[camera(1500, 50, 0, "台3", (4000, 5000))]))
     assert [drive.at(m)[0] for m in (1500, 4500)] == [50, 60]
 
+  def test_stretch_and_the_signs(self):
+    # a ramp's lower sign in the stretch: not the road's, nor just before it, or after it to the next one
+    way = Way("3", "trunk")
+    signs = [(0, 90, 0), (4800, 60, 0), (6000, 90, 0), (7500, 60, 0), (8600, 90, 0)]
+    row = [camera(5000, 80, 0, "台3", (5000, 8000), "台3線5K至8K(區間測速)")]
+    drive = Drive(data({"台3": road(up=signs)}, cameras=row))
+    assert [drive.at(m, way=way)[0] for m in (4790, 4810, 5010, 7600, 8010, 8590, 8610)] == [90, 80, 80, 80, 80, 80, 90]
+    # a lower sign from long before it is the road's until there; and a higher one, right before it and after it, too
+    drive = Drive(data({"台3": road(up=[(0, 90, 0), (4000, 60, 0), (9000, 90, 0)])}, cameras=row))
+    assert [drive.at(m, way=way)[0] for m in (3990, 4010, 4990, 5010)] == [90, 60, 60, 80]
+    drive = Drive(data({"台3": road(up=[(0, 60, 0), (4800, 90, 0)])}, cameras=row))
+    assert [drive.at(m, way=way)[0] for m in (4790, 4810, 4990, 5010, 8010)] == [60, 90, 90, 80, 90]
+    # an address' other stretch, as if there were two rows
+    address = "台3線5K至6K及8K至9K(區間測速)"
+    drive = Drive(data({"台3": road(up=[(0, 60, 0), (4000, 60, 0), (7000, 60, 0)])}, cameras=[camera(5000, 40, 0, "台3", (5000, 6000), address)],
+                       more=[camera(5000, 40, 0, "台3", (8000, 9000), address)]))
+    assert [drive.at(m)[0] for m in (4990, 5010, 6010, 7990, 8010, 8990, 9010)] == [60, 40, 60, 60, 40, 40, 60]
+
   def test_on_a_street(self):
     drive = Drive(data(cameras=[camera(1000, 60, 0, address="大溪區介壽路941號前")]))
     way = Way("", "secondary", "介壽路二段", 50 * KPH)
@@ -338,6 +364,19 @@ class TestFiles(OpenpilotTestCase):
       found.refresh()
     read.assert_not_called()
 
+  def test_cameras_read_anew(self):
+    # the shipped cameras say more than the ones an older version made of a newer file; not when that's what this one made
+    shipped, updated = data(cameras=[camera(1, 50, 0)], built="2026-12-01"), data(cameras=[camera(2, 50, 0)], built="2027-01-01")
+    shipped["cameras"]["form"] = 2
+    tw_limits.write_data(shipped, self.shipped)
+    for form, newest in ((None, 1), (1, 1), (2, 2), ("2", 1), (True, 1)):
+      updated["cameras"].pop("form", None)
+      if form is not None:
+        updated["cameras"]["form"] = form
+      tw_limits.write_data(updated, self.installed)
+      found = tw_limits.newest_data() or {}
+      assert found["cameras"]["list"] == [list(camera(newest, 50, 0))] and found["taipei"]["date"] == "2027-01-01", form
+
   def test_bad_files(self):
     # cut short, another version's, not the data, or with something in it that can't be used: the shipped one, or none
     tw_limits.write_data(data(built="2026-12-01"), self.shipped)
@@ -353,8 +392,101 @@ class TestFiles(OpenpilotTestCase):
     assert found.built == "" and found.update(1., LAT, LON, NORTH, 4., Way("3", "primary")) == limits.NO_LIMIT
 
 
+class TestWarnings(OpenpilotTestCase):
+  """the cameras to warn of, whatever the limits are"""
+  def test_on_a_road(self):
+    # the same limit as the sign's, on its own way or both, with what's known of a stretch
+    cameras = [camera(5000, 60, 0, "台3"), camera(8000, 60, BOTH_WAYS, "台3"),
+               camera(12000, 50, BOTH_WAYS_UNKNOWN, "台3", (12000, 14000), "台3線12K至14K(區間測速)")]
+    drive = Drive(data({"台3": road(up=[(0, 60, 0)], down=[(20000, 60, 0)])}, cameras=cameras))
+    assert drive.cameras(4000) == [(60, 1000, False, 0)]
+    assert drive.cameras(3700) == [] and drive.cameras(5010) == []
+    assert drive.cameras(7400) == [(60, 600, False, 0)] and drive.cameras(11500) == [(50, 500, True, 2000)]
+    drive.limits.reset()  # southwards: the stretch starts at its other end
+    assert drive.cameras(14500, SOUTH) == [(50, 500, True, 2000)] and drive.cameras(12500, SOUTH) == []
+    assert drive.cameras(8300, SOUTH) == [(60, 300, False, 0)] and drive.cameras(5500, SOUTH) == []
+
+  def test_whose_it_is(self):
+    three = {"台3": road(up=[(0, 60, 0)])}
+    # a mountain road's line is straight between its posts, but a camera far from it is another road's
+    assert Drive(data(three, cameras=[camera(5000, 60, 0, "台3", aside=120.)])).cameras(4800) == [(60, 200, False, 0)]
+    assert Drive(data(three, cameras=[camera(5000, 60, 0, "台3", aside=160.)])).cameras(4800) == []
+    # a crossing named after another street: that one's, unless it looks along this road
+    for heading, warned in ((0, True), (BOTH_WAYS, True), (40, False), (90, False), (BOTH_WAYS + 90, False), (BOTH_WAYS_UNKNOWN, False)):
+      drive = Drive(data(three, cameras=[camera(5000, 50, heading, "台3", address="中正路與台3線路口")]))
+      assert bool(drive.cameras(4800)) == warned, heading
+      drive = Drive(data(three, cameras=[camera(5000, 50, heading, "台3", address="台3線與中正路口")]))
+      assert bool(drive.cameras(4800)) == (heading not in (90,)), heading
+    # and on its own street it's that street's camera
+    drive = Drive(data(three, cameras=[camera(5000, 50, BOTH_WAYS, "台3", address="中正路與台3線路口", aside=160.)]))
+    assert drive.cameras(4800, way=Way("", "secondary", "中正路"), aside=160.) == [(50, 200, False, 0)]
+    assert drive.at(4900, way=Way("", "secondary", "中正路"), aside=160.)[0] == 0  # its limit may be the road's: only warned of
+    # its kilometres aren't this road's: just its own place, of a stretch whose end isn't known
+    drive = Drive(data(three, cameras=[camera(5000, 50, 0, "台3", (9000, 11000), "台3線9K至11K(區間測速)")]))
+    assert drive.cameras(4800) == [(50, 200, True, 0)] and drive.cameras(8800) == []
+
+  def test_two_rows(self):
+    # each way's row of a stretch, both saying both ways: one camera each way
+    rows = [camera(m, 60, BOTH_WAYS_UNKNOWN, "台3", (6000, 9000), f"台3線{n}(區間測速)") for m, n in ((6000, "6K至9K"), (9000, "9K至6K"))]
+    drive = Drive(data({"台3": road(up=[(0, 60, 0)], down=[(20000, 60, 0)])}, cameras=rows))
+    assert drive.cameras(5500) == [(60, 500, True, 3000)]
+    drive.limits.reset()
+    assert drive.cameras(9500, SOUTH) == [(60, 500, True, 3000)]
+
+  def test_side_road(self):
+    # as the limits: an expressway's isn't its side road's
+    drive = Drive(data({"台61": road(up=[(0, 90, 0)])}, cameras=[camera(5000, 90, 0, "台61")]))
+    assert drive.cameras(4500, way=Way("61", "trunk")) == [(90, 500, False, 0)] and drive.cameras(4500, way=Way("61", "primary")) == []
+    assert drive.cameras(4500, way=Way("61", "trunkLink")) == []
+
+  def test_freeway(self):
+    # 國道's, with and without its lines (there are none before the first update); the elevated 國道1號's is on that road alone
+    more = [camera(5000, 100, 0, "國1", address="國道一號北向41公里"), camera(5200, 90, 0, "國1", address="國道一號五楊高架北向41公里", aside=20.)]
+    for freeway in (None, {"國1": road(up=[(0, 100, 0)], length=300000)}):
+      drive = Drive(data(None, freeway, more=more))
+      assert drive.cameras(4600, way=Way("1", "motorway")) == [(100, 400, False, 0)], freeway
+      assert drive.cameras(4800, way=Way("1甲", "motorway"), aside=15.) == [(90, 400, False, 0)], freeway
+      assert drive.cameras(4600, way=Way("3", "motorway")) == [] and drive.cameras(4600, way=Way("1", "primary")) == [], freeway
+      drive.limits.reset()
+      assert drive.cameras(5400, SOUTH, way=Way("1", "motorway")) == [], freeway
+
+  def test_on_a_street(self):
+    way = Way("", "secondary", "中正路一段", 50 * KPH)
+    drive = Drive(data(cameras=[camera(1000, 50, 0, address="中正路一段100號前"), camera(1400, 50, 180, address="中正路300號前"),
+                                camera(1500, 60, 0, address="中山路20號前", aside=5.), camera(1600, 50, 0, address="自強路(區間測速)")]))
+    assert drive.cameras(700, way=way) == [(50, 300, False, 0)] and drive.cameras(450, way=way) == []
+    assert drive.cameras(700, way=way, aside=50.) == [(50, 300, False, 0)] and drive.cameras(900, way=way, aside=50.) == []  # the street may bend
+    assert drive.cameras(1200, way=way) == [] and drive.cameras(1200, way=Way("", "secondary", "中山路")) == [(60, 300, False, 0)]
+    assert drive.cameras(1300, way=Way("", "secondary", "自強路")) == [(50, 300, True, 0)]
+    # a 省道's street in a town: the camera's address has the street's name
+    drive = Drive(data({"台3": road(up=[(0, 50, 0)])}, cameras=[camera(1000, 50, 0, address="中豐路5號前")]))
+    assert drive.cameras(700, way=Way("3", "primary", "中豐路")) == [(50, 300, False, 0)] and drive.cameras(700) == []
+
+  def test_no_cameras(self):
+    drive = Drive(data({"台3": road(up=[(0, 60, 0)])}))
+    assert drive.cameras(1000) == [] and not drive.limits.has_cameras
+    assert drive.limits.cameras(*at(1000), NORTH, Way()) == []
+
+
 class TestShipped(OpenpilotTestCase):
   """the data that comes with this branch"""
+  def test_cameras(self):
+    shipped = tw_limits.read_data(tw_limits.SHIPPED_PATH) or {}
+    assert shipped["cameras"]["form"] == build.CAMERAS_FORM and len(shipped["cameras"]["more"]) > 150
+    found = TwLimits()
+    found.load(shipped)
+    assert found.has_cameras
+    spots = [spot for r in found.roads.values() for up in (True, False) for _, spot in r.spots[up]] + [c.spot for cell in found.cells.values() for c in cell]
+    ids = [spot.id for spot in spots]
+    assert len(spots) > 2000 and len(set(ids)) == len(ids) and min(ids) > 0
+    stretches = [spot for spot in spots if spot.length]
+    assert len(stretches) >= 50 and all(spot.section and 500 <= spot.length <= 13000 for spot in stretches)
+    # 台64: eastwards the cameras at 10.4K and 20.2K, and the stretches from 21.4K and 25.2K; westwards the ones from 28.2K and 5.4K
+    expressway = found.roads["台64"].spots
+    for up, there in ((True, [(10400, 80, 0), (20200, 60, 0), (21400, 70, 1800), (25200, 70, 3000)]),
+                      (False, [(-28200, 70, 3000), (-23000, 70, 0), (-9500, 80, 0), (-5400, 80, 3800)])):
+      assert [(round(s, -2), spot.limit, spot.length) for s, spot in expressway[up]] == there
+
   def test_shipped(self):
     shipped = tw_limits.read_data(tw_limits.SHIPPED_PATH)
     assert shipped is not None

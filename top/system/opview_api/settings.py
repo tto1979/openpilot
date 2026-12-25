@@ -24,6 +24,8 @@ from openpilot.common.params import Params
 from openpilot.selfdrive.ui.layouts.settings.osm_common import FREEWAY_DESC, FREEWAY_STATUS_TITLE, FREEWAY_TITLE, \
   TW_LIMITS_CONFIRM, TW_LIMITS_DESC, TW_LIMITS_SOURCE_DESC, TW_LIMITS_SOURCE_TITLE, \
   TW_LIMITS_SOURCES, TW_LIMITS_TITLE
+from openpilot.selfdrive.ui.layouts.settings.speed_limit import CAMERA_VOICE_DESC, CAMERA_VOICE_TITLE, SIGN_ASSIST_DESC, SIGN_DESC, SIGN_OPTIONS, \
+  SIGN_TITLE, SPEED_CAMERA_VOICE, SPEED_LIMIT_SIGN, cameras_shown, sign_shown
 from openpilot.selfdrive.ui.layouts.settings.top_common import CURVE_SPEED_RESET, CURVE_SPEED_RESET_BUTTON, CURVE_SPEED_RESET_CONFIRM, \
   CURVE_SPEED_RESET_CONFIRM_BUTTON, CURVE_SPEED_RESET_DESC, CURVE_SPEED_RESET_TITLE, curve_speed_progress_text, reset_curve_speed
 from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, SUB_SETTINGS, MAP_ALWAYS_ON_TOGGLE, NAVIGATION_TOGGLE, \
@@ -37,6 +39,9 @@ LITE = os.getenv("LITE") is not None
 
 # turning these off from the phone would cut the phone off (webrtcd stops with opview)
 READ_ONLY = {"dp_dev_opview"}
+
+# TOP: shown only where they do something, as on the device
+SHOWN = {SPEED_LIMIT_SIGN: sign_shown, SPEED_CAMERA_VOICE: cameras_shown}
 
 # openpilot toggles (selfdrive/ui/layouts/settings/toggles.py): param -> (title, description, icon, needs restart)
 OPENPILOT_TOGGLES: dict[str, tuple[str, str, str, bool]] = {
@@ -176,6 +181,8 @@ class SettingsAPI:
     speed_limit = [
       Setting("SpeedLimitMode", "text_spin_button_item", tr_noop("Speed Limit Mode"), "<br>".join(SPEED_LIMIT_MODE_DESC),
               options=[tr_noop("Off"), tr_noop("Info."), tr_noop("Warning"), tr_noop("Assist")], default=1),
+      Setting(SPEED_LIMIT_SIGN, "text_spin_button_item", SIGN_TITLE, SIGN_DESC, options=list(SIGN_OPTIONS), default=0),
+      Setting(SPEED_CAMERA_VOICE, "toggle_item", CAMERA_VOICE_TITLE, CAMERA_VOICE_DESC),
       Setting("SpeedLimitPolicy", "text_spin_button_item", tr_noop("Speed Limit Source"), "<br>".join(SPEED_LIMIT_SOURCE_DESC),
               options=[tr_noop("Car Only"), tr_noop("Map Only"), tr_noop("Car First"), tr_noop("Map First"), tr_noop("Combined")], default=3),
       Setting("SpeedLimitOffsetType", "text_spin_button_item", tr_noop("Speed Limit Offset"), "<br>".join(SPEED_LIMIT_OFFSET_DESC),
@@ -261,8 +268,12 @@ class SettingsAPI:
       for s in items:
         if s.key in SUB_SETTINGS and not self.params.get_bool(SUB_SETTINGS[s.key]):
           continue  # TOP: an option of a setting that's off, as on the device
+        if s.key in SHOWN and not SHOWN[s.key](self.params):
+          continue
         item: dict[str, Any] = {"key": s.key, "type": s.type, "title": tr(s.title), "description": tr(s.description).replace("\n", "<br>"),
                                 "current_value": self.osm.value(s.key, tr) if s.key in osm.KEYS else self.value(s)}
+        if s.key == SPEED_LIMIT_SIGN:
+          item["description"] += "<br>" + tr(SIGN_ASSIST_DESC)
         if s.key == osm.TW_UPDATE:
           item["description"] = self.osm.osm.tw_limits_desc(tr).replace("\n", "<br>")  # with what the last update didn't get, and why
         if s.icon:

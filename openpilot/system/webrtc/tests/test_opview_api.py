@@ -255,8 +255,10 @@ class TestOpviewAPI(OpenpilotTestCase):
     self.params.put_bool("DrivingPersonalitiesUIWheel", False, block=True)
     status, data = self.json("GET", "/api/init", auth=False)
     assert status == 200
-    assert data["top"]["hud"] == {"is_metric": False, "speed_limit_mode": 2, "tim_signals": True, "personality_wheel": False,
-                                  "long_control": True}  # no car yet
+    assert data["top"]["hud"] == {"is_metric": False, "speed_limit_mode": 2, "speed_limit_sign": "cameras", "tim_signals": True,
+                                  "personality_wheel": False, "long_control": True}  # no car yet
+    self.params.put("SpeedLimitSign", 1, block=True)
+    assert self.json("GET", "/api/init", auth=False)[1]["top"]["hud"]["speed_limit_sign"] == "always"
     # the acceleration personality's gauge isn't there on a car with its own cruise control, as on the device
     for CP, alpha, there in ((car.CarParams(openpilotLongitudinalControl=True), False, True), (car.CarParams(), False, False),
                              (car.CarParams(alphaLongitudinalAvailable=True), False, False), (car.CarParams(alphaLongitudinalAvailable=True), True, True)):

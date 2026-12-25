@@ -106,6 +106,16 @@ msgstr "APN 設定"
 msgid "AT command timed out"
 msgstr "數據機沒有回應（AT 指令逾時）"
 
+#: openpilot/selfdrive/ui/mici/onroad/top_hud.py
+#: openpilot/selfdrive/ui/onroad/top_hud.py
+msgid "AVG CAMERA"
+msgstr "區間測速"
+
+#: openpilot/selfdrive/ui/mici/onroad/top_hud.py
+#: openpilot/selfdrive/ui/onroad/top_hud.py
+msgid "AVG SPEED"
+msgstr "平均車速"
+
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Abnormal tire stiffness"
 msgstr "輪胎剛性異常"
@@ -180,6 +190,10 @@ msgstr "允許行動數據漫遊。"
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "Alongside this path, lane lines are displayed in white and road edges are displayed in red."
 msgstr "路徑兩旁，車道線以白色顯示，道路邊緣以紅色顯示。"
+
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+msgid "Always"
+msgstr "一直顯示"
 
 #: top/system/opview_api/settings.py
 msgid "Always on with NNFF Torque Control."
@@ -306,6 +320,11 @@ msgstr "在踩下煞車踏板或按下車上的取消鍵之前，轉向與前車
 #: openpilot/selfdrive/ui/onroad/freeway_traffic.py
 msgid "Breakdown"
 msgstr "故障車"
+
+#: openpilot/selfdrive/ui/mici/onroad/top_hud.py
+#: openpilot/selfdrive/ui/onroad/top_hud.py
+msgid "CAMERA"
+msgstr "測速照相"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "CAN Bus Disconnected"
@@ -1685,6 +1704,16 @@ msgstr "導航轉彎"
 msgid "Near"
 msgstr "接近"
 
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+msgid "Near Cameras"
+msgstr "測速點前"
+
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+msgid ""
+"Near Cameras: The sign comes with a speed camera ahead, with its limit and how far it is, and goes when it's passed. In an average speed zone your average so far is shown.\n"
+"Always: The road's limit stays on the screen too."
+msgstr "測速點前：接近測速點才出現牌子，顯示它的速限和距離，通過就消失。在區間測速裡顯示目前的平均車速。\n一直顯示：道路速限的牌子也一直留在畫面上。"
+
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
 msgid "Network"
 msgstr "網路"
@@ -2357,6 +2386,10 @@ msgstr "軟體"
 msgid "Special thanks to:"
 msgstr "特別感謝："
 
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+msgid "Speed Camera Voice"
+msgstr "測速點語音"
+
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
 msgid "Speed Error: {} m/s"
 msgstr "車速誤差：{} m/s"
@@ -2375,6 +2408,10 @@ msgstr "速限模式"
 #: top/system/opview_api/settings.py
 msgid "Speed Limit Offset"
 msgstr "速限容許值"
+
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+msgid "Speed Limit Sign"
+msgstr "速限牌"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
@@ -2633,6 +2670,10 @@ msgstr "先沿用 {} 的資料。"
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
 msgid "The device is not compatible with this eSIM profile."
 msgstr "裝置不支援這個 eSIM 設定檔。"
+
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+msgid "The device tells the speed camera ahead, how far it is and its limit, and to slow down if you're faster, until it's passed. In Chinese; with another language set, short sounds."
+msgstr "接近測速點時，車機會用語音告訴你距離和速限，車速太快會提醒減速，直到通過。語音是中文；選其他語言時只有短提示音。"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "The device's time isn't set yet"
@@ -3041,6 +3082,14 @@ msgstr "openpilot 啟動時，隨時都可以踩下煞車踏板或按下車上�
 msgid "While openpilot is engaged, you can override the accelerator and steering at any time."
 msgstr "openpilot 啟動時，您隨時可以自己踩油門或轉動方向盤接手。"
 
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+msgid "While the sign isn't there, the limit the assist drives at is in the MAX box."
+msgstr "牌子沒出現時，速限輔助正在用的速限顯示在「最大」框裡。"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "While the sign isn't there, the limit the assist drives at is shown for a few seconds when it changes."
+msgstr "牌子沒出現時，速限輔助用的速限改變，會顯示幾秒。"
+
 #: openpilot/selfdrive/ui/layouts/sidebar.py
 msgid "Wi-Fi"
 msgstr "Wi‑Fi"
@@ -3138,6 +3187,10 @@ msgstr "允許上傳資料"
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "alpha longitudinal"
 msgstr "alpha 縱向控制"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "always"
+msgstr "一直顯示"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/driving.py
 msgid "always-on driver monitor"
@@ -3815,6 +3868,10 @@ msgstr ""
 "導航轉彎\n"
 "(alpha)"
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "near cameras"
+msgstr "測速點前"
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/settings.py
 msgid "network"
 msgstr "網路"
@@ -4364,6 +4421,10 @@ msgstr "平滑煞停"
 msgid "software"
 msgstr "軟體"
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "speed camera voice"
+msgstr "測速點語音"
+
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "speed cameras"
 msgstr "測速照相"
@@ -4379,6 +4440,10 @@ msgstr "速限容許值"
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "speed limit offset type"
 msgstr "容許值類型"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "speed limit sign"
+msgstr "速限牌"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "speed limit source"
@@ -4662,6 +4727,11 @@ msgid "{} hour ago"
 msgid_plural "{} hours ago"
 msgstr[0] "{} 小時前"
 msgstr[1] "{} 小時前"
+
+#: openpilot/selfdrive/ui/mici/onroad/top_hud.py
+#: openpilot/selfdrive/ui/onroad/top_hud.py
+msgid "{} left"
+msgstr "剩 {}"
 
 #: openpilot/selfdrive/ui/onroad/freeway_traffic.py
 msgid "{} long"

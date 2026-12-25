@@ -25,6 +25,7 @@ TAKE_S = 2.0  # what was tapped is shown for this long, until it's driven with (
 SPEED_LIMIT_MODE_OFF = 0
 SPEED_LIMIT_MODE_WARNING = 2
 SPEED_LIMIT_AHEAD_VALID_FRAME_THRESHOLD = 5
+ASSIST_LIMIT_S = 5.0  # C4: the limit the assist drives at, after it changed, while its sign isn't there
 
 
 def nearbyint(v: float) -> int:
@@ -71,6 +72,19 @@ class TopOnroadState:
     self._speed_limit_ahead_valid_frame = 0
     self._speed_limit_assist_frame = 0
 
+    # the speed camera ahead (liveMapDataTOP.speedCamera), and 區間測速
+    self.cameras_known = False  # stays while driving: without a position now, they still are
+    self.camera_ahead = False
+    self.camera_average = False
+    self.camera_limit = 0.0
+    self.camera_distance = 0.0  # m
+    self.stretch = False
+    self.stretch_limit = 0.0
+    self.stretch_average = 0.0
+    self.stretch_left = 0.0  # m
+    self._assist_limit: int | None = None
+    self._assist_limit_t = -100.0
+
     # smart cruise control
     self.scc_vision_enabled = False
     self.scc_vision_active = False
@@ -99,6 +113,22 @@ class TopOnroadState:
     self.scc_vision_enabled = self.scc_vision_active = self.scc_map_enabled = self.scc_map_active = False
     self.scc_nav_enabled = self.scc_nav_active = False
 
+  def _update_camera(self, sm, conv: float) -> None:
+    alive = bool(sm.alive['liveMapDataTOP'] and sm.recv_frame['liveMapDataTOP'] > 0)
+    if not alive:  # not one passed long ago, from a mapd_manager that stopped
+      self.camera_ahead = self.stretch = False
+      return
+    camera = sm['liveMapDataTOP'].speedCamera
+    self.cameras_known = camera.known
+    self.camera_ahead = camera.ahead
+    self.camera_average = camera.average
+    self.camera_limit = camera.limit * conv
+    self.camera_distance = camera.distance
+    self.stretch = camera.inStretch
+    self.stretch_limit = camera.stretchLimit * conv
+    self.stretch_average = camera.stretchAverage * conv
+    self.stretch_left = camera.stretchLeft
+
   def _update_top_state(self) -> None:
     sm = ui_state.sm
 
@@ -109,6 +139,9 @@ class TopOnroadState:
     lmd = sm['liveMapDataTOP']
     self.road_name = lmd.roadName if sm.alive['liveMapDataTOP'] and sm.recv_frame['liveMapDataTOP'] > 0 else ""
     self.freeway = freeway_lines(sm)
+
+    conv = CV.MS_TO_KPH if ui_state.is_metric else CV.MS_TO_MPH
+    self._update_camera(sm, conv)
 
     if not ui_state.received_since_started('carState'):
       self.brake_lights = False
@@ -131,7 +164,6 @@ class TopOnroadState:
     self.long_override = bool(sm.alive['carControl']) and sm['carControl'].cruiseControl.override
     self.right_hand_dm = bool(sm.alive['driverMonitoringState']) and sm['driverMonitoringState'].isRHD
 
-    conv = CV.MS_TO_KPH if ui_state.is_metric else CV.MS_TO_MPH
     # TOP (F-26): from a plannerd still sending: its last plan (a limit, SCC or the assist on) stayed on the screen after
     # it stopped, also while ALKA steered or the driver drove
     if sm.alive['longitudinalPlanTOP'] and sm.recv_frame['longitudinalPlanTOP'] > 0:
@@ -158,6 +190,10 @@ class TopOnroadState:
       self.scc_nav_active = scc.nav.active
     else:
       self._reset_top_plan()
+
+    limit = nearbyint(self.speed_limit_final_last) if self.speed_limit_assist_active and self.has_speed_limit() else None
+    if limit != self._assist_limit:
+      self._assist_limit, self._assist_limit_t = limit, time.monotonic()
 
     if not sm.alive['liveMapDataTOP']:
       self.speed_limit_ahead_valid = False  # the same for the limit ahead
@@ -205,6 +241,36 @@ class TopOnroadState:
     ui_state.params.put("AccelPersonality", value)
     self._accel_tapped = (value, time.monotonic() + TAKE_S)
     return True
+
+  def road_sign_shown(self) -> bool:
+    """the road's limit on the sign: always, or (SpeedLimitSign) not where the cameras are known, their limit is shown before
+    them (camera_ahead) and the sign is gone after them"""
+    return ui_state.speed_limit_mode != SPEED_LIMIT_MODE_OFF and (ui_state.speed_limit_sign_always or not self.cameras_known)
+
+  def camera_sign_shown(self) -> bool:
+    """the limit of the camera ahead, in the sign's place"""
+    return ui_state.speed_limit_mode != SPEED_LIMIT_MODE_OFF and self.camera_ahead
+
+  def stretch_shown(self) -> bool:
+    """in 區間測速: the average so far, where the sign isn't"""
+    return ui_state.speed_limit_mode != SPEED_LIMIT_MODE_OFF and self.stretch and not self.camera_ahead
+
+  def assist_limit(self) -> int | None:
+    """the speed the assist drives at while the sign doesn't show it (the road's is another than the camera's, or isn't there)"""
+    return None if self.road_sign_shown() and not self.camera_ahead else self._assist_limit
+
+  def assist_limit_new(self) -> bool:
+    return self.assist_limit() is not None and time.monotonic() - self._assist_limit_t < ASSIST_LIMIT_S
+
+  def camera_overspeed(self) -> bool:
+    """faster than the camera's limit, with the offset set for limits"""
+    return nearbyint(self.camera_limit + max(self.speed_limit_offset, 0.0)) < nearbyint(self.speed)
+
+  def stretch_overspeed(self) -> bool:
+    return nearbyint(self.stretch_average) > nearbyint(self.stretch_limit)
+
+  def stretch_average_text(self) -> str:
+    return str(nearbyint(self.stretch_average)) if self.stretch_average > 0 else "--"
 
   def has_speed_limit(self) -> bool:
     return bool(self.speed_limit_valid or self.speed_limit_last_valid)

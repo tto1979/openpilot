@@ -24,11 +24,17 @@ def plan():
                          smartCruiseControl=SimpleNamespace(vision=on, map=on, nav=on))
 
 
+def camera(**kw):
+  return SimpleNamespace(**{"known": True, "ahead": False, "id": 0, "average": False, "limit": 0., "distance": 0., "passedId": 0, "inStretch": False,
+                            "stretchLimit": 0., "stretchLeft": 0., "stretchAverage": 0.} | kw)
+
+
 class FakeSM(dict):
   def __init__(self, plan_alive=True, map_alive=True, car_on=False, car_alive=True):
     super().__init__(
       selfdriveState=SimpleNamespace(alertSize=0, personality=SimpleNamespace(raw=1)),
-      liveMapDataTOP=SimpleNamespace(roadName="Road", speedLimitAheadValid=True, speedLimitAhead=15., speedLimitAheadDistance=300.),
+      liveMapDataTOP=SimpleNamespace(roadName="Road", speedLimitAheadValid=True, speedLimitAhead=15., speedLimitAheadDistance=300.,
+                                     speedCamera=camera()),
       carState=SimpleNamespace(brakeLights=car_on, leftBlinker=car_on, rightBlinker=car_on, leftBlindspot=car_on, rightBlindspot=car_on),
       carControl=SimpleNamespace(cruiseControl=SimpleNamespace(override=car_on)),
       driverMonitoringState=SimpleNamespace(isRHD=car_on),

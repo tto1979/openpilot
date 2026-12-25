@@ -221,12 +221,14 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"OsmWayTest", {PERSISTENT, STRING}},
 
     // Speed Limit
+    {"SpeedCameraVoice", {PERSISTENT, BOOL, "1"}},  // the speed camera ahead (liveMapDataTOP.speedCamera), told by soundd
     {"SpeedLimitMode", {PERSISTENT, INT, "1"}},
     {"SpeedLimitOffsetType", {PERSISTENT, INT, "0"}},
     {"SpeedLimitPolicy", {PERSISTENT, INT, "3"}},
     {"SpeedLimitValueOffset", {PERSISTENT, INT, "0"}},
     // TOP: Taiwan's speed limits from the government's open data (top/mapd/tw_limits)
     {"TwLimitsDate", {PERSISTENT, STRING}},  // of the data in use
+    {"SpeedLimitSign", {PERSISTENT, INT, "0"}},  // 0: shown before a speed camera, where the cameras are known. 1: always
     {"TwLimitsSource", {PERSISTENT, INT, "0"}},  // 0: the government's, OSM's where it has none. 1: the government's only. 2: OSM's only
     {"TwLimitsStatus", {CLEAR_ON_MANAGER_START, JSON}},
     {"TwLimitsUpdate", {CLEAR_ON_MANAGER_START, BOOL}},

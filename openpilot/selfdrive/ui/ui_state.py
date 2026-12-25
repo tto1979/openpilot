@@ -121,6 +121,7 @@ class UIState:
     self.onroad_screen_off: bool = self.params.get_bool("OnroadScreenOff")  # TOP: "Driving Screen Off"
     # TOP onroad UI
     self.speed_limit_mode: int = 0
+    self.speed_limit_sign_always: bool = False
     self.tim_signals: bool = True
     self.driving_personalities_ui_wheel: bool = True
     self.experimental_mode_via_wheel: bool = True  # tap the screen twice to toggle experimental mode
@@ -330,6 +331,7 @@ class UIState:
 
     # TOP
     self.speed_limit_mode = self.params.get("SpeedLimitMode", return_default=True) or 0
+    self.speed_limit_sign_always = self.params.get("SpeedLimitSign", return_default=True) == 1
     self.tim_signals = self.params.get_bool("TimSignals")
     self.driving_personalities_ui_wheel = self.params.get_bool("DrivingPersonalitiesUIWheel")
     self.experimental_mode_via_wheel = self.params.get_bool("e2e_link")

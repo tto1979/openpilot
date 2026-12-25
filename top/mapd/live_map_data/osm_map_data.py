@@ -10,6 +10,7 @@ from typing import cast
 
 from openpilot.cereal import log
 from openpilot.top.mapd.live_map_data.base_map_data import BaseMapData
+from openpilot.top.mapd.tw_limits.cameras import KPH, CameraWatch, Found
 from openpilot.top.mapd.tw_limits.check import in_taiwan
 from openpilot.top.mapd.tw_limits.limits import NO_LIMIT, Limit, TwLimits, Way
 from openpilot.top.navd.helpers import Coordinate
@@ -37,6 +38,7 @@ SPEED_MAX_DT = 2.5
 
 # TOP: TwLimitsSource, whose limits in Taiwan: the government's (tw_limits) and OSM's where it has none, only one of them
 TW_LIMITS_GOVERNMENT_FIRST, TW_LIMITS_GOVERNMENT_ONLY, TW_LIMITS_OSM_ONLY = range(3)
+CAMERAS_KNOWN_S = 10.  # s mapd may be without its maps or start again
 TW_LIMITS_CHECK_S = 1.  # s between looking for new data, and at the setting
 
 
@@ -76,6 +78,11 @@ class OsmMapData(BaseMapData):
     self.tw_limits_checked = -math.inf
     self.tw_limits_t: float | None = None  # the last tw_limit's
     self.heading: float | None = None  # deg, the way the car moved last
+    # TOP: the speed camera ahead (tw_limits.cameras), whatever limits are used
+    self.camera_watch = CameraWatch()
+    self.cameras_known = False  # the car is in Taiwan, with data that has them and maps that tell its road
+    self.cameras_known_t = -math.inf
+    self.camera_t: float | None = None  # the last update's
 
   def update_tw_limits(self, now: float, location) -> None:
     """the limit of Taiwan's data on the road mapd has the car on"""
@@ -91,16 +98,44 @@ class OsmMapData(BaseMapData):
       if north is not None and east is not None:
         self.heading = math.degrees(math.atan2(east, north)) % 360.
     self.tw_limit = NO_LIMIT
-    if self.last_position is None or self.heading is None or not self.outputs_current or not self._road_known() or \
-       self.tw_limits_source == TW_LIMITS_OSM_ONLY:
+    cameras = None  # not where the car was: without a position now, by the distance driven
+    if self.last_position is None or self.heading is None or not self.outputs_current or not self._road_known():
       self.tw_limits_t = None
-      return
-    dt = min(max(now - self.tw_limits_t, 0.), SPEED_MAX_DT) if self.tw_limits_t is not None else 0.
-    self.tw_limits_t = now
-    out = self.sm['mapdOut']
-    way = Way(str(out.wayRef or ""), str(out.highwayClass), str(out.wayName or ""), self._osm_speed_limit())
-    self.tw_limit = self.tw_limits.update(now, self.last_position.latitude, self.last_position.longitude, self.heading,
-                                          (self.speed or 0.) * dt, way)
+      if self.localizer_valid:
+        cameras = []  # on no road mapd knows, or none yet
+    else:
+      dt = min(max(now - self.tw_limits_t, 0.), SPEED_MAX_DT) if self.tw_limits_t is not None else 0.
+      self.tw_limits_t = now
+      out = self.sm['mapdOut']
+      way = Way(str(out.wayRef or ""), str(out.highwayClass), str(out.wayName or ""), self._osm_speed_limit())
+      place = self.last_position.latitude, self.last_position.longitude, self.heading
+      limit = self.tw_limits.update(now, *place, (self.speed or 0.) * dt, way)
+      if self.tw_limits_source != TW_LIMITS_OSM_ONLY:
+        self.tw_limit = limit
+      if self.localizer_valid:
+        cameras = self.tw_limits.cameras(*place, way)
+    self.update_cameras(now, cameras)
+
+  def update_cameras(self, now: float, found: list[Found] | None) -> None:
+    dt = min(max(now - self.camera_t, 0.), SPEED_MAX_DT) if self.camera_t is not None else 0.
+    self.camera_t = now
+    if self.position_fresh and self.last_position is not None:  # without a position, a tunnel: as it was
+      here = self.tw_limits.has_cameras and in_taiwan(self.last_position.latitude, self.last_position.longitude)
+      if here and self.outputs_current and self.sm['mapdOut'].tileLoaded:
+        self.cameras_known_t = now
+      self.cameras_known = here and now - self.cameras_known_t < CAMERAS_KNOWN_S
+    self.camera_watch.update(dt, self.speed, found)
+
+  def fill_speed_camera(self, camera) -> None:
+    camera.known = self.cameras_known
+    camera.passedId = self.camera_watch.last_passed
+    if (ahead := self.camera_watch.ahead) is not None:
+      camera.ahead = True
+      camera.id, camera.average, camera.limit = ahead.spot.id, ahead.spot.section, ahead.spot.limit * KPH
+      camera.distance = max(ahead.distance, 0.)
+    if (section := self.camera_watch.section) is not None:
+      camera.inStretch = True
+      camera.stretchLimit, camera.stretchLeft, camera.stretchAverage = section.spot.limit * KPH, max(section.left, 0.), section.average
 
   @property
   def osm_limits(self) -> bool:

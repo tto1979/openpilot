@@ -1,0 +1,8 @@
+# 測速點語音
+
+`openpilot/selfdrive/ui/camera_voice.py` 播放，內容和時機寫在那裡。24 kHz、16 bit、單聲道；`soundd` 讀進來時轉成 48 kHz。
+
+- 語音：用 [Kokoro](https://github.com/hexgrad/kokoro) v1.1-zh（模型 Apache-2.0，[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 的 `kokoro-multi-lang-v1_1`）在電腦上合成，說話者 3、速度約 1.05；再剪掉前後空白、調成一樣的音量。輸入文字用簡體（它的字典只有簡體）。
+- `passed.wav`、`fast.wav`：程式產生的兩個短音。
+
+要加一句：用同一個說話者合成，檔名加進 `camera_voice.py` 的 `WORDS`。測試（`openpilot/selfdrive/ui/tests/test_camera_voice.py`）會檢查檔案和名單一致、速限資料裡的每一種速限都有聲音。

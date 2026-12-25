@@ -6,13 +6,14 @@ import bisect
 import math
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
 from openpilot.common.swaglog import cloudlog
 from openpilot.top.mapd.tw_limits import SHIPPED_PATH, installed_path, newest_data
-from openpilot.top.mapd.tw_limits.build import BOTH_WAYS, halfwidth
+from openpilot.top.mapd.tw_limits.build import BOTH_WAYS, SECTION_MARK, halfwidth, road_in
+from openpilot.top.mapd.tw_limits.cameras import ALERT_MAX, Found, Spot
 from openpilot.top.mapd.tw_limits.check import M_PER_DEG, SUFFIXES, in_taiwan, is_expressway
 
 KPH = 1 / 3.6
@@ -39,8 +40,14 @@ CAMERA_HIGHER_REACH = 300.  # and where a sign's is lower
 CAMERA_MAX_DIFFERENCE = 40  # km/h between them: one of the two is another road's
 STRETCH_MATCH_M = 300.  # a stretch's ends (區間測速) are the road's kilometres if the camera is this close to one
 STREET_CAMERA_AHEAD, STREET_CAMERA_BEHIND, STREET_CAMERA_OFFSET = 250., 50., 25.
+# to warn of: further ahead than its limit is the street's, as wide as a street may bend until there; and those behind, to be passed
+WARN_ROAD_OFFSET = 150.  # m from the road's line: straight between its posts, and a freeway's is its middle
+WARN_STREET_AHEAD, WARN_STREET_WIDER = 500., 0.12
+WARN_BEHIND = 300.
 STREET_CAMERA_KEEP = 1000.  # m its limit stays, on the same street and while OSM's limit is still the one it corrected
 CELL = 0.005  # deg
+# deg between the way a camera looks and the way the cars go, on the first street its address names, and on another: 中正路與中山路口
+STREET_ANGLE, CROSSING_ANGLE = 60., 30.
 
 # *** 臺北市 ***
 # the city (lat, lon), a little inside its borders on the rivers: 新北市 has streets of the same names just over them
@@ -50,6 +57,7 @@ TAIPEI = ((25.125, 121.458), (25.112, 121.470), (25.100, 121.505), (25.075, 121.
 TAIPEI_ALIASES = {"建國快速道路": "建國高架道路"}  # OSM's name: the table's
 
 _REF = re.compile(rf"(國道|國|台|省道)?(\d{{1,2}})([{SUFFIXES}]?)(?:號|線)*")
+_CROSSING = re.compile(r"[與及、/]")
 _SECTION = re.compile(r"[一二三四五六七八九十]+段$")
 
 
@@ -72,6 +80,7 @@ class Limit:
 
 
 NO_LIMIT = Limit()
+NO_SPOT = Spot(0, 0)
 
 
 def street(name: str) -> str:
@@ -111,6 +120,12 @@ def heading_difference(a: float, b: float) -> float:
   return abs((a - b + 180.) % 360. - 180.)
 
 
+def faces(camera_heading: int, heading: float, most: float, either_way: bool = False) -> bool:
+  """whether a camera (its build.camera_heading, not BOTH_WAYS_UNKNOWN) looks at cars going this way, most deg off"""
+  off = heading_difference(camera_heading % BOTH_WAYS, heading)
+  return (min(off, 180. - off) if either_way or camera_heading >= BOTH_WAYS else off) <= most
+
+
 @dataclass
 class Segment:
   """a limit's stretch one way along the road: s is the metres that way (m going up, -m going down)"""
@@ -138,6 +153,7 @@ class Road:
     self.dlat, self.dlon = b[:, 1] * 1e-6 - self.lat0, b[:, 2] * 1e-6 - self.lon0
     self.segments = {up: self._segments(road["up" if up else "down"], up, reach, source) for up in (True, False)}
     self.starts = {up: [s.start for s in self.segments[up]] for up in (True, False)}
+    self.spots: dict[bool, list[tuple[float, Spot]]] = {True: [], False: []}  # its cameras, to warn of
 
   def _segments(self, signs: list[list[int]], up: bool, reach: float, source: str) -> list[Segment]:
     """each sign's stretch: to the next one, not over a gap in the road's line"""
@@ -184,16 +200,28 @@ class Road:
     self.segments[up] = sorted([*out, Segment(start, end, limit, 0, source)], key=lambda s: s.start)
     self.starts[up] = [s.start for s in self.segments[up]]
 
+  def on_stretch(self, lat: float, lon: float, stretches: list[tuple[int, int]]) -> bool:
+    """whether a camera is at one of its address' stretches: their kilometres are this road's"""
+    m, _, _ = self.locate(lat, lon)
+    return any(first - STRETCH_MATCH_M <= m <= last + STRETCH_MATCH_M for first, last in stretches)
+
   def put_camera(self, lat: float, lon: float, limit: int, heading: int, stretch: tuple[int, int]) -> bool:
+    """stretch: (0, 0) for none"""
     m, offset, line_heading = self.locate(lat, lon)
     if offset > CAMERA_ROAD_OFFSET:
       return False
     ways = (heading_difference(heading, line_heading) < 90.,) if 0 <= heading < BOTH_WAYS else (True, False)
     for up in ways:
       s = m if up else -m
-      if stretch[1] > stretch[0] and stretch[0] - STRETCH_MATCH_M <= m <= stretch[1] + STRETCH_MATCH_M:
-        ends = sorted((stretch[0] if up else -stretch[0], stretch[1] if up else -stretch[1]))
-        self.put(up, ends[0], ends[1], limit, "camera")
+      if stretch[1] > stretch[0]:
+        start, end = sorted((stretch[0] if up else -stretch[0], stretch[1] if up else -stretch[1]))
+        # a sign with a lower limit in the stretch isn't the road's (a ramp's), nor is it just before it, or on to the next sign
+        before, after = self.at(start, up)[0], self.at(end, up)[0]
+        if before is not None and before.limit < limit and start - before.start <= CAMERA_HIGHER_REACH:
+          start = before.start
+        if after is not None and after.limit < limit and after.start >= start:
+          end = min(after.end, end + CAMERA_LOWER_REACH)
+        self.put(up, start, end, limit, "camera")
         continue
       sign, _ = self.at(s, up)
       if sign is None:
@@ -203,6 +231,27 @@ class Road:
         self.put(up, max(sign.start, s - reach), min(sign.end, s + reach), limit, "camera")
     return True
 
+  def put_spot(self, lat: float, lon: float, heading: int, stretch: tuple[int, int], spot: Spot, crossing: bool) -> bool:
+    """a camera to warn of, whatever its limit: at its own place, or at the end of its stretch the car comes to first. False if
+    it isn't this road's. crossing: its address names another street before this road, whose it may be"""
+    m, offset, line_heading = self.locate(lat, lon)
+    if offset > WARN_ROAD_OFFSET or (crossing and (heading < 0 or not faces(heading, line_heading, CROSSING_ANGLE, either_way=True))):
+      return False
+    for up in (heading_difference(heading, line_heading) < 90.,) if 0 <= heading < BOTH_WAYS else (True, False):
+      s = m if up else -m
+      length = 0.
+      if stretch[1] > stretch[0]:
+        s, length = stretch[0] if up else -stretch[1], stretch[1] - stretch[0]
+      spot = replace(spot, id=spot.id + (0 if up else 1), length=length)
+      if not any(abs(other - s) < 1. and (known.limit, known.section, known.length) == (spot.limit, spot.section, spot.length)
+                 for other, known in self.spots[up]):
+        self.spots[up].append((s, spot))
+        self.spots[up].sort(key=lambda found: found[0])
+    return True
+
+  def spots_near(self, s: float, up: bool) -> list[Found]:
+    return [Found(spot, at - s) for at, spot in self.spots[up] if -WARN_BEHIND - spot.length <= at - s <= ALERT_MAX]
+
 
 @dataclass(frozen=True)
 class Camera:
@@ -211,16 +260,18 @@ class Camera:
   limit: int
   heading: int  # build.camera_heading's
   address: str
+  spot: Spot = NO_SPOT
+  route: str = ""  # its road's, one the data has no line of (國道 before the first update)
+  warn_only: bool = False
 
   def looks_at(self, name: str, heading: float) -> bool:
     """at a car on this street going this way: a crossing's camera names both its streets"""
     if name not in self.address:
       return False
-    first = name in re.split(r"[與及、/]", self.address)[0]
+    first = name in _CROSSING.split(self.address)[0]
     if self.heading < 0:  # both ways, of the first street it names
       return first
-    off = heading_difference(self.heading % BOTH_WAYS, heading)
-    return (min(off, 180. - off) if self.heading >= BOTH_WAYS else off) <= (60. if first else 30.)
+    return faces(self.heading, heading, STREET_ANGLE if first else CROSSING_ANGLE)
 
 
 class TwLimits:
@@ -230,6 +281,7 @@ class TwLimits:
     self.roads: dict[str, Road] = {}
     self.cells: dict[tuple[int, int], list[Camera]] = {}
     self.streets: dict[str, int] = {}
+    self.has_cameras = False
     self._files: tuple | None = None
     self.reset()
 
@@ -241,6 +293,7 @@ class TwLimits:
     self.seen_at = -math.inf
     self.camera: tuple[Camera, str, float] | None = None  # the street camera passed or ahead, its street, OSM's limit there
     self.camera_m = 0.  # m since it was seen last
+    self.here: tuple[Road, float, bool] | None = None  # the road the car is on now, how far along it, whether up
 
   def refresh(self) -> None:
     """the data, when its files changed. Once a second or so: reading it takes a tenth of a second on the device"""
@@ -268,14 +321,32 @@ class TwLimits:
     for name, road in data.get("freeway", {}).get("routes", {}).items():
       roads[name] = Road(name, road, math.inf, "freeway")
     cells: dict[tuple[int, int], list[Camera]] = {}
-    for lat, lon, limit, heading, route, first, last, address in data.get("cameras", {}).get("list", []):
-      if route:
-        if route in roads:
-          roads[route].put_camera(lat * 1e-6, lon * 1e-6, limit, heading, (first, last))
-      else:
-        camera = Camera(lat * 1e-6, lon * 1e-6, limit, heading, address)
+    cameras = data.get("cameras", {})
+    n = 1  # their ids: two each, a road's for each way
+    groups = (False, cameras.get("list", [])), (True, cameras.get("more", []))
+    stretches: dict[str, list[tuple[int, int]]] = {}  # of an address: two rows have both
+    for _, group in groups:
+      for *_, first, last, address in group:
+        if last > first:
+          stretches.setdefault(address, []).append((first, last))
+    for warn_only, group in groups:
+      for lat, lon, limit, heading, route, first, last, address in group:
+        where = lat * 1e-6, lon * 1e-6
+        n += 2
+        spot = Spot(n, limit, SECTION_MARK[1:-1] in address, elevated="高架" in address if route == "國1" else None)
+        road = roads.get(route)
+        if road is not None:
+          stretch = (first, last) if last > first and road.on_stretch(*where, stretches[address]) else (0, 0)
+          crossing = bool(_CROSSING.search(address)) and road_in(_CROSSING.split(address)[0]) != route
+          if not warn_only or stretch[1]:
+            road.put_camera(*where, limit, heading, stretch)
+          if road.put_spot(*where, heading, stretch, spot, crossing):
+            continue
+        # a street's, or 國道's before the first update has their lines
+        camera = Camera(*where, limit, heading, address, spot, route if road is None else "", warn_only or bool(route))
         cells.setdefault((math.floor(camera.lat / CELL), math.floor(camera.lon / CELL)), []).append(camera)
     self.roads, self.cells = roads, cells
+    self.has_cameras = bool(cameras.get("list"))
     self.streets = {str(name): int(limit) for name, limit in data.get("taipei", {}).get("streets", {}).items()}
     self.built = str(data.get("built", ""))
 
@@ -286,6 +357,7 @@ class TwLimits:
     if not in_taiwan(lat, lon):
       return NO_LIMIT
     self.camera_m += moved
+    self.here = None
     on_road = self._road_limit(now, lat, lon, heading, moved, way)
     if on_road.limit > 0.:
       self.camera = None
@@ -325,6 +397,7 @@ class TwLimits:
 
     up = self.up_m > 0.
     s = m if up else -m
+    self.here = road, s, up
     segment, following = road.at(s, up)
     limit, source = self._value(segment, way), segment.source if segment is not None else "none"
     if limit > FAST_LIMIT and way.highway not in ("motorway", "trunk", "unknown"):
@@ -350,16 +423,9 @@ class TwLimits:
     """a camera's limit on its street: from STREET_CAMERA_AHEAD before it, and after it while nothing says it changed"""
     name = _SECTION.sub("", street(way.name))
     if len(name) >= 2:
-      row, column = math.floor(lat / CELL), math.floor(lon / CELL)
-      kx = M_PER_DEG * math.cos(math.radians(lat))
-      sin, cos = math.sin(math.radians(heading)), math.cos(math.radians(heading))
-      near = []
-      for camera in (c for i in (-1, 0, 1) for j in (-1, 0, 1) for c in self.cells.get((row + i, column + j), ())):
-        x, y = (camera.lon - lon) * kx, (camera.lat - lat) * M_PER_DEG
-        ahead, aside = x * sin + y * cos, abs(x * cos - y * sin)
-        if -STREET_CAMERA_BEHIND <= ahead <= STREET_CAMERA_AHEAD and aside <= STREET_CAMERA_OFFSET and \
-           camera.looks_at(name, heading):
-          near.append((abs(ahead), camera))
+      near = [(abs(ahead), camera) for camera, ahead, aside in self._cameras_around(lat, lon, heading)
+              if not camera.warn_only and -STREET_CAMERA_BEHIND <= ahead <= STREET_CAMERA_AHEAD and aside <= STREET_CAMERA_OFFSET and
+              camera.looks_at(name, heading)]
       if near:
         self.camera = (min(near, key=lambda n: n[0])[1], name, way.limit)
         self.camera_m = 0.
@@ -367,6 +433,34 @@ class TwLimits:
       self.camera = None
       return None
     return Limit(self.camera[0].limit * KPH, source="camera")
+
+  def _cameras_around(self, lat: float, lon: float, heading: float) -> list[tuple[Camera, float, float]]:
+    """(a camera, m to it the way the car goes, m aside)"""
+    row, column = math.floor(lat / CELL), math.floor(lon / CELL)
+    kx = M_PER_DEG * math.cos(math.radians(lat))
+    sin, cos = math.sin(math.radians(heading)), math.cos(math.radians(heading))
+    out = []
+    for camera in (c for i in (-1, 0, 1) for j in (-1, 0, 1) for c in self.cells.get((row + i, column + j), ())):
+      x, y = (camera.lon - lon) * kx, (camera.lat - lat) * M_PER_DEG
+      out.append((camera, x * sin + y * cos, abs(x * cos - y * sin)))
+    return out
+
+  def cameras(self, lat: float, lon: float, heading: float, way: Way) -> list[Found]:
+    """the cameras to warn of on the road the car is on, where the last update() had it: a numbered road's by its kilometres, a
+    street's by its name in their address"""
+    elevated = halfwidth(way.ref).endswith("甲")
+    found = []
+    if self.here is not None:
+      road, s, up = self.here
+      # as the limits: a street with an expressway's number is its side road
+      found += [f for f in road.spots_near(s, up) if f.spot.limit <= FAST_LIMIT or way.highway in ("motorway", "trunk", "unknown")]
+    name, roads = _SECTION.sub("", street(way.name)), refs(way.ref, way.highway)
+    for camera, ahead, aside in self._cameras_around(lat, lon, heading):
+      if -WARN_BEHIND <= ahead <= WARN_STREET_AHEAD and aside <= STREET_CAMERA_OFFSET + WARN_STREET_WIDER * max(ahead, 0.) and \
+         (camera.route in roads and faces(camera.heading, heading, STREET_ANGLE) if camera.route else
+          len(name) >= 2 and camera.looks_at(name, heading)):
+        found.append(Found(camera.spot, ahead))
+    return [f for f in found if f.spot.elevated in (None, elevated)]
 
   def _taipei_street(self, lat: float, lon: float, way: Way) -> Limit | None:
     name = street(way.name)

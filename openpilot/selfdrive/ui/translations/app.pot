@@ -1577,6 +1577,28 @@ msgid "not updated: {}"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+msgid "Speed Limit Sign"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+msgid ""
+"Near Cameras: The sign comes with a speed camera ahead, with its limit and how far it is, and goes when it's passed. In an average speed zone your average so far is shown.\n"
+"Always: The road's limit stays on the screen too."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+msgid "While the sign isn't there, the limit the assist drives at is in the MAX box."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+msgid "Speed Camera Voice"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+msgid "The device tells the speed camera ahead, how far it is and its limit, and to slow down if you're faster, until it's passed. In Chinese; with another language set, short sounds."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
 msgid "Off: Disables the Speed Limit functions."
 msgstr ""
@@ -1634,6 +1656,14 @@ msgstr ""
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
 msgid "• Combined: Use combined Speed Limit data from Car & OpenStreetMaps"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+msgid "Near Cameras"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
+msgid "Always"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
@@ -2409,6 +2439,11 @@ msgstr ""
 msgid "AHEAD"
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/onroad/top_hud.py
+#: openpilot/selfdrive/ui/onroad/top_hud.py
+msgid "AVG SPEED"
+msgstr ""
+
 #: openpilot/selfdrive/ui/onroad/top_hud.py
 msgid "SPEED"
 msgstr ""
@@ -2416,6 +2451,21 @@ msgstr ""
 #: openpilot/selfdrive/ui/mici/onroad/top_hud.py
 #: openpilot/selfdrive/ui/onroad/top_hud.py
 msgid "LIMIT"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/onroad/top_hud.py
+#: openpilot/selfdrive/ui/onroad/top_hud.py
+msgid "{} left"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/onroad/top_hud.py
+#: openpilot/selfdrive/ui/onroad/top_hud.py
+msgid "AVG CAMERA"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/onroad/top_hud.py
+#: openpilot/selfdrive/ui/onroad/top_hud.py
+msgid "CAMERA"
 msgstr ""
 
 #: openpilot/selfdrive/ui/onroad/freeway_traffic.py
@@ -3096,6 +3146,14 @@ msgid "speed limit mode"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "speed limit sign"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "speed camera voice"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "speed limit source"
 msgstr ""
 
@@ -3150,6 +3208,14 @@ msgid "assist"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "near cameras"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "always"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "none"
 msgstr ""
 
@@ -3169,6 +3235,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "slide to download"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "While the sign isn't there, the limit the assist drives at is shown for a few seconds when it changes."
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py

@@ -1,0 +1,211 @@
+"""TOP: the speed camera ahead on the driving screens (C3/C3X, C4): the sign comes with it and goes when it's passed, the average in
+區間測速, and the limit the assist drives at while there's no sign; and their settings"""
+from types import SimpleNamespace
+from typing import Any, cast
+from unittest import mock
+
+import raylib_nb as rl
+
+from openpilot.common.params import Params
+from openpilot.common.test import OpenpilotTestCase
+from openpilot.selfdrive.ui.layouts.settings import speed_limit
+from openpilot.selfdrive.ui.mici.onroad import top_hud as mici_hud
+from openpilot.selfdrive.ui.onroad import top_hud, top_state
+from openpilot.selfdrive.ui.onroad.top_state import AssistState, TopOnroadState
+from openpilot.selfdrive.ui.tests.test_top_state import FakeSM, camera
+from openpilot.top.system.opview_api.i18n import Translator
+from openpilot.top.system.opview_api.settings import SettingsAPI
+
+KPH = 1 / 3.6
+AHEAD = {"ahead": True, "id": 3, "limit": 60 * KPH, "distance": 480.}
+STRETCH = {"inStretch": True, "passedId": 3, "stretchLimit": 70 * KPH, "stretchLeft": 1800., "stretchAverage": 66 * KPH}
+RECT = rl.Rectangle(0, 0, 2000, 1000)
+
+
+def state(mode=3, always=False, **kw):
+  return SimpleNamespace(is_metric=True, speed_limit_mode=mode, speed_limit_sign_always=always, received_since_started=lambda service: True, **kw)
+
+
+class HUD(TopOnroadState):
+  """the state alone, then what's drawn with it"""
+  def __init__(self, **kw):
+    self._init_top_state()
+    self.speed = 65.
+    self.__dict__.update(kw)
+
+  def update(self, ui, sm=None, active=True, road=70., **cam):
+    sm = sm or FakeSM()
+    sm["liveMapDataTOP"].speedCamera = camera(**cam)
+    resolver = sm["longitudinalPlanTOP"].speedLimit.resolver
+    resolver.speedLimit = resolver.speedLimitLast = resolver.speedLimitFinalLast = road * KPH
+    sm["longitudinalPlanTOP"].speedLimit.assist.active = active
+    ui.sm = sm
+    with mock.patch.object(top_state, "ui_state", ui):
+      self._update_top_state()
+    return self
+
+
+class TestState(OpenpilotTestCase):
+  def _shown(self, ui, **kw):
+    hud = HUD().update(ui, **kw)
+    with mock.patch.object(top_state, "ui_state", ui):
+      return hud.road_sign_shown(), hud.camera_sign_shown(), hud.stretch_shown(), hud.assist_limit()
+
+  def test_when(self):
+    # near cameras: nothing, the camera's, the average. The assist's limit whenever the sign doesn't have it
+    assert self._shown(state()) == (False, False, False, 70)
+    assert self._shown(state(), **AHEAD) == (False, True, False, 70)
+    assert self._shown(state(), **STRETCH) == (False, False, True, 70)
+    assert self._shown(state(), **STRETCH | AHEAD) == (False, True, False, 70)
+    assert self._shown(state(), active=False) == (False, False, False, None)
+    # always: the road's too
+    assert self._shown(state(always=True)) == (True, False, False, None)
+    assert self._shown(state(always=True), **AHEAD) == (True, True, False, 70)
+    assert self._shown(state(always=True), **STRETCH) == (True, False, True, None)
+    # where the cameras aren't known, no camera ahead says nothing: as before
+    assert self._shown(state(), known=False) == (True, False, False, None)
+    # off: none of it
+    for cam in ({}, AHEAD, STRETCH, {"known": False}):
+      assert self._shown(state(mode=0), active=False, **cam) == (False, False, False, None)
+
+  def test_mapd_manager_stopped(self):
+    # its last camera isn't ahead any more, nor is its stretch gone on with
+    ui = state()
+    for cam in (AHEAD, STRETCH):
+      hud = HUD().update(ui, **cam)
+      assert hud.camera_ahead or hud.stretch
+      hud.update(ui, FakeSM(map_alive=False), **cam)
+      assert not hud.camera_ahead and not hud.stretch and hud.cameras_known
+
+  def test_too_fast(self):
+    ui = state()
+    for speed, over in ((59., False), (60.4, False), (61., True)):
+      hud = HUD(speed=speed).update(ui, **AHEAD)
+      assert hud.camera_overspeed() == over, speed
+    hud.speed_limit_offset = 5.
+    assert not hud.camera_overspeed()
+    hud.speed_limit_offset, hud.speed = -5., 59.  # drives slower, and isn't too fast at the limit
+    assert not hud.camera_overspeed()
+    for average, over, text in ((0., False, "--"), (70., False, "70"), (71., True, "71")):
+      hud = HUD().update(ui, **STRETCH | {"stretchAverage": average * KPH})
+      assert (hud.stretch_overspeed(), hud.stretch_average_text()) == (over, text)
+
+  def test_new_assist_limit(self):
+    # C4: a few seconds after it changed or the assist took over
+    now, ui, hud = [100.], state(), HUD()
+    with mock.patch.object(top_state.time, "monotonic", lambda: now[0]), mock.patch.object(top_state, "ui_state", ui):
+      for limit, active, shown in ((70., False, False), (70., True, True), (60., True, True), (60., False, False)):
+        hud.update(ui, road=limit, active=active)
+        assert hud.assist_limit_new() == shown, (limit, active)
+        now[0] += top_state.ASSIST_LIMIT_S - 0.1
+        hud.update(ui, road=limit, active=active)
+        assert hud.assist_limit_new() == shown
+        now[0] += 0.2
+        hud.update(ui, road=limit, active=active)
+        assert not hud.assist_limit_new()
+
+
+class TestDrawn(OpenpilotTestCase):
+  def _comma_three(self, ui, cruise=True, assist=None, speed=65., set_speed=120., cruise_set=True, **cam):
+    """[what's drawn]: the sign's number, the box's title and number, the average's, and the set speed's box"""
+    hud = cast(Any, top_hud.TopHudRenderer.__new__(top_hud.TopHudRenderer))
+    drawn: list = []
+    fonts = dict.fromkeys(("_font_normal", "_font_bold", "_font_semi_bold", "_font_medium"))
+    hud._init_top_state()
+    hud.__dict__.update(fonts, speed=speed, set_speed=set_speed, is_cruise_set=cruise_set, is_cruise_available=cruise, _draw_road_name=mock.Mock(),
+                        _draw_scc_badges=mock.Mock(), _draw_current_speed=mock.Mock(), _exp_button=mock.Mock(), hide_bottom_icons=False,
+                        _draw_freeway=mock.Mock(), _pulse=lambda frame: True, _draw_pre_active_arrow=mock.Mock(),
+                        _text_centered=lambda font, text, size, cx, top, color: drawn.append((text, color is top_hud.STRETCH_RED)),
+                        _text_in_rect=lambda font, text, size, r, color: drawn.append((text, color is top_hud.RED)))
+    HUD.update(hud, ui, active=assist is None, **cam)
+    hud.freeway = []
+    if assist is not None:
+      hud.speed_limit_assist_state = assist
+    ui.__dict__.update(driving_personalities_ui_wheel=False, tim_signals=False, status=None)
+    with mock.patch.multiple(top_hud, ui_state=ui, tr=lambda t: t, measure_text_cached=lambda f, text, size: rl.Vector2(size * len(text) / 2, size)), \
+         mock.patch.object(top_state, "ui_state", ui), mock.patch("openpilot.selfdrive.ui.onroad.freeway_traffic.ui_state", ui), \
+         mock.patch("openpilot.selfdrive.ui.onroad.freeway_traffic.tr", lambda t: t), \
+         mock.patch.multiple(top_hud.rl, **{name: mock.Mock() for name in ("draw_rectangle_gradient_v", "draw_rectangle_rounded", "draw_circle_v",
+                                                                         "draw_rectangle_rounded_lines_ex")}):
+      hud._render(RECT)
+    return drawn
+
+  def test_comma_three(self):
+    held, set_speed = [("MAX 120", False), ("70", False)], [("MAX", False), ("120", False)]
+    camera_ahead = [("60", True), ("CAMERA", False), ("500m", False)]
+    average = [("AVG SPEED", False), ("66", False), ("1.8km left", False)]
+    assert self._comma_three(state()) == held
+    assert self._comma_three(state(), **AHEAD) == [*held, *camera_ahead]
+    assert self._comma_three(state(), speed=55., **AHEAD | {"average": True}) == [*held, ("60", False), ("AVG CAMERA", False), ("500m", False)]
+    assert self._comma_three(state(), **STRETCH) == [*held, *average]
+    assert self._comma_three(state(), **STRETCH | {"stretchAverage": 75 * KPH})[3] == ("75", True)
+    # up to the set speed; none set: no speed to hold
+    assert self._comma_three(state(), set_speed=50.) == [("MAX 50", False), ("50", False)]
+    assert self._comma_three(state(), cruise_set=False) == [("MAX", False), (top_hud.CRUISE_DISABLED_CHAR, False)]
+    always = state(always=True)
+    assert self._comma_three(always) == [*set_speed, ("70", False)]
+    assert self._comma_three(always, **AHEAD) == [*held, *camera_ahead]
+    assert self._comma_three(always, **STRETCH) == [*set_speed, ("70", False), *average]
+    # not without the cameras; the assist to be confirmed: its sign
+    assert self._comma_three(state(), known=False) == [*set_speed, ("70", False)]
+    assert self._comma_three(state(), assist=AssistState.preActive, **AHEAD) == [*set_speed, ("70", False)]
+    assert self._comma_three(state(), assist=AssistState.disabled) == set_speed
+    # a car whose cruise control is off: the camera all the same, no road's sign
+    assert self._comma_three(state(), cruise=False, **AHEAD) == camera_ahead and self._comma_three(state(), cruise=False, **STRETCH) == average
+    assert self._comma_three(state(), cruise=False) == [] == self._comma_three(always, cruise=False)
+
+  def _comma_four(self, ui, cruise=True, assist=None, new_limit=False, speed=65., **cam):
+    hud = cast(Any, mici_hud.TopHudRendererMici.__new__(mici_hud.TopHudRendererMici))
+    drawn: list = []
+    hud._init_top_state()
+    hud.__dict__.update(dict.fromkeys(("_font_bold", "_font_semi_bold", "_font_medium")), speed=speed, set_speed=120., is_cruise_available=cruise,
+                        _pulse=lambda frame: True, _draw_assist_arrow=mock.Mock(),
+                        _text_in_rect=lambda font, text, size, r, color: drawn.append((text, color in (mici_hud.RED, mici_hud.STRETCH_RED))))
+    HUD.update(hud, ui, active=assist is None, **cam)
+    hud._assist_limit_t = top_state.time.monotonic() if new_limit else -100.
+    if assist is not None:
+      hud.speed_limit_assist_state = assist
+    with mock.patch.multiple(mici_hud, ui_state=ui, tr=lambda t: t, measure_text_cached=lambda f, text, size: rl.Vector2(size * len(text) / 2, size)), \
+         mock.patch.object(top_state, "ui_state", ui), mock.patch("openpilot.selfdrive.ui.onroad.freeway_traffic.ui_state", ui), \
+         mock.patch("openpilot.selfdrive.ui.onroad.freeway_traffic.tr", lambda t: t), \
+         mock.patch.multiple(mici_hud.rl, draw_rectangle_rounded=mock.Mock(), draw_circle_v=mock.Mock()):
+      shown = hud._sign_shown()
+      sign = hud._draw_speed_limit(rl.Rectangle(0, 0, 536, 240)) if cruise or hud._camera_shown() else None
+    assert (sign is not None) == shown == bool(drawn)
+    return drawn
+
+  def test_comma_four(self):
+    camera_ahead = [("60", True), ("500m", False), ("CAMERA", False)]
+    average = [("AVG SPEED", False), ("66", False), ("1.8km left", False)]
+    assert self._comma_four(state()) == [] and self._comma_four(state(), new_limit=True) == [("70", False)]
+    assert self._comma_four(state(), **AHEAD) == camera_ahead == self._comma_four(state(always=True), **AHEAD)
+    assert self._comma_four(state(), **STRETCH) == average
+    assert self._comma_four(state(), **STRETCH | {"stretchAverage": 75 * KPH})[1] == ("75", True)
+    assert self._comma_four(state(always=True)) == [("70", False)] == self._comma_four(state(), known=False)
+    assert self._comma_four(state(always=True), **STRETCH) == [("70", False), ("66", False), ("AVG SPEED", False)]
+    assert self._comma_four(state(), assist=AssistState.preActive, **AHEAD) == [("70", False)]
+    assert self._comma_four(state(), cruise=False, **AHEAD) == camera_ahead and self._comma_four(state(always=True), cruise=False) == []
+    assert self._comma_four(state(mode=0), **AHEAD) == []
+
+
+class TestSettings(OpenpilotTestCase):
+  def test_where_they_are(self):
+    # with Taiwan's maps; the sign's with the speed limits on
+    params, api = Params(), SettingsAPI(Params())
+    for country, mode, there in (("TW", 1, {"SpeedLimitSign", "SpeedCameraVoice"}), ("TW", 0, {"SpeedCameraVoice"}), ("US", 1, set()), (None, 3, set())):
+      if country is None:
+        params.remove("OsmLocationName")
+      else:
+        params.put("OsmLocationName", country, block=True)
+      params.put("SpeedLimitMode", mode, block=True)
+      assert (speed_limit.sign_shown(params), speed_limit.cameras_shown(params)) == ("SpeedLimitSign" in there, "SpeedCameraVoice" in there)
+      keys = [item["key"] for section in api.schema(Translator("zh-CHT"))["settings"] for item in section["settings"]]
+      assert {k for k in keys if k in ("SpeedLimitSign", "SpeedCameraVoice")} == there, (country, mode)
+
+  def test_from_the_phone(self):
+    params, api = Params(), SettingsAPI(Params())
+    params.put("OsmLocationName", "TW", block=True)
+    sign = next(item for section in api.schema(Translator("zh-CHT"))["settings"] for item in section["settings"] if item["key"] == "SpeedLimitSign")
+    assert sign["options"] == ["測速點前", "一直顯示"] and sign["current_value"] == 0 and "最大" in sign["description"]
+    assert api.put("SpeedLimitSign", 1) == 1 and params.get("SpeedLimitSign") == 1
+    assert api.put("SpeedCameraVoice", False) is False and not params.get_bool("SpeedCameraVoice")

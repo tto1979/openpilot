@@ -11,7 +11,7 @@ The data: JSON, gzipped. Its groups are updated and kept on their own (one sourc
 - provincial: 省道 and 快速公路 (公路局): each road's line with its kilometres (里程牌, and the signs themselves) and its
   speed limit signs (限5), by direction
 - freeway: 國道 (高速公路局): the same, from its table of limits and its sections' shapes
-- cameras: the fixed speed cameras (警政署), each with its road's limit
+- cameras: the fixed speed cameras (警政署), each with its road's limit, and what's known of the stretches they're of (區間測速)
 - taipei: 臺北市's streets with a limit other than 50
 """
 import gzip
@@ -51,9 +51,13 @@ def read_data(path: str | BinaryIO) -> dict | None:
   return data
 
 
-def _date(group: dict) -> str:
-  """"" for a group with nothing in it, whatever its date: it's no newer than one that has something"""
-  return str(group.get("date", "")) if any(group.get(content) for content in ("routes", "list", "streets")) else ""
+def _newness(group: dict) -> tuple[int, str]:
+  """(what this version makes of its file, the file's date): the same file read anew has more in it (build.CAMERAS_FORM). (0, "")
+  for a group with nothing in it, whatever its date: it's no newer than one that has something"""
+  if not any(group.get(content) for content in ("routes", "list", "streets")):
+    return 0, ""
+  form = group.get("form", 0)
+  return form if type(form) is int else 0, str(group.get("date", ""))
 
 
 def newest_data() -> dict | None:
@@ -62,7 +66,7 @@ def newest_data() -> dict | None:
   found = [d for d in (read_data(installed_path()), read_data(SHIPPED_PATH)) if d is not None]
   if not found:
     return None
-  newest = {g: max((d[g] for d in found), key=_date) for g in GROUPS}
+  newest = {g: max((d[g] for d in found), key=_newness) for g in GROUPS}
   return newest | {"version": VERSION, "built": max(str(d.get("built", "")) for d in found)}
 
 

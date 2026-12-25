@@ -410,9 +410,17 @@ BOTH_WAYS = 1000
 BOTH_WAYS_UNKNOWN = -1
 HEADINGS = {"北": 0, "東北": 45, "東": 90, "東南": 135, "南": 180, "西南": 225, "西": 270, "西北": 315}
 _COMPASS = "東北|東南|西北|西南|東|西|南|北"
-_ROUTE_IN_ADDRESS = re.compile(rf"台\s*(\d{{1,2}})\s*([{SUFFIXES}]?)\s*線")
-_OFF_THE_ROAD = re.compile(r"匝道|高架下|橋下|橋墩|平面|側車道")  # under a 快速公路 or on its ramp: not its limit
-_RANGE_IN_ADDRESS = re.compile(r"(\d+(?:\.\d+)?)\s*[Kk](?:\s*\+\s*(\d{1,3}))?\s*[Mm]?\s*(?:處)?\s*(?:至|到|~|-)\s*(\d+(?:\.\d+)?)\s*[Kk](?:\s*\+\s*(\d{1,3}))?")
+_NUMERALS = "一二三四五六七八九十"
+_ROUTE_IN_ADDRESS = re.compile(rf"台\s*(\d{{1,2}}|[{_NUMERALS}]{{1,3}})\s*([{SUFFIXES}]?)\s*線")
+_FREEWAY_IN_ADDRESS = re.compile(rf"國道\s*(\d{{1,2}}|[{_NUMERALS}]{{1,3}})\s*(甲?)")
+_OFF_THE_ROAD = re.compile(r"匝道|高架下|下方|橋下|橋墩|平面|側車道")  # under a 快速公路 or on its ramp: not its limit
+# the ends of a stretch, in the ways they're written: 1.6K至5.4K, 21.4K主線至23.2K, 68k+600m至56k+600m, 82.2公里至84.3公里, 177至168.1公里,
+# 429.5-433K, 110k+960m至蘇澳鎮台9線108k+224m
+_STRETCH_KM = r"(\d+(?:\.\d+)?)(?:([Kk]|公里)(?:\+(\d{1,3})[Mm]?)?)?"
+_STRETCH_IN_ADDRESS = re.compile(rf"(?<![\d.+Kk]){_STRETCH_KM}(?:處|主線)?(?:至|到|~|-)(?:[^,;/()]{{0,8}}?線)??{_STRETCH_KM}")
+# 區間測速: the limit is for the average speed over a stretch. At the end of its cameras' address
+SECTION_MARK = "(區間測速)"
+CAMERAS_FORM = 2  # what cameras() makes of the file: a newer one goes before an older one's of a newer file (newest_data)
 
 
 def camera_heading(text: str) -> int | None:
@@ -432,29 +440,68 @@ def camera_heading(text: str) -> int | None:
   return None
 
 
-def cameras(raw: bytes) -> dict:
-  """測速執法設置點 (7320): [lat, lon, limit, heading (camera_heading), route ("" a street), from m, to m (0, 0 not a stretch), address]"""
+def _road_number(text: str) -> int:
+  """of a road, as 警政署 writes it: 台64線, 台三線, 國道十號"""
+  if text.isdigit():
+    return int(text)
+  tens, ten, ones = text.rpartition("十")
+  return (10 * (_NUMERALS.index(tens) + 1 if tens else 1) if ten else 0) + (_NUMERALS.index(ones) + 1 if ones else 0)
+
+
+def road_in(address: str) -> str:
+  """the numbered road an address (halfwidth, without spaces) names first, 台64 or 國1; "" for none"""
+  if "國道" in address:
+    m = _FREEWAY_IN_ADDRESS.search(address)
+    return f"國{_road_number(m[1])}{m[2]}" if m else ""
+  m = _ROUTE_IN_ADDRESS.search(address)
+  return f"台{_road_number(m[1])}{m[2]}" if m else ""
+
+
+def stretches(address: str) -> list[tuple[int, int]]:
+  """the stretches (區間測速) an address (halfwidth, without spaces) has the kilometres of, m, each from the end written first"""
   out = []
+  for a, unit_a, more_a, b, unit_b, more_b in _STRETCH_IN_ADDRESS.findall(address):
+    if unit_a or unit_b:  # else other numbers: 中正路1-3號
+      out.append((round(float(a) * 1000) + int(more_a or 0), round(float(b) * 1000) + int(more_b or 0)))
+  return out
+
+
+def cameras(raw: bytes) -> dict:
+  """測速執法設置點 (7320): [lat, lon, limit, heading (camera_heading), route ("" a street), from m, to m (0, 0 not a stretch), address].
+  more: those that only warn (cameras.py): 國道's, whose limits have a table, a road's that don't say which way they look, and the
+  other stretches of an address with two"""
+  out, more = [], []
   for row in read_csv(raw, ("Address", "Longitude", "Latitude", "direct", "limit")):
     pos, limit = position(row["Latitude"], row["Longitude"]), limit_in(row["limit"])
-    heading = camera_heading(row["direct"])
+    direct = re.sub(rf"台\d{{1,2}}[{SUFFIXES}]?線?", "", halfwidth(row["direct"]).replace(" ", ""))  # 台15線南北雙向
+    heading = camera_heading(direct)
     address = halfwidth(row["Address"]).replace(" ", "")
-    m = _ROUTE_IN_ADDRESS.search(address) if not _OFF_THE_ROAD.search(address) else None
-    if heading is None and m is None and not re.search(r"\d", halfwidth(row["direct"])):
-      heading = BOTH_WAYS_UNKNOWN  # 往大溪方向: a street's limit is both ways' nearly always
-    if pos is None or not limit or heading is None or "國道" in address:
+    if pos is None or not limit:
       continue
-    stretch = _RANGE_IN_ADDRESS.search(address) if m else None
-    ends = sorted(round(float(stretch[i]) * 1000 + int(stretch[i + 1] or 0)) for i in (1, 3)) if stretch else [0, 0]
-    out.append([round(pos[0] * 1e6), round(pos[1] * 1e6), limit, heading, f"台{int(m[1])}{m[2]}" if m else "", *ends, address])
+    route = "" if _OFF_THE_ROAD.search(address) else road_in(address)
+    numbered = re.search(r"\d", direct) is not None  # 南向50北向60: more than one limit
+    where = round(pos[0] * 1e6), round(pos[1] * 1e6), limit
+    if "國道" in address:
+      if route and heading is not None:
+        more.append([*where, heading, route, 0, 0, address])
+      continue
+    if heading is None:
+      if not numbered:  # 往大溪方向: a street's limit is both ways' nearly always, a road's maybe not
+        (more if route else out).append([*where, BOTH_WAYS_UNKNOWN, route, 0, 0, address])
+      continue
+    found = stretches(address) if route else []
+    if (found or "區間" in direct or "區間" in address) and "區間測速" not in address:
+      address += SECTION_MARK
+    one_way = len({a < b for a, b in found}) > 1  # each its own way: its kilometres go up to the south and the east
+    up = 90 if heading % BOTH_WAYS in (90, 270) else 180
+    for i, (a, b) in enumerate(found or [(0, 0)]):
+      way = (up if a < b else up + 180) % 360 if one_way else heading
+      (more if i else out).append([*where, way, route, *sorted((a, b)), address])
   check_counts(cameras=len(out))
-  return {"list": sorted(out), "count": len(out)}
+  return {"list": sorted(out), "more": sorted(more), "count": len(out), "form": CAMERAS_FORM}
 
 
 # *** 臺北市 ***
-
-_NUMERALS = "一二三四五六七八九十"
-
 
 def taipei_streets(text: str) -> list[str]:
   """the streets a 路段 names whole (with their 段), as OSM names them; none for part of one (its ends, its curves)"""

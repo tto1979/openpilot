@@ -19,6 +19,7 @@ LANGUAGE = os.environ.get("TOP_UI_LANGUAGE", "")  # e.g. zh-CHT
 OUT_DIR = os.path.join(DIFF_OUT_DIR, "top" + (f"_{LANGUAGE}" if LANGUAGE else ""))
 FRAMES = 50
 FRAMES_LATER = 185
+NAVIGATING = ("nav_route", "nav_freeway", "nav_camera")
 
 # name, metric, scenario
 SCENES = [
@@ -33,6 +34,9 @@ SCENES = [
   ("onroad_nav_route", True, "nav_route"),
   ("onroad_freeway", True, "freeway"),
   ("onroad_freeway_nav", True, "nav_freeway"),
+  ("onroad_camera", True, "camera"),
+  ("onroad_camera_nav", True, "nav_camera"),
+  ("onroad_average", True, "average"),
 ]
 
 # selfdriveState alertText1, alertText2, alertSize, alertStatus
@@ -95,13 +99,17 @@ def build_messages(scenario: str) -> dict:
   lmd = m("liveMapDataTOP")
   lmd.speedLimitAheadValid = True
   lmd.speedLimitAhead = 60 / 3.6
+  if scenario.endswith("camera"):  # a speed camera ahead
+    lmd.speedCamera = {"known": True, "ahead": True, "id": 3, "average": True, "limit": 70 / 3.6, "distance": 560.}
+  if scenario == "average":  # 區間測速
+    lmd.speedCamera = {"known": True, "inStretch": True, "stretchLimit": 70 / 3.6, "stretchLeft": 1840., "stretchAverage": 73 / 3.6}
   m("topControlsState").alkaActive = scenario == "alka"
   if scenario.endswith("freeway"):  # the traffic ahead
     items = m("freewayTrafficTOP").init("items", 2)
     items[0].kind, items[0].distance, items[0].length, items[0].speed = "jam", 3200, 6100, 25
     items[1].kind, items[1].distance, items[1].lanes = "accident", 7500, "1,2"
   nav = m("navInstruction")
-  if scenario in ("nav_route", "nav_freeway"):
+  if scenario in NAVIGATING:
     lmd.roadLevel = "either"  # 高架 / 平面 to choose from
     nav.maneuverModifier, nav.maneuverDistance, nav.timeRemaining, nav.distanceRemaining = "right", 350, 1260, 15400
   return msgs
@@ -132,7 +140,7 @@ def render_scene(name: str, metric: bool, scenario: str):
       sm.data[service] = getattr(msg, service)
       sm.recv_frame[service] = sm.frame
       sm.updated[service] = sm.alive[service] = sm.valid[service] = sm.seen[service] = True
-    sm.alive["navInstruction"] = scenario in ("nav_route", "nav_freeway")
+    sm.alive["navInstruction"] = scenario in NAVIGATING
     ui_state._update_state()
     ui_state._update_status()
     ui_state.navigation_enabled = ui_state.nav_destination_set = scenario.startswith("nav_")

@@ -110,6 +110,7 @@ def hud_settings(params: Params) -> dict:
   return {
     "is_metric": params.get_bool("IsMetric"),
     "speed_limit_mode": speed_limit_mode,
+    "speed_limit_sign": "always" if params.get("SpeedLimitSign", return_default=True) == 1 else "cameras",
     "tim_signals": params.get_bool("TimSignals"),
     "personality_wheel": params.get_bool("DrivingPersonalitiesUIWheel"),
     "long_control": long_available(params) is not False,

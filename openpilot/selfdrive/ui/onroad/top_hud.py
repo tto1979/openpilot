@@ -3,6 +3,8 @@
 - brake light tint on the header, road name (mapd)
 - speed limit sign (Vienna style in metric, MUTCD style in imperial) with offset bubble,
   upcoming speed limit box and the speed limit assist +/- arrows
+- where the speed cameras are known (Taiwan): the sign with the limit of the one ahead and how far it is, until it's passed, and
+  no sign without one (SpeedLimitSign); the average speed in 區間測速; the limit the assist drives at in the set speed's box
 - Smart Cruise Control V-TSC / M-TSC / N-TSC badges, right of the current speed
 - set speed colors for speed limit assist
 - driving personality icon (DrivingPersonalitiesUIWheel), the acceleration personality's gauge left of it (a tap on either
@@ -14,10 +16,10 @@ import math
 import time
 
 import raylib_nb as rl
-from openpilot.selfdrive.ui.onroad.freeway_traffic import draw_freeway_lines, freeway_box
+from openpilot.selfdrive.ui.onroad.freeway_traffic import distance_text, draw_freeway_lines, freeway_box
 from openpilot.selfdrive.ui.onroad.hud_renderer import HudRenderer, UI_CONFIG, FONT_SIZES, COLORS, CRUISE_DISABLED_CHAR
-from openpilot.selfdrive.ui.onroad.top_state import TopOnroadState, AssistState, SPEED_LIMIT_MODE_OFF, SPEED_LIMIT_MODE_WARNING, \
-  TAKE_S, near, nearbyint as _round
+from openpilot.selfdrive.ui.onroad.top_state import TopOnroadState, AssistState, SPEED_LIMIT_MODE_WARNING, TAKE_S, near, \
+  nearbyint as _round
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr, tr_noop
@@ -49,6 +51,7 @@ FREEWAY_BOTTOM = 246  # clear of the driver monitoring icon, and with two lines 
 GREEN = rl.Color(0, 255, 0, 255)
 OVERRIDE_GREY = rl.Color(0x91, 0x9b, 0x95, 0xf1)
 RED = rl.Color(255, 0, 0, 255)
+STRETCH_RED = rl.Color(255, 92, 92, 255)  # on a dark box
 BLACK = rl.Color(0, 0, 0, 255)
 OFFSET_BORDER = rl.Color(77, 77, 77, 255)
 ROAD_NAME_COLOR = rl.Color(255, 215, 0, 255)
@@ -98,6 +101,7 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
     if self.is_cruise_available:
       self._draw_set_speed(rect)
       self._draw_scc_badges(rect)
+    if self.is_cruise_available or self.camera_sign_shown() or (self.stretch_shown() and not self.road_sign_shown()):
       self._draw_speed_limit(rect)
 
     self._draw_current_speed(rect)
@@ -152,8 +156,12 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
         max_color = COLORS.ENGAGED
 
     cx = x + set_speed_width / 2
-    self._text_centered(self._font_semi_bold, tr("MAX"), FONT_SIZES.max_speed, cx, y + 27, max_color)
     set_speed_text = str(_round(self.set_speed)) if self.is_cruise_set else CRUISE_DISABLED_CHAR
+    max_text = tr("MAX")
+    limit = self.assist_limit() if self.is_cruise_set else None
+    if limit is not None:  # the assist drives at the limit, up to the set speed
+      max_text, set_speed_text = f"{max_text} {set_speed_text}", str(min(limit, _round(self.set_speed)))
+    self._text_centered(self._font_semi_bold, max_text, FONT_SIZES.max_speed, cx, y + 27, max_color)
     self._text_centered(self._font_bold, set_speed_text, FONT_SIZES.set_speed, cx, y + 77, set_speed_color)
 
   # ---------- current speed ----------
@@ -232,14 +240,24 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
       self._draw_pre_active_arrow(sign_rect)
     else:
       self._speed_limit_assist_frame = 0
-      show = ui_state.speed_limit_mode != SPEED_LIMIT_MODE_OFF
+      if self.camera_sign_shown():
+        self._draw_speed_limit_sign(sign_rect, str(_round(self.camera_limit)), RED if self.camera_overspeed() else BLACK)
+        self._draw_sign_box(sign_rect, tr("AVG CAMERA") if self.camera_average else tr("CAMERA"), distance_text(self.camera_distance))
+        return
+      if self.stretch_shown() and not self.road_sign_shown():
+        self._draw_stretch(sign_rect)
+        return
+      show = self.road_sign_shown()
 
     if show:
-      self._draw_speed_limit_sign(sign_rect)
+      self._draw_road_speed_limit_sign(sign_rect)
       if self.speed_limit_assist_state != AssistState.preActive:
-        self._draw_upcoming_speed_limit(sign_rect)
+        if self.stretch_shown():
+          self._draw_stretch(rl.Rectangle(sign_rect.x, sign_rect.y + sign_rect.height + 10, sign_rect.width, sign_rect.height))
+        else:
+          self._draw_upcoming_speed_limit(sign_rect)
 
-  def _draw_speed_limit_sign(self, sign_rect: rl.Rectangle) -> None:
+  def _draw_road_speed_limit_sign(self, sign_rect: rl.Rectangle) -> None:
     warning_enabled = ui_state.speed_limit_mode >= SPEED_LIMIT_MODE_WARNING
     has_limit = self.speed_limit_valid or self.speed_limit_last_valid
     overspeed = has_limit and _round(self.speed_limit_final_last) < _round(self.speed)
@@ -248,7 +266,6 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
     sub_text = ""
     if _round(self.speed_limit_offset) != 0:
       sub_text = ("" if self.speed_limit_offset > 0 else "-") + str(abs(_round(self.speed_limit_offset)))
-    sub_factor = 0.475 if len(sub_text) >= 3 else (0.5 if ui_state.is_metric else 0.6)
 
     if warning_enabled and overspeed:
       speed_color = RED
@@ -256,7 +273,10 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
       speed_color = OVERRIDE_GREY
     else:
       speed_color = BLACK
+    self._draw_speed_limit_sign(sign_rect, limit_text, speed_color, sub_text if has_limit else "")
 
+  def _draw_speed_limit_sign(self, sign_rect: rl.Rectangle, limit_text: str, speed_color: rl.Color, sub_text: str = "") -> None:
+    sub_factor = 0.475 if len(sub_text) >= 3 else (0.5 if ui_state.is_metric else 0.6)
     if ui_state.is_metric:
       # EU Vienna Convention style round sign
       size = min(sign_rect.width, sign_rect.height)
@@ -270,7 +290,7 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
       inner = rl.Rectangle(cx - radius + ring, cy - radius + ring, size - 2 * ring, size - 2 * ring)
       self._text_in_rect(self._font_bold, limit_text, font_size, inner, speed_color)
 
-      if sub_text and has_limit:
+      if sub_text:
         off_size = size * 0.4
         overlap = off_size * 0.25
         ox = cx + radius - off_size / 1.25 + overlap
@@ -289,7 +309,7 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
       self._text_centered(self._font_semi_bold, tr("LIMIT"), 40, cx, inner.y + 50, BLACK)
       self._text_centered(self._font_bold, limit_text, 90, cx, inner.y + 80, speed_color)
 
-      if sub_text and has_limit:
+      if sub_text:
         box = sign_rect.width * 0.4
         overlap = box * 0.25
         r = rl.Rectangle(sign_rect.x + sign_rect.width - box / 1.5 + overlap, sign_rect.y - box / 1.25 + overlap, box, box)
@@ -300,14 +320,32 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
   def _draw_upcoming_speed_limit(self, sign_rect: rl.Rectangle) -> None:
     if not self.show_speed_limit_ahead():
       return
-    w, h = 170, 160
+    self._draw_sign_box(sign_rect, tr("AHEAD"), str(_round(self.speed_limit_ahead)), self._ahead_distance_text())
+
+  def _draw_sign_box(self, sign_rect: rl.Rectangle, title: str, value: str, note: str = "") -> None:
+    """a box below the sign: a title, and a number with a line below it, or a distance"""
+    size, top = (70, 38) if note else (54, 52)
+    widths = measure_text_cached(self._font_semi_bold, title, 40).x, measure_text_cached(self._font_bold, value, size).x
+    w = max(170, *(width + 32 for width in widths))
+    h = 160 if note else 124
     r = rl.Rectangle(sign_rect.x + (sign_rect.width - w) / 2, sign_rect.y + sign_rect.height + 10, w, h)
     rl.draw_rectangle_rounded(r, 32 / h, 10, rl.Color(0, 0, 0, 180))
     rl.draw_rectangle_rounded_lines_ex(r, 32 / h, 10, 3, rl.Color(255, 255, 255, 100))
     cx = r.x + w / 2
-    self._text_centered(self._font_semi_bold, tr("AHEAD"), 40, cx, r.y + 4, rl.Color(200, 200, 200, 255))
-    self._text_centered(self._font_bold, str(_round(self.speed_limit_ahead)), 70, cx, r.y + 38, rl.WHITE)
-    self._text_centered(self._font_normal, self._ahead_distance_text(), 40, cx, r.y + 110, rl.Color(180, 180, 180, 255))
+    self._text_centered(self._font_semi_bold, title, 40, cx, r.y + (4 if note else 9), rl.Color(200, 200, 200, 255))
+    self._text_centered(self._font_bold, value, size, cx, r.y + top, rl.WHITE)
+    if note:
+      self._text_centered(self._font_normal, note, 40, cx, r.y + 110, rl.Color(180, 180, 180, 255))
+
+  def _draw_stretch(self, sign_rect: rl.Rectangle) -> None:
+    """區間測速: the average speed since its start, and what's left of it, in the sign's place"""
+    r = rl.Rectangle(sign_rect.x - 8, sign_rect.y, sign_rect.width + 16, sign_rect.height)
+    rl.draw_rectangle_rounded(r, 0.2, 10, rl.Color(0, 0, 0, 166))
+    rl.draw_rectangle_rounded_lines_ex(r, 0.2, 10, 3, rl.Color(255, 255, 255, 75))
+    cx = r.x + r.width / 2
+    self._text_centered(self._font_semi_bold, tr("AVG SPEED"), 38, cx, r.y + 14, rl.Color(200, 200, 200, 255))
+    self._text_centered(self._font_bold, self.stretch_average_text(), 84, cx, r.y + 54, STRETCH_RED if self.stretch_overspeed() else rl.WHITE)
+    self._text_centered(self._font_normal, tr("{} left").format(distance_text(self.stretch_left)), 36, cx, r.y + 150, rl.Color(190, 190, 190, 255))
 
   def _draw_pre_active_arrow(self, sign_rect: rl.Rectangle) -> None:
     up = self.assist_arrow_up(self.set_speed)
