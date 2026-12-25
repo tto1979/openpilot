@@ -111,10 +111,13 @@ msgstr "调制解调器没有响应（AT 指令超时）"
 msgid "AVG CAMERA"
 msgstr "区间测速"
 
-#: openpilot/selfdrive/ui/mici/onroad/top_hud.py
 #: openpilot/selfdrive/ui/onroad/top_hud.py
 msgid "AVG SPEED"
 msgstr "平均车速"
+
+#: openpilot/selfdrive/ui/mici/onroad/top_hud.py
+msgid "AVG {}"
+msgstr "平均 {}"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Abnormal tire stiffness"
@@ -1722,9 +1725,11 @@ msgstr "测速点前"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 msgid ""
-"Near Cameras: The sign comes with a speed camera ahead, with its limit and how far it is, and goes when it's passed. In an average speed zone your average so far is shown.\n"
+"Near Cameras: The sign comes with a speed camera ahead, with its limit and how far it is, and goes when it's passed. In an average speed zone it stays to the end, with your average and the distance left.\n"
 "Always: The road's limit stays on the screen too."
-msgstr "测速点前：约一分钟前出现限速牌，显示它的限速并倒数距离，通过就消失。在区间测速里显示目前的平均车速。\n始终显示：道路限速牌也一直留在画面上。"
+msgstr ""
+"测速点前：约一分钟前出现限速牌，显示它的限速并倒数距离，通过就消失。在区间测速里，牌子留到终点，并显示平均车速和剩下的距离。\n"
+"始终显示：道路限速牌也一直留在画面上。"
 
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
 msgid "Network"
@@ -2696,8 +2701,8 @@ msgid "The device is not compatible with this eSIM profile."
 msgstr "设备不支持这个 eSIM 配置文件。"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
-msgid "The device tells the speed camera ahead, how far it is and its limit, and to slow down if you're faster, until it's passed. In Chinese; with another language set, short sounds."
-msgstr "测速点前约一分钟，设备就会用语音告诉你距离和限速，接近时再报几次距离，车速太快会提醒减速，直到通过。语音是中文；选择其他语言时只有短提示音。"
+msgid "The device tells the speed camera ahead, how far it is and its limit, and to slow down if you're faster, until it's passed. In an average speed zone your average near its end, and the last 10 seconds counted down. In Chinese; with another language set, short sounds. topview can change them to your phone's voice."
+msgstr "测速点前约一分钟，设备就会用语音告诉你距离和限速，接近时再报几次距离，车速太快会提醒减速，直到通过。区间测速快到终点时报平均车速，最后 10 秒倒数。语音是中文；选择其他语言时只有短提示音。想换口音，可以在 topview 改用手机的声音。"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "The device's time isn't set yet"
@@ -4752,7 +4757,6 @@ msgid_plural "{} hours ago"
 msgstr[0] "{} 小时前"
 msgstr[1] "{} 小时前"
 
-#: openpilot/selfdrive/ui/mici/onroad/top_hud.py
 #: openpilot/selfdrive/ui/onroad/top_hud.py
 msgid "{} left"
 msgstr "剩 {}"

@@ -171,6 +171,7 @@ struct LiveMapDataTOP @0xda96579883444c35 {
     stretchLimit @8 :Float32;  # m/s
     stretchLeft @9 :Float32;  # m
     stretchAverage @10 :Float32;  # m/s since its start, 0 not known yet
+    stretchLength @11 :Float32;  # m
   }
 
   enum SpeedLimitSource {

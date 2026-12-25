@@ -56,7 +56,12 @@ class TestState(OpenpilotTestCase):
     assert self._shown(state()) == (False, False, False, 70)
     assert self._shown(state(), **AHEAD) == (False, True, False, 70)
     assert self._shown(state(), **STRETCH) == (False, False, True, 70)
+    # in a stretch the next camera's only if it comes before its end: the stretch's own stays till then
     assert self._shown(state(), **STRETCH | AHEAD) == (False, True, False, 70)
+    for distance, before in ((1699., True), (1701., False), (1800., False), (1990., False)):
+      for always in (False, True):
+        shown = self._shown(state(always=always), **STRETCH | AHEAD | {"distance": distance})
+        assert shown == (always, before, not before, None if always and not before else 70), (distance, always)
     assert self._shown(state(), active=False) == (False, False, False, None)
     # always: the road's too
     assert self._shown(state(always=True)) == (True, False, False, None)
@@ -81,14 +86,22 @@ class TestState(OpenpilotTestCase):
     ui = state()
     for speed, over in ((59., False), (60.4, False), (61., True)):
       hud = HUD(speed=speed).update(ui, **AHEAD)
-      assert hud.camera_overspeed() == over, speed
-    hud.speed_limit_offset = 5.
-    assert not hud.camera_overspeed()
-    hud.speed_limit_offset, hud.speed = -5., 59.  # drives slower, and isn't too fast at the limit
-    assert not hud.camera_overspeed()
+      with mock.patch.object(top_state, "ui_state", ui):
+        assert hud.camera_overspeed() == over and hud.camera_limit_text() == "60", speed
+    with mock.patch.object(top_state, "ui_state", ui):
+      hud.speed_limit_offset = 5.
+      assert not hud.camera_overspeed()
+      hud.speed_limit_offset, hud.speed = -5., 59.  # drives slower, and isn't too fast at the limit
+      assert not hud.camera_overspeed()
     for average, over, text in ((0., False, "--"), (70., False, "70"), (71., True, "71")):
       hud = HUD().update(ui, **STRETCH | {"stretchAverage": average * KPH})
       assert (hud.stretch_overspeed(), hud.stretch_average_text()) == (over, text)
+    # the stretch's limit on the sign, by the speed now
+    for speed, offset, over in ((70., 0., False), (71., 0., True), (75., 5., False)):
+      hud = HUD(speed=speed).update(ui, **STRETCH)
+      hud.speed_limit_offset = offset
+      with mock.patch.object(top_state, "ui_state", ui):
+        assert hud.camera_overspeed() == over and hud.camera_limit_text() == "70", speed
 
   def test_new_assist_limit(self):
     # C4: a few seconds after it changed or the assist took over
@@ -150,8 +163,10 @@ class TestDrawn(OpenpilotTestCase):
     assert self._comma_three(state()) == held
     assert self._comma_three(state(), **AHEAD) == [*held, *camera_ahead]
     assert self._comma_three(state(), speed=55., **AHEAD | {"average": True}) == [*held, ("60", False), ("AVG CAMERA", False), ("480m", False)]
-    assert self._comma_three(state(), **STRETCH) == [*held, *average]
-    assert self._comma_three(state(), **STRETCH | {"stretchAverage": 75 * KPH})[3] == ("75", True)
+    # in a stretch the sign stays, with what's left of it
+    assert self._comma_three(state(), **STRETCH) == [*held, ("70", False), *average]
+    assert self._comma_three(state(), speed=74., **STRETCH | {"stretchAverage": 75 * KPH})[2:5] == [("70", True), ("AVG SPEED", False), ("75", True)]
+    assert self._comma_three(state(), **STRETCH | {"stretchLeft": 87.})[-1] == ("80m left", False)
     # up to the set speed; none set: no speed to hold
     assert self._comma_three(state(), set_speed=50.) == [("MAX 50", False), ("50", False)]
     assert self._comma_three(state(), cruise_set=False) == [("MAX", False), (top_hud.CRUISE_DISABLED_CHAR, False)]
@@ -164,7 +179,8 @@ class TestDrawn(OpenpilotTestCase):
     assert self._comma_three(state(), assist=AssistState.preActive, **AHEAD) == [*set_speed, ("70", False)]
     assert self._comma_three(state(), assist=AssistState.disabled) == set_speed
     # a car whose cruise control is off: the camera all the same, no road's sign
-    assert self._comma_three(state(), cruise=False, **AHEAD) == camera_ahead and self._comma_three(state(), cruise=False, **STRETCH) == average
+    assert self._comma_three(state(), cruise=False, **AHEAD) == camera_ahead and \
+      self._comma_three(state(), cruise=False, **STRETCH) == [("70", False), *average]
     assert self._comma_three(state(), cruise=False) == [] == self._comma_three(always, cruise=False)
 
   def _comma_four(self, ui, cruise=True, assist=None, new_limit=False, speed=65., **cam):
@@ -189,13 +205,13 @@ class TestDrawn(OpenpilotTestCase):
 
   def test_comma_four(self):
     camera_ahead = [("60", True), ("480m", False), ("CAMERA", False)]
-    average = [("AVG SPEED", False), ("66", False), ("1.8km left", False)]
+    average = [("70", False), ("1.8km", False), ("AVG 66", False)]
     assert self._comma_four(state()) == [] and self._comma_four(state(), new_limit=True) == [("70", False)]
     assert self._comma_four(state(), **AHEAD) == camera_ahead == self._comma_four(state(always=True), **AHEAD)
-    assert self._comma_four(state(), **STRETCH) == average
-    assert self._comma_four(state(), **STRETCH | {"stretchAverage": 75 * KPH})[1] == ("75", True)
+    assert self._comma_four(state(), **STRETCH) == average == self._comma_four(state(always=True), **STRETCH)
+    near_end = STRETCH | {"stretchAverage": 75 * KPH, "stretchLeft": 87.}
+    assert self._comma_four(state(), speed=74., **near_end) == [("70", True), ("80m", False), ("AVG 75", True)]
     assert self._comma_four(state(always=True)) == [("70", False)] == self._comma_four(state(), known=False)
-    assert self._comma_four(state(always=True), **STRETCH) == [("70", False), ("66", False), ("AVG SPEED", False)]
     assert self._comma_four(state(), assist=AssistState.preActive, **AHEAD) == [("70", False)]
     assert self._comma_four(state(), cruise=False, **AHEAD) == camera_ahead and self._comma_four(state(always=True), cruise=False) == []
     assert self._comma_four(state(mode=0), **AHEAD) == []

@@ -1582,7 +1582,7 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 msgid ""
-"Near Cameras: The sign comes with a speed camera ahead, with its limit and how far it is, and goes when it's passed. In an average speed zone your average so far is shown.\n"
+"Near Cameras: The sign comes with a speed camera ahead, with its limit and how far it is, and goes when it's passed. In an average speed zone it stays to the end, with your average and the distance left.\n"
 "Always: The road's limit stays on the screen too."
 msgstr ""
 
@@ -1595,7 +1595,7 @@ msgid "Speed Camera Voice"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
-msgid "The device tells the speed camera ahead, how far it is and its limit, and to slow down if you're faster, until it's passed. In Chinese; with another language set, short sounds."
+msgid "The device tells the speed camera ahead, how far it is and its limit, and to slow down if you're faster, until it's passed. In an average speed zone your average near its end, and the last 10 seconds counted down. In Chinese; with another language set, short sounds. topview can change them to your phone's voice."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
@@ -2439,7 +2439,6 @@ msgstr ""
 msgid "AHEAD"
 msgstr ""
 
-#: openpilot/selfdrive/ui/mici/onroad/top_hud.py
 #: openpilot/selfdrive/ui/onroad/top_hud.py
 msgid "AVG SPEED"
 msgstr ""
@@ -2453,7 +2452,6 @@ msgstr ""
 msgid "LIMIT"
 msgstr ""
 
-#: openpilot/selfdrive/ui/mici/onroad/top_hud.py
 #: openpilot/selfdrive/ui/onroad/top_hud.py
 msgid "{} left"
 msgstr ""
@@ -4025,6 +4023,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/onroad/navigation.py
 msgid "Map frames"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/onroad/top_hud.py
+msgid "AVG {}"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/widgets/dialog.py

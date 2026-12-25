@@ -1,11 +1,14 @@
 """
 TOP: the speed camera ahead (liveMapDataTOP.speedCamera) told in words, as the warning apps do: what it is, how far and its limit once,
 about a minute before it, then the distance as it comes closer, and a short sound when it's passed. Faster than its limit in the last
-half minute: to slow down, then a sound every few seconds. In 區間測速 its start, its end, and an average over the limit.
+half minute: to slow down, then a sound every few seconds. In 區間測速 its start, an average over the limit, the average so far in the
+last part of it, the last seconds counted down at the car's speed, and its end.
 
 soundd plays them where no alert sounds. The words are Chinese, for the cameras there are data of (Taiwan's): with another language set,
-short sounds alone. How the clips were made: openpilot/selfdrive/assets/sounds/camera/README.md
+short sounds alone. How the clips were made: openpilot/selfdrive/assets/sounds/camera/README.md. The phone's voice instead of them:
+camera_voice_own.py
 """
+import math
 import os
 import wave
 
@@ -21,15 +24,22 @@ AHEAD_M = range(200, 2100, 100)  # "前方六百公尺", "前方一點二公里"
 CLOSER_M = (1000, 500, 300, 100)
 CLOSER_LATER, CLOSER_LATER_M = 0.75, 150.  # of how far it is at first, and m less than that: not said sooner after it
 LIMITS = (20, 25, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120)  # km/h
+AVERAGES = range(20, 131)  # km/h
+COUNT = 10  # s, to the end of a stretch
 TONES = ("passed", "fast")
 WORDS = (*(f"ahead_{m}" for m in AHEAD_M), "ahead", "camera", "average", *(f"limit_{limit}" for limit in LIMITS), *(f"at_{m}" for m in CLOSER_M),
-         "slow", "stretch", "stretch_end", "stretch_fast")
+         "slow", "stretch", "stretch_end", "stretch_fast", "average_is", *(f"kph_{kph}" for kph in AVERAGES),
+         *(f"count_{n}" for n in range(COUNT, 0, -1)))
 
 OVER_KPH = 3.  # more than the limit, and the offset set for it
 OVER_WITHIN_S, OVER_WITHIN_M = 30., 200.  # before the camera, not from the first word of it on
 OVER_AGAIN_S = 5.
 AVERAGE_AFTER_S, AVERAGE_AGAIN_S = 15., 30.  # into a stretch before an average over its limit is told, and then again
 STRETCH_END_M = 100.  # left when it was last seen: driven to its end, not left on the way
+STRETCH_LAST = 0.3  # of it: the average so far is told
+STRETCH_LAST_S = 6.  # before the countdown at the latest, in a short one: for that to be said
+COUNT_EARLY_S = 0.3  # until a number is heard: liveMapDataTOP comes 5 times a second, the audio stream has blocks of 85 ms
+COUNT_MIN_KPH = 20.  # slower, in a queue at the end, its seconds don't mean anything
 
 GAP_S = 0.1  # between clips
 HOLD_S = 3.  # an alert's sound goes before the words: not said any more when it took longer
@@ -45,7 +55,9 @@ class CameraAnnouncer:
     self.passed_id: int | None = None  # as liveMapDataTOP last had it, None before the first
     self.in_stretch = False
     self.stretch_left = 0.
-    self.average_t = 0.  # the average may be told from here on
+    self.average_t = 0.  # an average over the limit may be told from here on
+    self.told_average = False  # the one in the last part
+    self.count = COUNT + 1  # the last second told
 
   def update(self, camera, speed: float, allowed: float, now: float) -> tuple[list[str], bool]:
     """(the clips to say, whether at once, over what's being said). speed: the dash's, km/h; allowed: km/h more than a limit, the
@@ -61,6 +73,7 @@ class CameraAnnouncer:
     if entered:
       said += ["stretch"]
       self.average_t = now + AVERAGE_AFTER_S
+      self.told_average, self.count = False, COUNT + 1
     elif left_it and self.stretch_left <= STRETCH_END_M:
       said += ["stretch_end"]
     self.stretch_left = camera.stretchLeft
@@ -82,6 +95,11 @@ class CameraAnnouncer:
     if said:
       return said, True
 
+    if camera.inStretch:
+      names, counting = self._stretch_ends(camera, speed, allowed, now)
+      if names or counting:
+        self.closer = [m for m in self.closer if m < camera.distance]  # nothing else meanwhile, nor after it what was true before
+        return names, not counting
     if camera.ahead:
       reached = [m for m in self.closer if camera.distance <= m]
       if reached:
@@ -91,16 +109,46 @@ class CameraAnnouncer:
         name = "fast" if self.told_slow else "slow"
         self.told_slow, self.told_over_t = True, now
         return [name], False
-    elif camera.inStretch and now >= self.average_t and camera.stretchAverage * 3.6 > camera.stretchLimit * 3.6 + allowed:
+    elif camera.inStretch and now >= self.average_t and camera.stretchAverage * 3.6 > camera.stretchLimit * 3.6 + allowed and \
+         camera.stretchLeft > speed / 3.6 * (COUNT + STRETCH_LAST_S):  # not into the countdown
       self.average_t = now + AVERAGE_AGAIN_S
       return ["stretch_fast"], False
     return [], False
 
+  def _stretch_ends(self, camera, speed: float, allowed: float, now: float) -> tuple[list[str], bool]:
+    """(what to say of the stretch's last part, whether its last seconds are being counted). Not counted when another camera comes first"""
+    if camera.ahead and before_the_end(camera):
+      return [], False
+    left = camera.stretchLeft / max(speed / 3.6, 0.1)  # s
+    if left - COUNT_EARLY_S <= COUNT and speed >= COUNT_MIN_KPH:
+      n = max(math.ceil(left - COUNT_EARLY_S), 1)
+      if n >= self.count:  # slower than before: not up again
+        return [], True
+      self.count = n
+      return [f"count_{n}"], True
+    if self.told_average or camera.stretchAverage <= 0. or \
+       camera.stretchLeft > max(camera.stretchLength * STRETCH_LAST, speed / 3.6 * (COUNT + STRETCH_LAST_S)):
+      return [], False
+    self.told_average, self.average_t = True, now + AVERAGE_AGAIN_S
+    average, over = round(camera.stretchAverage * 3.6), camera.stretchAverage * 3.6 > camera.stretchLimit * 3.6 + allowed
+    if average not in AVERAGES:
+      return (["stretch_fast"] if over else []), False
+    return ["average_is", f"kph_{average}", *(["slow"] if over else [])], False
 
-def read_clip(name: str, sample_rate: int) -> np.ndarray:
+
+def before_the_end(camera) -> bool:
+  """a camera ahead in a stretch that comes before its end, not at it"""
+  return camera.distance < camera.stretchLeft - STRETCH_END_M
+
+
+def read_clip(name: str) -> np.ndarray:
   with wave.open(os.path.join(SOUNDS, f"{name}.wav"), "r") as f:
     assert (f.getnchannels(), f.getsampwidth(), f.getframerate()) == (1, 2, CLIP_RATE), name
-    clip = np.frombuffer(f.readframes(f.getnframes()), dtype=np.int16).astype(np.float32) / 2**15
+    return np.frombuffer(f.readframes(f.getnframes()), dtype=np.int16)
+
+
+def at_rate(samples: np.ndarray, sample_rate: int) -> np.ndarray:
+  clip = samples.astype(np.float32) / 2**15
   up, rest = divmod(sample_rate, CLIP_RATE)
   assert rest == 0
   if up > 1:  # the samples between: low pass, without the mirror image above CLIP_RATE / 2
@@ -113,9 +161,10 @@ def read_clip(name: str, sample_rate: int) -> np.ndarray:
 
 class CameraVoice:
   """the clips, and the ones being played. say() is soundd's own thread's, frames() the audio stream's"""
-  def __init__(self, sample_rate: int):
+  def __init__(self, sample_rate: int, own: dict[str, np.ndarray] | None = None):
+    """own: the words in another voice (camera_voice_own.py), {} or None for the ones that come with TOP"""
     self.sample_rate = sample_rate
-    self.clips = {name: read_clip(name, sample_rate) for name in (*TONES, *WORDS)}
+    self.clips = {name: own[name] if own and name in WORDS else read_clip(name) for name in (*TONES, *WORDS)}  # at CLIP_RATE
     self.words = True
     # what's played: the sound, where each of its clips starts, how far it is, how long an alert has held it
     self._playing: tuple[np.ndarray, list[int]] | None = None
@@ -137,8 +186,8 @@ class CameraVoice:
     parts, starts, at = [], [], 0
     for name in names:
       starts.append(at)
-      parts += [self.clips[name], gap]
-      at += len(self.clips[name]) + len(gap)
+      parts += [at_rate(self.clips[name], self.sample_rate), gap]
+      at += len(parts[-2]) + len(gap)
     self._playing, self._at, self._held = None, 0, 0
     self._playing = np.concatenate(parts), starts
     return True

@@ -241,10 +241,11 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
     else:
       self._speed_limit_assist_frame = 0
       if self.camera_sign_shown():
-        self._draw_speed_limit_sign(sign_rect, str(_round(self.camera_limit)), RED if self.camera_overspeed() else BLACK)
+        self._draw_speed_limit_sign(sign_rect, self.camera_limit_text(), RED if self.camera_overspeed() else BLACK)
         self._draw_sign_box(sign_rect, tr("AVG CAMERA") if self.camera_average else tr("CAMERA"), countdown_text(self.camera_distance))
         return
       if self.stretch_shown() and not self.road_sign_shown():
+        self._draw_speed_limit_sign(sign_rect, self.camera_limit_text(), RED if self.camera_overspeed() else BLACK)
         self._draw_stretch(sign_rect)
         return
       show = self.road_sign_shown()
@@ -253,7 +254,7 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
       self._draw_road_speed_limit_sign(sign_rect)
       if self.speed_limit_assist_state != AssistState.preActive:
         if self.stretch_shown():
-          self._draw_stretch(rl.Rectangle(sign_rect.x, sign_rect.y + sign_rect.height + 10, sign_rect.width, sign_rect.height))
+          self._draw_stretch(sign_rect)
         else:
           self._draw_upcoming_speed_limit(sign_rect)
 
@@ -338,14 +339,16 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
       self._text_centered(self._font_normal, note, 40, cx, r.y + 110, rl.Color(180, 180, 180, 255))
 
   def _draw_stretch(self, sign_rect: rl.Rectangle) -> None:
-    """區間測速: the average speed since its start, and what's left of it, in the sign's place"""
-    r = rl.Rectangle(sign_rect.x - 8, sign_rect.y, sign_rect.width + 16, sign_rect.height)
-    rl.draw_rectangle_rounded(r, 0.2, 10, rl.Color(0, 0, 0, 166))
-    rl.draw_rectangle_rounded_lines_ex(r, 0.2, 10, 3, rl.Color(255, 255, 255, 75))
-    cx = r.x + r.width / 2
-    self._text_centered(self._font_semi_bold, tr("AVG SPEED"), 38, cx, r.y + 14, rl.Color(200, 200, 200, 255))
-    self._text_centered(self._font_bold, self.stretch_average_text(), 84, cx, r.y + 54, STRETCH_RED if self.stretch_overspeed() else rl.WHITE)
-    self._text_centered(self._font_normal, tr("{} left").format(countdown_text(self.stretch_left)), 36, cx, r.y + 150, rl.Color(190, 190, 190, 255))
+    """區間測速, below the sign: the average speed since its start, and what's left of it, counted down to its end"""
+    title, left = tr("AVG SPEED"), tr("{} left").format(countdown_text(self.stretch_left))
+    w = max(170, measure_text_cached(self._font_semi_bold, title, 40).x + 32, measure_text_cached(self._font_bold, left, 46).x + 32)
+    r = rl.Rectangle(sign_rect.x + (sign_rect.width - w) / 2, sign_rect.y + sign_rect.height + 10, w, 184)
+    rl.draw_rectangle_rounded(r, 32 / r.height, 10, rl.Color(0, 0, 0, 180))
+    rl.draw_rectangle_rounded_lines_ex(r, 32 / r.height, 10, 3, rl.Color(255, 255, 255, 100))
+    cx = r.x + w / 2
+    self._text_centered(self._font_semi_bold, title, 40, cx, r.y + 6, rl.Color(200, 200, 200, 255))
+    self._text_centered(self._font_bold, self.stretch_average_text(), 76, cx, r.y + 44, STRETCH_RED if self.stretch_overspeed() else rl.WHITE)
+    self._text_centered(self._font_bold, left, 46, cx, r.y + 122, rl.WHITE)
 
   def _draw_pre_active_arrow(self, sign_rect: rl.Rectangle) -> None:
     up = self.assist_arrow_up(self.set_speed)

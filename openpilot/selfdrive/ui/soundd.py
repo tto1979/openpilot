@@ -12,6 +12,7 @@ from openpilot.common.realtime import Ratekeeper
 from openpilot.common.utils import retry
 from openpilot.common.swaglog import cloudlog
 
+from openpilot.selfdrive.ui import camera_voice_own
 from openpilot.selfdrive.ui.camera_voice import LANGUAGES, CameraAnnouncer, CameraVoice
 from openpilot.system import micd
 from openpilot.common.params import Params
@@ -101,7 +102,8 @@ class Soundd:
 
     # TOP: the speed camera ahead, in words
     self.camera_announcer = CameraAnnouncer()
-    self.camera_voice = CameraVoice(SAMPLE_RATE)
+    _, own = camera_voice_own.load() or ("", {})  # the phone's voice, sent by topview
+    self.camera_voice = CameraVoice(SAMPLE_RATE, own)
     self.camera_voice_on = False
     self.update_camera_voice_settings()
 

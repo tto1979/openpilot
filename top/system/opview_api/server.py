@@ -25,6 +25,7 @@ from openpilot.system.ui.lib.multilang import tr_noop
 from openpilot.top.mapd import road_level
 from openpilot.top.system.connection_limit import Turns
 from openpilot.top.system.opview_api import routes
+from openpilot.top.system.opview_api.camera_voice import CameraVoiceAPI
 from openpilot.top.system.opview_api.pairing import TOKEN_HEADER, PairingGuard, pairing_code, stream_pairing
 from openpilot.top.system.opview_api.i18n import Translator, resolve_language
 from openpilot.top.system.opview_api.errors import ApiError
@@ -129,6 +130,7 @@ class OpviewAPI:
     # TOP: a state (GET /api/<name>), and what changes it (POST /api/<name>/<action>)
     self.nav = NavAPI(self.params)
     self.update = UpdateAPI(self.params)
+    self.camera_voice = CameraVoiceAPI(self.params)
 
   @staticmethod
   def handles(path: str) -> bool:
@@ -165,7 +167,7 @@ class OpviewAPI:
 
     if path == NAV_PAGE:
       return self.nav_page(req) if get else req.error(405, "method not allowed")
-    for name, api in (("/api/nav", self.nav), ("/api/update", self.update)):
+    for name, api in (("/api/nav", self.nav), ("/api/update", self.update), ("/api/camera_voice", self.camera_voice)):
       if path == name or path.startswith(name + "/"):
         return self.actions(req, name, api, get)
 
@@ -195,7 +197,7 @@ class OpviewAPI:
   def init(self, req: Request) -> None:
     req.json({
       "isOffroad": self.params.get_bool("IsOffroad"),
-      "top": {"api": API_VERSION, "pairing": True, "stream_pairing": stream_pairing(self.params), "camera_switch": True,
+      "top": {"api": API_VERSION, "pairing": True, "stream_pairing": stream_pairing(self.params), "camera_switch": True, "camera_voice": True,
               "device_type": HARDWARE.get_device_type(),
               "version": self.params.get("Version") or "", "dongle_id": self.params.get("DongleId") or "",
               "hud": hud_settings(self.params)},
@@ -205,9 +207,9 @@ class OpviewAPI:
     with open(NAV_HTML, "rb") as f:
       req.send(200, f.read(), "text/html; charset=utf-8", {"Cache-Control": "no-cache"})
 
-  def actions(self, req: Request, name: str, api: NavAPI | UpdateAPI, get: bool) -> None:
+  def actions(self, req: Request, name: str, api: NavAPI | UpdateAPI | CameraVoiceAPI, get: bool) -> None:
     """TOP: GET /api/nav (state), POST /api/nav/<action> (NavAPI.actions: search, destination, favorite, token, ...). /api/update
-    the same (UpdateAPI.actions: check, start, install)"""
+    (UpdateAPI.actions: check, start, install) and /api/camera_voice (CameraVoiceAPI.actions: start, clip, save, reset) the same"""
     if req.path == name:
       return req.json(api.status()) if get else req.error(405, "method not allowed")
     action = api.actions().get(req.path.removeprefix(name + "/"))

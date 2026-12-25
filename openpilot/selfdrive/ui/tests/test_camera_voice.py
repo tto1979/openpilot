@@ -23,7 +23,7 @@ KPH = 1 / 3.6
 
 def camera(**kw):
   return SimpleNamespace(**{"known": True, "ahead": False, "id": 0, "average": False, "limit": 0., "distance": 0., "passedId": 0, "inStretch": False,
-                            "stretchLimit": 0., "stretchLeft": 0., "stretchAverage": 0.} | kw)
+                            "stretchLimit": 0., "stretchLeft": 0., "stretchAverage": 0., "stretchLength": 0.} | kw)
 
 
 class Drive:
@@ -96,7 +96,7 @@ class TestAnnouncer(OpenpilotTestCase):
   def test_a_stretch(self):
     drive = Drive()
     assert drive.to_camera(640., 68., average=True)[0] == ["ahead_600", "average", "limit_70"]
-    zone = {"passedId": 3, "inStretch": True, "stretchLimit": 70 * KPH}
+    zone = {"passedId": 3, "inStretch": True, "stretchLimit": 70 * KPH, "stretchLength": 3000.}
     assert drive.step(68., stretchLeft=3000., **zone) == ["passed", "stretch"]
     drive.said.clear()
     start, told = drive.t, []
@@ -106,7 +106,7 @@ class TestAnnouncer(OpenpilotTestCase):
     assert [names for _, names, _ in drive.said] == [["stretch_fast"]] * 3 and told[0] >= 15. and all(b - a >= 30. for a, b in itertools.pairwise(told))
     drive.said.clear()
     for n in range(300):
-      drive.step(75., stretchLeft=1000. - n, stretchAverage=70 * KPH, **zone)
+      drive.step(75., stretchLeft=1000. - n * 0.3, stretchAverage=70 * KPH, **zone)
     assert drive.said == []
     drive.step(75., stretchLeft=20., **zone)
     assert drive.step(75., passedId=3) == ["stretch_end"]
@@ -114,11 +114,80 @@ class TestAnnouncer(OpenpilotTestCase):
     drive.step(68., stretchLeft=2000., **zone)
     assert drive.step(68., passedId=3) == []
 
+  def _through(self, speed, average, length=3000., allowed=0., limit=70., after=None, drive=None):
+    """[(m to the end, s to it, what's said)] of a stretch driven from 1 m after its start. after: m from its end to the next camera"""
+    drive, m, said = drive or Drive(), length - 1., []
+    drive.step(speed(m))
+    drive.step(speed(m), passedId=3, inStretch=True, stretchLimit=limit * KPH, stretchLength=length, stretchLeft=length)
+    while m > 0.:
+      kph = speed(m)
+      ahead = {} if after is None or m + after > 1200. else {"ahead": True, "id": 9, "limit": 70 * KPH, "distance": m + after}
+      names = drive.step(kph, allowed, passedId=3, inStretch=True, stretchLimit=limit * KPH, stretchLength=length, stretchLeft=m,
+                         stretchAverage=average * KPH, **ahead)
+      if names:
+        said.append((m, m / max(kph * KPH, 0.1), names))
+      m -= kph * KPH * 0.2
+    assert drive.step(speed(0.), passedId=3)[0] == "stretch_end"
+    return said
+
+  def test_the_end_of_a_stretch(self):
+    # the average in the last 30%, then the last 10 s one by one, at the car's speed
+    count = [[f"count_{n}"] for n in range(10, 0, -1)]
+    for kph, length in ((68., 3000.), (105., 8000.), (45., 1500.)):
+      average, *seconds = self._through(lambda m, kph=kph: kph, 66., length, limit=110.)
+      assert average[2] == ["average_is", "kph_66"] and 0. <= 0.3 * length - average[0] < 6.
+      assert [names for *_, names in seconds] == count
+      assert all(abs(s - n - camera_voice.COUNT_EARLY_S) < 0.21 for (_, s, _), n in zip(seconds, range(10, 0, -1), strict=True)), kph
+    # the average at once, over what's being said; a second only when nothing is
+    drive = Drive()
+    self._through(lambda m: 68., 66., drive=drive)
+    assert [(names[0], at_once) for _, names, at_once in drive.said[1:-1]] == [("average_is", True), *((name, False) for (name,) in count)]
+    # and the next stretch from the beginning
+    assert [names for *_, names in self._through(lambda m: 68., 66., drive=drive)] == [["average_is", "kph_66"], *count]
+    # over the limit on average: to slow down
+    said = self._through(lambda m: 68., 72.4, limit=72.)
+    at = next(i for i, (*_, names) in enumerate(said) if names == ["average_is", "kph_72", "slow"])
+    assert [names for *_, names in said[at + 1:]] == [["stretch_fast"], *count] and said[at][1] - said[at + 1][1] >= 30.  # once more, half a minute later
+    # not into the seconds
+    for start in range(2500, 2900, 40):
+      told = [s for _, s, names in self._through(lambda m: 68., 72.4, float(start), limit=72.) if names == ["stretch_fast"]]
+      assert not told or min(told) > 16., start
+    assert [names for *_, names in self._through(lambda m: 68., 72.4, allowed=5.)] == [["average_is", "kph_72"], *count]
+    # a short one: in time for both
+    average, *seconds = self._through(lambda m: 100., 98., 1000., limit=100.)
+    assert 15. < average[1] <= 16. and average[0] > 300. and [names for *_, names in seconds] == count
+
+  def test_the_countdown_by_the_speed(self):
+    # braking in it: no second twice, none again. In a queue: none, and from where it is when that goes
+    said = self._through(lambda m: 72. if m > 100. else 36., 66.)
+    told = [int(names[0].removeprefix("count_")) for *_, names in said[1:]]
+    assert told == sorted({*told}, reverse=True) and told[0] == 10 and told[-3:] == [3, 2, 1]
+    assert [names for m, _, names in self._through(lambda m: 5. if 20. < m < 300. else 60., 30.)][1:] == [["count_1"]]
+    assert not any(names[0].startswith("count") for *_, names in self._through(lambda m: 60. if m > 200. else 15., 40.))
+    # sped up: some are left out
+    said = [names[0] for *_, names in self._through(lambda m: 40. if m > 100. else 100., 40.)]
+    assert said[-6:] == ["count_10", "count_9", "count_4", "count_3", "count_2", "count_1"]
+
+  def test_the_next_camera_after_a_stretch(self):
+    # told of in the stretch; nothing in between the seconds, nor late after them
+    said = [names for *_, names in self._through(lambda m: 72., 66., after=250.)]
+    assert said[0] == ["ahead_1100", "camera", "limit_70"] and ["average_is", "kph_66"] in said
+    assert said[-10:] == [[f"count_{n}"] for n in range(10, 0, -1)] and ["at_500"] not in said[-10:]
+    # one before its end: its own, and no seconds with it
+    said = [names for *_, names in self._through(lambda m: 72., 66., after=-150.)]
+    assert ["at_500"] in said and ["at_100"] in said and not any(name.startswith("count") for names in said for name in names)
+
+  def test_an_average_without_a_clip(self):
+    for average, limit, told in ((12., 60., []), (140., 110., [["stretch_fast"]]), (0., 60., []), (19.6, 60., [["average_is", "kph_20"]]),
+                                 (130.4, 140., [["average_is", "kph_130"]])):
+      said = [names for m, _, names in self._through(lambda m: 70., average, limit=limit) if 850. < m <= 900. or (m < 850. and names != ["stretch_fast"])]
+      assert said[:-10] == told, average
+
   def test_a_camera_in_a_stretch(self):
     # its limit, and no word of the average meanwhile
     drive = Drive()
     drive.step(75.)
-    zone = {"inStretch": True, "stretchLimit": 70 * KPH, "stretchLeft": 1500., "stretchAverage": 80 * KPH}
+    zone = {"inStretch": True, "stretchLimit": 70 * KPH, "stretchLeft": 1500., "stretchLength": 3000., "stretchAverage": 80 * KPH}
     drive.step(75., **zone)
     drive.t += 100.
     assert drive.to_camera(300., 72., **zone)[1:] == [["ahead_300", "camera", "limit_70"], ["at_100"]]
@@ -142,11 +211,11 @@ class TestClips(OpenpilotTestCase):
 
   def test_loud_enough(self):
     voice = CameraVoice(SAMPLE_RATE)
-    for name, clip in voice.clips.items():
+    for name, raw in voice.clips.items():
+      clip = camera_voice.at_rate(raw, SAMPLE_RATE)
       seconds = len(clip) / SAMPLE_RATE
-      assert (0.1 if name in TONES else 0.4) < seconds < 2.6 and 0.3 < abs(clip).max() <= 1., name
-      with open(os.path.join(SOUNDS, f"{name}.wav"), "rb") as f:
-        raw = np.frombuffer(f.read()[44:], dtype=np.int16) / 2**15
+      assert (0.1 if name in TONES else 0.25) < seconds < (0.85 if name.startswith("count") else 2.6) and 0.3 < abs(clip).max() <= 1., name
+      raw = raw / 2**15
       assert abs(seconds - len(raw) / CLIP_RATE) < 1e-6
       assert abs(np.sqrt(np.mean(clip**2)) / np.sqrt(np.mean(raw**2)) - 1.) < 0.05, name  # as loud at the other rate
 
@@ -160,10 +229,13 @@ class TestVoice(OpenpilotTestCase):
   def setUp(self):
     self.voice = CameraVoice(SAMPLE_RATE)
     for i, name in enumerate(self.voice.clips):  # each its own constant, half a second
-      self.voice.clips[name] = np.full(SAMPLE_RATE // 2, (i + 1) / 100., dtype=np.float32)
+      self.voice.clips[name] = np.full(SAMPLE_RATE // 2, (i + 1) * 100, dtype=np.int16)
+    patcher = mock.patch.object(camera_voice, "at_rate", lambda samples, rate: samples.astype(np.float32) / 2**15)
+    patcher.start()
+    self.addCleanup(patcher.stop)
 
   def _name(self, frames):
-    return None if frames is None else [*self.voice.clips][round(float(abs(frames).max()) * 100) - 1]
+    return None if frames is None else [*self.voice.clips][round(float(abs(frames).max()) * 2**15 / 100) - 1]
 
   def _played(self, count=4800, held=False):
     return self._name(self.voice.frames(count, held))
@@ -235,7 +307,7 @@ class TestSoundd(OpenpilotTestCase):
     while s.alert_sounds():
       s.get_sound_data(4096)
     assert s.current_alert == AudibleAlert.prompt and s.camera_voice.playing
-    clip = s.camera_voice.clips["ahead_500"]
+    clip = camera_voice.at_rate(s.camera_voice.clips["ahead_500"], SAMPLE_RATE)
     np.testing.assert_allclose(s.get_sound_data(4096), clip[:4096] * 0.5)
     # nothing over one that goes on
     s.update_alert(AudibleAlert.warningImmediateUser)

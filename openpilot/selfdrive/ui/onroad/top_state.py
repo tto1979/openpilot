@@ -9,6 +9,7 @@ import raylib_nb as rl
 
 from openpilot.cereal import custom
 from openpilot.common.constants import CV
+from openpilot.selfdrive.ui.camera_voice import STRETCH_END_M
 from openpilot.selfdrive.ui.onroad.freeway_traffic import Line, distance_text, freeway_lines
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
@@ -248,25 +249,32 @@ class TopOnroadState:
     return ui_state.speed_limit_mode != SPEED_LIMIT_MODE_OFF and (ui_state.speed_limit_sign_always or not self.cameras_known)
 
   def camera_sign_shown(self) -> bool:
-    """the limit of the camera ahead, in the sign's place"""
-    return ui_state.speed_limit_mode != SPEED_LIMIT_MODE_OFF and self.camera_ahead
+    """the limit of the camera ahead, in the sign's place. In 區間測速 only of one before its end: its own stays till then"""
+    return ui_state.speed_limit_mode != SPEED_LIMIT_MODE_OFF and self.camera_ahead and \
+      not (self.stretch and self.camera_distance >= self.stretch_left - STRETCH_END_M)
 
   def stretch_shown(self) -> bool:
-    """in 區間測速: the average so far, where the sign isn't"""
-    return ui_state.speed_limit_mode != SPEED_LIMIT_MODE_OFF and self.stretch and not self.camera_ahead
+    """in 區間測速, to its end: its limit, the average so far, and what's left of it counted down"""
+    return ui_state.speed_limit_mode != SPEED_LIMIT_MODE_OFF and self.stretch and not self.camera_sign_shown()
 
   def assist_limit(self) -> int | None:
     """the speed the assist drives at while the sign doesn't show it (the road's is another than the camera's, or isn't there)"""
-    return None if self.road_sign_shown() and not self.camera_ahead else self._assist_limit
+    return None if self.road_sign_shown() and not self.camera_sign_shown() else self._assist_limit
 
   def assist_limit_new(self) -> bool:
     return self.assist_limit() is not None and time.monotonic() - self._assist_limit_t < ASSIST_LIMIT_S
 
   def camera_overspeed(self) -> bool:
-    """faster than the camera's limit, with the offset set for limits"""
-    return nearbyint(self.camera_limit + max(self.speed_limit_offset, 0.0)) < nearbyint(self.speed)
+    """faster than the limit of the camera ahead, or the stretch's, with the offset set for limits"""
+    limit = self.camera_limit if self.camera_sign_shown() else self.stretch_limit
+    return nearbyint(limit + max(self.speed_limit_offset, 0.0)) < nearbyint(self.speed)
+
+  def camera_limit_text(self) -> str:
+    """on the sign: the limit of the camera ahead, or the stretch's"""
+    return str(nearbyint(self.camera_limit if self.camera_sign_shown() else self.stretch_limit))
 
   def stretch_overspeed(self) -> bool:
+    """on average"""
     return nearbyint(self.stretch_average) > nearbyint(self.stretch_limit)
 
   def stretch_average_text(self) -> str:

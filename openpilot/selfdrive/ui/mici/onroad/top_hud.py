@@ -32,12 +32,12 @@ SIGN_WIDTH_IMPERIAL = 52
 OFFSET_SIZE = 28
 AHEAD_HEIGHT = 44
 BOX_MARGIN = 4            # the box below the sign, from the camera's edge and from the chips
-STRETCH_WIDTH, STRETCH_HEIGHT = 88, 74  # 區間測速's average, in the sign's place
 CHIP_WIDTH = 70
 CHIP_HEIGHT = 24
 
 RED = rl.Color(230, 20, 20, 255)
 STRETCH_RED = rl.Color(255, 92, 92, 255)  # on a dark box
+NOTE_GREY = rl.Color(190, 190, 190, 255)
 BLACK = rl.Color(0, 0, 0, 255)
 GREEN = rl.Color(0, 255, 0, 255)
 OVERRIDE_GREY = rl.Color(0x91, 0x9b, 0x95, 0xf1)
@@ -127,8 +127,6 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
                                                                  self.road_sign_shown() or self.assist_limit_new()))
 
   def _sign_rect(self, rect: rl.Rectangle) -> rl.Rectangle:
-    if self._camera_shown() and not self.camera_sign_shown():
-      return rl.Rectangle(rect.x + rect.width - MARGIN - STRETCH_WIDTH, rect.y + MARGIN, STRETCH_WIDTH, STRETCH_HEIGHT)
     width = SIGN_SIZE if ui_state.is_metric else SIGN_WIDTH_IMPERIAL
     return rl.Rectangle(rect.x + rect.width - MARGIN - width, rect.y + MARGIN, width, SIGN_SIZE)
 
@@ -210,8 +208,8 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
     sign_rect = self._sign_rect(rect)
     if self._camera_shown():
       self._speed_limit_assist_frame = 0
+      self._draw_sign(sign_rect, self.camera_limit_text(), RED if self.camera_overspeed() else BLACK)
       if self.camera_sign_shown():
-        self._draw_sign(sign_rect, str(nearbyint(self.camera_limit)), RED if self.camera_overspeed() else BLACK)
         self._draw_sign_box(sign_rect, countdown_text(self.camera_distance), tr("AVG CAMERA") if self.camera_average else tr("CAMERA"))
       else:
         self._draw_stretch(sign_rect)
@@ -248,7 +246,7 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
     if self.speed_limit_assist_state == AssistState.preActive:
       return sign_rect
     if self.stretch_shown():
-      self._draw_sign_box(sign_rect, self.stretch_average_text(), tr("AVG SPEED"), STRETCH_RED if self.stretch_overspeed() else rl.WHITE)
+      self._draw_stretch(sign_rect)
     elif self.show_speed_limit_ahead():
       self._draw_sign_box(sign_rect, str(nearbyint(self.speed_limit_ahead)), self._ahead_distance_text())
     return sign_rect
@@ -270,27 +268,22 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
       self._text_in_rect(self._font_bold, text, 22 if len(text) >= 3 else 26, rl.Rectangle(inner.x, inner.y + 14, inner.width, inner.height - 14),
                          text_color)
 
-  def _draw_sign_box(self, sign_rect: rl.Rectangle, value: str, note: str, color: rl.Color = rl.WHITE) -> None:
+  def _draw_sign_box(self, sign_rect: rl.Rectangle, value: str, note: str, note_color: rl.Color = NOTE_GREY) -> None:
     """a box below the sign: a value, and a smaller line below it"""
     size, most = 22, sign_rect.width + MARGIN - BOX_MARGIN + CHIP_GAP - BOX_MARGIN  # from the edge to the chips left of the sign
-    while size > 16 and measure_text_cached(self._font_bold, value, size).x + 10 > most:
+    while size > 14 and measure_text_cached(self._font_bold, value, size).x + 10 > most:
       size -= 1
     width = max(68, measure_text_cached(self._font_bold, value, size).x + 10, measure_text_cached(self._font_medium, note, 14).x + 10)
     x = min(sign_rect.x + sign_rect.width / 2 - width / 2, sign_rect.x + sign_rect.width + MARGIN - BOX_MARGIN - width)
     box = rl.Rectangle(x, sign_rect.y + SIGN_SIZE + 6, width, AHEAD_HEIGHT)
     rl.draw_rectangle_rounded(box, 0.3, 8, rl.Color(0, 0, 0, 180))
-    self._text_in_rect(self._font_bold, value, size, rl.Rectangle(box.x, box.y + 2, box.width, 24), color)
-    self._text_in_rect(self._font_medium, note, 14, rl.Rectangle(box.x, box.y + 25, box.width, 16), rl.Color(190, 190, 190, 255))
+    self._text_in_rect(self._font_bold, value, size, rl.Rectangle(box.x, box.y + 2, box.width, 24), rl.WHITE)
+    self._text_in_rect(self._font_medium, note, 14, rl.Rectangle(box.x, box.y + 25, box.width, 16), note_color)
 
-  def _draw_stretch(self, r: rl.Rectangle) -> None:
-    """區間測速: the average speed since its start, and what's left of it"""
-    rl.draw_rectangle_rounded(r, 0.2, 8, rl.Color(0, 0, 0, 180))
-    grey = rl.Color(190, 190, 190, 255)
-    self._text_in_rect(self._font_medium, tr("AVG SPEED"), 14, rl.Rectangle(r.x, r.y + 4, r.width, 16), grey)
-    self._text_in_rect(self._font_bold, self.stretch_average_text(), 32, rl.Rectangle(r.x, r.y + 19, r.width, 34),
-                       STRETCH_RED if self.stretch_overspeed() else rl.WHITE)
-    left = tr("{} left").format(countdown_text(self.stretch_left))
-    self._text_in_rect(self._font_medium, left, 14, rl.Rectangle(r.x, r.y + 54, r.width, 16), grey)
+  def _draw_stretch(self, sign_rect: rl.Rectangle) -> None:
+    """區間測速, below the sign as before its start: what's left of it, counted down to its end, and the average speed so far"""
+    self._draw_sign_box(sign_rect, countdown_text(self.stretch_left), tr("AVG {}").format(self.stretch_average_text()),
+                        STRETCH_RED if self.stretch_overspeed() else rl.WHITE)
 
   def _draw_assist_arrow(self, sign_rect: rl.Rectangle) -> None:
     up = self.assist_arrow_up(self.set_speed * (1.0 if ui_state.is_metric else 0.621371))

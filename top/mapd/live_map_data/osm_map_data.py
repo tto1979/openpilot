@@ -134,7 +134,7 @@ class OsmMapData(BaseMapData):
       camera.id, camera.average, camera.limit = ahead.spot.id, ahead.spot.section, ahead.spot.limit * KPH
       camera.distance = max(ahead.distance, 0.)
     if (section := self.camera_watch.section) is not None:
-      camera.inStretch = True
+      camera.inStretch, camera.stretchLength = True, section.spot.length
       camera.stretchLimit, camera.stretchLeft, camera.stretchAverage = section.spot.limit * KPH, max(section.left, 0.), section.average
 
   @property

@@ -53,7 +53,7 @@ fleetmanager（port 8082：行程、rlog、錯誤紀錄和導航頁）用的是�
 
 ```json
 {"isOffroad": true,
- "top": {"api": 1, "pairing": true, "stream_pairing": false, "camera_switch": true, "device_type": "tici", "version": "0.11.1", "dongle_id": "...",
+ "top": {"api": 1, "pairing": true, "stream_pairing": false, "camera_switch": true, "camera_voice": true, "device_type": "tici", "version": "0.11.1", "dongle_id": "...",
          "hud": {"is_metric": true, "speed_limit_mode": 1, "speed_limit_sign": "cameras", "tim_signals": true, "personality_wheel": true,
                  "long_control": true}}}
 ```
@@ -61,6 +61,8 @@ fleetmanager（port 8082：行程、rlog、錯誤紀錄和導航頁）用的是�
 `top.stream_pairing`：`/stream` 要不要帶配對碼（`true` 要）。沒有這個欄位是舊版 TOP，不用帶。
 
 `top.camera_switch`：`true` 是即時畫面可以在同一條連線上換鏡頭，換好會通知（見 `POST /stream`）。沒有這個欄位是舊版 TOP，用另一顆鏡頭重新連線。
+
+`top.camera_voice`：`true` 是測速點語音可以換成手機的聲音（見「測速點語音」）。沒有這個欄位是舊版 TOP。
 
 `top.hud` 是即時畫面畫 TOP HUD 用的裝置顯示設定：`is_metric`（公制）、`speed_limit_mode`（0 關／1 資訊／2 警告／3 輔助）、`speed_limit_sign`（`cameras`：即時畫面的 `liveMapDataTOP.speedCamera.known` 是 `true` 時，只在測速點前顯示速限牌；`always`：一直顯示。沒有這個欄位是舊版 TOP，當作 `always`）、`tim_signals`（方向燈動畫）、`personality_wheel`（駕駛風格圖示和加速油門錶）、`long_control`（openpilot 控制油門煞車；`false` 時不顯示加速油門錶。沒有這個欄位是舊版 TOP，當作 `true`）。
 
@@ -186,7 +188,7 @@ HLS 播放清單，給 `video_player` 之類的播放器：
 
 ### `POST /stream`
 
-測速點：`liveMapDataTOP.speedCamera` 是現在要提示的測速點（說明在 `top/mapd/tw_limits/README.md` 的「測速點提示」）。`ahead` 為 `true` 時有 `limit`（m/s）、`distance`（m）、`average`（區間測速的起點）；`inStretch` 為 `true` 時在區間測速裡，有 `stretchLimit`、`stretchLeft`、`stretchAverage`（還不知道時是 0）。語音由車機說，App 只畫。
+測速點：`liveMapDataTOP.speedCamera` 是現在要提示的測速點（說明在 `top/mapd/tw_limits/README.md` 的「測速點提示」）。`ahead` 為 `true` 時有 `limit`（m/s）、`distance`（m）、`average`（區間測速的起點）；`inStretch` 為 `true` 時在區間測速裡，有 `stretchLimit`、`stretchLength`、`stretchLeft`、`stretchAverage`（還不知道時是 0）。語音由車機說，App 只畫。
 
 即時畫面，維持 opview 現有格式。TOP 的 HUD 另外要 `bridge_services_out` 加上 `longitudinalPlanTOP`、`liveMapDataTOP`、`topControlsState`、`carControl`，要國道路況的話再加 `freewayTrafficTOP`（只對 TOP 裝置要求：dragonpilot 的 webrtcd 沒有這些服務會回錯誤）。
 
@@ -292,3 +294,25 @@ scp taiwan.pmtiles comma@<裝置 IP>:/data/navigation/offline.pmtiles
 真正的下載和安裝是官方的 `updated.py`，跟車機「軟體」頁按下載、安裝一樣（包含 AGNOS）。
 
 發新版時，要換搭配的 topview 就改 `top/TOPVIEW`（`tools/release/build_release.sh` 把它原樣寫進發佈的 commit）。
+
+## 測速點語音（TOP）
+
+把車機的測速點語音換成手機的文字轉語音，例如台灣口音（`camera_voice.py`，處理和存檔在 `openpilot/selfdrive/ui/camera_voice_own.py`）。手機念好每一句傳過來，全部到齊才換上，之後車機自己播，不需要手機。跟其他路徑一樣要配對碼；只能在停車時換，下次發動開始用。
+
+| 端點 | 用途 |
+|---|---|
+| `GET /api/camera_voice` | 目前狀態和要念的句子 |
+| `POST /api/camera_voice/start` | 開始傳：先前傳了沒用上的丟掉 |
+| `POST /api/camera_voice/clip` | `{"name": "camera", "wav": "<base64>"}`，一次一句（webrtcd 一次最多收 1 MiB） |
+| `POST /api/camera_voice/save` | `{"voice": "cmn-tw-x-ctc-local"}`，換上。回傳狀態 |
+| `POST /api/camera_voice/reset` | 改回內建的。回傳狀態 |
+
+```json
+{"offroad": true, "spoken": true, "voice": null, "incomplete": false, "sample": "前方五百公尺，測速照相，限速七十公里。",
+ "sentences": [{"name": "ahead_200", "text": "前方兩百公尺，"}, {"name": "camera", "text": "測速照相，"}]}
+```
+
+- `voice`：現在用的手機語音的名稱，`null` 是內建的。`incomplete`：TOP 更新後句子變多了，要重傳；重傳前用內建的。
+- `spoken`：`SpeedCameraVoice` 開著而且車機語言是中文。不是的話只有短提示音，換了也聽不到。
+- `wav`：16 bit PCM，單聲道或雙聲道，8～48 kHz，最長 8 秒。車機會剪掉前後空白、調成一樣的音量、轉成 24 kHz。
+- 不能做時的 `code`：409 `onroad`、`voice_missing`（還有句子沒傳）；400 `voice_name`（不是句子的名稱）、`voice_clip`（不是這種 WAV）、`voice_silent`（沒有聲音）。

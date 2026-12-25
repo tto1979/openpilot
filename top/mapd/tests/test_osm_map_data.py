@@ -441,7 +441,7 @@ class TestTwLimits(OpenpilotTestCase):
       camera_id = camera.id
       camera = self._drive_to(data, 2500.).speedCamera
       assert not camera.ahead and camera.passedId == camera_id and camera.inStretch and round(camera.stretchLimit * 3.6) == 60
-      assert abs(camera.stretchLeft - 1500.) < 6. and abs(camera.stretchAverage - 15.) < 0.1
+      assert abs(camera.stretchLeft - 1500.) < 6. and abs(camera.stretchAverage - 15.) < 0.1 and camera.stretchLength == 2000.
       camera = self._drive_to(data, 4010.).speedCamera
       assert camera.known and not camera.inStretch and not camera.ahead and camera.stretchLeft == 0.
 

@@ -1,3 +1,4 @@
+import base64
 import datetime
 import json
 import os
@@ -15,7 +16,9 @@ from opendbc.car.structs import car
 from openpilot.common.params import Params
 from openpilot.common.parameterized import parameterized
 from openpilot.common.test import OpenpilotTestCase
+from openpilot.selfdrive.ui import camera_voice, camera_voice_own
 from openpilot.selfdrive.ui.layouts.settings.top_common import SUB_SETTINGS
+from openpilot.selfdrive.ui.tests.test_camera_voice_own import wav
 from openpilot.system.webrtc import webrtcd
 from openpilot.system.webrtc.webrtcd import WebrtcdHandler, WebrtcdHTTPServer, watch_opview_host
 from openpilot.top.system.opview_api import osm, server, update
@@ -234,6 +237,61 @@ class TestOpviewAPI(OpenpilotTestCase):
       shutdown = mock.Mock()
       assert watch_opview_host(host, self.params, shutdown) == ends, (opview, host)
       assert shutdown.called == ends
+
+  def test_camera_voice(self):
+    # TOP: the speed camera's words in the phone's voice (camera_voice_own.py). With the code only, parked only, whole or not at all
+    self.params.put_bool("SpeedCameraVoice", True, block=True)
+    self.params.put("LanguageSetting", "zh-CHT", block=True)
+    path = "/api/camera_voice"
+    assert self.json("GET", "/api/init", auth=False)[1]["top"]["camera_voice"] is True
+    assert self.json("GET", path, auth=False)[0] == 401 and self.json("POST", f"{path}/reset", auth=False, json={})[0] == 401
+    status, state = self.json("GET", path)
+    assert status == 200 and state["voice"] is None and state["offroad"] and state["spoken"] and not state["incomplete"]
+    assert state["sample"] == "前方五百公尺，測速照相，限速七十公里。"
+    names = [s["name"] for s in state["sentences"]]
+    assert {*names} == {*camera_voice.WORDS} and all(s["text"] for s in state["sentences"])
+
+    sound = base64.b64encode(wav(1.5)).decode()
+    assert self.json("POST", f"{path}/start", json={}) == (200, {"status": "success"})
+    for name in names[:-1]:
+      status, answer = self.json("POST", f"{path}/clip", json={"name": name, "wav": sound})
+      assert status == 200 and answer["name"] == name and 0.9 < answer["seconds"] < 1.2
+    status, answer = self.json("POST", f"{path}/save", json={"voice": "cmn-tw-x-ctc-local"})
+    assert (status, answer["code"]) == (409, "voice_missing") and names[-1] in answer["error"]
+    assert self.json("GET", path)[1]["voice"] is None
+
+    for body, code in (({"name": "../x", "wav": sound}, "voice_name"), ({"name": ["ahead"], "wav": sound}, "voice_name"), ({}, "voice_name"),
+                       ({"name": names[0]}, "voice_clip"), ({"name": names[0], "wav": 5}, "voice_clip"), ({"name": names[0], "wav": "%%"}, "voice_clip"),
+                       ({"name": names[0], "wav": base64.b64encode(wav(1.5, loud=0.)).decode()}, "voice_silent")):
+      status, answer = self.json("POST", f"{path}/clip", json=body)
+      assert (status, answer["code"]) == (400, code), body
+
+    # not while driving: soundd has its clips already
+    self.params.put_bool("IsOffroad", False, block=True)
+    for action, body in (("start", {}), ("clip", {"name": names[-1], "wav": sound}), ("save", {"voice": "x"}), ("reset", {})):
+      status, answer = self.json("POST", f"{path}/{action}", json=body)
+      assert (status, answer["code"]) == (409, "onroad"), action
+    assert self.json("GET", path)[1]["offroad"] is False
+    self.params.put_bool("IsOffroad", True, block=True)
+
+    assert self.json("POST", f"{path}/clip", json={"name": names[-1], "wav": sound})[0] == 200
+    status, state = self.json("POST", f"{path}/save", json={"voice": "cmn-tw-x-ctc-local"})
+    assert status == 200 and state["voice"] == "cmn-tw-x-ctc-local" and not state["incomplete"]
+    assert (camera_voice_own.load() or ("",))[0] == "cmn-tw-x-ctc-local"
+    assert self.json("POST", f"{path}/save", json={"voice": "x"})[1]["code"] == "voice_missing"  # those were used
+    # begun again: nothing of the last time in it
+    self.json("POST", f"{path}/clip", json={"name": names[0], "wav": sound})
+    self.json("POST", f"{path}/start", json={})
+    assert names[0] in self.json("POST", f"{path}/save", json={})[1]["error"]
+
+    self.params.put("LanguageSetting", "en", block=True)
+    assert self.json("GET", path)[1]["spoken"] is False
+    self.params.put("LanguageSetting", "zh-CHS", block=True)
+    self.params.put_bool("SpeedCameraVoice", False, block=True)
+    assert self.json("GET", path)[1]["spoken"] is False
+    for _ in range(2):  # also with nothing there
+      assert self.json("POST", f"{path}/reset", json={})[1]["voice"] is None
+    assert camera_voice_own.load() is None
 
   # *** pairing ***
 

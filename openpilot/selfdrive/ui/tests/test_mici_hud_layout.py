@@ -35,7 +35,7 @@ def overlap(a: rl.Rectangle, b: rl.Rectangle) -> bool:
 class TestHudLayout(OpenpilotTestCase):
   def _draw(self, rect, metric, assist, mode, set_speed_shown, personality=None, freeway=(), camera=""):
     """what's drawn at the top: (texts at the left, the sign with its bubble and arrow, the chips). camera: "ahead", or "stretch" for
-    區間測速's average in the sign's place, where the cameras are known"""
+    區間測速, where the cameras are known"""
     hud = cast(Any, TopHudRendererMici.__new__(TopHudRendererMici))
 
     def alpha(on):
@@ -56,10 +56,7 @@ class TestHudLayout(OpenpilotTestCase):
     state = SimpleNamespace(is_metric=metric, speed_limit_mode=mode, speed_limit_sign_always=False, has_longitudinal_control=False)
     with mock.patch.multiple(top_hud, ui_state=state), mock.patch.object(top_state, "ui_state", state):
       sign = hud._sign_rect(rect)
-    if camera == "stretch" and not assist and mode != SPEED_LIMIT_MODE_OFF:
-      assert (sign.width, sign.height) == (top_hud.STRETCH_WIDTH, top_hud.STRETCH_HEIGHT)
-    else:
-      assert sign.width == (top_hud.SIGN_SIZE if metric else top_hud.SIGN_WIDTH_IMPERIAL)
+    assert sign.width == (top_hud.SIGN_SIZE if metric else top_hud.SIGN_WIDTH_IMPERIAL)
     beside = 33 if assist else 14  # the arrow, or the bubble
     group = rl.Rectangle(sign.x - beside, sign.y - 12, sign.width + beside, sign.height + 12)
     hud._draw_speed_limit = lambda r: sign if hud._sign_shown() else None
@@ -96,23 +93,21 @@ class TestHudLayout(OpenpilotTestCase):
       assert sign is None or not any(overlap(chip, sign) for chip in chips), case
 
   def test_camera(self):
-    # the camera ahead's sign and the box below it, or the stretch's average: clear of the rest, in Chinese, in a wide unit too
+    # the camera ahead's sign and the box below it, or the stretch's: clear of the rest, in Chinese, in a wide unit too
     lines = [Line("12.4公里", "出口壅塞", "第2,3,4車道", "長12.3公里", rl.WHITE), Line("900公尺", "壅塞", "25km/h", "長6.1公里", rl.WHITE)]
     for rect, metric, camera, shown, freeway in itertools.product((WIDE, BESIDE_MAP), (True, False), ("ahead", "stretch"), (False, True), ((), lines)):
       case = (rect.width, metric, camera, shown, bool(freeway))
       texts, sign, chips, _ = self._draw(rect, metric, False, SPEED_LIMIT_MODE_WARNING, shown, freeway=freeway, camera=camera)
       assert sign is not None, case
-      boxes = [sign]
-      if camera == "ahead":
-        hud, drawn = cast(Any, TopHudRendererMici.__new__(TopHudRendererMici)), []
-        hud.__dict__.update(_font_bold=None, _font_medium=None, _text_in_rect=mock.Mock())
-        sign_rect = rl.Rectangle(sign.x + 14, sign.y + 12, sign.width - 14, sign.height - 12)
-        with mock.patch.object(top_hud, "measure_text_cached", measure), \
-             mock.patch.object(top_hud.rl, "draw_rectangle_rounded", lambda r, *a, drawn=drawn: drawn.append(r)):
-          hud._draw_sign_box(sign_rect, "1.2公里", "區間測速")
-          hud._draw_sign_box(sign_rect, "990公尺", "測速照相")
-        assert all(rect.x <= r.x and r.x + r.width <= rect.x + rect.width for r in drawn) and len(drawn) == 2, case
-        boxes += drawn
+      hud, drawn = cast(Any, TopHudRendererMici.__new__(TopHudRendererMici)), []
+      hud.__dict__.update(_font_bold=None, _font_medium=None, _text_in_rect=mock.Mock())
+      sign_rect = rl.Rectangle(sign.x + 14, sign.y + 12, sign.width - 14, sign.height - 12)
+      with mock.patch.object(top_hud, "measure_text_cached", measure), \
+           mock.patch.object(top_hud.rl, "draw_rectangle_rounded", lambda r, *a, drawn=drawn: drawn.append(r)):
+        for text, note in (("1.2公里", "區間測速"), ("990公尺", "測速照相")) if camera == "ahead" else (("12.4公里", "平均 105"), ("990公尺", "平均 72")):
+          hud._draw_sign_box(sign_rect, text, note)
+      assert all(rect.x <= r.x and r.x + r.width <= rect.x + rect.width for r in drawn) and len(drawn) == 2, case
+      boxes = [sign, *drawn]
       others = [*texts, *chips, *(box for box, _ in self.freeway_boxes)]
       assert not any(overlap(box, other) for box in boxes for other in others), case
 
