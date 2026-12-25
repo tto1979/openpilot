@@ -402,10 +402,10 @@ class TestFlashPandaSettings(unittest.TestCase):
     pushed = []
     gui_app = mock.MagicMock()
     gui_app.push_widget.side_effect = pushed.append
-    thread = mock.MagicMock(side_effect=lambda target, daemon: mock.MagicMock(start=target))
+    thread = mock.MagicMock(side_effect=lambda target, daemon, name=None: mock.MagicMock(start=target))
     return {"ui_state": ui_state, "flash_allowed": flash_button.flash_allowed, "run_flash_panda": lambda: flashed,
             "time": mock.MagicMock(sleep=sleep), "threading": mock.MagicMock(Thread=thread), "tr": lambda t: t,
-            "gui_app": gui_app, "BigDialog": lambda *a: ("BigDialog", a)}, pushed
+            "FLASH_PANDA_THREAD": "flash_panda", "gui_app": gui_app, "BigDialog": lambda *a: ("BigDialog", a)}, pushed
 
   def tici(self, ui_state, **kw):
     names, _ = self.names(ui_state, **kw)
