@@ -978,10 +978,6 @@ msgstr ""
 msgid "Engage openpilot with your cruise control buttons."
 msgstr ""
 
-#: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "Enhance BSM function for some Toyota vehicles that openpilot currently does not support."
-msgstr ""
-
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
 msgid "Ensure you're connected to the internet and try again."
 msgstr ""
@@ -2047,6 +2043,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "React to unsafe situations like close vehicle cut-ins or road hazards."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Read blind spot status directly from the blind spot sensors, for Toyota and Lexus vehicles that have them but don't report it to openpilot. Not needed if blind spot warnings already work. Works above 11 km/h (7 mph)."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py

@@ -139,7 +139,9 @@ TOP_TOGGLES: list[tuple[str, str, str, str]] = [
    tr_noop("Activates the car's brakes after 1 seconds stopped. (Only support on Toyota TSS2 Hybrid vehicles)"),
    "road.png"),
   ("toyota_bsm", tr_noop("Fix Toyota BSM Signal"),
-   tr_noop("Enhance BSM function for some Toyota vehicles that openpilot currently does not support."),
+   tr_noop("Read blind spot status directly from the blind spot sensors, for Toyota and Lexus vehicles that have them " +
+           "but don't report it to openpilot. Not needed if blind spot warnings already work. " +
+           "Works above 11 km/h (7 mph)."),
    "road.png"),
   ("ReverseAccChange", tr_noop("ACC +/-: Long Press Reverse"),
    tr_noop("Change the ACC +/- buttons behavior with cruise speed change in openpilot.\n" +

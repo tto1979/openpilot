@@ -989,10 +989,6 @@ msgstr "啟動 openpilot"
 msgid "Engage openpilot with your cruise control buttons."
 msgstr "使用定速按鍵啟動 openpilot。"
 
-#: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "Enhance BSM function for some Toyota vehicles that openpilot currently does not support."
-msgstr "修正部分Toyota車款的盲點偵測訊號以開啟openpilot支援。"
-
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
 msgid "Ensure you're connected to the internet and try again."
 msgstr "請確認網路連線後再試。"
@@ -2099,6 +2095,10 @@ msgstr "雷達暫時無法使用"
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "React to unsafe situations like close vehicle cut-ins or road hazards."
 msgstr "應對近距離切入的車輛或路面危險等不安全狀況。"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Read blind spot status directly from the blind spot sensors, for Toyota and Lexus vehicles that have them but don't report it to openpilot. Not needed if blind spot warnings already work. Works above 11 km/h (7 mph)."
+msgstr "部分Toyota和Lexus車款有盲點感測器，但沒有把狀態傳給openpilot。開啟後，直接向感測器讀取盲點狀態。盲點警示原本就正常的車不需要開啟。時速11公里以上才會作用。"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "Read more at docs.comma.ai/limitations."

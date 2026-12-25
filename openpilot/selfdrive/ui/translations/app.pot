@@ -1235,7 +1235,7 @@ msgid "Fix Toyota BSM Signal"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "Enhance BSM function for some Toyota vehicles that openpilot currently does not support."
+msgid "Read blind spot status directly from the blind spot sensors, for Toyota and Lexus vehicles that have them but don't report it to openpilot. Not needed if blind spot warnings already work. Works above 11 km/h (7 mph)."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
