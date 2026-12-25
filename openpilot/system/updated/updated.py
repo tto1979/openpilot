@@ -37,6 +37,11 @@ ROUTES_NO_CONNECTIVITY_MAX = 84
 HOURS_NO_CONNECTIVITY_PROMPT = 23
 ROUTES_NO_CONNECTIVITY_PROMPT = 80
 
+# TOP: git waits for good on a connection that went dead (the Wi-Fi or the phone's hotspot gone in the middle), and the screen said
+# "downloading..." until the power was cut. Not a byte for this long: git gives up, the screen says it failed, and it's tried again
+GIT_STALL_S = 120
+GIT_STALL_ENV = {"GIT_HTTP_LOW_SPEED_LIMIT": "1", "GIT_HTTP_LOW_SPEED_TIME": str(GIT_STALL_S)}
+
 
 class UserRequest:
   NONE = 0
@@ -68,7 +73,7 @@ def write_time_to_param(params, param) -> None:
   params.put(param, t, block=True)
 
 def run(cmd: list[str], cwd: str | None = None) -> str:
-  return subprocess.check_output(cmd, cwd=cwd, stderr=subprocess.STDOUT, encoding='utf8')
+  return subprocess.check_output(cmd, cwd=cwd, stderr=subprocess.STDOUT, encoding='utf8', env={**os.environ, **GIT_STALL_ENV})
 
 
 def set_consistent_flag(consistent: bool) -> None:
