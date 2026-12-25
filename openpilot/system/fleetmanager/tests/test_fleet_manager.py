@@ -16,6 +16,7 @@ from unittest import mock
 
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.params import Params
+from openpilot.common.prefix import OpenpilotPrefix
 from openpilot.selfdrive.ui.translations.potools import parse_po
 from openpilot.system.fleetmanager import fleet_manager as fm
 from openpilot.top.system.opview_api.i18n import Translator
@@ -516,6 +517,9 @@ class TestPairing(unittest.TestCase):
 
   def _settings(self):
     from openpilot.top.system.opview_api.settings import WEB_READ_ONLY, SettingsAPI
+    prefix = OpenpilotPrefix()  # params of its own: other tests run at the same time
+    prefix.__enter__()
+    self.addCleanup(prefix.__exit__, None, None, None)
     params = Params()
     for key, value in (("IsOffroad", True), ("NavigationEnabled", False), ("QuietDrive", False)):
       params.put_bool(key, value, block=True)
