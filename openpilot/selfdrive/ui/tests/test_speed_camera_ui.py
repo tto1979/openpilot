@@ -10,7 +10,7 @@ from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.ui.layouts.settings import speed_limit
 from openpilot.selfdrive.ui.mici.onroad import top_hud as mici_hud
-from openpilot.selfdrive.ui.onroad import top_hud, top_state
+from openpilot.selfdrive.ui.onroad import freeway_traffic, top_hud, top_state
 from openpilot.selfdrive.ui.onroad.top_state import AssistState, TopOnroadState
 from openpilot.selfdrive.ui.tests.test_top_state import FakeSM, camera
 from openpilot.top.system.opview_api.i18n import Translator
@@ -105,6 +105,19 @@ class TestState(OpenpilotTestCase):
         assert not hud.assist_limit_new()
 
 
+class TestCountdown(OpenpilotTestCase):
+  def test_text(self):
+    # every 10 m from 1 km on, down to the camera
+    ui = SimpleNamespace(is_metric=True)
+    with mock.patch.multiple(freeway_traffic, ui_state=ui, tr=lambda t: t):
+      metres = {1999.: "1.9km", 1200.: "1.2km", 1000.: "1.0km", 999.: "990m", 640.: "640m", 45.: "40m", 9.: "0m"}
+      assert {d: freeway_traffic.countdown_text(d) for d in metres} == metres
+      assert len({freeway_traffic.countdown_text(d) for d in range(1000)}) == 100
+      ui.is_metric = False
+      feet = {1609.4: "1.0mi", 322.: "0.2mi", 321.: "1050ft", 100.: "300ft", 10.: "0ft"}
+      assert {d: freeway_traffic.countdown_text(d) for d in feet} == feet
+
+
 class TestDrawn(OpenpilotTestCase):
   def _comma_three(self, ui, cruise=True, assist=None, speed=65., set_speed=120., cruise_set=True, **cam):
     """[what's drawn]: the sign's number, the box's title and number, the average's, and the set speed's box"""
@@ -132,11 +145,11 @@ class TestDrawn(OpenpilotTestCase):
 
   def test_comma_three(self):
     held, set_speed = [("MAX 120", False), ("70", False)], [("MAX", False), ("120", False)]
-    camera_ahead = [("60", True), ("CAMERA", False), ("500m", False)]
+    camera_ahead = [("60", True), ("CAMERA", False), ("480m", False)]
     average = [("AVG SPEED", False), ("66", False), ("1.8km left", False)]
     assert self._comma_three(state()) == held
     assert self._comma_three(state(), **AHEAD) == [*held, *camera_ahead]
-    assert self._comma_three(state(), speed=55., **AHEAD | {"average": True}) == [*held, ("60", False), ("AVG CAMERA", False), ("500m", False)]
+    assert self._comma_three(state(), speed=55., **AHEAD | {"average": True}) == [*held, ("60", False), ("AVG CAMERA", False), ("480m", False)]
     assert self._comma_three(state(), **STRETCH) == [*held, *average]
     assert self._comma_three(state(), **STRETCH | {"stretchAverage": 75 * KPH})[3] == ("75", True)
     # up to the set speed; none set: no speed to hold
@@ -175,7 +188,7 @@ class TestDrawn(OpenpilotTestCase):
     return drawn
 
   def test_comma_four(self):
-    camera_ahead = [("60", True), ("500m", False), ("CAMERA", False)]
+    camera_ahead = [("60", True), ("480m", False), ("CAMERA", False)]
     average = [("AVG SPEED", False), ("66", False), ("1.8km left", False)]
     assert self._comma_four(state()) == [] and self._comma_four(state(), new_limit=True) == [("70", False)]
     assert self._comma_four(state(), **AHEAD) == camera_ahead == self._comma_four(state(always=True), **AHEAD)

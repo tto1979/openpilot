@@ -42,10 +42,11 @@ STRETCH_MATCH_M = 300.  # a stretch's ends (區間測速) are the road's kilomet
 STREET_CAMERA_AHEAD, STREET_CAMERA_BEHIND, STREET_CAMERA_OFFSET = 250., 50., 25.
 # to warn of: further ahead than its limit is the street's, as wide as a street may bend until there; and those behind, to be passed
 WARN_ROAD_OFFSET = 150.  # m from the road's line: straight between its posts, and a freeway's is its middle
-WARN_STREET_AHEAD, WARN_STREET_WIDER = 500., 0.12
+WARN_STREET_AHEAD, WARN_STREET_WIDER = 800., 0.12
 WARN_BEHIND = 300.
 STREET_CAMERA_KEEP = 1000.  # m its limit stays, on the same street and while OSM's limit is still the one it corrected
-CELL = 0.005  # deg
+CELL = 0.005  # deg, 500 m at least
+CELLS_AROUND = range(-2, 3)  # of the car's own: as far as WARN_STREET_AHEAD
 # deg between the way a camera looks and the way the cars go, on the first street its address names, and on another: 中正路與中山路口
 STREET_ANGLE, CROSSING_ANGLE = 60., 30.
 
@@ -440,7 +441,7 @@ class TwLimits:
     kx = M_PER_DEG * math.cos(math.radians(lat))
     sin, cos = math.sin(math.radians(heading)), math.cos(math.radians(heading))
     out = []
-    for camera in (c for i in (-1, 0, 1) for j in (-1, 0, 1) for c in self.cells.get((row + i, column + j), ())):
+    for camera in (c for i in CELLS_AROUND for j in CELLS_AROUND for c in self.cells.get((row + i, column + j), ())):
       x, y = (camera.lon - lon) * kx, (camera.lat - lat) * M_PER_DEG
       out.append((camera, x * sin + y * cos, abs(x * cos - y * sin)))
     return out

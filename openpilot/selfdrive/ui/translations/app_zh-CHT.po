@@ -1712,7 +1712,7 @@ msgstr "測速點前"
 msgid ""
 "Near Cameras: The sign comes with a speed camera ahead, with its limit and how far it is, and goes when it's passed. In an average speed zone your average so far is shown.\n"
 "Always: The road's limit stays on the screen too."
-msgstr "測速點前：接近測速點才出現牌子，顯示它的速限和距離，通過就消失。在區間測速裡顯示目前的平均車速。\n一直顯示：道路速限的牌子也一直留在畫面上。"
+msgstr "測速點前：約一分鐘前出現牌子，顯示它的速限並倒數距離，通過就消失。在區間測速裡顯示目前的平均車速。\n一直顯示：道路速限的牌子也一直留在畫面上。"
 
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
 msgid "Network"
@@ -2673,7 +2673,7 @@ msgstr "裝置不支援這個 eSIM 設定檔。"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 msgid "The device tells the speed camera ahead, how far it is and its limit, and to slow down if you're faster, until it's passed. In Chinese; with another language set, short sounds."
-msgstr "接近測速點時，車機會用語音告訴你距離和速限，車速太快會提醒減速，直到通過。語音是中文；選其他語言時只有短提示音。"
+msgstr "測速點前約一分鐘，車機就會用語音告訴你距離和速限，接近時再報幾次距離，車速太快會提醒減速，直到通過。語音是中文；選其他語言時只有短提示音。"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "The device's time isn't set yet"

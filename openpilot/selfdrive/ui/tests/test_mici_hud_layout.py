@@ -110,7 +110,7 @@ class TestHudLayout(OpenpilotTestCase):
         with mock.patch.object(top_hud, "measure_text_cached", measure), \
              mock.patch.object(top_hud.rl, "draw_rectangle_rounded", lambda r, *a, drawn=drawn: drawn.append(r)):
           hud._draw_sign_box(sign_rect, "1.2公里", "區間測速")
-          hud._draw_sign_box(sign_rect, "600公尺", "測速照相")
+          hud._draw_sign_box(sign_rect, "990公尺", "測速照相")
         assert all(rect.x <= r.x and r.x + r.width <= rect.x + rect.width for r in drawn) and len(drawn) == 2, case
         boxes += drawn
       others = [*texts, *chips, *(box for box, _ in self.freeway_boxes)]

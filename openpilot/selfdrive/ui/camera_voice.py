@@ -1,7 +1,7 @@
 """
 TOP: the speed camera ahead (liveMapDataTOP.speedCamera) told in words, as the warning apps do: what it is, how far and its limit once,
-from half a minute before it, then the distance as it comes closer, and a short sound when it's passed. Faster than its limit: to slow
-down, then a sound every few seconds. In 區間測速 its start, its end, and an average over the limit.
+about a minute before it, then the distance as it comes closer, and a short sound when it's passed. Faster than its limit in the last
+half minute: to slow down, then a sound every few seconds. In 區間測速 its start, its end, and an average over the limit.
 
 soundd plays them where no alert sounds. The words are Chinese, for the cameras there are data of (Taiwan's): with another language set,
 short sounds alone. How the clips were made: openpilot/selfdrive/assets/sounds/camera/README.md
@@ -17,15 +17,16 @@ SOUNDS = os.path.join(BASEDIR, "openpilot/selfdrive/assets/sounds/camera")
 CLIP_RATE = 24000
 LANGUAGES = ("zh-CHT", "zh-CHS")
 
-AHEAD_M = range(200, 1300, 100)  # "前方六百公尺": m, rounded down. Closer: "注意"
-CLOSER_M = (500, 300, 100)
-CLOSER_LATER_M = 150.  # not said this soon after how far it is at first
+AHEAD_M = range(200, 2100, 100)  # "前方六百公尺", "前方一點二公里": m, rounded down. Closer: "注意"
+CLOSER_M = (1000, 500, 300, 100)
+CLOSER_LATER, CLOSER_LATER_M = 0.75, 150.  # of how far it is at first, and m less than that: not said sooner after it
 LIMITS = (20, 25, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120)  # km/h
 TONES = ("passed", "fast")
 WORDS = (*(f"ahead_{m}" for m in AHEAD_M), "ahead", "camera", "average", *(f"limit_{limit}" for limit in LIMITS), *(f"at_{m}" for m in CLOSER_M),
          "slow", "stretch", "stretch_end", "stretch_fast")
 
 OVER_KPH = 3.  # more than the limit, and the offset set for it
+OVER_WITHIN_S, OVER_WITHIN_M = 30., 200.  # before the camera, not from the first word of it on
 OVER_AGAIN_S = 5.
 AVERAGE_AFTER_S, AVERAGE_AGAIN_S = 15., 30.  # into a stretch before an average over its limit is told, and then again
 STRETCH_END_M = 100.  # left when it was last seen: driven to its end, not left on the way
@@ -40,6 +41,7 @@ class CameraAnnouncer:
     self.id = 0  # of the camera told of
     self.closer: list[int] = []
     self.told_over_t = 0.
+    self.told_slow = False
     self.passed_id: int | None = None  # as liveMapDataTOP last had it, None before the first
     self.in_stretch = False
     self.stretch_left = 0.
@@ -63,18 +65,20 @@ class CameraAnnouncer:
       said += ["stretch_end"]
     self.stretch_left = camera.stretchLeft
 
+    over = camera.ahead and speed > camera.limit * 3.6 + allowed + OVER_KPH and \
+      camera.distance <= max(speed / 3.6 * OVER_WITHIN_S, OVER_WITHIN_M)
     if not camera.ahead:
       self.id = 0
     elif camera.id != self.id:
       self.id = camera.id
-      self.closer = [m for m in CLOSER_M if m < camera.distance - CLOSER_LATER_M]
+      self.closer = [m for m in CLOSER_M if m < min(camera.distance * CLOSER_LATER, camera.distance - CLOSER_LATER_M)]
       m, limit = int(camera.distance // 100) * 100, round(camera.limit * 3.6)
       said += [f"ahead_{min(m, AHEAD_M[-1])}" if m >= AHEAD_M[0] else "ahead", "average" if camera.average else "camera"]
       if limit in LIMITS:
         said += [f"limit_{limit}"]
-      if speed > limit + allowed + OVER_KPH:
+      if over:
         said += ["slow"]
-      self.told_over_t = now
+      self.told_slow, self.told_over_t = over, now
     if said:
       return said, True
 
@@ -83,9 +87,10 @@ class CameraAnnouncer:
       if reached:
         self.closer = [m for m in self.closer if m < reached[-1]]
         return [f"at_{reached[-1]}"], False
-      if speed > camera.limit * 3.6 + allowed + OVER_KPH and now - self.told_over_t >= OVER_AGAIN_S:
-        self.told_over_t = now
-        return ["fast"], False
+      if over and now - self.told_over_t >= OVER_AGAIN_S:
+        name = "fast" if self.told_slow else "slow"
+        self.told_slow, self.told_over_t = True, now
+        return [name], False
     elif camera.inStretch and now >= self.average_t and camera.stretchAverage * 3.6 > camera.stretchLimit * 3.6 + allowed:
       self.average_t = now + AVERAGE_AGAIN_S
       return ["stretch_fast"], False

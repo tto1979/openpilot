@@ -16,7 +16,7 @@ import math
 import time
 
 import raylib_nb as rl
-from openpilot.selfdrive.ui.onroad.freeway_traffic import distance_text, draw_freeway_lines, freeway_box
+from openpilot.selfdrive.ui.onroad.freeway_traffic import countdown_text, draw_freeway_lines, freeway_box
 from openpilot.selfdrive.ui.onroad.hud_renderer import HudRenderer, UI_CONFIG, FONT_SIZES, COLORS, CRUISE_DISABLED_CHAR
 from openpilot.selfdrive.ui.onroad.top_state import TopOnroadState, AssistState, SPEED_LIMIT_MODE_WARNING, TAKE_S, near, \
   nearbyint as _round
@@ -242,7 +242,7 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
       self._speed_limit_assist_frame = 0
       if self.camera_sign_shown():
         self._draw_speed_limit_sign(sign_rect, str(_round(self.camera_limit)), RED if self.camera_overspeed() else BLACK)
-        self._draw_sign_box(sign_rect, tr("AVG CAMERA") if self.camera_average else tr("CAMERA"), distance_text(self.camera_distance))
+        self._draw_sign_box(sign_rect, tr("AVG CAMERA") if self.camera_average else tr("CAMERA"), countdown_text(self.camera_distance))
         return
       if self.stretch_shown() and not self.road_sign_shown():
         self._draw_stretch(sign_rect)
@@ -345,7 +345,7 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
     cx = r.x + r.width / 2
     self._text_centered(self._font_semi_bold, tr("AVG SPEED"), 38, cx, r.y + 14, rl.Color(200, 200, 200, 255))
     self._text_centered(self._font_bold, self.stretch_average_text(), 84, cx, r.y + 54, STRETCH_RED if self.stretch_overspeed() else rl.WHITE)
-    self._text_centered(self._font_normal, tr("{} left").format(distance_text(self.stretch_left)), 36, cx, r.y + 150, rl.Color(190, 190, 190, 255))
+    self._text_centered(self._font_normal, tr("{} left").format(countdown_text(self.stretch_left)), 36, cx, r.y + 150, rl.Color(190, 190, 190, 255))
 
   def _draw_pre_active_arrow(self, sign_rect: rl.Rectangle) -> None:
     up = self.assist_arrow_up(self.set_speed)

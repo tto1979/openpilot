@@ -10,8 +10,8 @@ from dataclasses import dataclass
 
 KPH = 1 / 3.6
 
-ALERT_TIME = 32.  # s before a camera at the car's speed: 640 m at 72 km/h
-ALERT_MIN, ALERT_MAX = 200., 1200.  # m
+ALERT_TIME = 60.  # s before a camera at the car's speed: 1200 m at 72 km/h. Early, with the distance counted down on the screen
+ALERT_MIN, ALERT_MAX = 300., 2000.  # m
 PASSED_TIME, PASSED_MIN = 1., 8.  # s, m to it: passed, with the position's age and the pole's place
 # m driven without finding it where the car is now: another road (the exit before it), not mapd's doubt for a moment
 UNSEEN_M, SECTION_UNSEEN_M = 60., 300.

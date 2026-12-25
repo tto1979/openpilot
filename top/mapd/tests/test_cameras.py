@@ -27,8 +27,8 @@ class Drive:
 
 class TestCameraWatch(OpenpilotTestCase):
   def test_how_far(self):
-    # half a minute before it, whatever the speed; not nearer than 200 m, nor further than 1200
-    assert [round(alert_distance(kph / 3.6)) for kph in (0, 20, 50, 72, 110, 200)] == [200, 200, 444, 640, 978, 1200]
+    # a minute before it, whatever the speed; not nearer than 300 m, nor further than 2 km
+    assert [round(alert_distance(kph / 3.6)) for kph in (0, 15, 50, 72, 110, 130)] == [300, 300, 833, 1200, 1833, 2000]
     assert [round(passed_distance(kph / 3.6)) for kph in (0, 20, 72, 110)] == [8, 8, 20, 31]
 
   def test_until_passed(self):
@@ -54,7 +54,7 @@ class TestCameraWatch(OpenpilotTestCase):
       watch = drive.step(0.)
     assert watch.ahead is not None and abs(watch.ahead.distance - 300.) < 5.
     # nor is one that far taken at that speed, from a start there
-    drive = Drive((1000., CAMERA), m=700.)
+    drive = Drive((1000., CAMERA), m=600.)
     assert drive.step(0.).ahead is None and drive.step(10.).ahead is not None
 
   def test_faster(self):
@@ -94,7 +94,7 @@ class TestCameraWatch(OpenpilotTestCase):
     drive = Drive((1000., CAMERA))
     drive.to(500.)
     assert drive.watch.ahead is not None
-    for _ in range(300):
+    for _ in range(500):
       drive.step(moved=-4.)
     assert drive.watch.ahead is None and drive.watch.last_passed == 0
 

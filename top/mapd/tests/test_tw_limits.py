@@ -3,6 +3,7 @@ camera or name, and not where the data doesn't know"""
 import gzip
 import itertools
 import json
+import math
 import os
 import random
 import tempfile
@@ -400,7 +401,7 @@ class TestWarnings(OpenpilotTestCase):
                camera(12000, 50, BOTH_WAYS_UNKNOWN, "台3", (12000, 14000), "台3線12K至14K(區間測速)")]
     drive = Drive(data({"台3": road(up=[(0, 60, 0)], down=[(20000, 60, 0)])}, cameras=cameras))
     assert drive.cameras(4000) == [(60, 1000, False, 0)]
-    assert drive.cameras(3700) == [] and drive.cameras(5010) == []
+    assert drive.cameras(3010) == [(60, 1990, False, 0)] and drive.cameras(2990) == [] and drive.cameras(5010) == []
     assert drive.cameras(7400) == [(60, 600, False, 0)] and drive.cameras(11500) == [(50, 500, True, 2000)]
     drive.limits.reset()  # southwards: the stretch starts at its other end
     assert drive.cameras(14500, SOUTH) == [(50, 500, True, 2000)] and drive.cameras(12500, SOUTH) == []
@@ -454,7 +455,15 @@ class TestWarnings(OpenpilotTestCase):
     way = Way("", "secondary", "中正路一段", 50 * KPH)
     drive = Drive(data(cameras=[camera(1000, 50, 0, address="中正路一段100號前"), camera(1400, 50, 180, address="中正路300號前"),
                                 camera(1500, 60, 0, address="中山路20號前", aside=5.), camera(1600, 50, 0, address="自強路(區間測速)")]))
-    assert drive.cameras(700, way=way) == [(50, 300, False, 0)] and drive.cameras(450, way=way) == []
+    assert drive.cameras(700, way=way) == [(50, 300, False, 0)]
+    # as far as it goes from any place in the grid the cameras are kept in, and no further
+    east_deg = 1 / (M_PER_DEG * math.cos(math.radians(24.9)))
+    for east, north, heading, (m, there) in itertools.product(range(0, 500, 100), range(0, 600, 100), range(0, 360, 90), ((790., True), (810., False))):
+      lat, lon = 24.9 + north / M_PER_DEG, 121.2 + east * east_deg
+      x, y = m * math.sin(math.radians(heading)), m * math.cos(math.radians(heading))
+      found = TwLimits()
+      found.load(data(cameras=[(round((lat + y / M_PER_DEG) * 1e6), round((lon + x * east_deg) * 1e6), 50, heading, "", 0, 0, "中正路9號前")]))
+      assert bool(found.cameras(lat, lon, heading, way)) == there, (east, north, heading, m)
     assert drive.cameras(700, way=way, aside=50.) == [(50, 300, False, 0)] and drive.cameras(900, way=way, aside=50.) == []  # the street may bend
     assert drive.cameras(1200, way=way) == [] and drive.cameras(1200, way=Way("", "secondary", "中山路")) == [(60, 300, False, 0)]
     assert drive.cameras(1300, way=Way("", "secondary", "自強路")) == [(50, 300, True, 0)]

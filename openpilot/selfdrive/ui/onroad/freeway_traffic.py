@@ -52,6 +52,14 @@ def distance_text(d: float) -> str:
   return f"{rounded}" + tr("ft")
 
 
+def countdown_text(d: float) -> str:
+  """how far a speed camera ahead is: counted down to it, in steps small enough to see it come closer"""
+  if ui_state.is_metric:
+    return f"{int(d / 100) / 10:.1f}" + tr("km") if d >= 1000 else f"{int(d / 10) * 10}" + tr("m")
+  ft = d * METER_TO_FOOT
+  return f"{int(d * METER_TO_MILE * 10) / 10:.1f}" + tr("mi") if ft >= 1056 else f"{int(ft / 50) * 50}" + tr("ft")
+
+
 @dataclass(frozen=True)
 class Line:
   distance: str  # "" in it

@@ -50,21 +50,30 @@ class TestAnnouncer(OpenpilotTestCase):
   def test_a_camera(self):
     drive = Drive()
     drive.step(72.)
-    assert drive.to_camera(640., 72.) == [["ahead_600", "camera", "limit_70"], ["at_300"], ["at_100"]]
-    assert [at_once for *_, at_once in drive.said] == [True, False, False]
-    assert all(abs(m - told) < 5 for (m, *_), told in zip(drive.said[1:], (300, 100), strict=True))
+    assert drive.to_camera(1200., 72.) == [["ahead_1200", "camera", "limit_70"], ["at_500"], ["at_300"], ["at_100"]]
+    assert [at_once for *_, at_once in drive.said] == [True, False, False, False]
+    assert all(abs(m - told) < 5 for (m, *_), told in zip(drive.said[1:], (500, 300, 100), strict=True))
     assert drive.step(72., passedId=3) == ["passed"] and drive.step(72., passedId=3) == []
-    # 500 m only if it isn't just after the first
-    assert Drive().to_camera(980., 110., 110.) == [["ahead_900", "camera", "limit_110"], ["at_500"], ["at_300"], ["at_100"]]
+    # each distance only if it isn't just after the first
+    assert Drive().to_camera(1833., 110., 110.) == [["ahead_1800", "camera", "limit_110"], ["at_1000"], ["at_500"], ["at_300"], ["at_100"]]
+    assert Drive().to_camera(1300., 72., 110.)[1] == ["at_500"] and Drive().to_camera(1400., 72., 110.)[1] == ["at_1000"]
+    assert Drive().to_camera(640., 72.) == [["ahead_600", "camera", "limit_70"], ["at_300"], ["at_100"]]
     assert Drive().to_camera(200., 30., 50.) == [["ahead_200", "camera", "limit_50"]]
     assert Drive().to_camera(190., 30., 50.) == [["ahead", "camera", "limit_50"]]
-    assert Drive().to_camera(5000., 110., 110.)[0][0] == "ahead_1200"
+    assert Drive().to_camera(5000., 110., 110.)[0][0] == "ahead_2000"
 
   def test_too_fast(self):
     # to slow down, then a sound now and then until the limit is kept
     said = Drive().to_camera(640., 80.)
     assert said[0] == ["ahead_600", "camera", "limit_70", "slow"]
     assert said.count(["fast"]) == 5 and ["at_300"] in said and ["at_100"] in said  # half a minute of it
+    # told of earlier than that: only then
+    drive = Drive()
+    said = drive.to_camera(1300., 80.)
+    assert said[:2] == [["ahead_1300", "camera", "limit_70"], ["slow"]] and said.count(["slow"]) == 1
+    assert 655 < drive.said[1][0] <= 667 and all(m < 667 for m, names, _ in drive.said if names == ["fast"])
+    assert 4 <= said.count(["fast"]) <= 5
+    assert Drive().to_camera(195., 20., 10.)[0] == ["ahead", "camera", "slow"]  # nor nearer than 200 m, however slow
     # the dash's speed around the limit isn't, nor with the offset set for limits
     assert ["fast"] not in Drive().to_camera(640., 73.) and ["fast"] not in Drive().to_camera(640., 80., allowed=10.)
     drive = Drive()
@@ -120,7 +129,7 @@ class TestAnnouncer(OpenpilotTestCase):
 
 class TestClips(OpenpilotTestCase):
   def test_as_far_as_warned_of(self):
-    assert camera_voice.AHEAD_M[-1] == cameras.ALERT_MAX and camera_voice.AHEAD_M[0] == cameras.ALERT_MIN
+    assert camera_voice.AHEAD_M[-1] == cameras.ALERT_MAX and camera_voice.AHEAD_M[0] <= cameras.ALERT_MIN
 
   def test_files(self):
     # what's said is there, and in git, not a Git LFS pointer (.gitattributes): TOP can't push to the LFS server
@@ -259,7 +268,7 @@ class TestSoundd(OpenpilotTestCase):
       s.camera_announcer = CameraAnnouncer()
       s.camera_voice_on = True
       with mock.patch.object(s.camera_voice, "say") as say:
-        s.update_camera_voice(self._sm(speed=speed * KPH, ahead=True, id=3, limit=60 * KPH, distance=560., **kw), 100.)
+        s.update_camera_voice(self._sm(speed=speed * KPH, ahead=True, id=3, limit=60 * KPH, distance=460., **kw), 100.)
       assert say.call_args.args[0][-1] == said, kw
     sm = self._sm(ahead=True, id=5, limit=60 * KPH, distance=560.)
     sm.updated = {"liveMapDataTOP": False}

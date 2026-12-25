@@ -414,7 +414,7 @@ class TestTwLimits(OpenpilotTestCase):
     self.out.nextSpeedLimit, self.out.nextSpeedLimitDistance = 30 / 3.6, 200.
     assert self._kph(self._start(data, 100., 2500.)) == (40, "osm", (30, 200))
 
-  def _camera_drive(self, source: int = TW_LIMITS_GOVERNMENT_FIRST, m: float = 1500.):
+  def _camera_drive(self, source: int = TW_LIMITS_GOVERNMENT_FIRST, m: float = 1000.):
     """on 台3 at m, 15 m/s, a stretch from 2 km to 4 km ahead"""
     where = round((24.9 + 2000 / M_PER_DEG) * 1e6), 121200000
     data = self._data(source, cameras=[(*where, 60, 0, "台3", 2000, 4000, "台3線2K至4K(區間測速)")])
@@ -433,7 +433,7 @@ class TestTwLimits(OpenpilotTestCase):
     for source in (TW_LIMITS_GOVERNMENT_FIRST, TW_LIMITS_GOVERNMENT_ONLY, TW_LIMITS_OSM_ONLY):
       data, live = self._camera_drive(source)
       camera = live.speedCamera
-      assert camera.known and not camera.ahead and camera.passedId == 0 and not camera.inStretch  # 500 m before: not yet, at this speed
+      assert camera.known and not camera.ahead and camera.passedId == 0 and not camera.inStretch  # 1 km before: not yet, at this speed
       live = self._drive_to(data, 1700.)
       camera = live.speedCamera
       assert camera.ahead and camera.average and round(camera.limit * 3.6) == 60 and abs(camera.distance - 300.) < 4. and camera.id > 0
