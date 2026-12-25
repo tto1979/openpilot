@@ -128,7 +128,7 @@ const STRINGS = {
     freewayTitle: "Taiwan freeway traffic", freewayOn: "Traffic ahead on freeways", freewayHelp: "On a freeway in Taiwan the driving screen and topview show the slow stretches, accidents and roadworks ahead. The Freeway Bureau's data needs no key.",
     tdxTitle: "TDX key (optional)", tdxHelp: "With a free membership of the Ministry of Transportation's TDX (tdx.transportdata.tw → Member Center → API keys), accidents and roadworks also say which lanes are blocked, and TDX stands in when the Freeway Bureau doesn't answer.", tdxSet: "A key is set.", tdxNone: "No key.", tdxRemove: "Remove key", tdxSaved: "Key saved.", tdxUnchecked: "Key saved. TDX couldn't be asked whether it's right (no internet?).", tdxRemoved: "Key removed.",
     errors: {
-      tdx_format: "Enter both the Client Id and the Client Secret.", tdx_invalid: "TDX didn't take this key. Check that the two aren't swapped.",
+      tdx_format: "Enter both the Client Id and the Client Secret.", tdx_invalid: "TDX doesn't know this Client Id, or the key isn't active yet: in TDX's Member Center, fill in what you use the data for and press Save. Also check that the two aren't swapped.", tdx_secret: "TDX says the Client Secret is wrong. Copy it from TDX's Member Center again.", tdx_refused: "TDX refused the connection, not necessarily because of the key. Try again later.",
       bad_coordinates: "Not a place on the map.", query_required: "Type something to search for.",
       link_away: "Only Google Maps and Apple Maps links.", link_failed: "Couldn't open the link (no internet on the device?).",
       link_no_map: "The link doesn't lead to a map.", link_no_place: "No place in the link.",
@@ -152,7 +152,7 @@ const STRINGS = {
     freewayTitle: "國道即時路況", freewayOn: "顯示國道前方路況", freewayHelp: "在國道上，行駛畫面和 topview 會顯示前方的車多、壅塞、事故和施工。高速公路局的資料不用金鑰。",
     tdxTitle: "TDX 金鑰（可不填）", tdxHelp: "免費加入交通部 TDX 會員（tdx.transportdata.tw → 會員中心 → 資料服務 → API 金鑰）就有。填了之後，事故和施工會顯示占用哪個車道；高速公路局沒有回應時，也會改用 TDX 的車速。", tdxSet: "已設定金鑰。", tdxNone: "還沒有金鑰。", tdxRemove: "移除金鑰", tdxSaved: "金鑰已儲存。", tdxUnchecked: "金鑰已儲存，但問不到 TDX 對不對（裝置沒有網路？）。", tdxRemoved: "金鑰已移除。",
     errors: {
-      tdx_format: "Client Id 和 Client Secret 都要填。", tdx_invalid: "TDX 不接受這組金鑰，請確認兩個沒有填反。",
+      tdx_format: "Client Id 和 Client Secret 都要填。", tdx_invalid: "TDX 找不到這個 Client Id，或金鑰還沒生效：請到 TDX 會員中心填完「資料加值應用說明」，按「儲存」。也請確認兩個沒有填反。", tdx_secret: "TDX 說 Client Secret 不對，請到 TDX 會員中心重新複製。", tdx_refused: "TDX 拒絕了這次連線，不一定是金鑰錯，請晚一點再試。",
       bad_coordinates: "不是地圖上的位置。", query_required: "請輸入要找的地點。",
       link_away: "只接受 Google Maps 和 Apple Maps 的連結。", link_failed: "打不開連結（裝置沒有網路？）。",
       link_no_map: "這個連結沒有指向地圖。", link_no_place: "連結裡沒有地點。",
@@ -176,7 +176,7 @@ const STRINGS = {
     freewayTitle: "台湾高速公路实时路况", freewayOn: "显示高速公路前方路况", freewayHelp: "在台湾的高速公路上，行驶画面和 topview 会显示前方的缓行、拥堵、事故和施工。高速公路局的数据不用密钥。",
     tdxTitle: "TDX 密钥（可不填）", tdxHelp: "免费加入台湾交通部 TDX 会员（tdx.transportdata.tw → 会员中心 → 资料服务 → API 金钥）就有。填了之后，事故和施工会显示占用哪个车道；高速公路局没有响应时，也会改用 TDX 的车速。", tdxSet: "已设置密钥。", tdxNone: "还没有密钥。", tdxRemove: "移除密钥", tdxSaved: "密钥已保存。", tdxUnchecked: "密钥已保存，但问不到 TDX 对不对（设备没有网络？）。", tdxRemoved: "密钥已移除。",
     errors: {
-      tdx_format: "Client Id 和 Client Secret 都要填。", tdx_invalid: "TDX 不接受这组密钥，请确认两个没有填反。",
+      tdx_format: "Client Id 和 Client Secret 都要填。", tdx_invalid: "TDX 找不到这个 Client Id，或密钥还没生效：请到 TDX 会员中心填完「資料加值應用說明」，按「儲存」。也请确认两个没有填反。", tdx_secret: "TDX 说 Client Secret 不对，请到 TDX 会员中心重新复制。", tdx_refused: "TDX 拒绝了这次连接，不一定是密钥错，请晚一点再试。",
       bad_coordinates: "不是地图上的位置。", query_required: "请输入要找的地点。",
       link_away: "只接受 Google Maps 和 Apple Maps 的链接。", link_failed: "打不开链接（设备没有网络？）。",
       link_no_map: "这个链接没有指向地图。", link_no_place: "链接里没有地点。",

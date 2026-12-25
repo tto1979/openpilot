@@ -25,7 +25,7 @@ import requests
 
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
-from openpilot.top.mapd.freeway_traffic.sources import key_good
+from openpilot.top.mapd.freeway_traffic.sources import key_answer
 from openpilot.top.navd.helpers import coordinate_from_param
 from openpilot.top.selfdrive.navigation.mapd_offline import mapd_maps_present
 from openpilot.top.selfdrive.navigation.sources import MAPBOX_HOST, REFUSED, TOKEN_PARAM, mask_token, offline_map_path, user_token, valid_token
@@ -36,6 +36,10 @@ ENABLED_PARAM = "NavigationEnabled"
 FREEWAY_PARAM = "FreewayTraffic"
 TDX_PARAMS = ("TdxClientId", "TdxClientSecret")
 TDX_KEY_RE = re.compile(r"[\x21-\x7e]{8,200}")
+TDX_REFUSALS = {  # its reasons that are the key's
+  "invalid_client": ("tdx_invalid", "TDX knows no such Client Id, or the key isn't saved in its member centre yet"),
+  "unauthorized_client": ("tdx_secret", "TDX says the Client Secret isn't this Client Id's"),
+}
 MAX_RECENT = 10
 MAX_FAVORITES = 20
 MAX_QUERY = 256  # sent to Mapbox
@@ -431,13 +435,14 @@ class NavAPI:
       return {"tdx_key": False}
     if not all(TDX_KEY_RE.fullmatch(part) for part in key):
       raise NavError(400, "tdx_format", "a TDX Client Id and Client Secret are needed")
-    verified = key_good(self.session, *key)
-    if verified is False:
-      raise NavError(400, "tdx_invalid", "TDX didn't take the key")
+    answer = key_answer(self.session, *key)
+    if answer:
+      cloudlog.warning(f"opview: TDX refused the key: {answer}")
+      raise NavError(400, *TDX_REFUSALS.get(answer, ("tdx_refused", f"TDX refused, not necessarily because of the key ({answer})")))
     for param, part in zip(TDX_PARAMS, key, strict=True):
       self.params.put(param, part, block=True)
     cloudlog.info("opview: TDX key set")
-    return {"tdx_key": True, "verified": verified}
+    return {"tdx_key": True, "verified": True if answer == "" else None}
 
   def _check_token(self, token: str) -> bool | None:
     """True or False as Mapbox says, None when it couldn't be asked (saved then: no network on the hotspot yet)"""

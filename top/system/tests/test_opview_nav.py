@@ -327,7 +327,9 @@ class TestNavAPI(OpenpilotTestCase):
       return mock.Mock(request=mock.Mock(side_effect=[
         r if isinstance(r, Exception) else mock.MagicMock(__enter__=lambda s, r=r: response(r[0], text=r[1])) for r in replies]))
     KEY = {"client_id": "user-1a2b3c4d-1a2b", "client_secret": "5e6f7a8b-secret-9c0d"}
-    session = answers((200, '{"access_token": "abc", "expires_in": 86400}'), (401, '{"error": "invalid_client"}'), requests.ConnectionError("x"))
+    REFUSALS = [(400, '{"error":"invalid_client","error_description":"Invalid client credentials"}'), (401, '{"error": "unauthorized_client"}'),
+                (403, "<html>Request Rejected</html>"), (400, '{"error": "invalid_request"}'), (400, '{"error": "x secret"}'), (400, "[1]"), (401, "")]
+    session = answers((200, '{"access_token": "abc", "expires_in": 86400}'), *REFUSALS, requests.ConnectionError("x"))
     api, params = self.api(session, OsmLocationName="TW")
     assert api.status()["freeway"] == {"available": True, "enabled": False, "tdx_key": False}
     with mock.patch.object(nav, "cloudlog") as log:
@@ -336,9 +338,11 @@ class TestNavAPI(OpenpilotTestCase):
       assert call.args == ("POST", "https://tdx.transportdata.tw/auth/realms/TDXConnect/protocol/openid-connect/token")
       assert call.kwargs["data"] == {"grant_type": "client_credentials", **KEY} and call.kwargs["allow_redirects"] is False
       assert (params.values["TdxClientId"], params.values["TdxClientSecret"]) == tuple(KEY.values())
-      with self.assertRaises(NavError) as e:
-        api.set_tdx_key({**KEY, "client_secret": "another-one"})
-      assert e.exception.code == "tdx_invalid" and params.values["TdxClientSecret"] == KEY["client_secret"]
+      for (status_code, _), code in zip(REFUSALS, ("tdx_invalid", "tdx_secret", *["tdx_refused"] * 5), strict=True):  # not all are the key's fault
+        with self.assertRaises(NavError) as e:
+          api.set_tdx_key({**KEY, "client_secret": "another-one"})
+        assert (e.exception.status, e.exception.code) == (400, code) and params.values["TdxClientSecret"] == KEY["client_secret"]
+        assert code != "tdx_refused" or f"HTTP {status_code}" in e.exception.message or "invalid_request" in e.exception.message
       assert api.set_tdx_key({**KEY, "client_secret": "no-network-now"}) == {"tdx_key": True, "verified": None}  # kept
       for bad in ({"client_id": KEY["client_id"]}, {"client_secret": "only-this-one"}, {**KEY, "client_id": "with a space"}, {**KEY, "client_id": "短"},
                   {**KEY, "client_secret": "x" * 201}, {**KEY, "client_id": 5}):
@@ -349,7 +353,7 @@ class TestNavAPI(OpenpilotTestCase):
     status = api.status()
     assert status["freeway"]["tdx_key"] is True and not any(v in json.dumps(status) for v in (*KEY.values(), "no-network-now"))
     assert api.set_tdx_key({"client_id": "", "client_secret": ""}) == {"tdx_key": False} and "TdxClientId" not in params.values
-    assert "TdxClientSecret" not in params.values and session.request.call_count == 3
+    assert "TdxClientSecret" not in params.values and session.request.call_count == 2 + len(REFUSALS)
 
   def test_freeway(self):
     api, params = self.api(OsmLocationName="JP")

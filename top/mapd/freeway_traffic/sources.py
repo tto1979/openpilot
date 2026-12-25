@@ -45,10 +45,11 @@ CLOSED_KPH = 250.  # 高速公路局's speed for a section that's closed
 
 
 class SourceError(Exception):
-  """refused: the site said no (a wrong key, not from here): not asked again soon"""
-  def __init__(self, message: str, refused: bool = False):
+  """refused: the site said no (a wrong key, not from here): not asked again soon. reason: why, by OAuth's name for it"""
+  def __init__(self, message: str, refused: bool = False, reason: str = ""):
     super().__init__(message)
     self.refused = refused
+    self.reason = reason
 
 
 def wall_time() -> float:
@@ -312,6 +313,15 @@ def parse_tdx_events(file: bytes, now: float) -> tuple[float, list[Event]]:
 
 # ---- getting them
 
+def refusal(answer: bytes) -> str:
+  """{"error": "invalid_client", ...}: its name, "" if it isn't one"""
+  try:
+    reason = json.loads(answer)["error"]
+  except (ValueError, KeyError, TypeError):
+    return ""
+  return reason if isinstance(reason, str) and re.fullmatch(r"[a-z_]{1,40}", reason) else ""
+
+
 def request(session: requests.Session, method: str, url: str, **kwargs) -> bytes:
   """the answer, unpacked. No redirects: neither site has any"""
   headers = {**HEADERS, **kwargs.pop("headers", {})}
@@ -320,7 +330,9 @@ def request(session: requests.Session, method: str, url: str, **kwargs) -> bytes
     with session.request(method, url, headers=headers, timeout=(CONNECT_TIMEOUT_S, READ_TIMEOUT_S), stream=True,
                          allow_redirects=False, **kwargs) as response:
       if response.status_code != 200:
-        raise SourceError(f"HTTP {response.status_code}", refused=response.status_code in (400, 401, 403))
+        refused = response.status_code in (400, 401, 403)
+        reason = refusal(next(iter(response.iter_content(4096)), b"")) if refused else ""
+        raise SourceError(f"HTTP {response.status_code}", refused, reason)
       chunks, size = [], 0
       for chunk in response.iter_content(64 * 1024):
         chunks.append(chunk)
@@ -374,13 +386,14 @@ class TdxKey:
     self.token = ""
 
 
-def key_good(session: requests.Session, client_id: str, client_secret: str) -> bool | None:
-  """whether TDX takes the key, None if it couldn't be asked (no network)"""
+def key_answer(session: requests.Session, client_id: str, client_secret: str) -> str | None:
+  """what TDX says to the key: "" it's good, "invalid_client" it knows no such id (also one that isn't saved yet in its member centre),
+  "unauthorized_client" the secret isn't the id's, "HTTP 403" or another reason. None if it couldn't be asked (no network)"""
   try:
     TdxKey(lambda: (client_id, client_secret)).headers(session)
   except SourceError as e:
-    return False if e.refused else None
-  return True
+    return (e.reason or str(e)) if e.refused else None
+  return ""
 
 
 @dataclass

@@ -252,7 +252,7 @@ scp taiwan.pmtiles comma@<裝置 IP>:/data/navigation/offline.pmtiles
 | `POST /api/nav/favorite` | `{"action": "add" \| "remove", "latitude", "longitude", "name"}` |
 | `POST /api/nav/token` | `{"token": "pk...."}`，空字串是移除 |
 | `POST /api/nav/freeway` | `{"enabled": true}`，開關國道即時路況（`FreewayTraffic`） |
-| `POST /api/nav/tdx_key` | `{"client_id": "...", "client_secret": "..."}`，交通部 TDX 的金鑰，兩個都空是移除。回 `{"tdx_key": true, "verified": true}`（`null`：問不到 TDX，先存著）；TDX 不接受回 400 `tdx_invalid`，少填或格式不對回 400 `tdx_format`。任何地方都不會回傳金鑰本身 |
+| `POST /api/nav/tdx_key` | `{"client_id": "...", "client_secret": "..."}`，交通部 TDX 的金鑰，兩個都空是移除。回 `{"tdx_key": true, "verified": true}`（`null`：問不到 TDX，先存著）；TDX 不接受時回 400：`tdx_invalid` 找不到這個 Client Id 或還沒生效、`tdx_secret` Client Secret 不對、`tdx_refused` 其他原因（例如連線被拒），少填或格式不對回 400 `tdx_format`。任何地方都不會回傳金鑰本身 |
 | `POST /api/nav/enabled` | `{"enabled": true}`，開關導航（`NavigationEnabled`） |
 
 導航只顯示，不會依路線轉向或煞車。
