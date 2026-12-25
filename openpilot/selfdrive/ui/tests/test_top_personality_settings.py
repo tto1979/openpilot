@@ -1,6 +1,7 @@
 """TOP: the settings' driving and acceleration personality are the ones in use: also after a tap on the HUD, topview or the car's
 buttons changed them, before the page is opened and while it is. The acceleration's stayed as they were when the UI started"""
 import contextlib
+import time
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest import mock
@@ -134,7 +135,10 @@ class TestPersonalitySettings(OpenpilotTestCase):
           tap(index)
           page._update_state()
           assert shown() == (2, index)
-          self.params.put(ACCEL, index, block=True)  # written by now
+          for _ in range(500):  # the comma four's is written in the background, one after the other
+            if self.params.get(ACCEL) == index:
+              break
+            time.sleep(0.01)
           self.now += 1.
           page._update_state()
           assert shown() == (2, index) and self.params.get(ACCEL) == index
