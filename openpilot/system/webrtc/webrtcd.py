@@ -497,6 +497,11 @@ class WebrtcdHandler(ConnectionLimit, RequestDeadline):
       self.close_connection = True  # its body isn't read
       self._send(*_json_response({"error": "forbidden"}, status=403))
       return
+    # TOP: a body sent in chunks has no length: it wasn't read, and what it was would be taken for the next request
+    if self.headers.get("Transfer-Encoding"):
+      self.close_connection = True
+      self._send(*_json_response({"error": "length required"}, status=411))
+      return
     # TOP (F-25): nothing read into memory past MAX_BODY, here or in the opview API
     try:
       length = int(self.headers.get("Content-Length", 0) or 0)

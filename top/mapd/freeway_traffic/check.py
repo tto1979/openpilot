@@ -34,12 +34,13 @@ def ask[T](feed: Feed[T], what: str, save: str | None) -> T | None:
     return None
   start = time.monotonic()
   try:
-    file = feed.get()
+    answer = feed.get()
+    file = answer.file
     if save:
       os.makedirs(save, exist_ok=True)
       with open(os.path.join(save, name.replace(" ", "_")), "wb") as f:
         f.write(file)
-    feed.time, feed.data = feed.parse(file, wall_time())
+    feed.take(answer, wall_time())
   except SourceError as e:
     print(f"{name}: failed: {e}")
     return None

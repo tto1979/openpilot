@@ -139,8 +139,8 @@ class TestTaps(OpenpilotTestCase):
   def test_c3(self):
     # a tap on it is no tap on the map (a double tap hides that) nor the sidebar's
     level = mock.Mock(tap=mock.Mock(return_value=True))
-    no_tap = lambda pos, margin: False  # noqa: E731
-    hud = mock.Mock(user_interacting=lambda: False, tap_accel_personality=no_tap, tap_personality=no_tap)
+    not_on = lambda pos, margin: False  # noqa: E731
+    hud = mock.Mock(user_interacting=lambda: False, on_accel_personality=not_on, on_personality=not_on)
     road_view = cast(Any, SimpleNamespace(_hud_renderer=hud, _navigation=SimpleNamespace(road_level=level),
                                           _handle_map_tap=mock.Mock(return_value=False), _handle_double_tap=mock.Mock(),
                                           _click_callback=mock.Mock()))

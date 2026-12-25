@@ -483,6 +483,18 @@ class TestPairing(unittest.TestCase):
     opened = self.client.get(f"/?token={self.CODE}")
     assert (opened.status_code, opened.headers["Location"]) == (302, "/") and self._cookie() == self.CODE
     assert self.client.get("/").status_code == 200
+    # on any page a browser opens, with the rest of its address as it was
+    for page, there in (("/settings", "/settings"), ("/settings?lang=en&", "/settings?lang=en"), ("/footage/x?3,fcamera&", "/footage/x?3,fcamera")):
+      browser = fm.app.test_client()
+      opened = browser.get(f"{page}{'' if '?' in page else '?'}token={self.CODE}", headers={"Accept": "text/html,*/*;q=0.8"})
+      assert (opened.status_code, opened.headers["Location"]) == (302, there) and self._cookie(browser) == self.CODE, page
+      assert self.CODE not in browser.get(there).get_data(as_text=True)
+    # and only to a page here, from a browser that's paired too: not to //another.site
+    for page in ("//evil.example/", "//evil.example/settings", "/none"):
+      opened = self.client.get(f"{page}?token=1", base_url="http://127.0.0.1:8082", headers={"Accept": "text/html"})
+      assert "evil" not in opened.headers.get("Location", "").removeprefix("http://127.0.0.1:8082"), (page, opened.status_code, opened.headers.get("Location"))
+    # a wrong one isn't sent on
+    assert fm.app.test_client().get("/settings?token=111111", headers={"Accept": "text/html"}).status_code == 401
     # an old photo of it
     other = fm.app.test_client()
     page = other.get("/?token=111111")
@@ -490,6 +502,27 @@ class TestPairing(unittest.TestCase):
     # with a program: no redirect to follow
     assert other.get("/about", query_string={"token": self.CODE}).status_code == 200
     assert fm.app.test_client().get("/about", headers={"X-Opview-Token": self.CODE}).status_code == 200
+
+  def test_body_in_chunks(self):
+    # without a Content-Length: it was read whole, however long, on /pair by anyone
+    import http.client
+    import threading
+    from werkzeug.serving import make_server
+    httpd = make_server("127.0.0.1", 0, fm.app, threaded=True, request_handler=fm.FleetRequestHandler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+      for path, headers in (("/pair", {"Content-Type": "application/x-www-form-urlencoded"}),
+                            ("/api/settings/params/QuietDrive", {"Content-Type": "application/json", "X-Opview-Token": self.CODE})):
+        conn = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=10)
+        conn.putrequest("POST", path)
+        for name, value in {**headers, "Transfer-Encoding": "chunked"}.items():
+          conn.putheader(name, value)
+        conn.endheaders()  # the answer comes before any of it is read
+        assert conn.getresponse().status == 411, path
+        conn.close()
+    finally:
+      httpd.shutdown()
+      httpd.server_close()
 
   def test_new_code(self):
     self._pair(self.CODE)

@@ -8,6 +8,7 @@ The speeds are 高速公路局's, TDX's without them. What happened (accidents, 
 blocked by a published standard, 高速公路局's without a key. What they answer isn't trusted: sizes, times and numbers are checked.
 """
 import datetime
+import email.utils
 import gzip
 import io
 import json
@@ -17,10 +18,12 @@ import time
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import NamedTuple
 
 import requests
 
 from openpilot.top.mapd.freeway_traffic.ahead import CLOSED, Event
+from openpilot.top.mapd.freeway_traffic.roads import network
 
 HEADERS = {"User-Agent": "openpilot-TOP (Taiwan freeway traffic)", "Accept-Encoding": "gzip"}
 BUREAU = "https://tisvcloud.freeway.gov.tw/history/"
@@ -40,6 +43,7 @@ REFUSED_S = 1800.  # after the site said no (not a failure): not asked again soo
 STALE_S = 600.  # data older than this isn't the traffic now
 AHEAD_S = 300.  # the sites' clock, and this one's
 TAIPEI = datetime.timezone(datetime.timedelta(hours=8))
+MIN_SECTIONS = 0.2  # of the freeways' sections: with fewer known, no queue ahead says nothing. At night some have no cars to time
 MAX_KPH = 160.
 CLOSED_KPH = 250.  # 高速公路局's speed for a section that's closed
 
@@ -90,7 +94,8 @@ def section_speed(kph, congestion) -> float | None:
 
 
 def speeds_of(records: list[dict], updated: float | None) -> tuple[float, dict[str, float]]:
-  """(when they're from, km/h by section)"""
+  """(when they're from, km/h by section). An error with too few of the freeways' (MIN_SECTIONS): what isn't known isn't free traffic,
+  and the other source may have them"""
   speeds: dict[str, float] = {}
   times = []
   for r in records:
@@ -103,6 +108,9 @@ def speeds_of(records: list[dict], updated: float | None) -> tuple[float, dict[s
       speeds[str(r.get("SectionID") or "").strip()] = speed
   if not records or not times:
     raise SourceError("no sections in it")
+  sections = network().section_ids
+  if (known := len(sections & speeds.keys())) < MIN_SECTIONS * len(sections):
+    raise SourceError(f"{known} of {len(sections)} sections")
   return updated if updated is not None else max(times), speeds
 
 
@@ -284,9 +292,9 @@ def bureau_records(file: bytes) -> tuple[float | None, list[dict[str, str]]]:
   return newest, records
 
 
-def parse_bureau_events(file: bytes, now: float) -> tuple[float, list[Event]]:
+def parse_bureau_events(file: bytes, now: float) -> tuple[float | None, list[Event]]:
   newest, records = bureau_records(file)
-  return newest if newest is not None else now, [event for record in records for event in bureau_event(record)]
+  return newest, [event for record in records for event in bureau_event(record)]
 
 
 def tdx_records(file: bytes, wrapper: str) -> tuple[dict, list[dict]]:
@@ -305,10 +313,10 @@ def parse_tdx_speeds(file: bytes, now: float) -> tuple[float, dict[str, float]]:
   return speeds_of(records, when(data.get("SrcUpdateTime")) or when(data.get("UpdateTime")))
 
 
-def parse_tdx_events(file: bytes, now: float) -> tuple[float, list[Event]]:
+def parse_tdx_events(file: bytes, now: float) -> tuple[float | None, list[Event]]:
   data, records = tdx_records(file, "LiveEvents")
   events = [event for e in records if (event := tdx_event(e, now)) is not None]
-  return when(data.get("UpdateTime")) or now, events
+  return when(data.get("UpdateTime")), events
 
 
 # ---- getting them
@@ -322,7 +330,19 @@ def refusal(answer: bytes) -> str:
   return reason if isinstance(reason, str) and re.fullmatch(r"[a-z_]{1,40}", reason) else ""
 
 
-def request(session: requests.Session, method: str, url: str, **kwargs) -> bytes:
+class Answer(NamedTuple):
+  file: bytes
+  modified: float | None  # when the site last wrote it, time.time(), None if it doesn't say
+
+
+def last_modified(header) -> float | None:
+  try:
+    return email.utils.parsedate_to_datetime(header).timestamp()
+  except (TypeError, ValueError, OverflowError):
+    return None
+
+
+def request(session: requests.Session, method: str, url: str, **kwargs) -> Answer:
   """the answer, unpacked. No redirects: neither site has any"""
   headers = {**HEADERS, **kwargs.pop("headers", {})}
   deadline = time.monotonic() + FILE_TIMEOUT_S
@@ -333,6 +353,7 @@ def request(session: requests.Session, method: str, url: str, **kwargs) -> bytes
         refused = response.status_code in (400, 401, 403)
         reason = refusal(next(iter(response.iter_content(4096)), b"")) if refused else ""
         raise SourceError(f"HTTP {response.status_code}", refused, reason)
+      modified = last_modified(response.headers.get("Last-Modified"))
       chunks, size = [], 0
       for chunk in response.iter_content(64 * 1024):
         chunks.append(chunk)
@@ -350,7 +371,7 @@ def request(session: requests.Session, method: str, url: str, **kwargs) -> bytes
       raise SourceError("not gzip") from e
     if len(file) > MAX_BYTES:
       raise SourceError("too big")
-  return file
+  return Answer(file, modified)
 
 
 class TdxKey:
@@ -371,7 +392,7 @@ class TdxKey:
       raise SourceError("no key", refused=True)
     if key != self.key or time.monotonic() > self.until or not self.token:
       self.key, self.token = key, ""
-      answer = request(session, "POST", TDX_TOKEN, data={"grant_type": "client_credentials", "client_id": key[0], "client_secret": key[1]})
+      answer = request(session, "POST", TDX_TOKEN, data={"grant_type": "client_credentials", "client_id": key[0], "client_secret": key[1]}).file
       try:
         reply = json.loads(answer)
         token, lasts = str(reply["access_token"]), min(float(reply.get("expires_in", 600)), 86400.)
@@ -400,8 +421,8 @@ def key_answer(session: requests.Session, client_id: str, client_secret: str) ->
 class Feed[T]:
   """one file of one source, asked for again and again"""
   source: str  # freewayBureau, tdx (FreewayTrafficTOP.Source)
-  get: Callable[[], bytes]
-  parse: Callable[[bytes, float], tuple[float, T]]
+  get: Callable[[], Answer]
+  parse: Callable[[bytes, float], tuple[float | None, T]]
   period: float
   usable: Callable[[], bool] = lambda: True
   next_t: float = -math.inf  # time.monotonic()
@@ -413,9 +434,14 @@ class Feed[T]:
   def fresh(self, wall: float) -> bool:
     return self.data is not None and -AHEAD_S <= wall - self.time <= STALE_S
 
+  def take(self, answer: Answer, wall: float) -> None:
+    """a file that doesn't say when it's from is from when the site wrote it: one it stopped writing was always from now"""
+    said, self.data = self.parse(answer.file, wall)
+    self.time = next((t for t in (said, answer.modified) if t is not None), wall)
+
   def update(self, now: float, wall: float) -> None:
     try:
-      self.time, self.data = self.parse(self.get(), wall)
+      self.take(self.get(), wall)
       if not self.fresh(wall):
         raise SourceError(f"{(wall - self.time) / 60.:.0f} min old")
       self.errors, self.error, self.next_t = 0, "", now + self.period
@@ -431,11 +457,11 @@ class Sources:
     self.key = TdxKey(credentials)
     self.asked_with: tuple[str, str] = ("", "")
 
-    def bureau(url: str) -> Callable[[], bytes]:
+    def bureau(url: str) -> Callable[[], Answer]:
       return lambda: request(self.session, "GET", url)
 
-    def tdx(url: str) -> Callable[[], bytes]:
-      def get() -> bytes:
+    def tdx(url: str) -> Callable[[], Answer]:
+      def get() -> Answer:
         try:
           return request(self.session, "GET", url, headers=self.key.headers(self.session))
         except SourceError as e:

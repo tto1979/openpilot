@@ -42,6 +42,7 @@ TAG_RE = re.compile(r"\srefs/tags/v(?P<version>\d+(?:\.\d+){1,3})$", re.MULTILIN
 GIT_TIMEOUT_S = 60.
 CHECK_AGAIN_S = 3600.  # asked for the status, the repository is looked at again after this
 CHECK_FAILED_S = 60.
+CHECK_AT_ONCE_S = 5.  # asked to look again sooner than this after the last time: it isn't
 STEP_S = 1.
 ANSWER_S = 20.  # for updated to do what it was asked
 FAILED_S = 5.  # it failed, and didn't begin again: it does at once if it was busy with something else as it was asked
@@ -249,7 +250,11 @@ class UpdateAPI:
       self._check()
 
   def check(self, body: dict) -> dict:
-    self._check()
+    """not while driving, it can wait: each time git asks the repository and fetches what's new"""
+    if not self.offroad:
+      raise ApiError(409, "onroad", "not while driving")
+    if not self._job and (self._asked_t is None or self._now() - self._asked_t >= CHECK_AT_ONCE_S):
+      self._check()
     return self.status()
 
   def _check(self) -> None:
@@ -304,6 +309,8 @@ class UpdateAPI:
     """what's downloaded already: the device restarts with it"""
     if (ready := self.ready()) is None:
       raise ApiError(409, "update_gone", "nothing is downloaded")
+    if self.params.get_bool("DisableUpdates"):
+      raise ApiError(409, "update_disabled", "updates are turned off on this device")
     self._begin("restarting", ready["branch"])
     self._start_thread(self._restart)
     return self.status()
@@ -323,10 +330,16 @@ class UpdateAPI:
     return ready is not None and ready["branch"] == asked.branch and (downloaded or ready["commit"] == asked.commit[:7])
 
   def _update(self, asked: Commit) -> None:
-    if not self._is_ready(asked, False) and (failed := self._download(asked)) is not None:
-      # as it was: updated goes on with the branch the device is on
-      self.params.put("UpdaterTargetBranch", self.params.get("GitBranch") or "", block=True)
-      return self._end(*failed)
+    if not self._is_ready(asked, False):
+      if (failed := self._download(asked)) is not None:
+        # as it was: updated goes on with the branch the device is on
+        self.params.put("UpdaterTargetBranch", self.params.get("GitBranch") or "", block=True)
+        return self._end(*failed)
+      if not self._is_ready(asked, False) and (ready := self.ready()) is not None:
+        # updated gets the branch, pushed again since it was looked at: not what the driver said yes to. It's there to be
+        # installed (ready, and among the updates once it was looked again), asked again
+        self._asked_t = None
+        return self._end("update_changed", f"{ready['branch']} {ready['commit']}, not {asked.commit[:7]}")
     self._restart()
 
   def _download(self, asked: Commit) -> tuple[str, str] | None:

@@ -146,7 +146,7 @@ class OpviewAPI:
       pass
     except Exception as e:
       cloudlog.exception(f"opview: {req.method} {req.path} failed")
-      req.error(500, f"{type(e).__name__}: {e}")
+      req.error(500, type(e).__name__)  # its message (paths, what was sent) is in the log
     finally:
       if req.body_left():  # TOP: not answered through send() (the client went away): no next request from its body either
         handler.close_connection = True

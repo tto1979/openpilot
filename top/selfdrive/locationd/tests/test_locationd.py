@@ -220,8 +220,11 @@ class TestLocationdProc(OpenpilotTestCase):
     self.gps_hacc, self.gps_vacc = 2.15, 3.93
     self.send(78, 81, self.LLD_MSGS)
     before = self.last_llk().positionECEF.value
-    # (no fix after it: a reset to it, then back, looked the same)
-    self.gps_fix = lambda t: {'north': 150.0} if abs(t - 81.5) < 0.01 else {'has_fix': False} if t > 81.5 else {}
+    # (no fix after it: a reset to it, then back, looked the same). Come three times (that fix again, by its time) it's still
+    # one, not three that agree
+    jump = {81.5: 0.0, 81.6: -0.1, 81.7: -0.2}  # all at 81.5
+    self.gps_fix = lambda t: next(({'north': 150.0, 'late': late} for at, late in jump.items() if abs(t - at) < 0.01),
+                                  {'has_fix': False} if t > 81.5 else {})
     self.send(81, 82, self.LLD_MSGS)
     llk = self.last_llk()
     moved = float(np.linalg.norm(np.array(llk.positionECEF.value) - np.array(before)))

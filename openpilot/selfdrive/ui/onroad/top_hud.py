@@ -376,11 +376,15 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
       self._personality_tapped = None
     return index if self._personality_tapped is None else self._personality_tapped[0]
 
+  def on_personality(self, pos, margin: float) -> bool:
+    """whether pos is on the icon (or the name in its place), or that close to it, while a tap there does something"""
+    return ui_state.started and ui_state.has_longitudinal_control and near(self._personality_box, pos, margin)
+
   def tap_personality(self, pos, margin: float) -> bool:
     """takes a tap on the icon, or on the name in its place for a moment: sets the driving personality (the setting) after the
     one shown, in the order of the wheel's distance button and topview: relaxed, standard, aggressive. The wheel's button goes on
     from it, and a Toyota's bars on the dash follow (its carcontroller). Not on a car with its own cruise control"""
-    if not (ui_state.started and ui_state.has_longitudinal_control and near(self._personality_box, pos, margin)):
+    if not self.on_personality(pos, margin):
       return False
     value = (self.shown_personality() - 1) % 3
     ui_state.params.put("LongitudinalPersonality", value)

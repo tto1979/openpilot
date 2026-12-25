@@ -185,6 +185,13 @@ def ask_for_code(refusal: Refusal, back: str, given: bool) -> Response:
 
 
 @app.before_request
+def body_with_a_length():
+  """TOP: one sent in chunks has no Content-Length: the limits below didn't see it, and it was read whole, on /pair by anyone.
+  No browser sends one, nor topview"""
+  return Response(status=411) if request.headers.get("Transfer-Encoding") else None
+
+
+@app.before_request
 def paired():
   if request.endpoint in PAIRING_OWN:
     return None
@@ -193,8 +200,12 @@ def paired():
     return None
   refusal = pairing_refusal(device_params())
   if refusal is None:
-    # from the QR code: without the code in the address, which stays in the browser's history
-    return redirect("/") if linked and request.endpoint == "home_page" else None
+    # from the QR code, or another page's link with it: without the code in the address, which stays in the browser's history. The
+    # cookie has it from here on (keep_pairing). Only for a page: what isn't a browser may keep no cookies
+    if linked and (request.endpoint == "home_page" or (request.method == "GET" and "text/html" in request.headers.get("Accept", ""))):
+      rest = "&".join(part for part in request.query_string.decode(errors="replace").split("&") if part.partition("=")[0] != "token")
+      return redirect(request.path + (f"?{rest}" if rest else ""))
+    return None
   if not required:
     return None
   back = request.path if linked or not request.query_string else request.full_path

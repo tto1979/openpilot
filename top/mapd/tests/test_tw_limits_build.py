@@ -251,7 +251,8 @@ class TestFreeway(OpenpilotTestCase):
 
   def test_first_one(self):
     # a device's first 國道 and 臺北市 have no last ones to be compared with: as much of them as there has to be of the next
-    real = {"roads": 95, "signs": 11622, "posts": 30089, "limits": 10545, "freeways": 10, "freeway_posts": 23975, "cameras": 1729, "streets": 35}
+    real = {"roads": 95, "signs": 11622, "posts": 30089, "limits": 10545, "freeways": 10, "freeway_posts": 23975, "cameras": 1729,
+            "freeway_cameras": 166, "streets": 35}
     assert set(real) == set(build.MIN_COUNTS)
     for what, least in build.MIN_COUNTS.items():
       assert 0.6 * real[what] <= least <= 0.9 * real[what], what
@@ -382,12 +383,23 @@ class TestCameras(OpenpilotTestCase):
       [*here, 70, BOTH_WAYS_UNKNOWN, "台27", 0, 0, "台27線74.3K興安段"], [*here, 50, BOTH_WAYS_UNKNOWN, "", 0, 0, "中正路1號"],
       [*here, 90, 180, "台61", 122200, 130200, two], [*here, 60, BOTH_WAYS, "台3", 114300, 123600, both]])
 
+  def test_not_whole(self):
+    # all the others, and none of 國道's: the count was the others'
+    columns = ("Address", "Longitude", "Latitude", "direct", "limit")
+    rows = [("中正路1號", 121.2, 24.9, "南北雙向", 50)] * build.MIN_COUNTS["cameras"]
+    freeway = [("國道一號北向41.6公里", 121.2, 24.9, "往北", 100)] * build.MIN_COUNTS["freeway_cameras"]
+    found = build.cameras(csv_file(columns, rows + freeway, "utf-8-sig"))
+    assert (found["count"], build.freeway_cameras(found)) == (len(rows), len(freeway))
+    for some in (rows, rows + freeway[1:], rows[1:] + freeway):
+      with self.assertRaisesRegex(BuildError, "not whole"):
+        build.cameras(csv_file(columns, some, "utf-8-sig"))
+
   def test_shipped(self):
     # made anew when what cameras() makes of its file changes, with none of 國道's away from its road
     data = read_data(SHIPPED_PATH)
     assert data is not None and data["cameras"]["form"] == build.CAMERAS_FORM
     freeway = [c for c in data["cameras"]["more"] if c[4].startswith("國")]
-    assert len(freeway) > 150
+    assert len(freeway) == build.freeway_cameras(data["cameras"]) > 150
     for lat, lon, _, _, route, _, _, address in freeway:
       name = route[1:].replace("甲", "A")
       off = min(side.locate(lat * 1e-6, lon * 1e-6)[1] for (road, _), side in network().sides.items() if road in (name, name + "H"))

@@ -130,6 +130,8 @@ class TestOpviewAPI(OpenpilotTestCase):
       self.params.put_bool("IsOffroad", False, block=True)
       status, body = self.json("POST", "/api/update/start", json=asked)
       assert status == 409 and body["code"] == "onroad" and not run.called
+      status, body = self.json("POST", "/api/update/check", json={})
+      assert status == 409 and body["code"] == "onroad" and look.call_count == 1
       self.params.put_bool("IsOffroad", True, block=True)
       assert self.json("GET", "/api/update/start")[0] == 405 and self.json("POST", "/api/update", json={})[0] == 405
       assert self.json("POST", "/api/update/other", json={})[0] == 404 and self.json("POST", "/api/update/start", json=[1])[0] == 400
@@ -181,6 +183,24 @@ class TestOpviewAPI(OpenpilotTestCase):
       assert conn.getresponse().status == status, length
       conn.close()
     assert self.put("QuietDrive", True)[0] == 200  # a body within the limit
+    # in chunks it has no length: refused, not answered as if there was none and its rest taken for the next request
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    conn.putrequest("POST", "/api/settings/params/QuietDrive")
+    conn.putheader("Transfer-Encoding", "chunked")
+    conn.putheader(server.TOKEN_HEADER, self.code)
+    conn.endheaders()
+    sock = conn.sock
+    answer = conn.getresponse()
+    assert answer.status == 411 and answer.read()
+    assert sock.recv(1024) == b""  # closed
+    conn.close()
+
+  def test_failure_without_its_message(self):
+    # what went wrong inside is for the log: paths, what was sent
+    with mock.patch.object(self.server.opview_api.settings, "schema", side_effect=OSError(2, "gone", "/data/secret")), \
+         mock.patch.object(server.cloudlog, "exception") as logged:
+      status, body = self.json("GET", "/api/settings")
+    assert (status, body) == (500, {"error": "FileNotFoundError"}) and logged.called
 
   def test_quiet_connection_closed(self):
     # TOP (F-25): a request sent bit by bit (or none) kept one of the server's threads for good

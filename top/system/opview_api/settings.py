@@ -25,8 +25,8 @@ from openpilot.common.params import Params
 from openpilot.selfdrive.ui.layouts.settings.osm_common import FREEWAY_DESC, FREEWAY_STATUS_TITLE, FREEWAY_TITLE, \
   TW_LIMITS_CONFIRM, TW_LIMITS_DESC, TW_LIMITS_SOURCE_DESC, TW_LIMITS_SOURCE_TITLE, \
   TW_LIMITS_SOURCES, TW_LIMITS_TITLE
-from openpilot.selfdrive.ui.layouts.settings.speed_limit_common import CAMERA_VOICE_DESC, CAMERA_VOICE_TITLE, SIGN_ASSIST_DESC, SIGN_DESC, SIGN_OPTIONS, \
-  SIGN_TITLE, SPEED_CAMERA_VOICE, SPEED_LIMIT_SIGN, cameras_shown, sign_shown
+from openpilot.selfdrive.ui.layouts.settings.speed_limit_common import CAMERA_VOICE_DESC, CAMERA_VOICE_TITLE, MODE_DESCRIPTIONS, SIGN_ASSIST_DESC, SIGN_DESC, \
+  SIGN_OPTIONS, SIGN_TITLE, SPEED_CAMERA_VOICE, SPEED_LIMIT_SIGN, cameras_shown, sign_shown
 from openpilot.selfdrive.ui.layouts.settings.top_common import CURVE_SPEED_RESET, CURVE_SPEED_RESET_BUTTON, CURVE_SPEED_RESET_CONFIRM, \
   CURVE_SPEED_RESET_CONFIRM_BUTTON, CURVE_SPEED_RESET_DESC, CURVE_SPEED_RESET_TITLE, curve_speed_progress_text, reset_curve_speed
 from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, SUB_SETTINGS, MAP_ALWAYS_ON_TOGGLE, NAVIGATION_TOGGLE, \
@@ -84,12 +84,6 @@ ACCEL_PERSONALITY_DESC = tr_noop(
   "Normal is recommended. In sport mode, TOP will provide aggressive acceleration for a dynamic driving experience. " +
   "In eco mode, TOP will apply smoother and more relaxed acceleration. On supported cars, you can cycle through these " +
   "acceleration personality within Onroad Settings on the driving screen.")
-SPEED_LIMIT_MODE_DESC = [
-  tr_noop("Off: Disables the Speed Limit functions."),
-  tr_noop("Information: Displays the current road's speed limit."),
-  tr_noop("Warning: Provides a warning when exceeding the current road's speed limit."),
-  tr_noop("Assist: Adjusts the vehicle's cruise speed based on the current road's speed limit when operating the +/- buttons."),
-]
 SPEED_LIMIT_SOURCE_DESC = [
   tr_noop("• Car Only: Use Speed Limit data only from Car"),
   tr_noop("• Map Only: Use Speed Limit data only from OpenStreetMaps"),
@@ -198,7 +192,7 @@ class SettingsAPI:
                                  "speed_limit.png", [tr_noop("Sport"), tr_noop("Normal"), tr_noop("Eco"), tr_noop("Stock")], default=3))
 
     speed_limit = [
-      Setting("SpeedLimitMode", "text_spin_button_item", tr_noop("Speed Limit Mode"), "<br>".join(SPEED_LIMIT_MODE_DESC),
+      Setting("SpeedLimitMode", "text_spin_button_item", tr_noop("Speed Limit Mode"), "<br>".join(MODE_DESCRIPTIONS.values()),
               options=[tr_noop("Off"), tr_noop("Info."), tr_noop("Warning"), tr_noop("Assist")], default=1),
       Setting(SPEED_LIMIT_SIGN, "text_spin_button_item", SIGN_TITLE, SIGN_DESC, options=list(SIGN_OPTIONS), default=0),
       Setting(SPEED_CAMERA_VOICE, "toggle_item", CAMERA_VOICE_TITLE, CAMERA_VOICE_DESC),

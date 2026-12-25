@@ -220,6 +220,13 @@ class TestUpdated(OpenpilotTestCase):
     data, failed, *_ = self._updated(current=current)
     assert set(failed) == {"cameras"} and data["cameras"] == {"count": 143}
     assert not self._updated(current=current | {"cameras": {"count": 142}})[1]
+    # 國道's cameras aren't in the count
+    def cameras(freeway: int, others: int = 0) -> dict:
+      return {"count": 100, "more": [[24900000, 121200000, 100, 0, "國1", 0, 0, ""]] * freeway + [[24900000, 121200000, 50, 0, "", 0, 0, ""]] * others}
+    for now, enough in ((cameras(0, 200), False), (cameras(69, 200), False), (cameras(70), True), (cameras(120), True)):
+      data, failed, *_ = self._updated(current=current | {"cameras": cameras(100)}, readers={"cameras": lambda *files, now=now: now})
+      assert set(failed) == (set() if enough else {"cameras"}), len(now["more"])
+      assert data["cameras"].get("more") == (now if enough else cameras(100))["more"]
 
   def test_nothing(self):
     def fetch(offline):

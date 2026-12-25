@@ -257,9 +257,8 @@ msgid "Assist"
 msgstr "輔助"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
-#: top/system/opview_api/settings.py
-msgid "Assist: Adjusts the vehicle's cruise speed based on the current road's speed limit when operating the +/- buttons."
-msgstr "輔助：操作 +/- 按鈕時，依目前道路的速限調整巡航速度。"
+msgid "Assist: Drives at the current road's speed limit, once confirmed with the +/- buttons. On cars that keep the set speed themselves (Toyota), a set speed of 120 km/h (70 mph) or more confirms it, and every limit after it until openpilot disengages."
+msgstr "輔助：用 +/- 按鈕確認後，依目前道路的速限行駛。設定車速由車子自己決定的車（Toyota），設定車速在 120 km/h（70 mph）以上就算確認，之後換了速限也直接套用，到 openpilot 解除為止。"
 
 #: openpilot/system/ui/lib/tr_filled.py
 msgid "Aug"
@@ -1382,7 +1381,6 @@ msgid "Info."
 msgstr "資訊"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
-#: top/system/opview_api/settings.py
 msgid "Information: Displays the current road's speed limit."
 msgstr "資訊：顯示目前道路的速限。"
 
@@ -1834,7 +1832,6 @@ msgid "Off"
 msgstr "關閉"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
-#: top/system/opview_api/settings.py
 msgid "Off: Disables the Speed Limit functions."
 msgstr "關閉：停用速限功能。"
 
@@ -3054,7 +3051,6 @@ msgid "Warning"
 msgstr "提示"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
-#: top/system/opview_api/settings.py
 msgid "Warning: Provides a warning when exceeding the current road's speed limit."
 msgstr "警告：超過目前道路速限時發出警告。"
 

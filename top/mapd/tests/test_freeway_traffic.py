@@ -20,6 +20,7 @@ from openpilot.top.mapd.freeway_traffic.roads import Locator, Place, Position, S
 from openpilot.top.mapd.freeway_traffic.sources import SourceError, Sources, wall_time, when
 
 NOW = when("2026-10-21T13:00:00+08:00") or 0.
+FEW_SECTIONS = mock.patch.object(sources, "MIN_SECTIONS", 0.)  # a few are enough here
 
 # two of TDX's as they came (Oct 2026)
 TDX_EVENTS = {"UpdateTime": "2026-10-21T12:58:00+08:00", "LiveEvents": [
@@ -331,6 +332,7 @@ class TestParsing(unittest.TestCase):
     self.assertEqual(sources.event_kind("外側車道封閉 開放路肩通行", 4), "control")
     self.assertEqual(sources.event_kind("交通管制 路肩管制", 4), "control")
 
+  @FEW_SECTIONS
   def test_speeds(self):
     updated, speeds = sources.parse_bureau_speeds(SPEEDS_XML.encode(), NOW)
     self.assertEqual(updated, when("2026-10-21T12:59:00+08:00"))
@@ -356,6 +358,22 @@ class TestParsing(unittest.TestCase):
     file = b'<XML_Head updatetime="2026-10-21 12:59:00"><Road freewayId="1"><Info freewayId="1" incidentId="7"/></Road></XML_Head>'
     self.assertEqual(sources.bureau_records(file), (when("2026-10-21T12:59:00+08:00"), [{"freewayId": "1", "incidentId": "7"}]))
 
+  def test_too_few_sections(self):
+    # a new file with hardly any speeds in it (or none: all of them unknown, or stopped) isn't free traffic
+    ids = sorted(network().section_ids)
+    least = math.ceil(0.2 * len(ids))
+    def files(speeds: dict[str, int], level: str = "1") -> tuple[bytes, bytes]:
+      rows = [{"SectionID": id_, "TravelSpeed": kph, "CongestionLevel": level} for id_, kph in speeds.items()]
+      xml = "".join("<LiveTraffic>" + "".join(f"<{k}>{v}</{k}>" for k, v in r.items()) + "</LiveTraffic>" for r in rows)
+      return (f"<L><UpdateTime>2026-10-21T12:59:00+08:00</UpdateTime>{xml}</L>".encode(),
+              json.dumps({"UpdateTime": "2026-10-21T12:59:00+08:00", "LiveTraffics": rows}).encode())
+    for parse, i in ((sources.parse_bureau_speeds, 0), (sources.parse_tdx_speeds, 1)):
+      self.assertEqual(len(parse(files(dict.fromkeys(ids[:least], 90))[i], NOW)[1]), least)
+      for few in (files(dict.fromkeys(ids[:least - 1], 90)), files(dict.fromkeys(ids, 0), "-99"),
+                  files(dict.fromkeys([*ids[:least - 1], *(f"x{n}" for n in ids)], 90))):  # 快速公路's don't count
+        with self.assertRaisesRegex(SourceError, f"of {len(ids)} sections"):
+          parse(few[i], NOW)
+
   def test_not_the_files(self):
     page = b"<!DOCTYPE html><html><body>x</body></html>"
     bomb = b'<?xml version="1.0"?><!DOCTYPE a [<!ENTITY b "bbbb">]><LiveTrafficList>&b;</LiveTrafficList>'
@@ -372,6 +390,7 @@ class Answers:
     self.asked: list[str] = []
     self.headers: dict = {}
     self.data: dict | None = None
+    self.modified: dict[str, str] = {}
 
   def request(self, method, url, headers=None, data=None, **kwargs):
     assert kwargs["allow_redirects"] is False and all(kwargs["timeout"])
@@ -384,6 +403,7 @@ class Answers:
     status, file = (answer, b"") if isinstance(answer, int) else (200, answer)
     response = mock.MagicMock(status_code=status)
     response.__enter__.return_value = response
+    response.headers = {"Last-Modified": self.modified[key]} if key in self.modified else {}
     response.iter_content = lambda n: (file[i:i + n] for i in range(0, len(file), n))
     return response
 
@@ -391,7 +411,7 @@ class Answers:
 class TestSources(unittest.TestCase):
   def setUp(self):
     self.wall, self.now, self.key = NOW, 1000., ("", "")
-    for patch in (mock.patch.object(sources, "wall_time", lambda: self.wall), mock.patch.object(sources.time, "monotonic", lambda: self.now)):
+    for patch in (FEW_SECTIONS, mock.patch.object(sources, "wall_time", lambda: self.wall), mock.patch.object(sources.time, "monotonic", lambda: self.now)):
       patch.start()
       self.addCleanup(patch.stop)
     self.session = Answers()
@@ -474,8 +494,24 @@ class TestSources(unittest.TestCase):
     self.wall = NOW - sources.AHEAD_S - 120.  # a clock that's wrong
     self.assertIsNone(self.sources.best(self.sources.speeds))
 
+  def test_events_the_site_stopped_writing(self):
+    # without a time in the file it was always from now: an accident hours ago, still there
+    accident = b'<Head><Info freewayId="1" incidentId="7" directionId="4" inc_type_name="x" inc_name="y" inc_location="1000"/></Head>'
+    self.session.answers["bureau events"] = accident.replace(b"x", "交通事故".encode())
+    self.assertEqual(self.step()[2], "freewayBureau")  # nothing says when it's from
+    self.session.modified["bureau events"] = "Wed, 21 Oct 2026 04:58:00 GMT"  # 12:58
+    self.assertEqual(self.step(sources.PERIOD_S)[2], "freewayBureau")
+    self.assertEqual(self.sources.events[1].time, NOW - 120.)
+    self.assertIsNone(self.step(sources.STALE_S)[2])
+    self.assertIn("min old", self.sources.events[1].error)
+    # the file's own time goes before it, and one that isn't a time isn't one
+    self.session.answers["bureau events"] = incidents({"time": "2026-10-21 13:21:00"})
+    self.assertEqual(self.step(sources.RETRY_MAX_S)[2], "freewayBureau")
+    for header in (None, "", "yesterday", "Wed, 99 Oct 2026 04:58:00 GMT"):
+      self.assertIsNone(sources.last_modified(header))
+
   def test_answers_that_are_too_much(self):
-    get = lambda: sources.request(cast(Any, self.session), "GET", sources.BUREAU_SPEEDS)  # noqa: E731
+    get = lambda: sources.request(cast(Any, self.session), "GET", sources.BUREAU_SPEEDS).file  # noqa: E731
     self.session.answers["bureau speeds"] = gzip.compress(SPEEDS_XML.encode())
     self.assertEqual(get(), SPEEDS_XML.encode())
     for file in (b"x" * (sources.MAX_BYTES + 1), gzip.compress(b"x" * (sources.MAX_BYTES + 1)), b"\x1f\x8bxx"):

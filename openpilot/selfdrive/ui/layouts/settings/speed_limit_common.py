@@ -34,7 +34,9 @@ MODE_DESCRIPTIONS: dict[int, str] = {
   SpeedLimitMode.OFF: tr_noop("Off: Disables the Speed Limit functions."),
   SpeedLimitMode.INFO: tr_noop("Information: Displays the current road's speed limit."),
   SpeedLimitMode.WARNING: tr_noop("Warning: Provides a warning when exceeding the current road's speed limit."),
-  SpeedLimitMode.ASSIST: tr_noop("Assist: Adjusts the vehicle's cruise speed based on the current road's speed limit when operating the +/- buttons."),
+  SpeedLimitMode.ASSIST: tr_noop("Assist: Drives at the current road's speed limit, once confirmed with the +/- buttons. On cars that keep the set " +
+                                 "speed themselves (Toyota), a set speed of 120 km/h (70 mph) or more confirms it, and every limit after it until " +
+                                 "openpilot disengages."),
 }
 
 OFFSET_DESCRIPTIONS: dict[int, str] = {

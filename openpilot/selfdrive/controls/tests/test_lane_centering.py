@@ -294,6 +294,18 @@ class TestGoingRoundSomething(OpenpilotTestCase):
     settle_full(L, model(**dict(OFF_CENTRE, plan_y=0.9, edges=(-6.0, 1.1), edge_stds=(0.5, 0.1))), secs=2.0)
     assert L.kept == 0.0 and L.edge == 1.0 and L.curvature == 0.0
 
+  def test_one_frame_of_the_plan_does_next_to_nothing(self):
+    # it lets go at once, that's what a car swerving needs: held back by the jerk limit, and not held on to afterwards
+    for jump in (-1.2, -0.7, 0.7, 1.2):
+      steady, L = self.driven(usual=0.1), self.driven(usual=0.1)
+      worst, after = 0.0, []
+      for i in range(200):
+        a, b = (each.update(True, model(plan_y=y), i % 5 == 0, V, False) for each, y in ((steady, 0.1), (L, 0.1 + jump if i < 5 else 0.1)))
+        worst = max(worst, abs(a - b))
+        after.append(L.around)
+      assert worst * V ** 2 < 0.03, (jump, worst * V ** 2)  # m/s^2: 5 % of its cap
+      assert not any(after[10:]) and abs(a - b) * V ** 2 < 0.01, jump  # 2 s later none of it
+
   def test_capped_all_along(self):
     rng = np.random.default_rng(1)
     for _ in range(20):

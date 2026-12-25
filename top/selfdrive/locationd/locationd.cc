@@ -458,6 +458,9 @@ void Localizer::handle_gps(double current_time, const cereal::GpsLocationData::R
   bool far = off || gps_est_error > GPS_POS_GATE_SIGMAS * pos_sigma;
   if (this->gps_mode && far) {
     double dt = sensor_time - this->gps_far_time;
+    if (this->gps_far_count > 0 && dt <= 0.0) {
+      return;  // that one again, or one from before it: it would agree with itself (last_gps_msg is only a taken fix's)
+    }
     Vector3d expected_pos = this->gps_far_pos + (this->gps_far_vel + ecef_vel) / 2.0 * dt;
     bool agrees = this->gps_far_count > 0 && dt < GPS_CONSISTENT_MAX_GAP && (ecef_pos - expected_pos).norm() < GPS_CONSISTENT_DIST;
     this->gps_far_count = agrees ? this->gps_far_count + 1 : 1;

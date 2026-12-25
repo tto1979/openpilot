@@ -13,7 +13,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.layouts.settings.osm_common import FREEWAY_DESC, FREEWAY_TRAFFIC, NATIONS_MENU, US_STATES_MENU, NONE_LOCATION, \
   ALL_STATES, OsmState, \
   TW_LIMITS_DESC, TW_LIMITS_SOURCE, TW_LIMITS_SOURCE_DESC, fetch_locations, format_size
-from openpilot.selfdrive.ui.layouts.settings.speed_limit_common import CAMERA_VOICE_DESC, SIGN_DESC, SPEED_CAMERA_VOICE, SPEED_LIMIT_SIGN, \
+from openpilot.selfdrive.ui.layouts.settings.speed_limit_common import CAMERA_VOICE_DESC, MODE_DESCRIPTIONS, SIGN_DESC, SPEED_CAMERA_VOICE, SPEED_LIMIT_SIGN, \
   SpeedLimitOffsetType, cameras_shown, sign_shown
 from openpilot.selfdrive.ui.layouts.settings.top_common import NAV_DRIVING_TOGGLES, NAVIGATION_TOGGLE, apply_toggle
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigMultiParamToggle, BigParamControl
@@ -93,7 +93,8 @@ class OsmLayoutMici(NavScroller):
     self._freeway_status.set_enabled(False)
     self._freeway_status.set_visible(self._osm.freeway_status_shown)
 
-    self._mode_toggle = DefaultParamToggle(tr("speed limit mode"), "SpeedLimitMode", [tr("off"), tr("info"), tr("warning"), tr("assist")])
+    self._mode_toggle = DefaultParamToggle(tr("speed limit mode"), "SpeedLimitMode", [tr("off"), tr("info"), tr("warning"), tr("assist")],
+                                           description="\n".join(tr(text) for text in MODE_DESCRIPTIONS.values()))
     # TOP: Taiwan's speed cameras
     self._sign_toggle = DefaultParamToggle(tr("speed limit sign"), SPEED_LIMIT_SIGN, [tr("near cameras"), tr("always")],
                                            description=tr(SIGN_DESC) + "\n" + tr("While the sign isn't there, the limit the assist drives at is " +

@@ -15,7 +15,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
 from openpilot.selfdrive.modeld.constants import ModelConstants
-from openpilot.top.selfdrive.controls.lib.speed_limit import DASH_RATIO_MAX, DASH_RATIO_MIN_SPEED
+from openpilot.top.selfdrive.controls.lib.speed_limit import DASH_RATIO_MAX, DASH_RATIO_MIN_SPEED, DASH_RATIO_RC
 from openpilot.top.selfdrive.controls.lib.speed_limit.common import Mode, Policy
 from openpilot.selfdrive.selfdrived.events import Events
 from openpilot.top.selfdrive.controls.lib.speed_limit.helpers import DashRatio
@@ -112,9 +112,17 @@ class TestLimitOnTheDash(OpenpilotTestCase):
     ratio = DashRatio()
     assert ratio.update(0., 0., DT_MDL) == 1. and ratio.update(DASH_RATIO_MIN_SPEED - 1., 20., DT_MDL) == 1.  # not known yet
     assert abs(ratio.update(20., 20. * PRIUS_V_DASH, DT_MDL) - PRIUS_V_DASH) < 1e-6  # at once
-    for _ in range(20):  # the dash's steps don't move it much
+    for _ in range(int(DASH_RATIO_RC / DT_MDL)):
+      ratio.update(20., 20. * PRIUS_V_DASH, DT_MDL)
+    for _ in range(20):  # the dash's steps don't move it much, once it's known
       ratio.update(20., 20. * PRIUS_V_DASH + 0.28, DT_MDL)
     assert abs(ratio.ratio - PRIUS_V_DASH) < 0.007
+    # one off at the start (whole km/h at 30 km/h) is one of them, not where it starts from
+    ratio = DashRatio()
+    ratio.update(8.3, 8.3 * PRIUS_V_DASH + 0.28, DT_MDL)
+    for _ in range(int(1. / DT_MDL)):
+      ratio.update(20., 20. * PRIUS_V_DASH, DT_MDL)
+    assert abs(ratio.ratio - PRIUS_V_DASH) < 0.002
     known = ratio.ratio
     for v, cluster in ((0., 0.), (3., 5.), (20., 0.), (20., math.nan), (math.inf, 20.)):  # stopped, or a dash speed that isn't one
       assert ratio.update(v, cluster, DT_MDL) == known, (v, cluster)

@@ -75,6 +75,10 @@ def updated(fetch: Callable[[str], bytes], current: dict | None, today: str,
       found, had = size(group, new), size(group, (current or {}).get(group, {}))
       if found < MIN_SHARE * had:
         raise build.BuildError(f"{found} of {had}")
+      if group == "cameras":  # with none of 國道's it was whole: they're a tenth of it, and not in its count
+        found, had = build.freeway_cameras(new), build.freeway_cameras((current or {}).get(group, {}))
+        if found < MIN_SHARE * had:
+          raise build.BuildError(f"{found} of {had} on freeways")
       groups[group] = new | {"date": today}
     except (DownloadError, build.BuildError) as e:
       offline = offline and isinstance(e, DownloadError) and e.offline

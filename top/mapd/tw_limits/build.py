@@ -13,10 +13,11 @@ from openpilot.top.mapd.freeway_traffic.roads import network
 from openpilot.top.mapd.tw_limits import check
 from openpilot.top.mapd.tw_limits.check import LIMITS, M_PER_DEG, SUFFIXES, highest, in_taiwan, is_expressway
 
-# fewer isn't the whole file (Dec 2026: 95 roads, 11622 signs, 30089 posts, 10 freeways, 23975 freeway posts, 1729 cameras, 35
-# streets). About as much of them as update.MIN_SHARE: a device's first 國道 and 臺北市 have no last ones to be compared with
+# fewer isn't the whole file (Dec 2026: 95 roads, 11622 signs, 30089 posts, 10 freeways, 23975 freeway posts, 1729 cameras
+# and 166 of 國道, 35 streets). About as much of them as update.MIN_SHARE: a device's first 國道 and 臺北市 have no last ones to be
+# compared with
 MIN_COUNTS = {"roads": check.MIN_ROADS, "signs": 8000, "posts": 20000, "limits": check.MIN_LIMITS,
-              "freeways": 9, "freeway_posts": 16000, "cameras": 1200, "streets": 24}
+              "freeways": 9, "freeway_posts": 16000, "cameras": 1200, "freeway_cameras": 110, "streets": 24}
 
 # *** a road's line ***
 MERGE_M = 40.  # posts and signs this close along the road are one point: on its two sides, their line would cross it
@@ -513,6 +514,11 @@ def freeway_place(address: str, route: str, heading: int, pos: tuple[float, floa
   return side.place(at)
 
 
+def freeway_cameras(group: dict) -> int:
+  """國道's of the cameras: all in more, which count isn't of"""
+  return sum(camera[4].startswith("國") for camera in group.get("more", []))
+
+
 def cameras(raw: bytes) -> dict:
   """測速執法設置點 (7320): [lat, lon, limit, heading (camera_heading), route ("" a street), from m, to m (0, 0 not a stretch), address].
   more: those that only warn (cameras.py): 國道's, whose limits have a table, a road's that don't say which way they look, and the
@@ -551,8 +557,9 @@ def cameras(raw: bytes) -> dict:
     for i, (a, b) in enumerate(found or [(0, 0)]):
       way = (up if a < b else up + 180) % 360 if one_way else heading
       (more if i else out).append([*where, way, route, *sorted((a, b)), address])
-  check_counts(cameras=len(out))
-  return {"list": sorted(out), "more": sorted(more), "count": len(out), "form": CAMERAS_FORM}
+  found = {"list": sorted(out), "more": sorted(more), "count": len(out), "form": CAMERAS_FORM}
+  check_counts(cameras=len(out), freeway_cameras=freeway_cameras(found))
+  return found
 
 
 # *** 臺北市 ***

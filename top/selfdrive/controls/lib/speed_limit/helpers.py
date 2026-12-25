@@ -51,14 +51,16 @@ class DashRatio:
   held a Prius v at 76 on the dash in a 70 zone (1.09, the GPS 73-74)"""
   def __init__(self):
     self.ratio = 1.
-    self._known = False
+    self._measured = 0.  # s
 
   def update(self, v_ego, v_ego_cluster, dt: float) -> float:
     if all(isinstance(v, (int, float)) and math.isfinite(v) for v in (v_ego, v_ego_cluster)) and \
        v_ego >= DASH_RATIO_MIN_SPEED and v_ego_cluster > 0.:
       ratio = min(max(v_ego_cluster / v_ego, 1.), DASH_RATIO_MAX)
-      self.ratio += (ratio - self.ratio) * (dt / (DASH_RATIO_RC + dt) if self._known else 1.)
-      self._known = True
+      # the mean of what there is until there's DASH_RATIO_RC of it: the first one, up to 3 % off with the dash's whole km/h,
+      # counted as much as the 10 s after it
+      self.ratio += (ratio - self.ratio) * dt / (min(self._measured, DASH_RATIO_RC) + dt)
+      self._measured += dt
     return self.ratio
 
 

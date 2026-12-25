@@ -1,5 +1,7 @@
 import os
 import time
+from collections.abc import Callable
+from typing import Any
 import numpy as np
 import raylib_nb as rl
 from openpilot.cereal import log
@@ -91,6 +93,7 @@ class AugmentedRoadView(CameraView):
     self._navigation = TopNavigationPanel()  # TOP
     self._last_map_tap_t = 0.0
     self._last_map_tap_pos = (0., 0.)
+    self._icon_pressed: Callable[[Any, float], bool] | None = None  # what the icon pressed on does
     self._destination_was_set = ui_state.nav_destination_set
 
   def _render(self, rect):
@@ -150,14 +153,18 @@ class AugmentedRoadView(CameraView):
     self._draw_border(rect)
 
   def _handle_mouse_press(self, mouse_pos):
-    if self._hud_renderer.user_interacting():
+    hud = self._hud_renderer
+    self._icon_pressed = None
+    if hud.user_interacting():
       return
     if self._navigation.road_level.tap(mouse_pos):  # TOP: on the map, before its double tap
       return
-    # TOP: the driving personality's icon and the acceleration personality's gauge: on the right third too, before its double tap
-    if self._hud_renderer.tap_personality(mouse_pos, PERSONALITY_TAP_MARGIN) or \
-       self._hud_renderer.tap_accel_personality(mouse_pos, PERSONALITY_TAP_MARGIN):
-      return
+    # TOP: the driving personality's icon and the acceleration personality's gauge: on the right third too, before its double tap.
+    # They change how it drives: once the finger's lifted on it as well, as on the comma four. A brush over it does nothing
+    for on_it, tap in ((hud.on_personality, hud.tap_personality), (hud.on_accel_personality, hud.tap_accel_personality)):
+      if on_it(mouse_pos, PERSONALITY_TAP_MARGIN):
+        self._icon_pressed = tap
+        return
     if self._handle_map_tap(mouse_pos):
       return
     self._handle_double_tap()
@@ -202,9 +209,11 @@ class AugmentedRoadView(CameraView):
       else:
         self._last_tap_t = now
 
-  def _handle_mouse_release(self, _):
+  def _handle_mouse_release(self, mouse_pos):
     # We only call click callback on press
-    pass
+    tap, self._icon_pressed = self._icon_pressed, None
+    if tap is not None:
+      tap(mouse_pos, PERSONALITY_TAP_MARGIN)
 
   def _draw_border(self, rect: rl.Rectangle):
     rl.draw_rectangle_lines_ex(rect, UI_BORDER_SIZE, rl.BLACK)

@@ -211,7 +211,20 @@ class TestLook(unittest.TestCase):
       self.api.status()
       self.assertEqual(len(looked), 3)
       self.api._checking = False
+      self.api.check({})  # tapped again and again: each would ask the repository
+      self.assertEqual(len(looked), 3)
+      self.now += update.CHECK_AT_ONCE_S
       self.api.check({})  # tapped: at once
+      self.assertEqual(len(looked), 4)
+      # not while driving, nor while one is installed
+      self.api._checking = False
+      self.now += 2 * update.CHECK_AGAIN_S
+      self.params.values["IsOffroad"] = False
+      with self.assertRaises(ApiError) as refused:
+        self.api.check({})
+      self.assertEqual(refused.exception.code, "onroad")
+      self.params.values["IsOffroad"], self.api._job = True, "downloading"
+      self.assertEqual(self.api.check({})["state"], "downloading")
       self.assertEqual(len(looked), 4)
 
   def test_git_ends_in_time(self):
@@ -328,9 +341,22 @@ class TestInstall(unittest.TestCase):
       self.assertGreater(self.updated.now, 700.)
 
   def test_pushed_again_while_it_downloads(self):
+    # what the driver said yes to isn't what came: there to be installed, asked again
     self.download[663.] = self.updated.says(**ready(commit="d" * 40))
-    self.start()
-    self.assertTrue(self.rebooted())
+    looked = []
+    self.api._check = lambda: looked.append(self.updated.now)
+    status = self.start()
+    self.assertEqual((status["failed"], status["state"], self.rebooted()), ("update_changed", "", False))
+    self.assertEqual(status["error"], "TOP1002 ddddddd, not bbbbbbb")
+    self.assertEqual(status["ready"], {"version": "1.0.0.2 DEV. - 2026.12.30", "branch": "TOP1002", "commit": "ddddddd"})
+    self.assertEqual(self.params.values["UpdaterTargetBranch"], "TOP1002")  # what's downloaded stays
+    self.assertTrue(looked)  # again, for the new one to be among the updates
+    # yes to that one: nothing more to download
+    self.api._found = [update.Commit(NEW.branch, "d" * 40, NEW.date, NEW.summary, NEW.version)]
+    self.api.start({"branch": NEW.branch, "commit": "ddddddd"})
+    run, args = self.running.pop()
+    run(*args)
+    self.assertEqual((self.updated.signals, self.rebooted(), self.api.status()["failed"]), (1, True, ""))
 
   def test_not_up_yet(self):
     self.updated.takes = 3  # just parked
@@ -408,6 +434,8 @@ class TestInstall(unittest.TestCase):
     self.assertEqual(refused(self.api.install, {}), "update_gone")
     self.params.values["DisableUpdates"] = True
     self.assertEqual(refused(self.api.start, asked), "update_disabled")
+    self.params.values.update(ready())
+    self.assertEqual(refused(self.api.install, {}), "update_disabled")
     self.params.values.update(DisableUpdates=False, IsOffroad=False, **ready())
     self.assertEqual(refused(self.api.start, asked), "onroad")
     self.assertEqual(refused(self.api.install, {}), "onroad")
