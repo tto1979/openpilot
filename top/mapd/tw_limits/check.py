@@ -126,6 +126,47 @@ def routes_problem(group, min_roads: int = MIN_ROADS, min_limits: int = MIN_LIMI
   return None
 
 
+# what each row of these groups has, by its place in it. limits.py reads them as they are
+_CAMERA = (int, int, int, int, str, int, int, str)  # [lat, lon, limit, heading, route, from m, to m, address]
+_MOBILE = (str, int, int, int, int, int, int, str, str)  # [road, m, ways, limit, lat, lon, heading, street, place]
+_TICKET = (int, int, int, int, int, str, int, int, str)  # [lat, lon, kinds, limit, heading, route, from m, to m, address]
+_ROWS = {"cameras": (("list", "more"), _CAMERA, (0, 1), 2), "mobile_ntpc": (("list",), _MOBILE, (4, 5), 3),
+         "mobile_taichung": (("list",), _MOBILE, (4, 5), 3), "enforcement": (("list",), _TICKET, (0, 1), 3)}
+
+
+def shape_problem(name: str, group: dict) -> str | None:
+  """why a group of the data ("enforcement": one of its lists) can't be used by limits.py, or None: also for one with nothing in it.
+  Only what each thing is, not whether it's all there"""
+  if name in ("provincial", "freeway"):
+    routes = group.get("routes", {})
+    if not isinstance(routes, dict):
+      return "no roads"
+    for road, parts in routes.items():
+      line, up, down = (parts.get(part) for part in ("line", "up", "down")) if isinstance(parts, dict) else (None, None, None)
+      if not isinstance(line, list) or not line or not all(isinstance(piece,
+                                                                      list) and len(piece) > 1 and all(_integers(p, 3) for p in piece) for piece in line):
+        return f"no line of {road}"
+      if not all(isinstance(limits, list) and all(_integers(e, 3) and e[1] in LIMITS and (e[2] == 0 or e[2] in LIMITS) for e in limits) for limits in (up,
+                                                                                                                                                       down)):
+        return f"not the limits of {road}"
+    return None
+  if name == "taipei":
+    streets = group.get("streets", {})
+    return None if isinstance(streets, dict) and all(type(limit) is int and limit in LIMITS for limit in streets.values()) else "not streets"
+  lists, kinds, (lat, lon), limit = _ROWS[name]
+  for rows in (group.get(which, []) for which in lists):
+    if not isinstance(rows, list):
+      return "no list"
+    for row in rows:
+      if not isinstance(row, list) or len(row) != len(kinds) or not all(type(value) is kind for value, kind in zip(row, kinds, strict=True)):
+        return f"not a row: {str(row)[:80]}"
+      if (row[lat] or row[lon]) and not in_taiwan(row[lat] * 1e-6, row[lon] * 1e-6):
+        return f"not in Taiwan: {str(row)[:80]}"
+      if row[limit] and row[limit] not in LIMITS:
+        return f"no limit: {str(row)[:80]}"
+  return None
+
+
 def date_problem(date, today: datetime.date) -> str | None:
   """why a group's date can't be, or None. It's compared as text: only YYYY-MM-DD (20261205 would be newer than any)"""
   try:

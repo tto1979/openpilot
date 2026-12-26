@@ -3,7 +3,10 @@ TOP: where tw_limits' files come from, and downloading them. data.gov.tw is aske
 change with every release (the cameras', daily). Its last known one otherwise. A list that's a page of a site is looked for in the
 site's own index of them.
 """
+import datetime
+import functools
 import json
+import math
 import re
 import time
 from dataclasses import dataclass
@@ -14,7 +17,7 @@ import requests
 
 from openpilot.common.swaglog import cloudlog
 from openpilot.top.mapd.tw_limits import ENFORCEMENT
-from openpilot.top.mapd.tw_limits.enforcement import LISTS
+from openpilot.top.mapd.tw_limits.enforcement import LISTS, Copy
 from openpilot.top.selfdrive.modeld.driving_models import GITHUB_REMOTE_RE
 
 DATASET_API = "https://data.gov.tw/api/v2/rest/dataset/{}"
@@ -30,7 +33,9 @@ INDEX_MAX_BYTES = 2 * 1024 * 1024
 
 # the only sites asked, for every address and every redirect: data.gov.tw's answer names where a file is, and a site where it
 # went, neither is to send the device anywhere else (its own network, a site without TLS)
-HOSTS = re.compile(r"([a-z0-9-]+\.)*gov\.tw|([a-z0-9-]+\.)*gov\.taipei|data\.taipei|www\.tgos\.tw|raw\.githubusercontent\.com")
+HOSTS = re.compile(r"([a-z0-9-]+\.)*gov\.tw|([a-z0-9-]+\.)*gov\.taipei|data\.taipei|www\.tgos\.tw")
+# only for the copies, whose addresses are made here (copy_url, LISTS_COPY): not one that data.gov.tw or a site names
+COPY_HOSTS = re.compile(r"raw\.githubusercontent\.com")
 
 # 公路局's site asks who it takes for a robot to show they're a person (hCaptcha), a device at home too (Dec 2026): 省道's data is
 # also kept on this branch of the repo the device was installed from (GitRemote, as the driving models' list). Its README says how
@@ -61,8 +66,12 @@ class Source:
 
 
 # touror-data (Dec 2026), an open platform that collects the police's lists of the counties, corrects and publishes them, has the
-# files as they came (raw/), renewed weekly: for a list that its own site doesn't give now. These only warn: no limit is from there
+# files as they came (raw/), renewed weekly: for a list that its own site doesn't give now. Somebody's own repo, that changes without
+# anybody here looking at it: a copy is only taken if it's newer and mostly what's known (enforcement.copy_problem). These only warn:
+# no limit is from there
 LISTS_COPY = "https://raw.githubusercontent.com/reegggllllaaaaa-cpu/touror-data/main/raw/speedcams/"
+LISTS_COPY_MANIFEST = "https://raw.githubusercontent.com/reegggllllaaaaa-cpu/touror-data/main/manifest.json"  # says when that was
+LIST_TIMEOUT_S = 75.  # one of enforcement.LISTS, its address and its copy too: they're small
 
 
 SOURCES = {
@@ -141,20 +150,20 @@ SOURCES |= {f"{ENFORCEMENT}.{name}": Source(ENFORCEMENT, LISTS[name].title, "", 
             for name, (dataset, match, copy) in _LISTS.items()}
 
 
-def allowed(url: str) -> bool:
-  """https, on one of HOSTS"""
+def allowed(url: str, hosts: re.Pattern[str] = HOSTS) -> bool:
+  """https, on one of hosts"""
   try:
     parts = urlsplit(url)
     return parts.scheme == "https" and parts.port in (None, 443) and "@" not in parts.netloc and \
-      HOSTS.fullmatch(parts.hostname or "") is not None
+      hosts.fullmatch(parts.hostname or "") is not None
   except ValueError:
     return False
 
 
-def _open(session: requests.Session, url: str) -> requests.Response:
+def _open(session: requests.Session, url: str, hosts: re.Pattern[str] = HOSTS) -> requests.Response:
   """the site's answer, its redirects followed while they're allowed(): a plain http one by https instead"""
   for _ in range(MAX_REDIRECTS + 1):
-    if not allowed(url):
+    if not allowed(url, hosts):
       raise DownloadError(f"not asked: {url[:100]}")
     response = session.get(url, headers=HEADERS, timeout=(CONNECT_TIMEOUT_S, READ_TIMEOUT_S), stream=True, allow_redirects=False)
     target = session.get_redirect_target(response)
@@ -162,14 +171,17 @@ def _open(session: requests.Session, url: str) -> requests.Response:
       return response
     response.close()
     url = urljoin(url, target)
-    if url.startswith("http://") and allowed(by_tls := "https://" + url.removeprefix("http://")):
+    if url.startswith("http://") and allowed(by_tls := "https://" + url.removeprefix("http://"), hosts):
       url = by_tls
   raise DownloadError(f"more than {MAX_REDIRECTS} redirects")
 
 
-def _get(session: requests.Session, url: str, max_bytes: int, page: bool = False) -> bytes:
-  deadline = time.monotonic() + FILE_TIMEOUT_S
-  with _open(session, url) as response:
+def _get(session: requests.Session, url: str, max_bytes: int, page: bool = False, hosts: re.Pattern[str] = HOSTS, until: float = math.inf) -> bytes:
+  now = time.monotonic()
+  if now >= until:
+    raise DownloadError("no time left")
+  deadline = min(now + FILE_TIMEOUT_S, until)
+  with _open(session, url, hosts) as response:
     if response.status_code != 200:
       raise DownloadError(f"HTTP {response.status_code}", refused=response.status_code in (401, 403, 429))
     chunks, size = [], 0
@@ -179,7 +191,7 @@ def _get(session: requests.Session, url: str, max_bytes: int, page: bool = False
       if size > max_bytes:
         raise DownloadError(f"more than {max_bytes} bytes")
       if time.monotonic() > deadline:
-        raise DownloadError(f"not whole in {FILE_TIMEOUT_S:.0f} s")
+        raise DownloadError(f"not whole in {deadline - now:.0f} s")
     if not size:
       raise DownloadError("empty")
     file = b"".join(chunks)
@@ -189,11 +201,13 @@ def _get(session: requests.Session, url: str, max_bytes: int, page: bool = False
     return file
 
 
-def get(session: requests.Session, url: str, max_bytes: int, page: bool = False, tries: int = TRIES) -> bytes:
-  """the file (or the page it is), tried again unless the site refuses it. DownloadError says why not (never the TLS check left out)"""
+def get(session: requests.Session, url: str, max_bytes: int, page: bool = False, tries: int = TRIES, hosts: re.Pattern[str] = HOSTS,
+        until: float = math.inf) -> bytes:
+  """the file (or the page it is), tried again unless the site refuses it or it's until (time.monotonic()). DownloadError says why not
+  (never the TLS check left out)"""
   for n in range(tries):
     try:
-      return _get(session, url, max_bytes, page)
+      return _get(session, url, max_bytes, page, hosts, until)
     except DownloadError as e:
       if e.refused:
         raise
@@ -204,8 +218,9 @@ def get(session: requests.Session, url: str, max_bytes: int, page: bool = False,
       error = DownloadError(type(e).__name__, offline=True)
     except requests.exceptions.RequestException as e:
       error = DownloadError(type(e).__name__)
-    if n + 1 < tries:
-      time.sleep(RETRY_WAIT_S)
+    if n + 1 == tries or time.monotonic() >= until:
+      break
+    time.sleep(RETRY_WAIT_S)
   raise error
 
 
@@ -235,12 +250,17 @@ class _Links(HTMLParser):
       self.found[-1] = href, text + data
 
 
-def indexed(session: requests.Session, source: Source) -> str:
-  """a page's address in its site's index, the last known one if it isn't there"""
+_TITLE_DATE = re.compile(r"(?<!\d)(1\d\d)[-./年]?(\d\d)[-./月]?(\d\d)(?!\d)")  # 1151126, 115.11.26
+
+
+def indexed(session: requests.Session, source: Source, until: float = math.inf) -> str:
+  """a page's address in its site's index, the last known one if it isn't there: the newest by the date in its title, the first of
+  those without one"""
   links = _Links()
   try:
-    links.feed(_get(session, source.index, INDEX_MAX_BYTES, page=True).decode("utf-8", "replace"))
-    url = next((urljoin(source.index, href.strip()) for href, text in links.found if source.match in text), "")
+    links.feed(_get(session, source.index, INDEX_MAX_BYTES, page=True, until=until).decode("utf-8", "replace"))
+    titled = [(found.groups() if (found := _TITLE_DATE.search(text)) else (), href) for href, text in links.found if source.match in text]
+    url = urljoin(source.index, max(titled, key=lambda title: title[0])[1].strip()) if titled else ""
   except (DownloadError, requests.exceptions.RequestException, ValueError) as e:
     cloudlog.warning(f"tw_limits: {source.index}: {type(e).__name__}, its last known address")
     return source.url
@@ -250,14 +270,14 @@ def indexed(session: requests.Session, source: Source) -> str:
 _ANNOUNCEMENT = re.compile(r"第\s*(\d+)\s*次")
 
 
-def address(session: requests.Session, source: Source) -> str:
+def address(session: requests.Session, source: Source, until: float = math.inf) -> str:
   """the file's address now, data.gov.tw's; the last known one if it can't tell"""
   if source.index:
-    return indexed(session, source)
+    return indexed(session, source, until)
   if not source.dataset:
     return source.url
   try:
-    reply = json.loads(_get(session, DATASET_API.format(source.dataset), DATASET_MAX_BYTES))
+    reply = json.loads(_get(session, DATASET_API.format(source.dataset), DATASET_MAX_BYTES, until=until))
     files = [f for f in reply["result"]["distribution"]
              if str(f.get("resourceFormat", "")).upper() == "CSV" and source.match in str(f.get("resourceDescription", ""))]
     if source.latest:
@@ -272,29 +292,42 @@ def address(session: requests.Session, source: Source) -> str:
   return url
 
 
-def download_list(session: requests.Session, source: Source) -> bytes:
-  """one of enforcement.LISTS, once: there are many. From the platform if its own site doesn't give it"""
-  url = address(session, source)
+@functools.lru_cache(maxsize=1)
+def copies_date(session: requests.Session) -> str:
+  """the day the platform last took the files, "" if it doesn't say. Asked once"""
+  try:
+    manifest = json.loads(get(session, LISTS_COPY_MANIFEST, DATASET_MAX_BYTES, tries=1, hosts=COPY_HOSTS, until=time.monotonic() + LIST_TIMEOUT_S))
+    return datetime.date.fromisoformat(manifest["generated"][:10]).isoformat()
+  except (DownloadError, ValueError, KeyError, TypeError) as e:
+    cloudlog.warning(f"tw_limits: the copies' day: {type(e).__name__}: {e}")
+    return ""
+
+
+def download_list(session: requests.Session, source: Source, until: float = math.inf) -> bytes:
+  """one of enforcement.LISTS, once: there are many. From the platform if its own site doesn't give it: an enforcement.Copy"""
+  until = min(until, time.monotonic() + LIST_TIMEOUT_S)
+  url = address(session, source, until)
   try:
     if not url:
       raise DownloadError("no address")
-    return get(session, url, source.max_mb * 1024 * 1024, tries=1)
+    return get(session, url, source.max_mb * 1024 * 1024, tries=1, until=until)
   except DownloadError as e:
-    if not source.copy:
+    if not source.copy or time.monotonic() >= until or not (date := copies_date(session)):
       raise
     cloudlog.warning(f"tw_limits: {source.title}: {e}, its copy")
-    return get(session, LISTS_COPY + source.copy, source.max_mb * 1024 * 1024, tries=1)
+    return Copy(get(session, LISTS_COPY + source.copy, source.max_mb * 1024 * 1024, tries=1, hosts=COPY_HOSTS, until=until), date)
 
 
-def download(session: requests.Session, source: Source) -> bytes:
+def download(session: requests.Session, source: Source, until: float = math.inf) -> bytes:
+  """until: time.monotonic(), when the update has to have it all"""
   if source.group == ENFORCEMENT:
-    return download_list(session, source)
-  url = address(session, source)
+    return download_list(session, source, until)
+  url = address(session, source, until)
   max_bytes = source.max_mb * 1024 * 1024
   page = bool(source.index)
   try:
-    return get(session, url, max_bytes, page)
+    return get(session, url, max_bytes, page, until=until)
   except DownloadError as e:
     if url == source.url or e.offline or e.refused:
       raise
-    return get(session, source.url, max_bytes, page)
+    return get(session, source.url, max_bytes, page, until=until)

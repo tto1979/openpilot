@@ -320,6 +320,8 @@ scp taiwan.pmtiles comma@<裝置 IP>:/data/navigation/offline.pmtiles
 
 發新版時，要換搭配的 topview 就改 `top/TOPVIEW`（`tools/release/build_release.sh` 把它原樣寫進發佈的 commit）。
 
+這版 TOP 有移動測速（`speedCamera.mobile`）和取締提示（`enforcement`）：topview 要是 `main` 的 3912435（2026-12-26）之後編的。更早的 app 會把移動測速寫成「測速照相」、不知道速限時牌子畫 0、沒有取締的黃框；車機自己的畫面和語音不受影響。發佈時 topview 要一起出新版，`top/TOPVIEW` 改成那一版，發佈說明寫明兩邊一起更新。
+
 ## 測速點語音（TOP）
 
 把車機的測速點語音換成手機的文字轉語音，例如台灣口音（`camera_voice.py`，處理和存檔在 `openpilot/selfdrive/ui/camera_voice_own.py`）。手機念好每一句傳過來，全部到齊才換上，之後車機自己播，不需要手機。跟其他路徑一樣要配對碼；只能在停車時換，下次發動開始用。

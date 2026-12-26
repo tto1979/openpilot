@@ -351,8 +351,8 @@ class TestFiles(OpenpilotTestCase):
     assert set(drive.roads) == {"台3", "國1"} and drive.streets == {"市民大道": 60} and drive.built == "2026-12-30"
 
   def test_newest_of_each_list(self):
-    def one(date, *rows, form=1):
-      return {"list": list(rows), "date": date, "form": form}
+    def one(date, *ways, form=1):
+      return {"list": [[24900000, 121200000, 2, 50, way, "", 0, 0, "中正路口"] for way in ways], "date": date, "form": form}
     lists = {"enforcement": {"lists": {"keelung": one("2026-12-20", 1), "yilan": one("2026-12-20", 2, 3), "taipei": one("2026-12-20", 9)}, "count": 4}}
     shipped = {"keelung": one("2026-12-01", 4), "yilan": one("2026-12-24", 5), "sections": one("2026-12-24", 6, 7, 8), "taipei": one("2026-01-01", 10, form=2)}
     tw_limits.write_data(data(built="2026-12-20") | lists, self.installed)
@@ -364,6 +364,60 @@ class TestFiles(OpenpilotTestCase):
     for group in ({}, {"count": 0}, {"lists": None}, {"lists": {"keelung": None, "yilan": {"date": "2099-01-01"}}}):
       tw_limits.write_data(data(built="2026-12-20") | ({"enforcement": group} if group else {}), self.installed)
       assert (tw_limits.newest_data() or {})["enforcement"]["lists"] == shipped, group
+
+  def test_rows_that_cant_be_used(self):
+    # newer than the shipped ones, valid JSON, and not rows: the shipped ones are used. Of ENFORCEMENT only that list
+    ticket, camera_row = [24900000, 121200000, 2, 50, 0, "", 0, 0, "中正路口"], [24900000, 121200000, 50, 0, "", 0, 0, "中正路1號"]
+    mobile_row = ["台3", 100, 1, 50, 24900000, 121200000, 0, "", "台3線0.1K"]
+
+    def groups(date, **changed):
+      return data(built=date) | {"cameras": {"list": [camera_row], "more": [], "count": 1, "date": date},
+                                 "mobile_ntpc": {"list": [mobile_row], "count": 1, "date": date},
+                                 "enforcement": {"lists": {name: {"list": [ticket], "date": date, "form": 1} for name in ("keelung", "yilan")},
+                                                 "count": 2}} | changed
+    shipped = groups("2026-12-01")
+    tw_limits.write_data(shipped, self.shipped)
+    for rows in ([ticket[:-1]], [[*ticket[:2], "2", *ticket[3:]]], [[None, *ticket[1:]]], [[24.9, *ticket[1:]]], [{}], {"a": 1}, "x",
+                 [[35000000, 139000000, *ticket[2:]]],
+                 [[*ticket[:3], 52, *ticket[4:]]], [ticket, [True, *ticket[1:]]]):
+      bad = groups("2026-12-20", enforcement={"lists": {"keelung": {"list": rows, "date": "2026-12-20", "form": 1},
+                                                        "yilan": {"list": [ticket, ticket], "date": "2026-12-20", "form": 1}}, "count": 2})
+      tw_limits.write_data(bad, self.installed)
+      found = tw_limits.newest_data() or {}
+      assert found["enforcement"]["lists"] == {"keelung": shipped["enforcement"]["lists"]["keelung"], "yilan": bad["enforcement"]["lists"]["yilan"]}, rows
+    for name, row in (("cameras", [*camera_row[:-1], None]), ("cameras", [*camera_row[:2], 500, *camera_row[3:]]), ("mobile_ntpc", mobile_row[1:])):
+      for which in ("list", "more") if name == "cameras" else ("list",):
+        tw_limits.write_data(groups("2026-12-20", **{name: {"list": [], which: [row], "count": 1, "date": "2026-12-20"}}), self.installed)
+        found = tw_limits.newest_data() or {}
+        assert found[name] == shipped[name] and found["enforcement"]["date"] == "2026-12-20", (name, row)
+    # and the shipped data itself has none
+    real = tw_limits.read_data(os.path.join(os.path.dirname(tw_limits.__file__), "tw_limits.json.gz")) or {}
+    assert tw_limits.sound(real) == real and len(real["cameras"]["list"]) > 1000
+
+  def test_the_shipped_data_rather_than_none(self):
+    # newer roads or streets that aren't: the shipped ones. What the check doesn't see and can't be loaded: the shipped data, all of it
+    good = data({"台3": road([(0, 60, 0)])}, streets={"市民大道": 60}, built="2026-12-01")
+    tw_limits.write_data(good, self.shipped)
+    for bad in ({"line": 5}, {}, road() | {"up": [[0, "x", 0]]}, road() | {"down": [[0, 52, 0]]}, road() | {"up": None}, None,
+                road() | {"line": [[[0, 1.5, 2]]]}):
+      for name, route in (("provincial", "台9"), ("freeway", "國1")):
+        tw_limits.write_data(data(built="2026-12-20") | {name: {"count": 1, "date": "2026-12-20", "routes": {route: bad}}}, self.installed)
+        found = TwLimits()
+        found.refresh()
+        assert set(found.roads) == {"台3"}, (name, bad)
+    for streets in ({"市民大道": "60"}, {"市民大道": 61}, ["市民大道"]):
+      tw_limits.write_data(data(built="2026-12-20") | {"taipei": {"count": 1, "date": "2026-12-20", "streets": streets}}, self.installed)
+      assert (tw_limits.newest_data() or {})["taipei"] == good["taipei"], streets
+    broken = data({"台9": road()}, built="2026-12-20")
+    broken["cameras"] |= {"by_place": 5}
+    tw_limits.write_data(broken, self.installed)
+    found = TwLimits()
+    found.refresh()
+    assert found.built == "2026-12-01" and set(found.roads) == {"台3"}
+    tw_limits.write_data(broken, self.shipped)  # nor that: none, not half of it
+    found = TwLimits()
+    found.refresh()
+    assert not found.roads and not found.cells and not found.tickets and found.built == ""
 
   def test_an_empty_group_isnt_newer(self):
     # an update that left one with nothing in it, but a date: the shipped one's limits stayed away
@@ -406,7 +460,7 @@ class TestFiles(OpenpilotTestCase):
     tw_limits.write_data(broken, self.installed)
     found = TwLimits()
     found.refresh()
-    assert found.built == "" and found.update(1., LAT, LON, NORTH, 4., Way("3", "primary")) == limits.NO_LIMIT
+    assert not found.roads and found.update(1., LAT, LON, NORTH, 4., Way("3", "primary")) == limits.NO_LIMIT
 
 
 class TestWarnings(OpenpilotTestCase):

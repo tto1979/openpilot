@@ -15,17 +15,19 @@ import math
 import os
 import re
 import zipfile
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 
 from openpilot.common.swaglog import cloudlog
-from openpilot.top.mapd.tw_limits import ENFORCEMENT
+from openpilot.top.mapd.tw_limits import ENFORCEMENT, SHIPPED_PATH, read_data
 from openpilot.top.mapd.tw_limits.build import BOTH_WAYS, BOTH_WAYS_UNKNOWN, HEADINGS, OFF_THE_ROAD, SECTION_MARK, BuildError, address_heading, \
   camera_heading, decode, freeway_heading, freeway_place, halfwidth, limit_in, metres, position, road_in, stretches
 from openpilot.top.mapd.tw_limits.check import SUFFIXES
 
 ENFORCEMENT_FORM = 1  # what's made of the lists: to be raised when it has more of the same ones (newest_data)
 MIN_SHARE = 0.7  # of a list's last count: fewer isn't all of it
+LEAST_SHARE = 0.5  # nor of the one that comes with this branch: not less and less of it with every update
+COPY_SAME = 0.8  # of a list that a copy of it still has, and of the copy that the list had
 FREEWAY_LOWEST = 60  # km/h, on any 國道 but its ramps
 PLACES_DATE = "2026-12-26"  # when the lists in the next one were read
 PLACES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "enforcement_places.csv")
@@ -56,6 +58,27 @@ XUESHAN = "雪山隧道科技執法"  # 警政署's file has the speed cameras o
 XUESHAN_KINDS = KINDS["distance"] | KINDS["laneChange"] | KINDS["tooSlow"]
 
 Row = list  # as above
+
+# (lat, lon) of the counties, and a little around them: a position in another one isn't meant
+AREAS = {
+  "基隆市": ((25.04, 121.61), (25.21, 121.83)), "台北市": ((24.94, 121.44), (25.23, 121.68)), "新北市": ((24.66, 121.26), (25.32, 122.03)),
+  "桃園市": ((24.57, 120.96), (25.14, 121.50)), "新竹市": ((24.70, 120.86), (24.87, 121.05)), "新竹縣": ((24.41, 120.89), (24.96, 121.43)),
+  "苗栗縣": ((24.27, 120.60), (24.76, 121.28)), "台中市": ((23.98, 120.42), (24.46, 121.47)), "彰化縣": ((23.77, 120.23), (24.22, 120.70)),
+  "南投縣": ((23.42, 120.60), (24.29, 121.37)), "雲林縣": ((23.49, 120.04), (23.87, 120.75)), "嘉義市": ((23.42, 120.37), (23.53, 120.52)),
+  "嘉義縣": ((23.20, 120.01), (23.66, 120.98)), "台南市": ((22.87, 120.01), (23.43, 120.68)), "高雄市": ((22.45, 120.16), (23.49, 121.07)),
+  "屏東縣": ((21.88, 120.32), (22.91, 120.92)), "台東縣": ((21.92, 120.72), (23.46, 121.63)), "花蓮縣": ((23.08, 120.97), (24.39, 121.79)),
+  "宜蘭縣": ((24.29, 121.30), (25.01, 121.99)), "澎湖縣": ((23.17, 119.29), (23.81, 119.74)), "金門縣": ((24.14, 118.12), (24.55, 118.52)),
+}
+
+
+class Copy(bytes):
+  """a list's file that isn't from its own site (sources.LISTS_COPY)"""
+  date: str  # the day it's of
+
+  def __new__(cls, raw: bytes, date: str) -> "Copy":
+    copy = super().__new__(cls, raw)
+    copy.date = date
+    return copy
 
 
 @dataclass(frozen=True)
@@ -197,9 +220,13 @@ class Columns:
                    _column(names, r"行政區"), _column(names, r"偵.長度.*"))
 
 
-def place_in(lat: str, lon: str) -> tuple[float, float] | None:
-  """some lists have the two in each other's column"""
-  return position(lat, lon) or position(lon, lat)
+def place_in(lat: str, lon: str, county: str = "") -> tuple[float, float] | None:
+  """some lists have the two in each other's column. None in another county too"""
+  pos = position(lat, lon) or position(lon, lat)
+  if pos is None or county not in AREAS:
+    return pos
+  (south, west), (north, east) = AREAS[county]
+  return pos if south <= pos[0] <= north and west <= pos[1] <= east else None
 
 
 _FROM = "東北|東南|西北|西南|東|西|南|北"
@@ -235,9 +262,9 @@ def rows_of(cells: list[str], columns: Columns, listing: Listing, name: str = ""
   if columns.both is not None:
     both = halfwidth(cell(columns.both))  # 22.586728120.405140 too
     at_lat, at_lon = re.search(r"(?<!\d)2\d\.\d+?(?=1[12]\d\.|\D|$)", both), re.search(r"1[12]\d\.\d+", both)
-    pos = place_in(at_lat[0], at_lon[0]) if at_lat and at_lon else None
+    pos = place_in(at_lat[0], at_lon[0], listing.county) if at_lat and at_lon else None
   else:
-    pos = place_in(cell(columns.lat), cell(columns.lon))
+    pos = place_in(cell(columns.lat), cell(columns.lon), listing.county)
   items = cell(columns.items)
   route = "" if (_RAMP if "國道" in address else OFF_THE_ROAD).search(address) else road_in(address)
   kinds = 0 if items == raw else kinds_in(items)
@@ -339,8 +366,21 @@ def known_places() -> tuple[dict[tuple[str, str], tuple[Position, Position | Non
   return where, {name: sorted(rows.values()) for name, rows in whole.items()}
 
 
+def copy_problem(rows: list[Row], date: str, known: dict) -> str | None:
+  """why a copy of a list can't be used, or None. known: the list there is. Whoever has the repo it's from can write anything in it:
+  only one that's newer, and has a few more, a few fewer or a few others than what's known, is taken for the list"""
+  had = {tuple(row) for row in known.get("list", ())}
+  if not had:
+    return "nothing to tell it by"
+  if date <= str(known.get("date", "")):
+    return f"of {date}, no newer than {known.get('date')}"
+  same = len(had.intersection(map(tuple, rows)))
+  return f"{same} of its {len(rows)} are among the {len(had)} known" if same < COPY_SAME * max(len(had), len(rows)) else None
+
+
 def lists(files: dict[str, bytes], current: dict, today: str) -> tuple[dict, dict[str, Exception]]:
   """(the group: the files' lists that came, and current's others; why each that can't be read can't)"""
+  shipped = ((read_data(SHIPPED_PATH) or {}).get(ENFORCEMENT) or {}).get("lists") or {}
   out = {key: found for key, found in (current.get("lists") or {}).items() if key in LISTS}
   for key, rows in known_places()[1].items():
     out[key] = {"list": rows, "date": PLACES_DATE, "form": ENFORCEMENT_FORM}
@@ -348,10 +388,13 @@ def lists(files: dict[str, bytes], current: dict, today: str) -> tuple[dict, dic
   for key, raw in files.items():
     try:
       rows = read(raw, key)
-      had = len(out.get(key, {}).get("list", []))
-      if not rows or len(rows) < MIN_SHARE * had:
-        raise BuildError(f"{len(rows)} of {had}")
-      out[key] = {"list": rows, "date": today, "form": ENFORCEMENT_FORM}
+      had, least = len(out.get(key, {}).get("list", [])), len(shipped.get(key, {}).get("list", []))
+      if not rows or len(rows) < max(MIN_SHARE * had, LEAST_SHARE * least):
+        raise BuildError(f"{len(rows)} of {max(had, least)}")
+      date = raw.date if isinstance(raw, Copy) else today
+      if isinstance(raw, Copy) and (problem := copy_problem(rows, date, out.get(key, {}))) is not None:
+        raise BuildError(f"its copy: {problem}")
+      out[key] = {"list": rows, "date": date, "form": ENFORCEMENT_FORM}
     except Exception as e:  # one that can't be read is no reason to stop the others
       cloudlog.warning(f"tw_limits: {key} not updated: {type(e).__name__}: {e}")
       failed[key] = e
@@ -486,6 +529,36 @@ def speed_cameras(data: dict, place_of: Callable[[str, float], tuple[float, floa
       found.lower[key] = min(limits)
   found.missing = [row for row in found.missing if tuple(row) not in found.replaced]
   return found
+
+
+SAME_CROSSING_M = 150.  # between where lists have the same crossing: a corner of it, or its middle
+_DISTRICT = r"^[\u4e00-\u9fff]{1,3}[區鄉鎮市](?=[\u4e00-\u9fff][\u4e00-\u9fff\d])"
+_NOT_A_STREET = re.compile(rf"\([^()]*\)|\s|周邊|[\d一二三四五六七八九十]段(?:路(?=口))?|{_DISTRICT}")
+
+
+def crossing_key(address: str) -> frozenset[str]:
+  """the streets of a place, in whatever order and however they're joined: 中華路與六合路口 and 六合路、中華路(往北)"""
+  text = _NOT_A_STREET.sub("", halfwidth(address))
+  return frozenset(re.sub(r"(?<=[路街道巷線])口$|(?<=路)岔路口$", "", part) for part in re.split(r"(?<=[路街道巷號線口橋])[與和及跟]|[、,/]", text) if part)
+
+
+def crossings(places: Sequence[tuple[float, float, str]]) -> list[int]:
+  """places: (lat, lon, address). A number for each, the same for those of one crossing, 0 for one alone"""
+  keys: dict[frozenset[str], list[int]] = {}
+  for i, (_, _, address) in enumerate(places):
+    keys.setdefault(crossing_key(address), []).append(i)
+  out = [0] * len(places)
+  for same in keys.values():
+    while same:
+      group = [same.pop(0)]
+      for i in group:  # with the ones it finds
+        near = [j for j in same if metres(places[i][:2], places[j][:2]) <= SAME_CROSSING_M]
+        group += near
+        same = [j for j in same if j not in near]
+      if len(group) > 1:
+        for i in group:
+          out[i] = group[0] + 1
+  return out
 
 
 def ticket_kinds(address: str, red_light: Collection[str] = ()) -> int:

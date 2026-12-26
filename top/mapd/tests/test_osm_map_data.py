@@ -9,7 +9,7 @@ from openpilot.top.mapd.live_map_data import osm_map_data
 from openpilot.top.mapd.live_map_data.osm_map_data import OUTPUTS_SETTLE_S, POSITION_STALE_S, TW_LIMITS_GOVERNMENT_FIRST, TW_LIMITS_GOVERNMENT_ONLY, \
   TW_LIMITS_OSM_ONLY, OsmMapData
 from openpilot.top.mapd.tw_limits import limits as tw_limits
-from openpilot.top.mapd.tw_limits.cameras import Spot
+from openpilot.top.mapd.tw_limits.cameras import Found, Spot
 from openpilot.top.mapd.tw_limits.enforcement import KINDS, names_of
 
 
@@ -600,6 +600,9 @@ class TestTwLimits(OpenpilotTestCase):
       if on:
         assert ticket.id == 91 and abs(ticket.distance - 251.) < 4.
         assert not self._drive_to(data, 1890.).enforcement.ahead
+        data.ticket_watch.ahead = Found(Spot(95, 0, kinds=red, place=91), 100.)  # another corner of the same crossing: the same one
+        data.publish()
+        assert self.pm.send.call_args[0][1].liveMapDataTOP.enforcement.id == 91
 
   def test_every_kind_has_its_name(self):
     message = custom.LiveMapDataTOP.new_message().enforcement

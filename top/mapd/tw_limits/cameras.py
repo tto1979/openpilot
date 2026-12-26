@@ -39,6 +39,7 @@ class Spot:
   elevated: bool | None = None  # 國道1號's: the elevated road's or the one under it. None: no two of them
   mobile: bool = False  # only a place where there's often one. limit: 0 if it isn't known
   kinds: int = 0  # what else than the speed it's for (enforcement.KINDS): then it isn't a speed camera
+  place: int = 0  # of kinds: the id of the first of those that are of one crossing (the lists have it up to 150 m apart). 0: alone
 
 
 @dataclass(frozen=True)
@@ -74,6 +75,10 @@ def passed_distance(speed: float) -> float:
   return max(speed * PASSED_TIME, PASSED_MIN)
 
 
+def same_place(a: Found, b: Found) -> bool:
+  return abs(a.distance - b.distance) <= SAME_PLACE_M or 0 < a.spot.place == b.spot.place
+
+
 class CameraWatch:
   """the camera warned of, from one update to the next"""
   def __init__(self, reach: Callable[[float], float] = alert_distance):
@@ -102,7 +107,7 @@ class CameraWatch:
     self._speed = speed = speed if speed is not None else self._speed
     moved = speed * dt
     near = {f.spot.id: f for f in found or ()}
-    self._passed = {i: m + moved for i, m in self._passed.items() if m + moved <= PASSED_KEEP_M}
+    self._passed = {i: m + moved for i, m in self._passed.items() if m + moved <= PASSED_KEEP_M}  # places too, as -place
     self._update_section(dt, moved, timed, near, lost)
     self._update_ahead(speed, moved, near, found is not None and lost)
 
@@ -122,12 +127,13 @@ class CameraWatch:
         self.ahead = None
     if self.ahead is None:
       reach = self.reach(speed)
-      self.ahead = min((f for f in near.values() if passed_distance(speed) < f.distance <= reach and f.spot.id not in self._passed and
+      self.ahead = min((f for f in near.values() if passed_distance(speed) < f.distance <= reach and
+                        f.spot.id not in self._passed and -f.spot.place not in self._passed and
                         not (f.spot.mobile and self._no_mobile(f, near))), key=lambda f: f.distance, default=None)
       self._unseen, self._kinds = 0., 0
     if self.ahead is not None:
       for f in (self.ahead, *near.values()):
-        if abs(f.distance - self.ahead.distance) <= SAME_PLACE_M:
+        if same_place(f, self.ahead):
           self._kinds |= f.spot.kinds
 
   def _no_mobile(self, mobile: Found, near: dict[int, Found]) -> bool:
@@ -140,8 +146,10 @@ class CameraWatch:
     if not camera.spot.mobile:
       self.last_passed = camera.spot.id
     self._passed[camera.spot.id] = 0.
+    if camera.spot.place:
+      self._passed[-camera.spot.place] = 0.
     for f in near.values():
-      if abs(f.distance - camera.distance) <= SAME_PLACE_M:
+      if same_place(f, camera):
         self._passed[f.spot.id] = 0.
     if camera.spot.section and camera.spot.length > 0.:
       self.section = Section(camera.spot, camera.spot.length + camera.distance)

@@ -7,6 +7,7 @@ With --ship, on a computer: the data shipped with this branch, made anew (python
 """
 import datetime
 import io
+import math
 import os
 import subprocess
 import sys
@@ -21,7 +22,7 @@ from openpilot.common.time_helpers import system_time_valid
 from openpilot.top.mapd.tw_limits import ENFORCEMENT, GROUPS, MOBILE, SHIPPED_PATH, VERSION, build, enforcement, installed_path, mobile, newest_data, \
   read_data, write_data
 from openpilot.top.mapd.tw_limits.check import COPY_GROUP, copy_problem, date_problem, limit_count, routes_problem
-from openpilot.top.mapd.tw_limits.sources import COPY_MAX_BYTES, SOURCES, DownloadError, copy_url, download, get
+from openpilot.top.mapd.tw_limits.sources import COPY_HOSTS, COPY_MAX_BYTES, SOURCES, DownloadError, copy_url, download, get
 
 if TYPE_CHECKING:
   from openpilot.common.params import Params
@@ -32,7 +33,8 @@ STATUS_PARAM = "TwLimitsStatus"
 TIMEOUT_S = 15 * 60.  # the whole update
 # a file much shorter than the last one's isn't whole: the last data is kept
 MIN_SHARE = 0.7
-LISTS_TIME_S = 6 * 60.  # for ENFORCEMENT's lists: those that haven't come by then keep their last data
+DOWNLOAD_S = 12 * 60.  # of it for the files: what hasn't come by then keeps its last data, and the rest is written
+LISTS_TIME_S = 6 * 60.  # for ENFORCEMENT's lists, the same
 
 READERS: dict[str, Callable[..., dict]] = {"provincial": build.provincial, "freeway": build.freeway, "cameras": build.cameras,
                                            "taipei": build.taipei, "mobile_ntpc": mobile.ntpc, "mobile_taichung": mobile.taichung}
@@ -128,14 +130,14 @@ def updated(fetch: Callable[[str], bytes], current: dict | None, today: str,
   return {g: (current or {}).get(g, {"count": 0}) for g in GROUPS} | groups | {"version": VERSION, "built": today}, failed, False
 
 
-def copied(session: requests.Session, remote: str | None, current: dict | None) -> dict | None:
+def copied(session: requests.Session, remote: str | None, current: dict | None, until: float = math.inf) -> dict | None:
   """COPY_GROUP as it's kept on the repo's tw-limits branch, None if it can't be had. Checked as what's made here is, and
   by what's in it, not by what it says of itself: it changes without a release"""
   url = copy_url(remote)
   if url is None:
     return None
   try:
-    data = read_data(io.BytesIO(get(session, url, COPY_MAX_BYTES)))
+    data = read_data(io.BytesIO(get(session, url, COPY_MAX_BYTES, hosts=COPY_HOSTS, until=until)))
   except DownloadError as e:
     cloudlog.warning(f"tw_limits: no copy of {COPY_GROUP}: {e}")
     return None
@@ -181,11 +183,12 @@ def main() -> None:
   if not today:
     status("failed", reason="time")
     return
+  until = time.monotonic() + DOWNLOAD_S
   current = usable(newest_data(), datetime.date.today())
   with requests.Session() as session:
-    data, failed, offline = updated(lambda key: download(session, SOURCES[key]), current, today,
+    data, failed, offline = updated(lambda key: download(session, SOURCES[key], until), current, today,
                                     lambda done, total: status("running", done=done, total=total))
-    copy = copied(session, params.get("GitRemote"), current) if COPY_GROUP in failed and not offline else None
+    copy = copied(session, params.get("GitRemote"), current, until + 60.) if COPY_GROUP in failed and not offline else None
   if copy is not None:
     data = with_copy(data, current, copy)
     if data is not None:
@@ -202,14 +205,15 @@ def main() -> None:
     return
   cloudlog.warning(f"tw_limits: updated, {({g: data[g]['count'] for g in GROUPS})}, not {sorted(failed)}")
   status("done", failed=sorted(failed), refused=sorted(g for g, e in failed.items() if isinstance(e, DownloadError) and e.refused),
-         kept={g: data[g]["date"] for g in GROUPS if data[g].get("date", today) != today}, lists=lists_updated(data, today))
+         kept={g: data[g]["date"] for g in GROUPS if data[g].get("date", today) != today}, lists=lists_updated(data, today, current))
 
 
-def lists_updated(data: dict, today: str) -> list[int]:
-  """[how many of ENFORCEMENT's lists came, how many there are to download]"""
+def lists_updated(data: dict, today: str, before: dict | None = None) -> list[int]:
+  """[how many of ENFORCEMENT's lists came, how many there are to download]. before: the data there was. A copy isn't of today"""
   asked = [key.removeprefix(f"{ENFORCEMENT}.") for key, source in SOURCES.items() if source.group == ENFORCEMENT]
   found = data[ENFORCEMENT].get("lists", {})
-  return [sum(found.get(name, {}).get("date") == today for name in asked), len(asked)]
+  had = (before or data)[ENFORCEMENT].get("lists", {})
+  return [sum(name in found and (found[name].get("date") == today or found[name] != had.get(name)) for name in asked), len(asked)]
 
 
 def lower_priority(pid: int) -> None:

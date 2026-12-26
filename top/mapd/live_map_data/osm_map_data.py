@@ -165,7 +165,7 @@ class OsmMapData(BaseMapData):
 
   def fill_enforcement(self, enforcement) -> None:
     if (ahead := self.ticket_watch.ahead) is not None:
-      enforcement.ahead, enforcement.id = True, ahead.spot.id
+      enforcement.ahead, enforcement.id = True, ahead.spot.place or ahead.spot.id  # told of once
       enforcement.distance, enforcement.kinds = max(ahead.distance, 0.), names_of(self.ticket_watch.kinds)
 
   @property

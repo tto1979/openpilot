@@ -14,11 +14,11 @@ import numpy as np
 
 from openpilot.common.swaglog import cloudlog
 from openpilot.top.mapd.freeway_traffic.roads import network, road_of
-from openpilot.top.mapd.tw_limits import SHIPPED_PATH, installed_path, newest_data
+from openpilot.top.mapd.tw_limits import SHIPPED_PATH, installed_path, newest_data, read_data
 from openpilot.top.mapd.tw_limits.build import BOTH_WAYS, SECTION_MARK, halfwidth, road_in
 from openpilot.top.mapd.tw_limits.cameras import ALERT_MAX, Found, Spot
 from openpilot.top.mapd.tw_limits.check import M_PER_DEG, SUFFIXES, in_taiwan, is_expressway
-from openpilot.top.mapd.tw_limits.enforcement import SPEED, rows_in, speed_cameras, ticket_kinds
+from openpilot.top.mapd.tw_limits.enforcement import SPEED, crossings, rows_in, speed_cameras, ticket_kinds
 from openpilot.top.mapd.tw_limits.mobile import MobilePlace, mobile_places
 
 KPH = 1 / 3.6
@@ -445,12 +445,12 @@ class TwLimits:
     if files == self._files:
       return
     self._files = files
-    data = newest_data()
-    try:
-      self.load(data or {})
-    except (LookupError, TypeError, ValueError, AttributeError):
-      cloudlog.exception("tw_limits: data that can't be used")
-      self.load({})
+    for read in (newest_data, lambda: read_data(SHIPPED_PATH), dict):  # the one that comes with this branch rather than none
+      try:
+        self.load(read() or {})
+        return
+      except Exception:  # whatever is wrong with it: there are the others
+        cloudlog.exception("tw_limits: data that can't be used")
 
   def load(self, data: dict) -> None:
     self.reset()
@@ -532,11 +532,14 @@ class TwLimits:
     cameras = data.get("cameras", {})
     red_light = set(cameras.get("red_light", ()))
     rows: list[list[Any]] = [[*row[:2], ticket_kinds(row[7], red_light), 0, *row[3:]] for row in (*cameras.get("list", ()), *cameras.get("more", ()))]
-    for lat, lon, kinds, _, heading, route, first, last, address in (*rows, *rows_in(data)):
-      if not (kinds := kinds & ~SPEED):
-        continue
+    rows = [row for row in (*rows, *rows_in(data)) if row[2] & ~SPEED]
+    where = [(lat * 1e-6, lon * 1e-6) if lat else self.roads[route].place(first) if route in self.roads else None
+             for lat, lon, _, _, _, route, first, *_ in rows]
+    places = crossings([(*(pos or (0., 0.)), row[8] if pos is not None else str(i)) for i, (row, pos) in enumerate(zip(rows, where, strict=True))])
+    first_id: dict[int, int] = {}
+    for (lat, lon, kinds, _, heading, route, first, last, address), place in zip(rows, places, strict=True):
       n += 2
-      spot = Spot(n, 0, elevated="高架" in address if route == "國1" else None, kinds=kinds)
+      spot = Spot(n, 0, elevated="高架" in address if route == "國1" else None, kinds=kinds & ~SPEED, place=first_id.setdefault(place, n) if place else 0)
       road = self.roads.get(route)
       crossing = _CROSSING.search(re.sub(r"\([^()]*\)", "", address)) is not None
       if road is not None and not crossing:
@@ -547,9 +550,9 @@ class TwLimits:
           road.put_spot_at(first, heading, spot, stretch)
           continue
       if not lat:
-        if road is None or (place := road.place(first)) is None:
+        if road is None or (pos := road.place(first)) is None:
           continue
-        lat, lon = (round(value * 1e6) for value in place)
+        lat, lon = (round(value * 1e6) for value in pos)
       numbered = frozenset(m if m.startswith("台") else f"國{m}" for m in _ROADS_IN.findall(address))
       ticket = Ticket(lat * 1e-6, lon * 1e-6, heading, street(address), spot, numbered, "國道" in address and not route)
       cells.setdefault((math.floor(ticket.lat / CELL), math.floor(ticket.lon / CELL)), []).append(ticket)

@@ -46,6 +46,19 @@ class TestCameraWatch(OpenpilotTestCase):
     assert watch.ahead is not None and watch.ahead.spot.id == 7 and watch.kinds == 8 and watch.last_passed == 3
     assert drive.to(2190.).ahead is None and drive.watch.kinds == 0
 
+  def test_the_same_crossing(self):
+    # its other corner, 110 m on: passed with the first, seen then or only later. Another crossing there isn't
+    for place, seen_from, told in ((3, 0., False), (3, 2050., False), (0, 0., True), (0, 2050., True)):
+      watch = CameraWatch(ticket_distance)
+      first, second, after = Spot(3, 0, kinds=2, place=place), Spot(5, 0, kinds=4, place=place), []
+      for m in range(1000, 2400, 4):
+        found = [Found(first, 2000. - m)] + ([Found(second, 2110. - m)] if m >= seen_from else [])
+        watch.update(DT, 20., found)
+        assert watch.ahead is None or m >= 1980 or watch.kinds == (6 if place and not seen_from else 2), (place, m)
+        if m > 2000 and watch.ahead is not None:
+          after.append(m)
+      assert bool(after) == told, (place, seen_from)
+
   def test_by_the_distance_driven(self):
     # without a position, on its road: the ones ahead are found by the distance driven, the stretch goes on, and it doesn't end by itself
     drive = Drive((1000., SECTION), (5000., CAMERA))

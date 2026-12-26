@@ -24,7 +24,7 @@ from typing import BinaryIO
 
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.swaglog import cloudlog
-from openpilot.top.mapd.tw_limits.check import MAX_JSON_BYTES, VERSION
+from openpilot.top.mapd.tw_limits.check import MAX_JSON_BYTES, VERSION, shape_problem
 
 MOBILE = ("mobile_ntpc", "mobile_taichung")  # not in data from before there were any
 ENFORCEMENT = "enforcement"  # nor this one: of many lists, each with a date of its own (enforcement.py)
@@ -57,6 +57,24 @@ def read_data(path: str | BinaryIO) -> dict | None:
   return data
 
 
+def sound(data: dict) -> dict:
+  """the data without the groups, and the lists of ENFORCEMENT, that can't be used: newer or not, the other data's are"""
+  out = dict(data)
+  for name in GROUPS:
+    if name == ENFORCEMENT:
+      lists = data[name].get("lists")
+      whole = {key: one for key, one in lists.items() if isinstance(one, dict)} if isinstance(lists, dict) else {}
+      problems = {key: shape_problem(name, one) for key, one in whole.items()}
+      out[name] = data[name] | {"lists": {key: one for key, one in whole.items() if problems[key] is None}}
+    else:
+      problems = {name: shape_problem(name, data[name])}
+      out[name] = data[name] if problems[name] is None else {}
+    for key, problem in problems.items():
+      if problem is not None:
+        cloudlog.error(f"tw_limits: {key} can't be used: {problem}")
+  return out
+
+
 def _newness(group: dict) -> tuple[int, str]:
   """(what this version makes of its file, the file's date): the same file read anew has more in it (build.CAMERAS_FORM). (0, "")
   for a group with nothing in it, whatever its date: it's no newer than one that has something"""
@@ -67,12 +85,11 @@ def _newness(group: dict) -> tuple[int, str]:
 
 
 def newest_lists(groups: list[dict]) -> dict:
-  """ENFORCEMENT's: the newest of each of its lists"""
+  """ENFORCEMENT's, of sound() data: the newest of each of its lists"""
   lists: dict[str, dict] = {}
   for group in groups:
-    found = group.get("lists")
-    for name, one in found.items() if isinstance(found, dict) else ():
-      if isinstance(one, dict) and isinstance(one.get("list"), list) and _newness(one) > _newness(lists.get(name, {})):
+    for name, one in group["lists"].items():
+      if _newness(one) > _newness(lists.get(name, {})):
         lists[name] = one
   return {"lists": lists, "count": sum(len(one["list"]) for one in lists.values()),
           "date": max((str(one.get("date", "")) for one in lists.values()), default="")}
@@ -81,7 +98,7 @@ def newest_lists(groups: list[dict]) -> dict:
 def newest_data() -> dict | None:
   """each group's newest, of the updated data and the one shipped with this branch: a branch updated since may have newer
   ones, or none at all of a group the update had"""
-  found = [d for d in (read_data(installed_path()), read_data(SHIPPED_PATH)) if d is not None]
+  found = [sound(d) for d in (read_data(installed_path()), read_data(SHIPPED_PATH)) if d is not None]
   if not found:
     return None
   newest = {g: max((d[g] for d in found), key=_newness) for g in GROUPS}
