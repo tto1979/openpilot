@@ -7,6 +7,7 @@ Same settings and rules as the device's own settings pages:
 - common openpilot toggles, driving / acceleration personality
 - speed limit settings
 - OSM, the navigation maps panel: TOP's navigation toggle (NAVIGATION_TOGGLE), then mapd's maps (osm.py)
+On the phone all of them are on one page, sorted by what they're for (SECTIONS), not by the device's panel they're on.
 
 Item fields (dashy): key, type, title, description, current_value, options, min_val, max_val, step, suffix.
 TOP adds: enabled (false = read only right now), disabled_reason, icon, slider (true: shown as one, any value from min_val to
@@ -50,6 +51,28 @@ WEB_READ_ONLY = {"fleetmanager"}
 # TOP: shown only where they do something, as on the device
 SHOWN = {SPEED_LIMIT_SIGN: sign_shown, MOBILE_CAMERAS: cameras_shown, ENFORCEMENT: cameras_shown, SPEED_CAMERA_VOICE: cameras_shown,
          sound_volume.CAMERA: lambda params: cameras_shown(params) and params.get_bool(SPEED_CAMERA_VOICE)}
+
+# TOP: the page's sections, and what's in them. What's set most comes first, an option right after its setting, what's of the
+# device itself last. Every setting is in one (test_opview_api.py); a section with nothing to show isn't there
+SECTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
+  (tr_noop("Speed and Following"), (
+    "LongitudinalPersonality", "Dynamic_Follow", "AccelPersonality", "ExperimentalMode", "SmoothStops", "topsng", "sng_e2e",
+    "DisengageOnAccelerator", "ToyotaTune", "toyota_stock_long")),
+  (tr_noop("Steering and Lane Changes"), (
+    "dp_atl", "LaneCentering", "NNFF", "DisableLateralLagLearning", "NudgelessLaneChange", "road_edge_detection")),
+  (tr_noop("Slowing Down for Turns"), ("SmartCruiseControlVision", "SmartCruiseControlMap", "CurveSpeedLearning", CURVE_SPEED_RESET)),
+  (tr_noop("Speed Limit"), ("SpeedLimitMode", SPEED_LIMIT_SIGN, "SpeedLimitPolicy", "SpeedLimitOffsetType", "SpeedLimitValueOffset")),
+  (tr_noop("Speed Cameras and Enforcement"), (MOBILE_CAMERAS, ENFORCEMENT, SPEED_CAMERA_VOICE, sound_volume.CAMERA)),
+  (tr_noop("Navigation and Traffic"), (
+    NAVIGATION_TOGGLE[0], *(toggle[0] for toggle in NAV_DRIVING_TOGGLES), MAP_ALWAYS_ON_TOGGLE[0], osm.FREEWAY, osm.FREEWAY_STATUS)),
+  (tr_noop("Maps and Speed Limit Data"), (
+    osm.COUNTRY, osm.STATE, osm.DB_UPDATE, osm.TW_UPDATE, osm.TW_SOURCE, osm.MAPS, osm.MAPD_VERSION)),
+  (tr_noop("Alerts, Volume and Screen"), ("QuietDrive", sound_volume.ALERTS, "IsLdwEnabled", "AlwaysOnDM", "OnroadScreenOff")),
+  (tr_noop("Car"), (
+    "CarModel", "ToyotaDriveMode", "ReverseAccChange", "AleSato_AutomaticBrakeHold", "toyota_bsm", "toyotaautolock", "toyotaautounlock")),
+  (tr_noop("Phone and Drive Files"), ("dp_dev_opview", "OpviewStreamPairing", "fleetmanager", "FleetManagerPairing")),
+  (tr_noop("Device"), ("OpenpilotEnabledToggle", "LanguageSetting", "IsMetric", "RecordFront", "RecordAudio")),
+)
 
 # openpilot toggles (selfdrive/ui/layouts/settings/toggles.py): param -> (title, description, icon, needs restart)
 OPENPILOT_TOGGLES: dict[str, tuple[str, str, str, bool]] = {
@@ -219,8 +242,9 @@ class SettingsAPI:
     ]
     device = [Setting(LANGUAGE, "text_spin_button_item", tr_noop("Device Language"), LANGUAGE_DESC, options=list(multilang.languages),
                       offroad_only=True)]
-    return [(tr_noop("Device"), device), ("TOP", top), (tr_noop("Toggles"), openpilot), (tr_noop("Speed Limit"), speed_limit),
-            (tr_noop("OSM"), self._osm_settings())]
+    items = {s.key: s for s in (*device, *top, *openpilot, *speed_limit, *self._osm_settings())}
+    sections = [(title, [items.pop(key) for key in keys if key in items]) for title, keys in SECTIONS]
+    return [*sections, ("TOP", list(items.values()))]  # a new one that isn't in SECTIONS yet isn't lost
 
   def _osm_settings(self) -> list[Setting]:
     items = {
@@ -335,7 +359,8 @@ class SettingsAPI:
         if reason:
           item["disabled_reason"] = tr(reason)
         out.append(item)
-      sections.append({"title": tr(title), "settings": out})
+      if out:
+        sections.append({"title": tr(title), "settings": out})
     return {"settings": sections}
 
   def get(self, key: str) -> Any:

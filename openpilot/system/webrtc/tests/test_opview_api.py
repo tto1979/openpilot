@@ -19,14 +19,15 @@ from openpilot.common.params import Params
 from openpilot.common.parameterized import parameterized
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.ui import camera_voice, camera_voice_own
-from openpilot.selfdrive.ui.layouts.settings.top_common import SUB_SETTINGS
+from openpilot.selfdrive.ui.layouts.settings.top_common import SUB_SETTINGS, TOP_TOGGLES
+from openpilot.selfdrive.ui.lib import sound_volume
 from openpilot.selfdrive.ui.tests.test_camera_voice_own import wav
 from openpilot.system.ui.lib.multilang import multilang
 from openpilot.system.webrtc import webrtcd
 from openpilot.system.webrtc.webrtcd import WebrtcdHandler, WebrtcdHTTPServer, watch_opview_host
-from openpilot.top.system.opview_api import osm, server, update
+from openpilot.top.system.opview_api import osm, server, settings as opview_settings, update
 from openpilot.top.system.opview_api.pairing import WRONG_LIMIT, WRONG_WINDOW_S, device_key, device_proof, pairing_code, reset_pairing_code
-from openpilot.top.system.opview_api.settings import SettingsAPI
+from openpilot.top.system.opview_api.settings import OPENPILOT_TOGGLES, SECTIONS, SettingsAPI
 from openpilot.top.selfdrive.controls.lib.curve_speed.learned import CALIBRATION_SAMPLES, CURVATURES, LearnedCurve
 
 CARS = ["TOYOTA_COROLLA_TSS2", "TOYOTA_RAV4_TSS2"]
@@ -482,12 +483,40 @@ class TestOpviewAPI(OpenpilotTestCase):
     tw = self.settings(headers={"Accept-Language": "zh-TW,zh;q=0.9"})
     assert tw["dp_dev_opview"]["title"] == "啟用 opview"
 
+  def test_sorted(self):
+    # by what they're for, each once, none left out (at the end, under TOP's name), an option right after its setting
+    api = SettingsAPI(self.params)
+    with mock.patch.object(osm.OsmSettings, "keys", return_value=[osm.TW_SOURCE, osm.FREEWAY, *osm.KEYS]):
+      sections = api.sections()
+      assert sections[-1] == ("TOP", [])
+      keys = [s.key for _, items in sections for s in items]
+      assert sorted(keys) == sorted(key for _, section in SECTIONS for key in section) and len(set(keys)) == len(keys)
+      assert {*OPENPILOT_TOGGLES, *(param for param, *_ in TOP_TOGGLES)} <= set(keys)
+      for option, setting in SUB_SETTINGS.items():
+        assert keys.index(option) == keys.index(setting) + 1, option
+      for key in ("QuietDrive", "SpeedCameraVoice"):
+        assert keys[keys.index(key) + 1] in (sound_volume.ALERTS, sound_volume.CAMERA)
+      with mock.patch.object(opview_settings, "TOP_TOGGLES", [*TOP_TOGGLES, ("NewOne", "New", "", "road.png")]):
+        title, items = api.sections()[-1]
+        assert title == "TOP" and [s.key for s in items] == ["NewOne"]
+
+  def test_sections(self):
+    # what's shown now: no section with nothing in it
+    def titles():
+      sections = self.json("GET", "/api/settings", params={"lang": "zh-CHT"})[1]["settings"]
+      assert all(section["settings"] for section in sections)
+      return [section["title"] for section in sections]
+    self.params.put("OsmLocationName", "US", block=True)
+    without = titles()
+    assert without == ["加減速與跟車", "轉向與變換車道", "彎道減速", "速限控制", "導航與路況", "地圖與速限資料", "警示、音量與螢幕", "車輛",
+                       "手機連線與行車檔案", "裝置"]
+    self.params.put("OsmLocationName", "TW", block=True)
+    assert [title for title in titles() if title not in without] == ["測速與取締提示"]
+
   def test_device_language(self):
     # the device's own, not the phone's: the names are in their own languages, in the UI's order
     codes = list(multilang.languages.values())
-    first = self.json("GET", "/api/settings", params={"lang": "zh-CHT"})[1]["settings"][0]
-    assert first["title"] == "裝置" and [s["key"] for s in first["settings"]] == ["LanguageSetting"]
-    item = first["settings"][0]
+    item = self.settings(params={"lang": "zh-CHT"})["LanguageSetting"]
     assert item["title"] == "裝置語言" and item["options"] == list(multilang.languages) and item["enabled"]
     assert item["current_value"] == codes.index("en")
     assert self.put("LanguageSetting", codes.index("zh-CHT")) == \
@@ -605,17 +634,16 @@ class TestOpviewAPI(OpenpilotTestCase):
 
   # *** OSM ***
 
-  def test_navigation_on_the_maps_panel(self):
-    # as the device's settings: navigation first on the maps panel (OSM), not on the TOP one; turning it on turns opview on
+  def test_navigation(self):
+    # with its options right after it, apart from the maps' and TOP's others; turning it on turns opview on
     status, data = self.json("GET", "/api/settings")
     assert status == 200
     sections = {section["title"]: [s["key"] for s in section["settings"]] for section in data["settings"]}
-    assert sections["OSM"][0] == "NavigationEnabled" and "NavigationEnabled" not in sections["TOP"]
-    assert sections["OSM"][1:3] == ["SmartCruiseControlNav", "NavTurnDesire"]  # TOP: then its options for driving
+    assert sections["Navigation and Traffic"][:4] == ["NavigationEnabled", "SmartCruiseControlNav", "NavTurnDesire", "MapAlwaysOn"]
     status, data = self.json("GET", "/api/settings", params={"lang": "zh-CHT"})
     zh = {section["title"]: section["settings"] for section in data["settings"]}
-    assert zh["導航地圖"][0]["title"] == "導航（alpha）" and "8082/nav" in zh["導航地圖"][0]["description"]
-    assert [s["title"] for s in zh["導航地圖"][1:3]] == ["導航轉彎減速", "導航轉彎"]
+    assert zh["導航與路況"][0]["title"] == "導航（alpha）" and "8082/nav" in zh["導航與路況"][0]["description"]
+    assert [s["title"] for s in zh["導航與路況"][1:3]] == ["導航轉彎減速", "導航轉彎"]
     self.params.put_bool("dp_dev_opview", False, block=True)
     with mock.patch("openpilot.system.webrtc.webrtcd.lan_client", return_value=False):
       assert self.put("NavigationEnabled", True)[0] == 200

@@ -183,6 +183,10 @@ msgstr "同意する"
 msgid "Alert Volume"
 msgstr ""
 
+#: top/system/opview_api/settings.py
+msgid "Alerts, Volume and Screen"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "All States (~4.8 GB)"
 msgstr ""
@@ -420,6 +424,10 @@ msgstr "キャンセル"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Cancel Pressed"
+msgstr ""
+
+#: top/system/opview_api/settings.py
+msgid "Car"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
@@ -1615,6 +1623,10 @@ msgstr ""
 msgid "Mapd Version"
 msgstr ""
 
+#: top/system/opview_api/settings.py
+msgid "Maps and Speed Limit Data"
+msgstr ""
+
 #: openpilot/system/ui/lib/tr_filled.py
 msgid "Mar"
 msgstr ""
@@ -1714,6 +1726,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Navigation Turns"
+msgstr ""
+
+#: top/system/opview_api/settings.py
+msgid "Navigation and Traffic"
 msgstr ""
 
 #: openpilot/selfdrive/ui/onroad/freeway_traffic.py
@@ -1818,7 +1834,6 @@ msgid "ONLINE"
 msgstr "オンライン"
 
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
-#: top/system/opview_api/settings.py
 msgid "OSM"
 msgstr ""
 
@@ -1972,6 +1987,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "Perform Lane Change"
+msgstr ""
+
+#: top/system/opview_api/settings.py
+msgid "Phone and Drive Files"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
@@ -2402,6 +2421,10 @@ msgstr ""
 msgid "Slow down to engage"
 msgstr ""
 
+#: top/system/opview_api/settings.py
+msgid "Slowing Down for Turns"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Smooth Stops"
 msgstr ""
@@ -2424,6 +2447,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/lib/sound_volume.py
 msgid "Speed Camera Volume"
+msgstr ""
+
+#: top/system/opview_api/settings.py
+msgid "Speed Cameras and Enforcement"
 msgstr ""
 
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
@@ -2456,6 +2483,10 @@ msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Speed Too High"
+msgstr ""
+
+#: top/system/opview_api/settings.py
+msgid "Speed and Following"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
@@ -2522,6 +2553,10 @@ msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Steering Pressed"
+msgstr ""
+
+#: top/system/opview_api/settings.py
+msgid "Steering and Lane Changes"
 msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
@@ -2832,7 +2867,6 @@ msgid "Toggle stock LKAS on or off to engage"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
-#: top/system/opview_api/settings.py
 msgid "Toggles"
 msgstr "トグル"
 

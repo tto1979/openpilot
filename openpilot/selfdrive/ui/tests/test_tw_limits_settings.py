@@ -180,7 +180,7 @@ class TestApp(OpenpilotTestCase):
 
   def _items(self):
     sections = self.api.schema(cast(Any, plain))["settings"]
-    return {i["key"]: i for s in sections if s["title"] == "OSM" for i in s["settings"]}
+    return {i["key"]: i for s in sections for i in s["settings"]}
 
   def _country(self, code):
     self.params.put("OsmLocationName", code, block=True)

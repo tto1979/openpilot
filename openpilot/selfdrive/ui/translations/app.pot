@@ -1493,7 +1493,6 @@ msgid "Network"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
-#: top/system/opview_api/settings.py
 msgid "Toggles"
 msgstr ""
 
@@ -1514,7 +1513,6 @@ msgid "T.O.P"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
-#: top/system/opview_api/settings.py
 msgid "OSM"
 msgstr ""
 
@@ -4193,6 +4191,42 @@ msgstr ""
 
 #: top/system/opview_api/settings.py
 msgid "Always on with NNFF Torque Control."
+msgstr ""
+
+#: top/system/opview_api/settings.py
+msgid "Speed and Following"
+msgstr ""
+
+#: top/system/opview_api/settings.py
+msgid "Steering and Lane Changes"
+msgstr ""
+
+#: top/system/opview_api/settings.py
+msgid "Slowing Down for Turns"
+msgstr ""
+
+#: top/system/opview_api/settings.py
+msgid "Speed Cameras and Enforcement"
+msgstr ""
+
+#: top/system/opview_api/settings.py
+msgid "Navigation and Traffic"
+msgstr ""
+
+#: top/system/opview_api/settings.py
+msgid "Maps and Speed Limit Data"
+msgstr ""
+
+#: top/system/opview_api/settings.py
+msgid "Alerts, Volume and Screen"
+msgstr ""
+
+#: top/system/opview_api/settings.py
+msgid "Car"
+msgstr ""
+
+#: top/system/opview_api/settings.py
+msgid "Phone and Drive Files"
 msgstr ""
 
 #: top/system/opview_api/settings.py

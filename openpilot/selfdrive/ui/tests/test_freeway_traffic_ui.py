@@ -202,7 +202,7 @@ class TestSettings(OpenpilotTestCase):
     api = SettingsAPI(self.params)
 
     def items():
-      return {i["key"]: i for s in api.schema(cast(Any, lambda s: s))["settings"] if s["title"] == "OSM" for i in s["settings"]}
+      return {i["key"]: i for s in api.schema(cast(Any, lambda s: s))["settings"] for i in s["settings"]}
     self.params.put("OsmLocationName", "US", block=True)
     assert not {FREEWAY_TRAFFIC, "FreewayTrafficStatus"} & set(items())
     self.params.put("OsmLocationName", "TW", block=True)

@@ -86,23 +86,25 @@ fleetmanager（port 8082：行程、rlog、錯誤紀錄和導航頁）用的是�
 
 ```json
 {"settings": [
-  {"title": "裝置", "settings": [
-    {"key": "LanguageSetting", "type": "text_spin_button_item", "title": "裝置語言",
-     "options": ["English", "...", "中文（繁體）", "..."], "current_value": 8, "enabled": true}
-  ]},
-  {"title": "TOP", "settings": [
-    {"key": "NNFF", "type": "toggle_item", "title": "開啟 NNFF 控制器", "description": "...",
-     "current_value": false, "icon": "...png", "enabled": true},
-    {"key": "CarModel", "type": "select_item", "title": "車型", "current_value": "[-Not selected-]",
-     "options": ["[-Not selected-]", "TOYOTA_COROLLA_TSS2", "..."], "enabled": true}
-  ]},
-  {"title": "切換", "settings": [
+  {"title": "加減速與跟車", "settings": [
     {"key": "LongitudinalPersonality", "type": "text_spin_button_item", "title": "駕駛風格",
      "options": ["積極", "標準", "從容"], "current_value": 1, "enabled": true}
+  ]},
+  {"title": "轉向與變換車道", "settings": [
+    {"key": "NNFF", "type": "toggle_item", "title": "開啟 NNFF 控制器", "description": "...",
+     "current_value": false, "icon": "...png", "enabled": true}
   ]},
   {"title": "速限控制", "settings": [
     {"key": "SpeedLimitValueOffset", "type": "spin_button_item", "min_val": -30, "max_val": 30, "step": 1,
      "suffix": " km/h", "current_value": 5, "enabled": true}
+  ]},
+  {"title": "車輛", "settings": [
+    {"key": "CarModel", "type": "select_item", "title": "車型", "current_value": "[-Not selected-]",
+     "options": ["[-Not selected-]", "TOYOTA_COROLLA_TSS2", "..."], "enabled": true}
+  ]},
+  {"title": "裝置", "settings": [
+    {"key": "LanguageSetting", "type": "text_spin_button_item", "title": "裝置語言",
+     "options": ["English", "...", "中文（繁體）", "..."], "current_value": 8, "enabled": true}
   ]}
 ]}
 ```
@@ -121,8 +123,8 @@ fleetmanager（port 8082：行程、rlog、錯誤紀錄和導航頁）用的是�
 - 配對碼的兩個開關（`OpviewStreamPairing`、`FleetManagerPairing`）開著時是 `enabled: false`，寫入回 409：為了安全，只能在裝置上關（拿到過配對碼的人，不能從手機把即時畫面和行車影片開放給整個網路）。關著時可以從手機打開。
 - 裝置語言（`LanguageSetting`）：車機自己的語言，值是 `options` 的索引，不是語言代碼；只能在 openpilot 沒上路時改。C3／C3X 的畫面直接換，C4 的畫面會重新啟動（`selfdrive/ui/lib/language.py`）。API 回的文字照樣跟手機語言。
 - 子選項只有母選項開啟時才有：`CurveSpeedReset`（`CurveSpeedLearning`）、`FleetManagerPairing`（`fleetmanager`）、`OpviewStreamPairing`（`dp_dev_opview`）。所以改完一項要重新讀，項目會增減。
-- 內容與裝置上的 TOP 設定頁、openpilot 常用開關、速限設定、導航地圖（OSM）頁一致。
-- 導航地圖：`NavigationEnabled`（導航（alpha），最上面）、`SmartCruiseControlNav`（導航轉彎減速）、`NavTurnDesire`（導航轉彎）、`MapdVersion`、`OsmMaps`（刪除地圖）、`OsmDbUpdate`（下載／更新，選好國家才有）、`OsmLocationTitle`（國家）、
+- 內容與裝置上的 TOP 設定頁、openpilot 常用開關、速限設定、導航地圖（OSM）頁一致，但手機上是同一頁，所以**照用途分組、排序**（`settings.py` 的 `SECTIONS`），不照裝置的分頁：App 和網頁照收到的順序顯示就好。沒有項目可顯示的組不會送。新增設定時把它加進 `SECTIONS`（沒加會排在最後的「TOP」，`test_opview_api.py` 會失敗）。
+- 導航與地圖：`NavigationEnabled`（導航（alpha），「導航與路況」最上面）、`SmartCruiseControlNav`（導航轉彎減速）、`NavTurnDesire`（導航轉彎）、`MapdVersion`、`OsmMaps`（刪除地圖）、`OsmDbUpdate`（下載／更新，選好國家才有）、`OsmLocationTitle`（國家）、
   `OsmStateTitle`（州，國家是美國才有）、`TwLimitsUpdate`（更新台灣速限資料，國家是台灣才有；`current_value` 是進度、資料日期或失敗原因）、
   `TwLimitsSource`（台灣地圖速限來源，同上）。國家／州清單由裝置從 mapd 的 GitHub 下載，沒有網路時無法選擇。
 - 第一次讀可能要幾秒（產生車型清單、下載國家清單）。
@@ -200,7 +202,7 @@ HLS 播放清單，給 `video_player` 之類的播放器：
 - 現在實際在用的是即時畫面的 `longitudinalPlanTOP.accelPersonality`（`sport`／`normal`／`eco`／`stock`），送出後約 1 秒內會跟上；車上的駕駛模式按鈕（`ToyotaDriveMode`）也會改它，只會是前三段。
 - 油門錶只在開啟時顯示：`stock` 不顯示，也沒得點。點一下換下一段：運動→普通→節能→運動，不會點到「預設」。開和關都在設定頁。
 
-**國道即時路況**（`top/mapd/freeway_traffic`）：即時畫面的 `freewayTrafficTOP`，每秒一次，只在設定 `FreewayTraffic`（「導航地圖」裡，選了台灣地圖才有）打開並且行駛中時才有。`valid` 是 `false` 就不要顯示（不在國道上，或還沒有資料）。
+**國道即時路況**（`top/mapd/freeway_traffic`）：即時畫面的 `freewayTrafficTOP`，每秒一次，只在設定 `FreewayTraffic`（裝置的「導航地圖」、手機的「導航與路況」裡，選了台灣地圖才有）打開並且行駛中時才有。`valid` 是 `false` 就不要顯示（不在國道上，或還沒有資料）。
 
 - `items` 最重要的在前面，最多 4 筆。車機只顯示前兩筆，再照距離排。
 - `kind`：`jam`（低於 40）、`slow`（低於 60）、`closed`、`accident`、`roadwork`、`control`、`obstacle`（散落物）、`breakdown`（故障車）、`disaster`、`weather`、`exitJam`（出口壅塞）、`other`。

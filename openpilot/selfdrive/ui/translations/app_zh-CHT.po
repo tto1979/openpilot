@@ -185,6 +185,10 @@ msgstr "同意"
 msgid "Alert Volume"
 msgstr "警示音量"
 
+#: top/system/opview_api/settings.py
+msgid "Alerts, Volume and Screen"
+msgstr "警示、音量與螢幕"
+
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "All States (~4.8 GB)"
 msgstr "全部的州（約 4.8 GB）"
@@ -423,6 +427,10 @@ msgstr "取消"
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Cancel Pressed"
 msgstr "已按下取消"
+
+#: top/system/opview_api/settings.py
+msgid "Car"
+msgstr "車輛"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
@@ -960,7 +968,7 @@ msgstr "啟用 openpilot 縱向控制（alpha）切換，以使用實驗模式�
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Enable to use Toyota's stock longitudinal control."
-msgstr "開啟後將以Toyota原廠的蹤向控制加減速，而openpilot只進行方向盤的橫向車道維持。"
+msgstr "開啟後將以Toyota原廠的縱向控制加減速，而openpilot只進行方向盤的橫向車道維持。"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/driving.py
 msgid ""
@@ -1651,6 +1659,10 @@ msgstr "地圖畫面"
 msgid "Mapd Version"
 msgstr "Mapd 版本"
 
+#: top/system/opview_api/settings.py
+msgid "Maps and Speed Limit Data"
+msgstr "地圖與速限資料"
+
 #: openpilot/system/ui/lib/tr_filled.py
 msgid "Mar"
 msgstr "3 月"
@@ -1760,6 +1772,10 @@ msgstr "導航轉彎減速"
 msgid "Navigation Turns"
 msgstr "導航轉彎"
 
+#: top/system/opview_api/settings.py
+msgid "Navigation and Traffic"
+msgstr "導航與路況"
+
 #: openpilot/selfdrive/ui/onroad/freeway_traffic.py
 msgid "Near"
 msgstr "接近"
@@ -1864,7 +1880,6 @@ msgid "ONLINE"
 msgstr "線上"
 
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
-#: top/system/opview_api/settings.py
 msgid "OSM"
 msgstr "導航地圖"
 
@@ -2022,6 +2037,10 @@ msgstr "百分比：加上百分比偏移量 [速限 + (偏移量 % 速限)]"
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "Perform Lane Change"
 msgstr "執行變換車道"
+
+#: top/system/opview_api/settings.py
+msgid "Phone and Drive Files"
+msgstr "手機連線與行車檔案"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Pick the model openpilot drives with. Another model is downloaded over Wi-Fi and compiled on the device, which takes a few minutes and pauses while openpilot is engaged. openpilot then restarts to load it once the car is stopped and openpilot isn't engaged. If it doesn't load, openpilot keeps the stock model."
@@ -2459,6 +2478,10 @@ msgstr "依導航路線前方的轉彎減速：左右轉 23 km/h、急轉彎 16 
 msgid "Slow down to engage"
 msgstr "請減速以啟動"
 
+#: top/system/opview_api/settings.py
+msgid "Slowing Down for Turns"
+msgstr "彎道減速"
+
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Smooth Stops"
 msgstr "平滑煞停"
@@ -2482,6 +2505,10 @@ msgstr "測速點語音"
 #: openpilot/selfdrive/ui/lib/sound_volume.py
 msgid "Speed Camera Volume"
 msgstr "測速語音音量"
+
+#: top/system/opview_api/settings.py
+msgid "Speed Cameras and Enforcement"
+msgstr "測速與取締提示"
 
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
 msgid "Speed Error: {} m/s"
@@ -2514,6 +2541,10 @@ msgstr "速限來源"
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Speed Too High"
 msgstr "車速過高"
+
+#: top/system/opview_api/settings.py
+msgid "Speed and Following"
+msgstr "加減速與跟車"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "Speed limits of freeways, expressways and provincial highways, of fixed speed cameras and of some streets in Taipei, the places of mobile speed cameras in New Taipei and Taichung, and those where cameras fine for running a red light, tailgating and more, from the government's open data. Updating downloads the newest and uses it, with an internet connection."
@@ -2584,6 +2615,10 @@ msgstr "轉向比不符"
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Steering Pressed"
 msgstr "方向盤受力"
+
+#: top/system/opview_api/settings.py
+msgid "Steering and Lane Changes"
+msgstr "轉向與變換車道"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Steering misalignment detected"
@@ -2903,7 +2938,6 @@ msgid "Toggle stock LKAS on or off to engage"
 msgstr "請切換原廠 LKAS 的開關後再啟用"
 
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
-#: top/system/opview_api/settings.py
 msgid "Toggles"
 msgstr "切換"
 
@@ -3024,7 +3058,7 @@ msgstr "使用公制"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Use Toyota Stock Longitudinal Control"
-msgstr "使用Toyota原廠蹤向控制"
+msgstr "使用Toyota原廠縱向控制"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid ""
