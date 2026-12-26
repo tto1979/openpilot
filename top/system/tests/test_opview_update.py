@@ -458,6 +458,46 @@ class TestInstall(unittest.TestCase):
     self.assertEqual((status["failed"], status["state"], self.rebooted()), ("update_onroad", "", False))
     self.assertEqual(status["ready"], {"version": "1.0.0.2 DEV. - 2026.12.30", "branch": "TOP1002", "commit": "bbbbbbb"})
 
+  def test_the_car_started_as_another_one_came(self):
+    # pushed again, and driven off before that was told: it isn't installed with the next boot either
+    self.download[663.] = self.updated.says(**ready(commit="d" * 40))
+    self.download[668.] = self.updated.says(IsOffroad=False)
+    status = self.start()
+    self.assert_as_it_was(status, "update_onroad")
+    self.assertEqual((status["ready"], self.drop.call_count), (None, 1))
+    # what's downloaded of the device's own branch isn't this one's to undo
+    self.setUp()
+    self.params.values.update(ready("TOP1001"))
+    self.download[300.] = self.updated.says(IsOffroad=False)
+    status = self.start()
+    self.assert_as_it_was(status, "update_onroad")
+    self.assertEqual(((status["ready"] or {}).get("branch"), self.drop.called), ("TOP1001", False))
+
+  def test_updates_turned_off_meanwhile(self):
+    for at in (100., 666.):  # during the download, and in the seconds before the restart
+      self.setUp()
+      self.download[at] = self.updated.says(DisableUpdates=True)
+      status = self.start()
+      self.assert_as_it_was(status, "update_disabled")
+      self.assertEqual((status["ready"], self.drop.call_count, "restarting" in self.states), (None, 1, at > 600.), at)
+    # one the device had downloaded by itself: not restarted for it, and as it was
+    self.setUp()
+    self.params.values.update(ready())
+    self.api.install({})
+    self.updated.every = {2.: self.updated.says(DisableUpdates=True)}
+    run, args = self.running.pop()
+    run(*args)
+    status = self.api.status()
+    self.assertEqual((status["failed"], self.rebooted(), self.drop.called), ("update_disabled", False, False))
+    self.assertEqual((status["ready"] or {}).get("commit"), "bbbbbbb")
+
+  def test_another_branch_chosen_on_the_device_meanwhile(self):
+    self.download[300.] = self.updated.says(UpdaterTargetBranch="TOP814", **ready("TOP814"))
+    self.download[301.] = self.updated.says(IsOffroad=False)
+    status = self.start()
+    self.assertEqual((status["failed"], (status["ready"] or {}).get("branch"), self.drop.called), ("update_onroad", "TOP814", False))
+    self.assertEqual(self.params.values["UpdaterTargetBranch"], "TOP814")
+
   def test_gone_before_the_restart(self):
     self.download[666.] = self.updated.says(UpdaterState="downloading...", UpdateAvailable=False)
     self.assertEqual(self.start()["failed"], "update_failed")

@@ -344,13 +344,20 @@ class UpdateAPI:
   def _update(self, asked: Commit) -> None:
     if not self._is_ready(asked, False):
       if (failed := self._download(asked)) is not None:
-        self._own_branch()
+        self._undo(asked.branch)
         return self._end(*failed)
     self._restart(asked.branch, asked.commit[:7], True)
 
-  def _own_branch(self) -> None:
-    """as it was: updated goes on with the branch the device is on"""
-    self.params.put("UpdaterTargetBranch", self.params.get("GitBranch") or "", block=True)
+  def _undo(self, branch: str) -> None:
+    """as it was: updated goes on with the branch the device is on, and what it got of another one, only for this, isn't installed
+    with the next boot. The device's own one is kept up with by updated, as ever, and one chosen on the device meanwhile stays"""
+    own = self.params.get("GitBranch") or ""
+    if self.params.get("UpdaterTargetBranch") == branch:
+      self.params.put("UpdaterTargetBranch", own, block=True)
+    ready = self.ready()
+    if ready is not None and ready["branch"] == branch != own:
+      self._drop()
+      self.params.put_bool("UpdateAvailable", False, block=True)
 
   def _download(self, asked: Commit) -> tuple[str, str] | None:
     """why it failed"""
@@ -384,33 +391,35 @@ class UpdateAPI:
         signals, idle_t = signals + 1, self._now()
         ask()
 
-  def _changed(self, branch: str, commit: str, asked_for: bool) -> bool:
-    """whether what's downloaded isn't what the driver said yes to: updated gets the branch, and it may have been pushed again since
-    it was looked at. Then it's asked again, among the updates once they're looked at again"""
+  def _stopped(self, branch: str, commit: str, asked_for: bool) -> bool:
+    """whether it isn't to be installed after all: updates were turned off during the download, or what's downloaded isn't what the
+    driver said yes to. updated gets the branch, and it may have been pushed again since it was looked at: then it's asked again,
+    among the updates once they're looked at again"""
     ready = self.ready()
     if ready is None:  # updated began to download again meanwhile
       self._end("update_failed", "not downloaded any more")
       return True
-    if (ready["branch"], ready["commit"]) == (branch, commit):
+    if self.params.get_bool("DisableUpdates"):
+      failed = "update_disabled", ""
+    elif (ready["branch"], ready["commit"]) != (branch, commit):
+      self._asked_t = None
+      failed = "update_changed", f"{ready['branch']} {ready['commit']}, not {commit}"
+    else:
       return False
-    self._asked_t = None
-    if asked_for and ready["branch"] == branch != self.params.get("GitBranch"):
-      # nor with the next boot: on another branch it only got by this. The device's own one is kept up with by updated, as ever
-      self._own_branch()
-      self._drop()
-      self.params.put_bool("UpdateAvailable", False, block=True)
-    self._end("update_changed", f"{ready['branch']} {ready['commit']}, not {commit}")
+    if asked_for:
+      self._undo(branch)
+    self._end(*failed)
     return True
 
   def _restart(self, branch: str, commit: str, asked_for: bool) -> None:
     """asked_for: it was downloaded for this, not by updated itself or from the device's settings"""
-    if self._changed(branch, commit, asked_for):
+    if self._stopped(branch, commit, asked_for):
       return
     self._job = "restarting"
     self._sleep(RESTART_IN_S)
     if not self.offroad:  # started just now: it's installed with the next boot
       return self._end("update_onroad")
-    if self._changed(branch, commit, asked_for):
+    if self._stopped(branch, commit, asked_for):
       return
     cloudlog.warning(f"opview: restarting to install {self._job_branch}")
     self.params.put_bool("DoReboot", True, block=True)
