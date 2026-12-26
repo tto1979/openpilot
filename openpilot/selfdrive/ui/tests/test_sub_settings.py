@@ -6,6 +6,7 @@ from unittest import mock
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.ui.layouts.settings import top as tici_top
 from openpilot.selfdrive.ui.layouts.settings.top_common import CURVE_SPEED_RESET, SUB_SETTINGS, TOP_TOGGLES
+from openpilot.selfdrive.ui.lib.sound_volume import ALERTS
 from openpilot.selfdrive.ui.mici.layouts.settings import top as mici_top
 
 PARENTS = ("CurveSpeedLearning", "fleetmanager", "dp_dev_opview")
@@ -59,12 +60,14 @@ class TestSubSettings(OpenpilotTestCase):
         assert after == subs if parent in on else not set(after) & set(subs), (on, parent, names)
       assert names.count(code) == bool(on & {"fleetmanager", "dp_dev_opview"}) and names.count(curve) == ("CurveSpeedLearning" in on), on
       # the others are always there
-      assert [p for p in names if p not in {*SUB_SETTINGS, code, curve}][2:] == [p for p, *_ in TOP_TOGGLES if p not in SUB_SETTINGS]
+      assert names[names.index("QuietDrive") + 1] == ALERTS
+      assert [p for p in names if p not in {*SUB_SETTINGS, code, curve, ALERTS}][2:] == [p for p, *_ in TOP_TOGGLES if p not in SUB_SETTINGS]
 
   def test_comma_three(self):
     params = iter([param for param, *_ in TOP_TOGGLES])
     state = SimpleNamespace(engaged=False, alka_active=False, navigation_enabled=False, is_offroad=lambda: True)
     with mock.patch.multiple(tici_top, toggle_item=lambda title, desc, on, **kw: Item(next(params)), button_item=lambda title, *a, **kw: Item(title()),
+                             percent_slider_item=lambda title, *a, **kw: Item(ALERTS),
                              Params=mock.MagicMock(), tr=lambda t: t, ui_state=state, Scroller=lambda items, **kw: SimpleNamespace(items=items)):
       page = tici_top.TopLayout()
     items = cast(Any, page._scroller).items
@@ -76,6 +79,7 @@ class TestSubSettings(OpenpilotTestCase):
     state = SimpleNamespace(engaged=False, alka_active=False, navigation_enabled=False, is_offroad=lambda: True)
     scroller = SimpleNamespace(add_widgets=items.extend)
     with mock.patch.multiple(mici_top, BigParamControl=lambda title, param, **kw: Item(param), BigButton=lambda title, *a, **kw: Item(title),
+                             VolumeButton=lambda title, param, *a, **kw: Item(param),
                              gui_app=mock.MagicMock(), Params=mock.MagicMock(), tr=lambda t: t, ui_state=state), \
          mock.patch.object(mici_top.NavScroller, "__init__", lambda self: setattr(self, "_scroller", scroller)), \
          mock.patch.object(mici_top.TopLayoutMici, "_car_value", lambda self: ""):

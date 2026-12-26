@@ -188,6 +188,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"OnroadScreenOff", {PERSISTENT, BOOL}},
     {"PrimeAd", {PERSISTENT, BOOL}},
     {"QuietDrive", {PERSISTENT, BOOL}},
+    {"AlertVolume", {PERSISTENT, INT, "50"}},  // percent, selfdrive/ui/lib/sound_volume.py: 50 as soundd has it, 100 full volume
     {"ReverseAccChange", {PERSISTENT, BOOL, "1"}},
     {"road_edge_detection", {PERSISTENT, BOOL, "1"}},
     {"SmoothStops", {PERSISTENT, BOOL, "0"}},
@@ -221,6 +222,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"OsmWayTest", {PERSISTENT, STRING}},
 
     // Speed Limit
+    {"SpeedCameraVolume", {PERSISTENT, INT, "50"}},  // AlertVolume's, for the words of SpeedCameraVoice
     {"SpeedCameraVoice", {PERSISTENT, BOOL, "1"}},  // the speed camera ahead (liveMapDataTOP.speedCamera), told by soundd
     {"SpeedLimitMode", {PERSISTENT, INT, "1"}},
     {"SpeedLimitOffsetType", {PERSISTENT, INT, "0"}},

@@ -9,8 +9,9 @@ from openpilot.common.params import Params
 from openpilot.selfdrive.ui.layouts.settings.speed_limit_common import CAMERA_VOICE_DESC, CAMERA_VOICE_TITLE, MODE_DESCRIPTIONS, \
   OFFSET_DESCRIPTIONS, SIGN_ASSIST_DESC, SIGN_DESC, SIGN_OPTIONS, SIGN_TITLE, SOURCE_DESCRIPTIONS, SPEED_CAMERA_VOICE, SPEED_LIMIT_SIGN, \
   SpeedLimitMode, SpeedLimitOffsetType, SpeedLimitSourcePolicy, _param_int, cameras_shown, sign_shown
+from openpilot.selfdrive.ui.lib import sound_volume
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.selfdrive.ui.widgets.top_list import value_step_item
+from openpilot.selfdrive.ui.widgets.top_list import percent_slider_item, value_step_item
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.list_view import button_item, multiple_button_item, toggle_item
@@ -110,8 +111,12 @@ class SpeedLimitLayout(SubPage):
                                      initial_state=self._params.get_bool(SPEED_CAMERA_VOICE),
                                      callback=lambda state: self._params.put_bool(SPEED_CAMERA_VOICE, state))
     self._camera_voice.set_visible(lambda: cameras_shown(self._params))
+    self._camera_volume = percent_slider_item(
+      lambda: tr(sound_volume.CAMERA_TITLE), lambda: tr(sound_volume.CAMERA_DESC), lambda: sound_volume.percent(self._params, sound_volume.CAMERA),
+      lambda value: self._params.put(sound_volume.CAMERA, value, block=True), sound_volume.STEP)
+    self._camera_volume.set_visible(lambda: cameras_shown(self._params) and self._camera_voice.action_item.get_state())
 
-    super().__init__([self._mode, self._sign, self._camera_voice, self._source, self._offset_type, self._offset], back_callback)
+    super().__init__([self._mode, self._sign, self._camera_voice, self._camera_volume, self._source, self._offset_type, self._offset], back_callback)
 
   def _mode_value(self) -> int:
     return _param_int(self._params, "SpeedLimitMode", SpeedLimitMode.INFO)

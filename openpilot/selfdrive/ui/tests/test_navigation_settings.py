@@ -89,7 +89,7 @@ class TestNavigationSettings(OpenpilotTestCase):
     params = FakeParams(NavigationEnabled=True, dp_dev_opview=False)
     page = object.__new__(tici_top.TopLayout)
     toggles = {"dp_dev_opview": Toggle(False), "DisableLateralLagLearning": Toggle(False)}
-    vars(page).update(_params=params, _toggles=toggles)
+    vars(page).update(_params=params, _toggles=toggles, _alert_volume=mock.MagicMock())
     with mock.patch.object(tici_top, "ui_state", SimpleNamespace(engaged=False, alka_active=False, navigation_enabled=True)):
       page._refresh_toggles()
     assert params.values["dp_dev_opview"] and toggles["dp_dev_opview"].action_item.state  # on again, shown on
@@ -107,7 +107,8 @@ class TestNavigationSettings(OpenpilotTestCase):
     state = SimpleNamespace(engaged=False, alka_active=False, navigation_enabled=True)
     with mock.patch.object(tici_top, "toggle_item", toggle_item), mock.patch.object(tici_top, "button_item", mock.MagicMock()), \
          mock.patch.object(tici_top, "Params", lambda: FakeParams()), mock.patch.object(tici_top, "tr", lambda t: t), \
-         mock.patch.object(tici_top, "Scroller", mock.MagicMock()), mock.patch.object(tici_top, "ui_state", state):
+         mock.patch.object(tici_top, "Scroller", mock.MagicMock()), mock.patch.object(tici_top, "ui_state", state), \
+         mock.patch.object(tici_top, "percent_slider_item", mock.MagicMock()):
       tici_top.TopLayout()
       enabled = made["Enable opview"]
       assert callable(enabled) and not enabled()  # locked while navigation is on
@@ -175,7 +176,8 @@ class TestNavigationSettings(OpenpilotTestCase):
     state = SimpleNamespace(navigation_enabled=False, is_metric=True)
     with mock.patch.object(mici_osm, "OsmState", lambda: mock.MagicMock(params=params)), \
          mock.patch.object(mici_osm, "BigParamControl", control), mock.patch.object(mici_osm, "BigButton", button), \
-         mock.patch.object(mici_osm, "DefaultParamToggle", mock.MagicMock()), mock.patch.object(mici_osm, "gui_app", mock.MagicMock()), \
+         mock.patch.object(mici_osm, "DefaultParamToggle", mock.MagicMock()), mock.patch.object(mici_osm, "VolumeButton", mock.MagicMock()), \
+         mock.patch.object(mici_osm, "gui_app", mock.MagicMock()), \
          mock.patch.object(mici_osm, "ui_state", state), \
          mock.patch.object(mici_osm.NavScroller, "__init__", lambda self: setattr(self, "_scroller", SimpleNamespace(add_widgets=added.extend))):
       page = mici_osm.OsmLayoutMici()
@@ -212,7 +214,8 @@ class TestNavigationSettings(OpenpilotTestCase):
       return card
 
     state = SimpleNamespace(engaged=False, alka_active=False, navigation_enabled=True, is_offroad=lambda: True)
-    with mock.patch.multiple(mici_top, BigParamControl=control, BigButton=mock.MagicMock(), gui_app=mock.MagicMock(), ui_state=state,
+    with mock.patch.multiple(mici_top, BigParamControl=control, BigButton=mock.MagicMock(), VolumeButton=mock.MagicMock(),
+                             gui_app=mock.MagicMock(), ui_state=state,
                              Params=lambda: params, pairing_code=lambda p: "123456"), \
          mock.patch.object(mici_top.NavScroller, "__init__", lambda self: setattr(self, "_scroller", mock.MagicMock())), \
          mock.patch.object(mici_top.NavScroller, "show_event", lambda self: None):

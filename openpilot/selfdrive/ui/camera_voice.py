@@ -44,7 +44,6 @@ COUNT_MIN_KPH = 20.  # slower, in a queue at the end, its seconds don't mean any
 # for the device's small speaker, which hardly plays what's below LOW_HZ (most of a voice's level): without it, and as loud as fits
 LOW_HZ = 300.
 LOUDNESS, KNEE, PEAK = 0.32, 0.6, 0.98  # RMS where it's spoken, peaks rounded off from KNEE on
-MIN_VOLUME = 0.6  # of soundd's 0 to 1 by the noise in the car, 0.07 in a quiet one: words have to be understood
 
 GAP_S = 0.1  # between clips
 HOLD_S = 3.  # an alert's sound goes before the words: not said any more when it took longer

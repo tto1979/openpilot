@@ -161,7 +161,8 @@ class TestSettings(OpenpilotTestCase):
     mici = cast(Any, mici_osm.OsmLayoutMici.__new__(mici_osm.OsmLayoutMici))
     mici._scroller = SimpleNamespace(items=[], add_widgets=lambda items: mici._scroller.items.extend(items))
     with mock.patch.multiple(mici_osm, BigParamControl=lambda title, param, **k: Item(title), BigButton=lambda title, *a, **k: Item(title),
-                             DefaultParamToggle=lambda title, *a, **k: Item(title), gui_app=mock.Mock(), tr=lambda s: s), \
+                             DefaultParamToggle=lambda title, *a, **k: Item(title), VolumeButton=lambda title, *a: Item(title),
+                             gui_app=mock.Mock(), tr=lambda s: s), \
          mock.patch.object(mici_osm.NavScroller, "__init__", lambda self: None):
       mici.__init__()
     items = mici._scroller.items

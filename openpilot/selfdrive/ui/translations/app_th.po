@@ -180,6 +180,10 @@ msgstr "ก้าวร้าว"
 msgid "Agree"
 msgstr "เห็นด้วย"
 
+#: openpilot/selfdrive/ui/lib/sound_volume.py
+msgid "Alert Volume"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "All States (~4.8 GB)"
 msgstr ""
@@ -1270,6 +1274,14 @@ msgstr "เครือข่ายที่ซ่อนอยู่"
 msgid "Home"
 msgstr ""
 
+#: openpilot/selfdrive/ui/lib/sound_volume.py
+msgid "How loud the device's alert sounds are: 50% as openpilot has them, 0% silent, 100% full volume. Below 100% they still get louder with the noise in the car. Warnings to take over or to watch the road are never quieter than at 50%. With the car on, a change is heard at once."
+msgstr ""
+
+#: openpilot/selfdrive/ui/lib/sound_volume.py
+msgid "How loud the speed camera voice is, apart from the alerts: 0% silent, 100% full volume. Below 100% it still gets louder with the noise in the car. With the car on, a change is heard at once."
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "How much Learn Turn Speeds has learned. Reset forgets it: curves at 2.0 m/s² again until it learns. Only with the car off."
 msgstr ""
@@ -2356,6 +2368,10 @@ msgstr ""
 msgid "Speed Camera Voice"
 msgstr ""
 
+#: openpilot/selfdrive/ui/lib/sound_volume.py
+msgid "Speed Camera Volume"
+msgstr ""
+
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
 msgid "Speed Error: {} m/s"
 msgstr ""
@@ -3120,6 +3136,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/driving.py
 msgid "aggressive"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
+msgid "alert volume"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
@@ -4296,6 +4316,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "speed camera voice"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "speed camera volume"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py

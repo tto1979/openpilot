@@ -9,7 +9,8 @@ Same settings and rules as the device's own settings pages:
 - OSM, the navigation maps panel: TOP's navigation toggle (NAVIGATION_TOGGLE), then mapd's maps (osm.py)
 
 Item fields (dashy): key, type, title, description, current_value, options, min_val, max_val, step, suffix.
-TOP adds: enabled (false = read only right now), disabled_reason, icon.
+TOP adds: enabled (false = read only right now), disabled_reason, icon, slider (true: shown as one, any value from min_val to
+max_val; step is for the buttons of an app without it).
 Types: toggle_item (bool), text_spin_button_item (int index into options), spin_button_item (int, min_val..max_val),
 select_item (TOP: string, one of options, for the car model).
 TOP for OSM: text_item (current_value only), button_item (an action: current_value is a status text, button the button's
@@ -22,6 +23,7 @@ from typing import Any
 
 from opendbc.car.structs import car
 from openpilot.common.params import Params
+from openpilot.selfdrive.ui.lib import sound_volume
 from openpilot.selfdrive.ui.layouts.settings.osm_common import FREEWAY_DESC, FREEWAY_STATUS_TITLE, FREEWAY_TITLE, \
   TW_LIMITS_CONFIRM, TW_LIMITS_DESC, TW_LIMITS_SOURCE_DESC, TW_LIMITS_SOURCE_TITLE, \
   TW_LIMITS_SOURCES, TW_LIMITS_TITLE
@@ -44,7 +46,8 @@ READ_ONLY = {"dp_dev_opview"}
 WEB_READ_ONLY = {"fleetmanager"}
 
 # TOP: shown only where they do something, as on the device
-SHOWN = {SPEED_LIMIT_SIGN: sign_shown, SPEED_CAMERA_VOICE: cameras_shown}
+SHOWN = {SPEED_LIMIT_SIGN: sign_shown, SPEED_CAMERA_VOICE: cameras_shown,
+         sound_volume.CAMERA: lambda params: cameras_shown(params) and params.get_bool(SPEED_CAMERA_VOICE)}
 
 # openpilot toggles (selfdrive/ui/layouts/settings/toggles.py): param -> (title, description, icon, needs restart)
 OPENPILOT_TOGGLES: dict[str, tuple[str, str, str, bool]] = {
@@ -121,6 +124,7 @@ class Setting:
   min_val: int = 0
   max_val: int = 0
   step: int = 1
+  slider: bool = False  # TOP: spin_button_item
   default: Any = None
   needs_restart: bool = False  # restarts openpilot onroad: not while driving, OnroadCycleRequested
   offroad_only: bool = False  # TOP (F-14): applies when the device starts (car model), so not from the phone while driving
@@ -175,6 +179,9 @@ class SettingsAPI:
                    offroad_only=True)]
     for param, title, desc, icon in TOP_TOGGLES:
       top.append(Setting(param, "toggle_item", title, desc, icon, needs_restart=param in DISENGAGED_ONLY))
+      if param == "QuietDrive":
+        top.append(Setting(sound_volume.ALERTS, "spin_button_item", sound_volume.ALERTS_TITLE, sound_volume.ALERTS_DESC, icon,
+                           max_val=sound_volume.FULL, step=sound_volume.STEP, default=sound_volume.STANDARD, slider=True))
       if param == "CurveSpeedLearning":  # TOP: how much it learned (the value), and resetting it with the car off
         top.append(Setting(CURVE_SPEED_RESET, "button_item", CURVE_SPEED_RESET_TITLE, CURVE_SPEED_RESET_DESC, icon,
                            offroad_only=True, button=CURVE_SPEED_RESET_BUTTON, confirm=CURVE_SPEED_RESET_CONFIRM,
@@ -196,6 +203,8 @@ class SettingsAPI:
               options=[tr_noop("Off"), tr_noop("Info."), tr_noop("Warning"), tr_noop("Assist")], default=1),
       Setting(SPEED_LIMIT_SIGN, "text_spin_button_item", SIGN_TITLE, SIGN_DESC, options=list(SIGN_OPTIONS), default=0),
       Setting(SPEED_CAMERA_VOICE, "toggle_item", CAMERA_VOICE_TITLE, CAMERA_VOICE_DESC),
+      Setting(sound_volume.CAMERA, "spin_button_item", sound_volume.CAMERA_TITLE, sound_volume.CAMERA_DESC,
+              max_val=sound_volume.FULL, step=sound_volume.STEP, default=sound_volume.STANDARD, slider=True),
       Setting("SpeedLimitPolicy", "text_spin_button_item", tr_noop("Speed Limit Source"), "<br>".join(SPEED_LIMIT_SOURCE_DESC),
               options=[tr_noop("Car Only"), tr_noop("Map Only"), tr_noop("Car First"), tr_noop("Map First"), tr_noop("Combined")], default=3),
       Setting("SpeedLimitOffsetType", "text_spin_button_item", tr_noop("Speed Limit Offset"), "<br>".join(SPEED_LIMIT_OFFSET_DESC),
@@ -302,6 +311,8 @@ class SettingsAPI:
           item["options"] = [tr(o) for o in s.options]
         elif s.type == "spin_button_item":
           item.update(min_val=s.min_val, max_val=s.max_val, step=s.step)
+          if s.slider:
+            item.update(slider=True, suffix="%")
           if s.key == "SpeedLimitValueOffset":
             offset_type = self.value(self._settings()["SpeedLimitOffsetType"])
             item["suffix"] = "%" if offset_type == 2 else (" km/h" if self.params.get_bool("IsMetric") else " mph")

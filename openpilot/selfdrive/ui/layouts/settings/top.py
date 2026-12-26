@@ -12,7 +12,9 @@ from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISE
   PAIRING_RESET_CONFIRM, PAIRING_RESET_DESC, PAIRING_RESET_TITLE, \
   apply_toggle, lag_learning_locked, opview_description, opview_locked, driving_model_html, driving_model_options, driving_model_texts, \
   pick_driving_model
+from openpilot.selfdrive.ui.lib import sound_volume
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.selfdrive.ui.widgets.top_list import percent_slider_item
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.widgets import Widget, DialogResult
@@ -69,7 +71,11 @@ class TopLayout(Widget):
     self._opview_reset_btn, self._fleet_reset_btn = (
       button_item(lambda: tr(PAIRING_RESET_TITLE), lambda: tr(CURVE_SPEED_RESET_BUTTON), lambda: tr(PAIRING_RESET_DESC),
                   callback=self._pairing_reset_prompt) for _ in range(2))
-    after = {"CurveSpeedLearning": self._curve_reset_btn, "FleetManagerPairing": self._fleet_reset_btn, "OpviewStreamPairing": self._opview_reset_btn}
+    self._alert_volume = percent_slider_item(
+      lambda: tr(sound_volume.ALERTS_TITLE), lambda: tr(sound_volume.ALERTS_DESC), lambda: sound_volume.percent(self._params, sound_volume.ALERTS),
+      lambda value: self._params.put(sound_volume.ALERTS, value, block=True), sound_volume.STEP, icon="mute.png")
+    after = {"QuietDrive": self._alert_volume,
+             "CurveSpeedLearning": self._curve_reset_btn, "FleetManagerPairing": self._fleet_reset_btn, "OpviewStreamPairing": self._opview_reset_btn}
     items = []
     for param, item in self._toggles.items():
       items.append(item)

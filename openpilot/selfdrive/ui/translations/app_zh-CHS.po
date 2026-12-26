@@ -182,6 +182,10 @@ msgstr "激进"
 msgid "Agree"
 msgstr "同意"
 
+#: openpilot/selfdrive/ui/lib/sound_volume.py
+msgid "Alert Volume"
+msgstr "警示音量"
+
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "All States (~4.8 GB)"
 msgstr "全部的州（约 4.8 GB）"
@@ -1302,6 +1306,14 @@ msgstr "隐藏网络"
 #: openpilot/system/fleetmanager/templates/index.html
 msgid "Home"
 msgstr "首页"
+
+#: openpilot/selfdrive/ui/lib/sound_volume.py
+msgid "How loud the device's alert sounds are: 50% as openpilot has them, 0% silent, 100% full volume. Below 100% they still get louder with the noise in the car. Warnings to take over or to watch the road are never quieter than at 50%. With the car on, a change is heard at once."
+msgstr "设备警示音的大小：50% 是 openpilot 原本的音量，0% 静音，100% 全开。100% 以下，车内越吵还是会越大声。要你接管或注意路况的警告，不会比 50% 小声。车辆启动时调整，会立刻播一声让你试听。"
+
+#: openpilot/selfdrive/ui/lib/sound_volume.py
+msgid "How loud the speed camera voice is, apart from the alerts: 0% silent, 100% full volume. Below 100% it still gets louder with the noise in the car. With the car on, a change is heard at once."
+msgstr "测速点语音的大小，和警示音分开调整：0% 静音，100% 全开。100% 以下，车内越吵还是会越大声。车辆启动时调整，会立刻播一声让你试听。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "How much Learn Turn Speeds has learned. Reset forgets it: curves at 2.0 m/s² again until it learns. Only with the car off."
@@ -2433,6 +2445,10 @@ msgstr "特别感谢："
 msgid "Speed Camera Voice"
 msgstr "测速点语音"
 
+#: openpilot/selfdrive/ui/lib/sound_volume.py
+msgid "Speed Camera Volume"
+msgstr "测速语音音量"
+
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
 msgid "Speed Error: {} m/s"
 msgstr "车速误差：{} m/s"
@@ -3229,6 +3245,10 @@ msgstr "添加配置文件"
 #: openpilot/selfdrive/ui/mici/layouts/settings/driving.py
 msgid "aggressive"
 msgstr "激进"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
+msgid "alert volume"
+msgstr "警示音量"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "all"
@@ -4478,6 +4498,10 @@ msgstr "软件"
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "speed camera voice"
 msgstr "测速点语音"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "speed camera volume"
+msgstr "测速语音音量"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "speed cameras"

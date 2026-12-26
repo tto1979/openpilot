@@ -77,6 +77,7 @@ class TestCurveSpeedSettings(OpenpilotTestCase):
     state = SimpleNamespace(engaged=False, alka_active=False, navigation_enabled=False, offroad=True)
     state.is_offroad = lambda: state.offroad
     with mock.patch.object(tici_top, "toggle_item", toggle_item), mock.patch.object(tici_top, "button_item", button_item), \
+         mock.patch.object(tici_top, "percent_slider_item", mock.MagicMock()), \
          mock.patch.object(tici_top, "Params", lambda: params), mock.patch.object(tici_top, "tr", lambda t: t), \
          mock.patch.object(tici_top, "Scroller", lambda items, **kw: SimpleNamespace(items=items)), \
          mock.patch.object(tici_top, "ui_state", state), \

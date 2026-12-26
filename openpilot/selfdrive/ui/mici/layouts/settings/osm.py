@@ -13,11 +13,13 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.layouts.settings.osm_common import FREEWAY_DESC, FREEWAY_TRAFFIC, NATIONS_MENU, US_STATES_MENU, NONE_LOCATION, \
   ALL_STATES, OsmState, \
   TW_LIMITS_DESC, TW_LIMITS_SOURCE, TW_LIMITS_SOURCE_DESC, fetch_locations, format_size
+from openpilot.selfdrive.ui.lib import sound_volume
 from openpilot.selfdrive.ui.layouts.settings.speed_limit_common import CAMERA_VOICE_DESC, MODE_DESCRIPTIONS, SIGN_DESC, SPEED_CAMERA_VOICE, SPEED_LIMIT_SIGN, \
   SpeedLimitOffsetType, cameras_shown, sign_shown
 from openpilot.selfdrive.ui.layouts.settings.top_common import NAV_DRIVING_TOGGLES, NAVIGATION_TOGGLE, apply_toggle
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigMultiParamToggle, BigParamControl
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigConfirmationDialog, SettingDescriptionDialog
+from openpilot.selfdrive.ui.mici.widgets.top_controls import VolumeButton
 from openpilot.selfdrive.ui.mici.widgets.top_dialogs import BigMultiOptionDialog, CompactOptionDialog, elide_value
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
@@ -102,6 +104,8 @@ class OsmLayoutMici(NavScroller):
     self._sign_toggle.set_visible(lambda: sign_shown(self._params))
     self._camera_voice = BigParamControl(tr("speed camera voice"), SPEED_CAMERA_VOICE, description=tr(CAMERA_VOICE_DESC))
     self._camera_voice.set_visible(lambda: cameras_shown(self._params))
+    self._camera_volume = VolumeButton(tr("speed camera volume"), sound_volume.CAMERA, tr(sound_volume.CAMERA_DESC))
+    self._camera_volume.set_visible(lambda: cameras_shown(self._params) and self._camera_voice._checked)
     self._source_btn = BigButton(tr("speed limit source"), "-")
     self._source_btn.set_click_callback(self._select_source)
     self._offset_type_toggle = DefaultParamToggle(tr("speed limit offset type"), "SpeedLimitOffsetType", [tr("none"), tr("fixed"), tr("percent")])
@@ -114,8 +118,8 @@ class OsmLayoutMici(NavScroller):
     self._scroller.add_widgets([self._navigation, *self._nav_driving, self._pairing_btn,
                                 self._update_btn, self._country_btn, self._state_btn, self._delete_btn,
                                 self._tw_limits_btn, self._tw_limits_source, self._freeway, self._freeway_status, self._mode_toggle,
-                                self._sign_toggle, self._camera_voice, self._source_btn, self._offset_type_toggle, self._offset_btn,
-                                self._version_btn])
+                                self._sign_toggle, self._camera_voice, self._camera_volume, self._source_btn, self._offset_type_toggle,
+                                self._offset_btn, self._version_btn])
 
   def show_event(self):
     super().show_event()
@@ -127,6 +131,7 @@ class OsmLayoutMici(NavScroller):
     self._tw_limits_source._load_value()
     self._mode_toggle._load_value()
     self._sign_toggle._load_value()
+    self._camera_volume.refresh()
     self._offset_type_toggle._load_value()
 
   def _navigation_callback(self, checked: bool):

@@ -6,12 +6,14 @@ import threading
 import time
 
 from openpilot.common.params import Params
+from openpilot.selfdrive.ui.lib import sound_volume
 from openpilot.selfdrive.ui.layouts.settings.top_common import PAIRING_RESET_DESC, curve_speed_progress_text, reset_curve_speed
 from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, SUB_SETTINGS, CURVE_SPEED_RESET, load_car_list, apply_toggle, \
   lag_learning_locked, opview_locked, driving_model_options, driving_model_texts, pick_driving_model, NOT_SELECTED, restart_locked, CAR_MODEL_DESC
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigParamControl
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog
+from openpilot.selfdrive.ui.mici.widgets.top_controls import VolumeButton
 from openpilot.selfdrive.ui.mici.widgets.top_dialogs import CompactOptionDialog, elide_value
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
@@ -126,7 +128,9 @@ class TopLayoutMici(NavScroller):
       option = self._curve_reset_btn if sub == CURVE_SPEED_RESET else self._toggles[sub]
       option.set_visible(lambda p=parent: self._is_on(p))
 
-    after = {"CurveSpeedLearning": self._curve_reset_btn, "fleetmanager": self._fleet_code_btn, "dp_dev_opview": self._opview_code_btn}
+    self._alert_volume = VolumeButton(tr("alert volume"), sound_volume.ALERTS, tr(sound_volume.ALERTS_DESC))
+    after = {"QuietDrive": self._alert_volume,
+             "CurveSpeedLearning": self._curve_reset_btn, "fleetmanager": self._fleet_code_btn, "dp_dev_opview": self._opview_code_btn}
     widgets = []
     for param, toggle in self._toggles.items():
       widgets.append(toggle)
@@ -148,6 +152,7 @@ class TopLayoutMici(NavScroller):
   def _refresh(self):
     for toggle in self._toggles.values():
       toggle.refresh()
+    self._alert_volume.refresh()
     if opview_locked(self._params.get_bool("NavigationEnabled")):
       # navigation turned it on (top_common.apply_toggle): shown on, and on, even if it was turned off since
       self._params.put_bool("dp_dev_opview", True)

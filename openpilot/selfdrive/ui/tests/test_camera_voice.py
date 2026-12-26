@@ -13,6 +13,7 @@ from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.ui import camera_voice
 from openpilot.selfdrive.ui.camera_voice import CLIP_RATE, GAP_S, HOLD_S, LIMITS, SOUNDS, TONES, WORDS, CameraAnnouncer, CameraVoice
+from openpilot.selfdrive.ui.lib import sound_volume
 from openpilot.selfdrive.ui.soundd import SAMPLE_RATE, Soundd
 from openpilot.top.mapd import tw_limits
 from openpilot.top.mapd.tw_limits import cameras
@@ -312,7 +313,7 @@ class TestSoundd(OpenpilotTestCase):
     s.update_camera_voice(self._sm(ahead=True, id=3, limit=70 * KPH, distance=560.), 100.)
     assert s.camera_voice.playing
     data = s.get_sound_data(4096)
-    assert data.any() and abs(data).max() <= camera_voice.MIN_VOLUME
+    assert data.any() and abs(data).max() <= sound_volume.CAMERA_LEAST
     # an alert's sound first; one that's played once is over before the alert is
     s.update_alert(AudibleAlert.prompt)
     prompt = s.loaded_sounds[AudibleAlert.prompt]
@@ -321,7 +322,7 @@ class TestSoundd(OpenpilotTestCase):
       s.get_sound_data(4096)
     assert s.current_alert == AudibleAlert.prompt and s.camera_voice.playing
     clip = camera_voice.at_rate(camera_voice.louder(s.camera_voice.clips["ahead_500"]), SAMPLE_RATE)
-    np.testing.assert_allclose(s.get_sound_data(4096), clip[:4096] * camera_voice.MIN_VOLUME)  # understood in a quiet car, unlike the alerts
+    np.testing.assert_allclose(s.get_sound_data(4096), clip[:4096] * sound_volume.CAMERA_LEAST)  # understood in a quiet car, unlike the alerts
     s.current_volume = 0.9  # and as loud as they are in a noisy one
     np.testing.assert_allclose(s.get_sound_data(4096), clip[4096:8192] * 0.9)
     # nothing over one that goes on

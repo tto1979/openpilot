@@ -12,8 +12,9 @@ from openpilot.common.realtime import Ratekeeper
 from openpilot.common.utils import retry
 from openpilot.common.swaglog import cloudlog
 
-from openpilot.selfdrive.ui import camera_voice, camera_voice_own
+from openpilot.selfdrive.ui import camera_voice_own
 from openpilot.selfdrive.ui.camera_voice import LANGUAGES, CameraAnnouncer, CameraVoice
+from openpilot.selfdrive.ui.lib import sound_volume
 from openpilot.system import micd
 from openpilot.common.params import Params
 from openpilot.common.hardware import HARDWARE
@@ -69,6 +70,10 @@ critical_max_sounds = {
   AudibleAlert.warningImmediateUser: DM_CRITICAL_MAX,
 }
 
+# TOP: never quieter than soundd has them (AlertVolume)
+MUST_BE_HEARD = {AudibleAlert.promptRepeat, AudibleAlert.promptDistracted, AudibleAlert.warningSoft, AudibleAlert.warningImmediateSystem,
+                 AudibleAlert.warningImmediateUser}
+
 def check_selfdrive_timeout_alert(sm):
   ss_missing = time.monotonic() - sm.recv_time['selfdriveState']
 
@@ -106,6 +111,21 @@ class Soundd:
     self.camera_voice = CameraVoice(SAMPLE_RATE, own)
     self.camera_voice_on = False
     self.update_camera_voice_settings()
+    self.alert_percent = sound_volume.percent(self.params, sound_volume.ALERTS)
+    self.camera_percent = sound_volume.percent(self.params, sound_volume.CAMERA)
+
+  def update_volumes(self, standing: bool):
+    """TOP: read again while running. A change is heard, where nothing else sounds"""
+    alert_percent, camera_percent = (sound_volume.percent(self.params, param) for param in (sound_volume.ALERTS, sound_volume.CAMERA))
+    alerts, camera = alert_percent != self.alert_percent, camera_percent != self.camera_percent
+    self.alert_percent, self.camera_percent = alert_percent, camera_percent
+    if self.current_alert != AudibleAlert.none or self.camera_voice.playing:
+      return
+    if alerts:
+      self.update_alert(AudibleAlert.prompt)
+    elif camera:
+      # words only standing: on the road they'd be taken for a camera
+      self.camera_voice.say(["camera"] if standing and self.camera_voice.words else ["passed"], True)
 
   def update_camera_voice_settings(self):
     # TOP: read again while running, as QuietDrive
@@ -157,7 +177,7 @@ class Soundd:
     ret = np.zeros(frames, dtype=np.float32)
     camera = self.camera_voice.frames(frames, held=self.alert_sounds())  # TOP: where no alert sounds
     if camera is not None:
-      return camera * max(self.current_volume, camera_voice.MIN_VOLUME)
+      return camera * sound_volume.camera_volume(self.current_volume, self.camera_percent)
 
     if self.current_alert != AudibleAlert.none:
       num_loops = sound_list[self.current_alert][1]
@@ -184,7 +204,7 @@ class Soundd:
     # the next alerts silent until the microphone's sound pressure came back (never on a unit without one)
     if self.quiet_drive and self.current_alert in (AudibleAlert.engage, AudibleAlert.disengage):
       return ret * 0.
-    return ret * self.current_volume
+    return ret * sound_volume.alert_volume(self.current_volume, self.alert_percent, self.current_alert in MUST_BE_HEARD)  # TOP
 
   def callback(self, data_out: np.ndarray, frames: int, time, status) -> None:
     if status:
@@ -255,6 +275,7 @@ class Soundd:
         if rk.frame % 20 == 0:
           self.update_quiet_drive()
           self.update_camera_voice_settings()
+          self.update_volumes(standing=sm.alive['carState'] and sm['carState'].standstill)
 
         self.get_audible_alert(sm)
         self.update_camera_voice(sm, time.monotonic())

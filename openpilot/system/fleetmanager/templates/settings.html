@@ -43,6 +43,8 @@
   .switch:checked::after { left: 23px; }
   .switch:disabled { opacity: .45; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .slider { flex: 1 1 60%; min-width: 0; height: 36px; margin: 0; accent-color: var(--accent); }
+  .percent { flex: 0 0 52px; }
   .home { display: inline-block; color: var(--muted); font-size: 14px; text-decoration: none; padding: 6px 0; }
   #message { position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); max-width: 608px; margin: 0 auto; padding: 12px 14px; border-radius: 12px; background: #4a2418; color: #ffd9cc; }
   #picker { position: fixed; inset: 0; background: var(--bg); padding: calc(12px + env(safe-area-inset-top)) 16px 0; }
@@ -72,7 +74,7 @@ const NO_ANSWER = {{ tr("The device didn't answer. Check that the phone is on th
 const REFRESH_MS = 10000;  // what the device, or another phone, changes: a download's progress, the car turned on
 const $ = (id) => document.getElementById(id);
 const opened = new Set();  // descriptions shown in full
-let last = [], shown = "", busy = false, version = 0, messageTimer = 0;
+let last = [], shown = "", busy = false, sliding = false, version = 0, messageTimer = 0;
 
 function make(tag, className, text) {
   const e = document.createElement(tag);
@@ -189,6 +191,15 @@ function control(item) {
     e.addEventListener("change", () => change(item, Number(e.value)));
     return [e];
   }
+  if (item.type === "spin_button_item" && item.slider) {
+    const e = make("input", "slider"), text = make("span", "value percent", value + (item.suffix || ""));
+    Object.assign(e, {type: "range", min: item.min_val, max: item.max_val, step: 1, disabled: off});
+    e.value = value;  // after min and max
+    e.setAttribute("aria-label", item.title);
+    e.addEventListener("input", () => { sliding = true; text.textContent = e.value + (item.suffix || ""); });
+    e.addEventListener("change", () => { sliding = false; change(item, Number(e.value)); });
+    return [e, text];
+  }
   if (item.type === "spin_button_item") {
     const step = item.step || 1;
     const button = (sign, to) => {
@@ -249,7 +260,7 @@ function render(sections) {
 
 // not while something is being picked: drawing again would close it
 const refresh = () => {
-  if (busy || document.hidden || !$("picker").hidden || document.activeElement.tagName === "SELECT") return;
+  if (busy || sliding || document.hidden || !$("picker").hidden || document.activeElement.tagName === "SELECT") return;
   load().catch((e) => { if (e.message) say(e.message); });
 };
 $("cancel").addEventListener("click", closePicker);
