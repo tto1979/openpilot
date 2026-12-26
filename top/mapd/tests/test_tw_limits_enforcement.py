@@ -248,6 +248,13 @@ class TestLists(OpenpilotTestCase):
       group, failed = enforcement.lists({"keelung": b"\n".join(lines[:rows + 1])}, current, "2027-01-05")
       assert (not failed) == enough and len(group["lists"].get("keelung", {}).get("list", [])) == (rows if enough else had), (had, rows)
 
+  def test_one_never_had(self):
+    # a part of it is more than none, and doesn't keep the whole one out
+    lines, group = self.FILE.splitlines(), {}
+    for rows in (1, 3, 10):
+      group, failed = enforcement.lists({"kinmen_tech": b"\n".join(lines[:rows + 1]).replace(b"25.13,121.74", b"24.44,118.33")}, group, "2027-01-05")
+      assert not failed and len(group["lists"]["kinmen_tech"]["list"]) == rows
+
   def test_a_copy(self):
     # anybody's repo: only one that's newer, and mostly what's known. With the day it's of, not today's
     def copy(rows, date="2026-12-20", other=0):
@@ -264,6 +271,16 @@ class TestLists(OpenpilotTestCase):
       else:
         assert why in str(failed["keelung"]) and one == known["lists"]["keelung"], (why, failed)
     assert "nothing to tell it by" in str(enforcement.lists({"keelung": copy(10)}, {}, "2027-01-05")[1]["keelung"])
+    # nor one after another, 2 others each time: a few in all, since it last came from its own site
+    group = known
+    for day, other, enough in ((20, 1, True), (21, 2, True), (22, 2, True), (23, 3, False), (24, 0, False)):
+      group, failed = enforcement.lists({"keelung": copy(10, f"2026-12-{day}", other)}, group, "2027-01-05")
+      assert (not failed) == enough, (day, failed)
+    assert group["lists"]["keelung"]["copied"] == 2 and group["lists"]["keelung"]["date"] == "2026-12-22"
+    group, failed = enforcement.lists({"keelung": bytes(copy(10, other=3))}, group, "2027-01-05")
+    assert not failed and "copied" not in group["lists"]["keelung"]
+    group, failed = enforcement.lists({"keelung": copy(10, "2027-01-06", 4)}, group, "2027-01-06")
+    assert not failed and group["lists"]["keelung"]["copied"] == 1
     # the list's own site isn't asked for as much: a whole new list of the year
     assert not enforcement.lists({"keelung": bytes(copy(10, other=10))}, known, "2027-01-05")[1]
 

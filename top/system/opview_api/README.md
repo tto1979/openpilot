@@ -320,7 +320,7 @@ scp taiwan.pmtiles comma@<裝置 IP>:/data/navigation/offline.pmtiles
 
 發新版時，要換搭配的 topview 就改 `top/TOPVIEW`（`tools/release/build_release.sh` 把它原樣寫進發佈的 commit）。
 
-這版 TOP 有移動測速（`speedCamera.mobile`）和取締提示（`enforcement`）：topview 要是 `main` 的 3912435（2026-12-26）之後編的。更早的 app 會把移動測速寫成「測速照相」、不知道速限時牌子畫 0、沒有取締的黃框；車機自己的畫面和語音不受影響。發佈時 topview 要一起出新版，`top/TOPVIEW` 改成那一版，發佈說明寫明兩邊一起更新。
+這版 TOP 有移動測速（`speedCamera.mobile`）和取締提示（`enforcement`）：topview 要是 `main` 的 3912435（2026-12-26）之後編的才會畫。已發佈的 0.2.1 和更早的不讀 `speedCamera`，測速點、移動測速和取締都不畫，也不會畫錯；車機自己的畫面和語音不受影響。只有自己從 `main` 編的 99e8416 到 d911a86 之前（2026-12-25 到 12-26）會把移動測速寫成「測速照相」、不知道速限時牌子畫 0。發佈時 topview 要一起出新版，`top/TOPVIEW` 改成那一版，發佈說明寫明兩邊一起更新。
 
 ## 測速點語音（TOP）
 

@@ -368,14 +368,24 @@ def known_places() -> tuple[dict[tuple[str, str], tuple[Position, Position | Non
 
 def copy_problem(rows: list[Row], date: str, known: dict) -> str | None:
   """why a copy of a list can't be used, or None. known: the list there is. Whoever has the repo it's from can write anything in it:
-  only one that's newer, and has a few more, a few fewer or a few others than what's known, is taken for the list"""
+  only one that's newer, and has a few more, a few fewer or a few others than what's known, is taken for the list. And only a few of
+  all its copies since it last came from its own site ("copied"): one after another they could make it anything"""
   had = {tuple(row) for row in known.get("list", ())}
   if not had:
     return "nothing to tell it by"
   if date <= str(known.get("date", "")):
     return f"of {date}, no newer than {known.get('date')}"
-  same = len(had.intersection(map(tuple, rows)))
-  return f"{same} of its {len(rows)} are among the {len(had)} known" if same < COPY_SAME * max(len(had), len(rows)) else None
+  same, most = len(had.intersection(map(tuple, rows))), max(len(had), len(rows))
+  if same < COPY_SAME * most:
+    return f"{same} of its {len(rows)} are among the {len(had)} known"
+  before = known.get("copied", 0)
+  return f"{before} others with the copies before it, {most - same} more" if same - before < COPY_SAME * most else None
+
+
+def of_copy(rows: list[Row], date: str, known: dict) -> dict:
+  """a copy that has no copy_problem(), as the list it is"""
+  others = max(len(known["list"]), len(rows)) - len({tuple(row) for row in known["list"]}.intersection(map(tuple, rows)))
+  return {"list": rows, "date": date, "form": ENFORCEMENT_FORM, "copied": known.get("copied", 0) + others}
 
 
 def lists(files: dict[str, bytes], current: dict, today: str) -> tuple[dict, dict[str, Exception]]:
@@ -388,13 +398,16 @@ def lists(files: dict[str, bytes], current: dict, today: str) -> tuple[dict, dic
   for key, raw in files.items():
     try:
       rows = read(raw, key)
+      # of one that neither has, any: a part of it warns of what it has, and the whole one is taken the next time. None would do neither
       had, least = len(out.get(key, {}).get("list", [])), len(shipped.get(key, {}).get("list", []))
       if not rows or len(rows) < max(MIN_SHARE * had, LEAST_SHARE * least):
         raise BuildError(f"{len(rows)} of {max(had, least)}")
-      date = raw.date if isinstance(raw, Copy) else today
-      if isinstance(raw, Copy) and (problem := copy_problem(rows, date, out.get(key, {}))) is not None:
+      if not isinstance(raw, Copy):
+        out[key] = {"list": rows, "date": today, "form": ENFORCEMENT_FORM}
+      elif (problem := copy_problem(rows, raw.date, out.get(key, {}))) is None:
+        out[key] = of_copy(rows, raw.date, out[key])
+      else:
         raise BuildError(f"its copy: {problem}")
-      out[key] = {"list": rows, "date": date, "form": ENFORCEMENT_FORM}
     except Exception as e:  # one that can't be read is no reason to stop the others
       cloudlog.warning(f"tw_limits: {key} not updated: {type(e).__name__}: {e}")
       failed[key] = e
