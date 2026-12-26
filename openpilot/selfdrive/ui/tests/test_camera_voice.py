@@ -219,6 +219,19 @@ class TestClips(OpenpilotTestCase):
       assert abs(seconds - len(raw) / CLIP_RATE) < 1e-6
       assert abs(np.sqrt(np.mean(clip**2)) / np.sqrt(np.mean(raw**2)) - 1.) < 0.05, name  # as loud at the other rate
 
+  def test_for_a_small_speaker(self):
+    def heard(clip):  # what it plays well of a voice
+      power, hz = abs(np.fft.rfft(clip / 2**15))**2, np.fft.rfftfreq(len(clip), 1 / CLIP_RATE)
+      return 10 * np.log10(power[(hz > 500) & (hz < 5000)].sum())
+    voice = CameraVoice(SAMPLE_RATE)
+    for name, raw in voice.clips.items():
+      clip = camera_voice.louder(raw)
+      assert clip.dtype == np.int16 and len(clip) == len(raw) and heard(clip) - heard(raw) > 5., name
+      assert np.mean(abs(clip.astype(int)) > camera_voice.KNEE * 2**15) < 0.12, name  # not distorted
+    silent = np.zeros(CLIP_RATE, dtype=np.int16)
+    assert not camera_voice.louder(silent).any()
+    assert len(camera_voice.louder(np.full(100, 1000, dtype=np.int16))) == 100
+
   def test_every_limit(self):
     data = (tw_limits.read_data(tw_limits.SHIPPED_PATH) or {})["cameras"]
     limits = {row[2] for row in [*data["list"], *data["more"]]}
@@ -230,7 +243,7 @@ class TestVoice(OpenpilotTestCase):
     self.voice = CameraVoice(SAMPLE_RATE)
     for i, name in enumerate(self.voice.clips):  # each its own constant, half a second
       self.voice.clips[name] = np.full(SAMPLE_RATE // 2, (i + 1) * 100, dtype=np.int16)
-    patcher = mock.patch.object(camera_voice, "at_rate", lambda samples, rate: samples.astype(np.float32) / 2**15)
+    patcher = mock.patch.multiple(camera_voice, louder=lambda samples: samples, at_rate=lambda samples, rate: samples.astype(np.float32) / 2**15)
     patcher.start()
     self.addCleanup(patcher.stop)
 
@@ -299,7 +312,7 @@ class TestSoundd(OpenpilotTestCase):
     s.update_camera_voice(self._sm(ahead=True, id=3, limit=70 * KPH, distance=560.), 100.)
     assert s.camera_voice.playing
     data = s.get_sound_data(4096)
-    assert data.any() and abs(data).max() <= 0.5
+    assert data.any() and abs(data).max() <= camera_voice.MIN_VOLUME
     # an alert's sound first; one that's played once is over before the alert is
     s.update_alert(AudibleAlert.prompt)
     prompt = s.loaded_sounds[AudibleAlert.prompt]
@@ -307,8 +320,10 @@ class TestSoundd(OpenpilotTestCase):
     while s.alert_sounds():
       s.get_sound_data(4096)
     assert s.current_alert == AudibleAlert.prompt and s.camera_voice.playing
-    clip = camera_voice.at_rate(s.camera_voice.clips["ahead_500"], SAMPLE_RATE)
-    np.testing.assert_allclose(s.get_sound_data(4096), clip[:4096] * 0.5)
+    clip = camera_voice.at_rate(camera_voice.louder(s.camera_voice.clips["ahead_500"]), SAMPLE_RATE)
+    np.testing.assert_allclose(s.get_sound_data(4096), clip[:4096] * camera_voice.MIN_VOLUME)  # understood in a quiet car, unlike the alerts
+    s.current_volume = 0.9  # and as loud as they are in a noisy one
+    np.testing.assert_allclose(s.get_sound_data(4096), clip[4096:8192] * 0.9)
     # nothing over one that goes on
     s.update_alert(AudibleAlert.warningImmediateUser)
     for _ in range(100):

@@ -41,6 +41,11 @@ STRETCH_LAST_S = 6.  # before the countdown at the latest, in a short one: for t
 COUNT_EARLY_S = 0.3  # until a number is heard: liveMapDataTOP comes 5 times a second, the audio stream has blocks of 85 ms
 COUNT_MIN_KPH = 20.  # slower, in a queue at the end, its seconds don't mean anything
 
+# for the device's small speaker, which hardly plays what's below LOW_HZ (most of a voice's level): without it, and as loud as fits
+LOW_HZ = 300.
+LOUDNESS, KNEE, PEAK = 0.32, 0.6, 0.98  # RMS where it's spoken, peaks rounded off from KNEE on
+MIN_VOLUME = 0.6  # of soundd's 0 to 1 by the noise in the car, 0.07 in a quiet one: words have to be understood
+
 GAP_S = 0.1  # between clips
 HOLD_S = 3.  # an alert's sound goes before the words: not said any more when it took longer
 
@@ -147,6 +152,23 @@ def read_clip(name: str) -> np.ndarray:
     return np.frombuffer(f.readframes(f.getnframes()), dtype=np.int16)
 
 
+def louder(samples: np.ndarray) -> np.ndarray:
+  """a clip for the device's speaker, the same rate and length"""
+  x = samples.astype(np.float32) / 2**15
+  size = len(x) + CLIP_RATE // 10  # room for the filter's ends, not to come round to the other one
+  ratio = (np.fft.rfftfreq(size, 1 / CLIP_RATE) / LOW_HZ)**4
+  x = np.fft.irfft(np.fft.rfft(x, size) * ratio / (1 + ratio), size)[:len(x)]
+  window = min(CLIP_RATE // 10, len(x))
+  power = np.concatenate(([0.], np.cumsum(x**2)))
+  rms = np.sqrt(np.maximum(power[window:] - power[:-window], 0.) / window)
+  if not rms.max() > 0.:
+    return samples
+  x *= LOUDNESS / rms[rms > 0.3 * rms.max()].mean()
+  size_over = np.maximum(abs(x) - KNEE, 0.)
+  x = np.sign(x) * (np.minimum(abs(x), KNEE) + (PEAK - KNEE) * np.tanh(size_over / (PEAK - KNEE)))
+  return (x * (2**15 - 1)).astype(np.int16)
+
+
 def at_rate(samples: np.ndarray, sample_rate: int) -> np.ndarray:
   clip = samples.astype(np.float32) / 2**15
   up, rest = divmod(sample_rate, CLIP_RATE)
@@ -186,7 +208,7 @@ class CameraVoice:
     parts, starts, at = [], [], 0
     for name in names:
       starts.append(at)
-      parts += [at_rate(self.clips[name], self.sample_rate), gap]
+      parts += [at_rate(louder(self.clips[name]), self.sample_rate), gap]
       at += len(parts[-2]) + len(gap)
     self._playing, self._at, self._held = None, 0, 0
     self._playing = np.concatenate(parts), starts

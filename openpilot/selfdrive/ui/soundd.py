@@ -12,7 +12,7 @@ from openpilot.common.realtime import Ratekeeper
 from openpilot.common.utils import retry
 from openpilot.common.swaglog import cloudlog
 
-from openpilot.selfdrive.ui import camera_voice_own
+from openpilot.selfdrive.ui import camera_voice, camera_voice_own
 from openpilot.selfdrive.ui.camera_voice import LANGUAGES, CameraAnnouncer, CameraVoice
 from openpilot.system import micd
 from openpilot.common.params import Params
@@ -157,7 +157,7 @@ class Soundd:
     ret = np.zeros(frames, dtype=np.float32)
     camera = self.camera_voice.frames(frames, held=self.alert_sounds())  # TOP: where no alert sounds
     if camera is not None:
-      return camera * self.current_volume
+      return camera * max(self.current_volume, camera_voice.MIN_VOLUME)
 
     if self.current_alert != AudibleAlert.none:
       num_loops = sound_list[self.current_alert][1]
