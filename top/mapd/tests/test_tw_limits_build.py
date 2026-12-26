@@ -3,7 +3,7 @@ from unittest import mock
 
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.top.mapd.freeway_traffic.roads import network
-from openpilot.top.mapd.tw_limits import SHIPPED_PATH, build, read_data
+from openpilot.top.mapd.tw_limits import SHIPPED_PATH, build, camera_places, read_data
 from openpilot.top.mapd.tw_limits.build import BOTH_WAYS, BOTH_WAYS_UNKNOWN, BuildError
 
 SIGN_COLUMNS = ("公路編號", "坐標-E-WGS84", "坐標-N-WGS84", "起點樁號", "性質", "牌面內容", "現況", "備註", "牌面方向", "設置位置")
@@ -289,6 +289,57 @@ class TestCameras(OpenpilotTestCase):
       assert abs((build.from_dms(value) or 0.) - degrees) < 1e-9, value
     for value in (121.6, 25.106504):
       assert build.from_dms(value) is None, value
+
+  def test_road_by_name(self):
+    for address, route in (("西屯區中彰快速道路12.7K(往烏日方向)", "台74"), ("快速道路86線西向3.9K處", "台86"), ("台61線快速道路157.8K", "台61"),
+                           ("水源快速道路同安街口", ""), ("快速路一段", ""), ("國道一號北向41公里", "國1")):
+      assert build.road_in(address) == route, address
+
+  def test_camera_place(self):
+    address = "建國北路農安街口"
+    (written, place) = camera_places.CROSSINGS[address]
+    assert build.camera_place(address, written) == (place, True)
+    # not one that has been put right in the file since, nor another's
+    assert build.camera_place(address, (written[0] + 0.001, written[1])) == ((written[0] + 0.001, written[1]), True)
+    assert build.camera_place("建國北路", written) == (written, True)
+    address = "深澳坑路118號前"
+    assert build.camera_place(address, camera_places.STREETS[address][0]) == (camera_places.STREETS[address][1], False)
+    # all are in the shipped data, at their places; the ones that aren't exact only warn
+    cameras = (read_data(SHIPPED_PATH) or {})["cameras"]
+    where = {group: {(row[-1], row[0], row[1]) for row in cameras[group]} for group in ("list", "more")}
+    for places, group in ((camera_places.CROSSINGS, "list"), (camera_places.KILOMETRES, "list"), (camera_places.STREETS, "more")):
+      for address, (written, place) in places.items():
+        assert build.metres(written, place) > 100., address
+        assert any((name, *(round(v * 1e6) for v in place)) in where[group] for name in (address, address + build.SECTION_MARK)), address
+
+  def test_written_elsewhere(self):
+    # put at their addresses' places; those that aren't exact only warn
+    lines = ["Address,Longitude,Latitude,direct,limit"]
+    exact, rough, on_a_road = "建國北路農安街口", "深澳坑路118號前", "台3線111.8公里處"
+    all_places = camera_places.CROSSINGS | camera_places.STREETS | camera_places.KILOMETRES
+    for address, direct in ((exact, "北向南"), (rough, "西向東"), (on_a_road, "北向南")):
+      (lat, lon), _ = all_places[address]
+      lines.append(f"{address},{lon},{lat},{direct},50")
+    lat, lon = camera_places.STREETS["大山一路37號前"][0]
+    lines.append(f"大山一路37號前,{lon},{lat},往大溪方向,50")
+    with mock.patch.dict(build.MIN_COUNTS, {"cameras": 1, "freeway_cameras": 0}):
+      found = build.cameras("\n".join(lines).encode())
+    for group, addresses in (("list", {exact, on_a_road}), ("more", {rough, "大山一路37號前"})):
+      assert {row[-1] for row in found[group]} == addresses
+      for lat, lon, *_, address in found[group]:
+        assert (lat, lon) == tuple(round(v * 1e6) for v in all_places[address][1]), address
+
+  def test_by_place(self):
+    row = [24900000, 121200000, 50, 0, "", 0, 0]
+    found = {"list": [[*row, "甲路"], [*row, "乙路"]], "more": [[*row, "丙路"], [*row, "丁路"]]}
+    checked = {"list": [[*row, "甲路"], [*row, "丙路"], [24900001, *row[1:], "丁路"]], "more": [[*row, "乙路"]], "by_place": ["乙路", "戊路"]}
+    # those of the shipped data, and the ones it hasn't: new, or at another place
+    assert build.by_place(found, checked) == ["丁路", "乙路"]
+    assert build.by_place(found, {}) == ["丁路", "丙路", "乙路", "甲路"]
+    cameras = (read_data(SHIPPED_PATH) or {})["cameras"]
+    addresses = {row[-1] for group in ("list", "more") for row in cameras[group]}
+    assert 50 < len(cameras["by_place"]) < 200 and set(cameras["by_place"]) <= addresses
+    assert build.by_place(cameras, cameras) == cameras["by_place"]
 
   def test_freeway_place(self):
     def m_from(place, road, up, m):

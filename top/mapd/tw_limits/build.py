@@ -10,7 +10,7 @@ import re
 from collections.abc import Iterable
 
 from openpilot.top.mapd.freeway_traffic.roads import network
-from openpilot.top.mapd.tw_limits import check
+from openpilot.top.mapd.tw_limits import SHIPPED_PATH, camera_places, check, read_data
 from openpilot.top.mapd.tw_limits.check import LIMITS, M_PER_DEG, SUFFIXES, highest, in_taiwan, is_expressway
 
 # fewer isn't the whole file (Dec 2026: 95 roads, 11622 signs, 30089 posts, 10 freeways, 23975 freeway posts, 1729 cameras
@@ -415,6 +415,7 @@ _COMPASS = "東北|東南|西北|西南|東|西|南|北"
 _WHOLE = r"(?=$|方向|[向下上行側,、/()]|車道)"  # after it: 往南, 往南方向. Not a place's name: 往南崁
 _NUMERALS = "一二三四五六七八九十"
 _ROUTE_IN_ADDRESS = re.compile(rf"台\s*(\d{{1,2}}|[{_NUMERALS}]{{1,3}})\s*([{SUFFIXES}]?)\s*線")
+_EXPRESSWAY_IN_ADDRESS = re.compile(r"中彰快速道路|快速道路(\d{2})線")  # 台74 has a name as well
 _FREEWAY_IN_ADDRESS = re.compile(rf"國道\s*(\d{{1,2}}|[{_NUMERALS}]{{1,3}})\s*(甲?)")
 _OFF_THE_ROAD = re.compile(r"匝道|高架下|下方|橋下|橋墩|平面|側車道")  # under a 快速公路 or on its ramp: not its limit
 # the ends of a stretch, in the ways they're written: 1.6K至5.4K, 21.4K主線至23.2K, 68k+600m至56k+600m, 82.2公里至84.3公里, 177至168.1公里,
@@ -426,7 +427,7 @@ FREEWAY_CAMERA_OFFSET = 150.  # m from 國道's line, of a road with ramps and s
 FREEWAY_CAMERA_ALONG = 1000.  # m between its place and its address' kilometre: the ones on their road have less, but two
 # 區間測速: the limit is for the average speed over a stretch. At the end of its cameras' address
 SECTION_MARK = "(區間測速)"
-CAMERAS_FORM = 3  # what cameras() makes of the file: a newer one goes before an older one's of a newer file (newest_data)
+CAMERAS_FORM = 4  # what cameras() makes of the file: a newer one goes before an older one's of a newer file (newest_data)
 
 
 def camera_heading(text: str) -> int | None:
@@ -474,7 +475,10 @@ def road_in(address: str) -> str:
     m = _FREEWAY_IN_ADDRESS.search(address)
     return f"國{_road_number(m[1])}{m[2]}" if m else ""
   m = _ROUTE_IN_ADDRESS.search(address)
-  return f"台{_road_number(m[1])}{m[2]}" if m else ""
+  if m:
+    return f"台{_road_number(m[1])}{m[2]}"
+  m = _EXPRESSWAY_IN_ADDRESS.search(address)
+  return f"台{m[1] or 74}" if m else ""
 
 
 def stretches(address: str) -> list[tuple[int, int]]:
@@ -519,10 +523,29 @@ def freeway_cameras(group: dict) -> int:
   return sum(camera[4].startswith("國") for camera in group.get("more", []))
 
 
+def camera_place(address: str, pos: tuple[float, float]) -> tuple[tuple[float, float], bool]:
+  """where a camera is, and whether that's exactly: some are written at another place, up to 11 km away"""
+  for places, exact in ((camera_places.CROSSINGS, True), (camera_places.KILOMETRES, True), (camera_places.STREETS, False)):
+    written, place = places.get(address, (None, None))
+    if written is not None and place is not None and metres(written, pos) < 10.:
+      return place, exact
+  return pos, True
+
+
+def by_place(found: dict, checked: dict) -> list[str]:
+  """the addresses whose street has another name on the map, to warn of where they are whatever the street's called: those
+  checked with OpenStreetMap's roads (the shipped data's), and the ones that weren't in the file then"""
+  def places(cameras: dict) -> set[tuple]:
+    return {(*row[:2], row[-1]) for group in ("list", "more") for row in cameras.get(group, ())}
+
+  known, other_name = places(checked), set(checked.get("by_place", ()))
+  return sorted({address for lat, lon, address in places(found) if address in other_name or (lat, lon, address) not in known})
+
+
 def cameras(raw: bytes) -> dict:
   """測速執法設置點 (7320): [lat, lon, limit, heading (camera_heading), route ("" a street), from m, to m (0, 0 not a stretch), address].
   more: those that only warn (cameras.py): 國道's, whose limits have a table, a road's that don't say which way they look, and the
-  other stretches of an address with two"""
+  other stretches of an address with two. by_place: by_place()'s"""
   out, more = [], []
   for row in read_csv(raw, ("Address", "Longitude", "Latitude", "direct", "limit")):
     pos, limit = position(row["Latitude"], row["Longitude"]), limit_in(row["limit"])
@@ -539,6 +562,7 @@ def cameras(raw: bytes) -> dict:
         lat, lon = freeway_place(address, route, heading, pos)
         more.append([round(lat * 1e6), round(lon * 1e6), limit, heading, route, 0, 0, address])
       continue
+    pos, exact = camera_place(address, pos)
     lat_lon = round(pos[0] * 1e6), round(pos[1] * 1e6)
     where = *lat_lon, limit
     if each := limits_by_heading(direct):
@@ -546,7 +570,7 @@ def cameras(raw: bytes) -> dict:
       continue
     if heading is None:
       # 往大溪方向: a street's limit is both ways' nearly always, a road's maybe not. Nor with other numbers in it
-      warn_only = route or re.search(r"\d", direct) is not None
+      warn_only = route or not exact or re.search(r"\d", direct) is not None
       (more if warn_only else out).append([*where, BOTH_WAYS_UNKNOWN, route, 0, 0, address])
       continue
     found = stretches(address) if route else []
@@ -556,8 +580,9 @@ def cameras(raw: bytes) -> dict:
     up = 90 if heading % BOTH_WAYS in (90, 270) else 180
     for i, (a, b) in enumerate(found or [(0, 0)]):
       way = (up if a < b else up + 180) % 360 if one_way else heading
-      (more if i else out).append([*where, way, route, *sorted((a, b)), address])
+      (more if i or not exact else out).append([*where, way, route, *sorted((a, b)), address])
   found = {"list": sorted(out), "more": sorted(more), "count": len(out), "form": CAMERAS_FORM}
+  found["by_place"] = by_place(found, (read_data(SHIPPED_PATH) or {}).get("cameras", {}))
   check_counts(cameras=len(out), freeway_cameras=freeway_cameras(found))
   return found
 
