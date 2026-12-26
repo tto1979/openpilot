@@ -47,10 +47,13 @@ STREETS: dict[str, Place] = {
   "中正路四段353號前": ((24.990446, 121.1744), (24.99128, 121.174871)),
   "深澳坑路118號前": ((25.13, 121.78361), (25.127024, 121.783602)),
 }
-# two of a road at one place, neither's: at their kilometres of 省道's signs
+# two of a road at one place, neither's: at their kilometres of 省道's signs. And the start of a stretch of 市道182, written 4 km before it:
+# past the file's own at 28.5, 28.23 and 27.68 km
 KILOMETRES: dict[str, Place] = {
   "台3線111.8公里處": ((24.52958, 120.916466), (24.556228, 120.92734)),
   "台3線113.5公里處": ((24.52958, 120.916466), (24.542738, 120.922109)),
+  "市道182線27.2248公里至28.358公里處(往高雄);市道182線28.3378公里至27.1907公里處(往關廟)":
+    ((22.950447, 120.38326), (22.939762, 120.422837)),
 }
 # on another road in the file: where the city's own list has it, on the road of its address
 CITY_LISTS: dict[str, Place] = {

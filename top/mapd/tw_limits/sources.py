@@ -14,6 +14,8 @@ from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.ssl_ import create_urllib3_context
 
 from openpilot.common.swaglog import cloudlog
 from openpilot.top.mapd.tw_limits import ENFORCEMENT
@@ -22,6 +24,9 @@ from openpilot.top.selfdrive.modeld.driving_models import GITHUB_REMOTE_RE
 
 DATASET_API = "https://data.gov.tw/api/v2/rest/dataset/{}"
 HEADERS = {"User-Agent": "openpilot-TOP (Taiwan speed limit data update)"}  # what it is: no browser
+# 嘉義縣's (Dec 2026): DH_KEY_TOO_SMALL, 1024 bits. What Python offers by itself, with RSA's key exchange for DHE
+WEAK_DHE = ("https://ws-tm.cyhg.gov.tw/",)
+NO_DHE = "ECDHE+AESGCM:ECDHE+CHACHA20:ECDHE+AES:RSA+AESGCM:RSA+AES:!aNULL:!eNULL:!SHA1"
 CONNECT_TIMEOUT_S = 10.
 READ_TIMEOUT_S = 30.
 FILE_TIMEOUT_S = 180.  # a whole file, however slowly it comes
@@ -160,6 +165,20 @@ def allowed(url: str, hosts: re.Pattern[str] = HOSTS) -> bool:
     return False
 
 
+class _NoDhe(HTTPAdapter):
+  """to a site whose Diffie-Hellman key is too small for OpenSSL to take: with the other key exchanges it has. Its certificate is checked
+  as any other's"""
+  def init_poolmanager(self, *args, **kwargs):
+    super().init_poolmanager(*args, ssl_context=create_urllib3_context(ciphers=NO_DHE), **kwargs)
+
+
+def new_session() -> requests.Session:
+  session = requests.Session()
+  for site in WEAK_DHE:
+    session.mount(site, _NoDhe())
+  return session
+
+
 def _open(session: requests.Session, url: str, hosts: re.Pattern[str] = HOSTS) -> requests.Response:
   """the site's answer, its redirects followed while they're allowed(): a plain http one by https instead"""
   for _ in range(MAX_REDIRECTS + 1):
@@ -282,7 +301,7 @@ def address(session: requests.Session, source: Source, until: float = math.inf) 
              if str(f.get("resourceFormat", "")).upper() == "CSV" and source.match in str(f.get("resourceDescription", ""))]
     if source.latest:
       files.sort(key=lambda f: -int((_ANNOUNCEMENT.search(str(f.get("resourceDescription", ""))) or [0, 0])[1]))  # the first of the same
-    url = str(files[0]["resourceDownloadUrl"]) if len(files) == 1 or (files and source.latest) else ""
+    url = str(files[0]["resourceDownloadUrl"]).strip() if len(files) == 1 or (files and source.latest) else ""
   except (DownloadError, requests.exceptions.RequestException, ValueError, KeyError, TypeError, AttributeError) as e:
     cloudlog.warning(f"tw_limits: data.gov.tw's {source.dataset}: {type(e).__name__}, its last known address")
     return source.url

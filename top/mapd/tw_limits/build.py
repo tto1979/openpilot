@@ -427,7 +427,7 @@ FREEWAY_CAMERA_OFFSET = 150.  # m from 國道's line, of a road with ramps and s
 FREEWAY_CAMERA_ALONG = 1000.  # m between its place and its address' kilometre: the ones on their road have less, but two
 # 區間測速: the limit is for the average speed over a stretch. At the end of its cameras' address
 SECTION_MARK = "(區間測速)"
-CAMERAS_FORM = 6  # what cameras() makes of the file: a newer one goes before an older one's of a newer file (newest_data)
+CAMERAS_FORM = 7  # what cameras() makes of the file: a newer one goes before an older one's of a newer file (newest_data)
 
 
 def camera_heading(text: str) -> int | None:

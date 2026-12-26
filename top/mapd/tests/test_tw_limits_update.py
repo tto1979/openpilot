@@ -4,6 +4,7 @@ import datetime
 import gzip
 import json
 import os
+import ssl
 import sys
 import tempfile
 import threading
@@ -189,6 +190,8 @@ class TestSources(OpenpilotTestCase):
     source = Source("cameras", "", "https://old", "7", "50公里")
     self._dataset(("https://new/30", "CSV", "速限(30公里)"), ("https://new/50", "csv", "速限(50公里)"), ("https://new/50.json", "JSON", "速限(50公里)"))
     assert sources.address(self.session, source) == "https://new/50"
+    self._dataset(("https://new/50\r\r\n", "CSV", "速限(50公里)"))  # 臺東縣's, that its site answers with an error
+    assert sources.address(self.session, source) == "https://new/50"
     for files in ((), (("http://new/50", "CSV", "50公里"),), (("https://192.168.1.1/50", "CSV", "50公里"),),
                   (("https://a", "CSV", "50公里"), ("https://b", "CSV", "50公里"))):
       self._dataset(*files)
@@ -199,6 +202,17 @@ class TestSources(OpenpilotTestCase):
       assert sources.address(self.session, source) == "https://old", reply
     Site.asked = []
     assert sources.address(self.session, Source("freeway", "", "https://old")) == "https://old" and not Site.asked
+
+  def test_weak_key(self):
+    # 嘉義縣's site without DHE, all the others as they are. Its certificate is checked all the same
+    with sources.new_session() as session:
+      weak, other = session.get_adapter(sources.WEAK_DHE[0] + "001/a.csv"), session.get_adapter("https://data.gov.tw/")
+      assert isinstance(weak, sources._NoDhe) and not isinstance(other, sources._NoDhe)
+      assert all(self.allowed(site) for site in sources.WEAK_DHE)
+      context = weak.poolmanager.connection_pool_kw["ssl_context"]
+      ciphers = {cipher["name"] for cipher in context.get_ciphers()}
+      assert {"AES256-GCM-SHA384", "ECDHE-RSA-AES256-GCM-SHA384"} <= ciphers and not any(name.startswith(("DHE", "ADH")) for name in ciphers), ciphers
+      assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
 
   def test_a_page(self):
     # 新北市's list is a page: the newest of them in the site's index, and it isn't taken for a refusal

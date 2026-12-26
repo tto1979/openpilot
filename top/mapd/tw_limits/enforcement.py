@@ -24,7 +24,7 @@ from openpilot.top.mapd.tw_limits.build import BOTH_WAYS, BOTH_WAYS_UNKNOWN, HEA
   camera_heading, decode, freeway_heading, freeway_place, halfwidth, limit_in, metres, position, road_in, stretches
 from openpilot.top.mapd.tw_limits.check import SUFFIXES
 
-ENFORCEMENT_FORM = 2  # what's made of the lists: to be raised when it has more of the same ones (newest_data)
+ENFORCEMENT_FORM = 3  # what's made of the lists: to be raised when it has more of the same ones (newest_data)
 MIN_SHARE = 0.7  # of a list's last count: fewer isn't all of it
 LEAST_SHARE = 0.5  # nor of the one that comes with this branch: not less and less of it with every update
 KIND_GONE = 4  # of what's fined for, that a list had and has none of now: it isn't the same list
@@ -41,11 +41,11 @@ _KINDS = (
   ("redLight", r"闖紅燈|紅燈越線"),
   ("distance", r"車距|安全距離|安距"),
   ("laneChange", r"變換車道|雙白|雙黃|槽化線|跨線|跨越"),
-  ("pedestrian", r"停讓行人|禮讓行人|讓行人|暫停讓"),
+  ("pedestrian", r"停讓行人|禮讓行人|讓行人|暫停讓|不讓人"),
   ("turn", r"轉彎|違左|違右|左轉|右轉|迴轉|迴車"),
   ("signs", r"標誌|標線|號誌|標字|行駛車道|側車道|行駛路肩|人行道|行穿道|人行穿越道線|遵行方向|公路命令|方向燈|內車道|外車道|逆向|占用|佔用|上匝|停車再開"),
   ("junction", r"淨空"),
-  ("parking", r"違規停車|違停|臨停|停車時間|\(臨時?\)停車|下客|攬客|^停車$"),
+  ("parking", r"違規停車|違停|臨停|停車時間|\(臨時?\)停車|下客|攬客|^停車$|^違規上$"),
   ("banned", r"禁行|禁駛|砂石車|貨車違規|公車專用道|機車違規|機車行駛|汽車行駛機車道|違規駛入|限制車種"),
   ("seatbelt", r"安全帶"),
   ("tooSlow", r"低速|最低速限"),
@@ -163,13 +163,19 @@ _AT_A_CROSSING = re.compile(r"(?<=[Kk])[\u4e00-\u9fff]{1,6}路口")  # 51.7K健�
 _HEAVY = re.compile(r"噸|大貨|大客|大型|大車|貨車|機慢|慢車道")
 
 
+_WAY_ALONE = re.compile(r"[、,]?(?:南下|北上|東行|西行|往?[東西南北]向?)")
+
+
 def limits_in(text: str) -> list[tuple[int | None, int]]:
   """[(heading or None, a car's limit)]: 50, 50(往北)60(往南), 快車道60 機慢車道40, 40(20噸以上大貨車)50(其他車種)"""
   text = re.sub(r"[ \t]", "", halfwidth(text))
+  if (two := re.fullmatch(r"(\d{2,3})/(\d{2,3})", text)) and int(two[1]) > int(two[2]):  # 90/80, 60/40: a car's, then a truck's or a scooter's
+    text = two[1]
   found = []
   for before, value, note in re.findall(r"([^\d()/\n]*)(?<!\d)(\d{2,3})(?!\d|噸)(?:公里)?(\([^()]*\))?", text):
     if (limit := limit_in(value)) and not _HEAVY.search(before + note):
-      found.append((camera_heading(note.strip("()")) if note else None, limit))
+      way = note.strip("()") or (before.strip("、,") if _WAY_ALONE.fullmatch(before) else "")  # 南下50、北上60
+      found.append((camera_heading(way) if way else None, limit))
   if len(found) > 1 and any(heading is None for heading, _ in found):
     return found[:1] if len({limit for _, limit in found}) == 1 else []
   return found
@@ -184,6 +190,9 @@ def way_in(text: str) -> int | None:
       return BOTH_WAYS + min(came) % 180 if (came[0] - came[1]) % 360 == 180 else BOTH_WAYS_UNKNOWN
     if turns:
       return (came[0] + 180) % 360
+  pairs = {HEADINGS[a]: HEADINGS[b] for a, b in re.findall(r"([東西南北])[往向]([東西南北])", text)}
+  if len(pairs) > 1 and any((a - b) % 180 for a, b in pairs.items()):  # 北向南、東向北: from the north and the east
+    return BOTH_WAYS_UNKNOWN
   return camera_heading(text)
 
 
@@ -218,7 +227,8 @@ class Columns:
     street = _column(names, r"設置路段")
     return Columns(address, street if street != address else None,
                    _column(names, r"違?規?取締項目.*", r"測照型式", r"ban", r"功能", r"設備型式", r"備註"),
-                   _column(names, r".*緯度?.*", r"latitude|lat"), _column(names, r".*經度?.*", r"longitude|lon|lng"), _column(names, r"座標"),
+                   _column(names, r".*緯度?.*", r"latitude|lat"), _column(names, r".*經度?.*", r"longitude|lon|lng"),
+                   _column(names, r"(?:座標)?經緯度(?:座標)?|座標"),
                    _column(names, r"(?:拍攝|測照|取締|道路|行車)?(?:方向|行向)", r"direct(?:ion)?"),
                    _column(names, r"[速限]{2}.*", r"limit|speed(?:limit)?"), _column(names, r"里程數.*"), _column(names, r"道路編號"),
                    _column(names, r"行政區"), _column(names, r"偵.長度.*"))
@@ -274,10 +284,11 @@ def rows_of(cells: list[str], columns: Columns, listing: Listing, name: str = ""
     return []
   if columns.both is not None:
     both = halfwidth(cell(columns.both))  # 22.586728120.405140 too
-    at_lat, at_lon = re.search(r"(?<!\d)2\d\.\d+?(?=1[12]\d\.|\D|$)", both), re.search(r"1[12]\d\.\d+", both)
-    pos = place_in(at_lat[0], at_lon[0], listing.county) if at_lat and at_lon else None
+    found_lat, found_lon = re.search(r"(?<!\d)2\d\.\d+?(?=1[12]\d\.|\D|$)", both), re.search(r"1[12]\d\.\d+", both)
+    pos = place_in(found_lat[0], found_lon[0], listing.county) if found_lat and found_lon else None
   else:
-    pos = place_in(cell(columns.lat), cell(columns.lon), listing.county)
+    at_lat, at_lon = cell(columns.lat), cell(columns.lon)
+    pos = place_in(at_lat, at_lon, listing.county) or place_in(at_lat, at_lon.removesuffix(at_lat), listing.county)  # 121.6219225.03584
   items = cell(columns.items)
   route = "" if (_RAMP if "國道" in address else OFF_THE_ROAD).search(address) else road_in(address)
   kinds = 0 if items == raw else kinds_in(items)

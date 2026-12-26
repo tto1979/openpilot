@@ -22,7 +22,7 @@ from openpilot.common.time_helpers import system_time_valid
 from openpilot.top.mapd.tw_limits import ENFORCEMENT, GROUPS, MOBILE, SHIPPED_PATH, VERSION, build, enforcement, installed_path, mobile, newest_data, \
   read_data, write_data
 from openpilot.top.mapd.tw_limits.check import COPY_GROUP, copy_problem, date_problem, limit_count, routes_problem
-from openpilot.top.mapd.tw_limits.sources import COPY_HOSTS, COPY_MAX_BYTES, SOURCES, DownloadError, copy_url, download, get
+from openpilot.top.mapd.tw_limits.sources import COPY_HOSTS, COPY_MAX_BYTES, SOURCES, DownloadError, copy_url, download, get, new_session
 
 if TYPE_CHECKING:
   from openpilot.common.params import Params
@@ -162,7 +162,7 @@ def with_copy(data: dict | None, current: dict | None, copy: dict) -> dict | Non
 
 
 def ship() -> int:
-  with requests.Session() as session:
+  with new_session() as session:
     data, failed, _ = updated(lambda key: download(session, SOURCES[key]), read_data(SHIPPED_PATH), datetime.date.today().isoformat(),
                               lambda done, total: print(f"{done}/{total}", flush=True))
   if data is not None:
@@ -185,7 +185,7 @@ def main() -> None:
     return
   until = time.monotonic() + DOWNLOAD_S
   current = usable(newest_data(), datetime.date.today())
-  with requests.Session() as session:
+  with new_session() as session:
     data, failed, offline = updated(lambda key: download(session, SOURCES[key], until), current, today,
                                     lambda done, total: status("running", done=done, total=total))
     copy = copied(session, params.get("GitRemote"), current, until + 60.) if COPY_GROUP in failed and not offline else None
