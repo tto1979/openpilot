@@ -94,6 +94,10 @@ fleetmanager（port 8082：行程、rlog、錯誤紀錄和導航頁）用的是�
     {"key": "LongitudinalPersonality", "type": "text_spin_button_item", "title": "駕駛風格",
      "options": ["積極", "標準", "從容"], "current_value": 1, "enabled": true}
   ]},
+  {"title": "車輛", "settings": [
+    {"key": "CarModel", "type": "select_item", "title": "車型", "current_value": "[-Not selected-]",
+     "options": ["[-Not selected-]", "TOYOTA_COROLLA_TSS2", "..."], "enabled": true}
+  ]},
   {"title": "轉向與變換車道", "settings": [
     {"key": "NNFF", "type": "toggle_item", "title": "開啟 NNFF 控制器", "description": "...",
      "current_value": false, "icon": "...png", "enabled": true}
@@ -101,10 +105,6 @@ fleetmanager（port 8082：行程、rlog、錯誤紀錄和導航頁）用的是�
   {"title": "速限控制", "settings": [
     {"key": "SpeedLimitValueOffset", "type": "spin_button_item", "min_val": -30, "max_val": 30, "step": 1,
      "suffix": " km/h", "current_value": 5, "enabled": true}
-  ]},
-  {"title": "車輛", "settings": [
-    {"key": "CarModel", "type": "select_item", "title": "車型", "current_value": "[-Not selected-]",
-     "options": ["[-Not selected-]", "TOYOTA_COROLLA_TSS2", "..."], "enabled": true}
   ]}
 ]}
 ```

@@ -59,6 +59,8 @@ SECTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
   (tr_noop("Speed and Following"), (
     "LongitudinalPersonality", "Dynamic_Follow", "AccelPersonality", "ExperimentalMode", "SmoothStops", "topsng", "sng_e2e",
     "DisengageOnAccelerator", "ToyotaTune", "toyota_stock_long")),
+  (tr_noop("Car"), (
+    "CarModel", "ToyotaDriveMode", "ReverseAccChange", "AleSato_AutomaticBrakeHold", "toyota_bsm", "toyotaautolock", "toyotaautounlock")),
   (tr_noop("Steering and Lane Changes"), (
     "dp_atl", "LaneCentering", "NNFF", "DisableLateralLagLearning", "NudgelessLaneChange", "road_edge_detection")),
   (tr_noop("Slowing Down for Turns"), ("SmartCruiseControlVision", "SmartCruiseControlMap", "CurveSpeedLearning", CURVE_SPEED_RESET)),
@@ -69,8 +71,6 @@ SECTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
   (tr_noop("Maps and Speed Limit Data"), (
     osm.COUNTRY, osm.STATE, osm.DB_UPDATE, osm.TW_UPDATE, osm.TW_SOURCE, osm.MAPS, osm.MAPD_VERSION)),
   (tr_noop("Alerts, Volume and Screen"), ("QuietDrive", sound_volume.ALERTS, "IsLdwEnabled", "AlwaysOnDM", "OnroadScreenOff")),
-  (tr_noop("Car"), (
-    "CarModel", "ToyotaDriveMode", "ReverseAccChange", "AleSato_AutomaticBrakeHold", "toyota_bsm", "toyotaautolock", "toyotaautounlock")),
   (tr_noop("Phone and Drive Files"), ("dp_dev_opview", "OpviewStreamPairing", "fleetmanager", "FleetManagerPairing")),
 )
 
