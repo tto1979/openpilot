@@ -20,12 +20,12 @@ from html.parser import HTMLParser
 from openpilot.common.swaglog import cloudlog
 from openpilot.top.mapd.tw_limits import MOBILE
 from openpilot.top.mapd.tw_limits.build import BOTH_WAYS, BOTH_WAYS_UNKNOWN, HEADINGS, BuildError, camera_heading, check_counts, decode, halfwidth, \
-  limit_in, nearest, position, read_csv
+  limit_in, nearest, position, read_csv, road_number
 from openpilot.top.mapd.tw_limits.check import SUFFIXES
 
 STREETS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mobile_streets.csv")
 # what's made of the lists: to be raised when mobile_streets.csv or the reading has more of the same list (newest_data)
-MOBILE_FORM = 1
+MOBILE_FORM = 2
 UP, DOWN = 1, 2  # the cars whose kilometres go up, and down
 
 Lines = dict[str, dict]  # the provincial group's roads
@@ -44,6 +44,7 @@ TOWN_WAYS = {("台2", "台北"): DOWN, ("台3", "桃園"): UP, ("台7乙", "桃�
 ALONG_ANGLE = 75.  # deg between a way it says and the road's: more, and it may be either
 
 NUMERALS = "一二三四五六七八九"
+TENS = NUMERALS + "十"
 _KILOMETRE = re.compile(rf"台(\d{{1,2}}[{SUFFIXES}]?)線\)?(?:快速公路)?(?:[東西南北]向)?(\d{{1,3}}(?:\.\d+)?)(?:K|公里)(?:\+(\d{{1,3}})M?)?")
 _TO = re.compile(r"往([\u4e00-\u9fff]{1,5}?)(?:市區|市|方向|$|[(),、])")
 _SAID_WAY = re.compile(r"線(?:快速公路)?([東西南北])向")
@@ -74,7 +75,7 @@ def mobile_places(data: dict) -> list[MobilePlace]:
 
 def plain(district: str, place: str) -> str:
   """a row's place without its district before it, written one way: 臺灣大道2段 and 台灣大道二段"""
-  text = re.sub(r"[\s。「」]", "", halfwidth(place)).upper()
+  text = re.sub(rf"台([{TENS}]{{1,3}})(?=[{SUFFIXES}]?線)", lambda m: f"台{road_number(m[1])}", re.sub(r"[\s。「」]", "", halfwidth(place)).upper())  # 台九線
   text = re.sub(rf"^(?:{re.escape(halfwidth(district))})+", "", text) if district else text
   return re.sub(r"(?<!\d)([1-9])段", lambda m: NUMERALS[int(m[1]) - 1] + "段", text)
 

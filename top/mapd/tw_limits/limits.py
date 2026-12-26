@@ -341,6 +341,13 @@ class Road:
     return [Found(spot, at - s) for at, spot in self.spots[up] if -WARN_BEHIND - spot.length <= at - s <= ALERT_MAX]
 
 
+def warn_angle(address: str) -> float:
+  """deg between the way a place's camera is said to look and the cars' to warn of, on the first street its address names"""
+  if any("巷" not in other for other in _CROSSING.split(address)[1:]):
+    return STREET_ANGLE
+  return CORNER_ANGLE if _CORNER.search(address) else ONLY_STREET_ANGLE
+
+
 Placed = TypeVar("Placed", "Camera", "Ticket")
 
 
@@ -398,16 +405,19 @@ class Ticket:
   spot: Spot
   roads: frozenset[str]  # the numbered ones its address names
   ramp: bool = False
+  angle: float = TICKET_ANGLE  # on the streets its address names: of an only one, whose way it says may be across it
 
   def warns(self, on: Street, way: Way, heading: float, ahead: float, aside: float) -> bool:
-    if not -WARN_BEHIND <= ahead <= TICKET_AHEAD or (self.heading >= 0 and not faces(self.heading, heading, TICKET_ANGLE)):
+    named = on.find(self.address) >= 0
+    if not -WARN_BEHIND <= ahead <= TICKET_AHEAD or (self.heading >= 0 and not faces(self.heading, heading, self.angle if named else TICKET_ANGLE)):
       return False
     wider = WARN_STREET_WIDER * max(ahead, 0.)
     if self.ramp:
       return way.highway.endswith("_link") and ahead <= RAMP_AHEAD and aside <= RAMP_OFFSET + wider
-    if on.find(self.address) >= 0 or not self.roads.isdisjoint(refs(way.ref, way.highway)):
+    if named or not self.roads.isdisjoint(refs(way.ref, way.highway)):
       return aside <= TICKET_OFFSET + wider
-    return ahead <= TICKET_NEAR and aside <= TICKET_NEAR_OFFSET + wider and not way.highway.startswith(("motorway", "trunk_link")) and \
+    offset = TICKET_NEAR_OFFSET if _STREET_BEFORE.search(self.address) else TICKET_OFFSET  # 高鐵站8號出口 names no street: any beside it
+    return ahead <= TICKET_NEAR and aside <= offset + wider and not way.highway.startswith(("motorway", "trunk_link")) and \
       _ELEVATED.search(way.name) is None
 
 
@@ -504,11 +514,7 @@ class TwLimits:
         named = _TWO_ROADS.sub(r"\1路", address)
         streets = re.sub(r"\([^()]*\)", "", named)
         placed = address in by_place
-        angle = ONLY_STREET_ANGLE
-        if not placed and any("巷" not in other for other in _CROSSING.split(streets)[1:]):
-          angle = STREET_ANGLE
-        elif not placed and _CORNER.search(streets):
-          angle = CORNER_ANGLE
+        angle = ONLY_STREET_ANGLE if placed else warn_angle(streets)
         camera = Camera(*where, limit, heading, named, spot, route, only_warns, angle, placed, ramp)
         cells.setdefault((math.floor(camera.lat / CELL), math.floor(camera.lon / CELL)), []).append(camera)
     for place in mobile_places(data):
@@ -554,7 +560,8 @@ class TwLimits:
           continue
         lat, lon = (round(value * 1e6) for value in pos)
       numbered = frozenset(m if m.startswith("台") else f"國{m}" for m in _ROADS_IN.findall(address))
-      ticket = Ticket(lat * 1e-6, lon * 1e-6, heading, street(address), spot, numbered, "國道" in address and not route)
+      angle = warn_angle(re.sub(r"\([^()]*\)", "", _TWO_ROADS.sub(r"\1路", address)))
+      ticket = Ticket(lat * 1e-6, lon * 1e-6, heading, street(address), spot, numbered, "國道" in address and not route, angle)
       cells.setdefault((math.floor(ticket.lat / CELL), math.floor(ticket.lon / CELL)), []).append(ticket)
     return cells
 

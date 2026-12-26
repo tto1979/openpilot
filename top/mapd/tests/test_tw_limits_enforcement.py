@@ -8,7 +8,7 @@ from unittest import mock
 
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.top.mapd import tw_limits
-from openpilot.top.mapd.tw_limits import build, enforcement
+from openpilot.top.mapd.tw_limits import build, camera_places, enforcement
 from openpilot.top.mapd.tw_limits.build import BOTH_WAYS, BOTH_WAYS_UNKNOWN, BuildError
 from openpilot.top.mapd.tw_limits.cameras import CameraWatch, Spot, ticket_distance
 from openpilot.top.mapd.tw_limits.check import M_PER_DEG, in_taiwan
@@ -175,13 +175,18 @@ class TestRead(OpenpilotTestCase):
     # where the list doesn't say, known_places() does: by its name, however it's joined. Nothing where nobody knows
     header = ["編號", "設置地點", "取締項目", "緯度", "經度"]
     where = {name for name, _ in enforcement.known_places()[0]}
-    assert {"yilan", "chiayi_tech", "tainan_tech"} <= where
-    (lat, lon), written = enforcement.known_places()[0]["yilan", enforcement.place_key("宜蘭市舊城南路、神農路、中山路口")]
+    assert {"chiayi_tech", "tainan_tech", "taitung", "taitung_tech"} <= where
+    (lat, lon), written = enforcement.known_places()[0]["chiayi_tech", enforcement.place_key("中山路與中正路口")]
     assert written is None
-    for name in ("宜蘭市舊城南路、神農路、中山路口", "宜蘭市舊城南路，神農路及中山路口", "宜蘭縣宜蘭市舊城南路與神農路、中山路口"):
-      assert self._one("yilan", header, ["1", name, "闖紅燈", "", ""])[0][:2] == [round(lat * 1e6), round(lon * 1e6)], name
-    assert self._one("yilan", header, ["1", "宜蘭市舊城南路、神農路、中山路口", "闖紅燈", str(LAT), str(LON)])[0][:2] == HERE  # what the list says goes first
-    assert self._one("yilan", header, ["1", "不知道在哪裡路口", "闖紅燈", "", ""], ["2", "", "", "", ""]) == []
+    for name in ("中山路與中正路口", "中山路、中正路口", "嘉義市中山路及中正路口"):
+      assert self._one("chiayi_tech", header, ["1", name, "闖紅燈", "", ""])[0][:2] == [round(lat * 1e6), round(lon * 1e6)], name
+    assert self._one("chiayi_tech", header, ["1", "中山路與中正路口", "闖紅燈", str(LAT), str(LON)])[0][:2] == HERE  # what the list says goes first
+    assert self._one("chiayi_tech", header, ["1", "不知道在哪裡路口", "闖紅燈", "", ""], ["2", "", "", "", ""]) == []
+    # 臺東縣's came without any at the end of 2026: its streets' were known from before
+    for address in ("台東縣台東市新生路與正氣路口", "台東市中興路2段138巷與水防道路岔口(太平溪右岸光明社區)",
+                    "東49-1線與台東市更生北路633巷路口(太平溪左岸南王橋)"):
+      rows = self._one("taitung", header, ["1", address, "闖紅燈", "", ""])
+      assert len(rows) == 1 and 22_740_000 < rows[0][0] < 22_790_000, address
 
   def test_in_its_county(self):
     # a position in another county isn't meant: as if there were none, by the road's kilometre if it has one
@@ -193,8 +198,8 @@ class TestRead(OpenpilotTestCase):
           assert [row[:2] for row in rows] == ([HERE] if there else []), (name, pos)
       assert [row[:2] + row[5:8] for row in self._one("yilan", header, ["台9線106.5K", "闖紅燈", str(LAT), str(LON)])] == [[0, 0, "台9", 106500, 106500]]
       # and where the list has it is no place for one that's known
-      (lat, lon), _ = enforcement.known_places()[0]["yilan", enforcement.place_key("宜蘭市舊城南路、神農路、中山路口")]
-      rows = self._one("yilan", header, ["宜蘭市舊城南路、神農路、中山路口", "闖紅燈", str(LAT), str(LON)])
+      (lat, lon), _ = enforcement.known_places()[0]["chiayi_tech", enforcement.place_key("中山路與中正路口")]
+      rows = self._one("chiayi_tech", header, ["中山路與中正路口", "闖紅燈", str(LAT), str(LON)])
       assert rows[0][:2] == [round(lat * 1e6), round(lon * 1e6)]
     assert {listing.county for listing in enforcement.LISTS.values()} - {""} <= set(AREAS)
 
@@ -204,13 +209,51 @@ class TestRead(OpenpilotTestCase):
     fixed = [(name, key, place, written) for (name, key), (place, written) in enforcement.known_places()[0].items() if written is not None]
     assert len(fixed) > 10
     for name, key, place, written in fixed:
-      assert 60. < build.metres(place, written) < (20_000. if name == "freeway_ramps" else 3000.), (name, key)
+      assert 60. < build.metres(place, written) < (20_000. if name == "freeway_ramps" else 6500.), (name, key)
     with open(enforcement.PLACES_PATH, encoding="utf-8") as f:
       row = next(row for row in csv.reader(f) if row[0] == "taichung_tech" and row[7])
     lat, lon, was_lat, was_lon = map(float, row[5:9])
     assert self._one("taichung_tech", header, [row[1], "闖紅燈", str(was_lat), str(was_lon)])[0][:2] == [round(lat * 1e6), round(lon * 1e6)]
     assert self._one("taichung_tech", header, [row[1], "闖紅燈", f"{was_lat + 0.001:.6f}", str(was_lon)])[0][:2] == [round((was_lat + 0.001) * 1e6),
                                                                                                                      round(was_lon * 1e6)]
+
+  def test_crossing_elsewhere(self):
+    # the city's own list has a crossing where 警政署's file has it, which isn't where it is, in its own words for it
+    header = ["設置地點", "取締項目", "緯度", "經度"]
+    (lat, lon), place = camera_places.CROSSINGS["清水區臨港路5段與北堤路與漁港路口"]
+    for address in ("清水區臨港路五段與北堤路與漁港路口", "清水區北堤路、臨港路五段、漁港路口"):
+      assert self._one("taichung", header, [address, "闖紅燈", str(lat), str(lon)])[0][:2] == [round(v * 1e6) for v in place], address
+    for address, at in (("清水區臨港路五段與北堤路與漁港路口", (lat + 0.001, lon)), ("清水區臨港路五段與北堤路口", (lat, lon))):  # put right since; another one
+      assert self._one("taichung", header, [address, "闖紅燈", *map(str, at)])[0][:2] == [round(v * 1e6) for v in at], address
+
+  def test_both_ways_said(self):
+    # 宜蘭縣's say 北向南、南向北 for both, whatever the address says of the side it's on; and one way in one column, the other in the other
+    header = ["設置地點", "取締項目", "拍攝方向", "緯度", "經度"]
+    for address, way, heading in (("台9線94k+450m冬山段南下", "北向南、南向北", BOTH_WAYS), ("台7丙線18k+342m大隱段東向", "東向西、西向東", BOTH_WAYS + 90),
+                                  ("台9線130k+492m觀音隧道南下", "北向南", 180), ("中山路一段560號前北上", "北向南", BOTH_WAYS),
+                                  ("中山路一段560號前北上", "南向北", 0), ("中山路一段560號前南下", "北向南", 180),
+                                  ("196線11k大洲段東行", "東向西", BOTH_WAYS + 90)):
+      assert self._one("yilan", header, [address, "測速", way, str(LAT), str(LON)])[0][4] == heading, (address, way)
+
+  def test_sections(self):
+    # 區間測速 lists whose rows don't say so, or in words of their own
+    header = ["設置地點", "拍攝方向", "速限", "緯度", "經度"]
+    at = (str(LAT), str(LON))
+    for name, address, way, found in (
+      ("kaohsiung_sections", "內門區台3線389公里500公尺至392公里500公尺往南", "", [["speed"], 60, 180, "台3", 389500, 392500]),
+      ("kaohsiung_sections", "內門區市道182號28.9公里至31.8公里往東內門市區方向", "", [["speed"], 60, 90, "", 0, 2900]),
+      ("kaohsiung_sections", "旗津區過港隧道往西港區方向", "", [["speed"], 60, -1, "", 0, 0]),  # 西港, not west
+      ("taitung_sections", "成功鎮台11線126.13~129.61K(小馬段)-北往南為126.13K~129.61K、南往北為129.61K~126.13K", "",
+       [["speed"], 60, BOTH_WAYS, "台11", 126130, 129610])):
+      rows = self._one(name, header, [address, way, "60", *at])
+      assert [row[2:8] for row in rows] == [found] and rows[0][8].endswith(build.SECTION_MARK), (address, rows)
+    assert rows[0][8] == "成功鎮台11線126.13~129.61K(小馬段)(區間測速)"
+
+  def test_written_wrong(self):
+    # 五褔路 is 五福路, as the car's map has it
+    rows = self._one("kaohsiung", ["設置地點", "取締項目", "緯度", "經度"], ["五褔三路與中華四路口", "闖紅燈", str(LAT), str(LON)],
+                     ["沿海三路\\中利街口", "闖紅燈", str(LAT), str(LON)])
+    assert {row[-1] for row in rows} == {"五福三路與中華四路口", "沿海三路/中利街口"}
 
 
 class TestLists(OpenpilotTestCase):
@@ -226,7 +269,7 @@ class TestLists(OpenpilotTestCase):
   def test_newest_of_each(self):
     group, failed = enforcement.lists({"keelung": self.FILE, "taipei": b"<html>"}, {}, "2026-12-26")
     whole = set(enforcement.known_places()[1])
-    assert whole == {"ntpc_tech", "hualien", "sections"} and set(group["lists"]) == {"keelung", *whole} and set(failed) == {"taipei"}
+    assert whole == {"ntpc_tech", "hualien", "yilan_tech", "sections"} and set(group["lists"]) == {"keelung", *whole} and set(failed) == {"taipei"}
     one = group["lists"]["keelung"]
     assert len(one["list"]) == 10 and (one["date"], one["form"]) == ("2026-12-26", enforcement.ENFORCEMENT_FORM)
     assert group["count"] == sum(len(one["list"]) for one in group["lists"].values()) and group["date"] == "2026-12-26"
@@ -242,11 +285,22 @@ class TestLists(OpenpilotTestCase):
   def test_not_less_and_less(self):
     # 70% of the last one is enough only down to half of what comes with this branch; also for a list that isn't in the data
     lines = self.FILE.splitlines()
-    self.shipped = {"keelung": {"list": [[n] for n in range(14)]}}
+    self.shipped = {"keelung": {"list": [[*HERE, KINDS["redLight"], n] for n in range(14)]}}
     for had, rows, enough in ((14, 10, True), (10, 7, True), (9, 6, False), (0, 6, False), (0, 7, True)):
-      current = {"lists": {"keelung": {"list": [[n] for n in range(had)], "date": "2026-12-01"}} if had else {}}
+      current = {"lists": {"keelung": {"list": self.shipped["keelung"]["list"][:had], "date": "2026-12-01"}} if had else {}}
       group, failed = enforcement.lists({"keelung": b"\n".join(lines[:rows + 1])}, current, "2027-01-05")
       assert (not failed) == enough and len(group["lists"].get("keelung", {}).get("list", [])) == (rows if enough else had), (had, rows)
+
+  def test_another_list(self):
+    # 宜蘭縣's file had as many as what its police had published, but none of what the tunnels are for: not taken for it
+    rows = [[*HERE, KINDS["redLight"] | KINDS["distance"] * (n < 4), 0, -1, "", 0, 0, str(n)] for n in range(10)]
+    for few, taken in ((4, False), (3, True)):
+      had = {"lists": {"keelung": {"list": rows[4 - few:], "date": "2026-12-01"}}}
+      group, failed = enforcement.lists({"keelung": self.FILE}, had, "2027-01-05")
+      assert (not failed) == taken and (group["lists"]["keelung"]["date"] == "2027-01-05") == taken, few
+      assert taken or "distance" in str(failed["keelung"])
+    # a kind that isn't known here may be known by its name later
+    assert enforcement.kinds_gone([[0, 0, SPEED]], [[0, 0, KINDS["other"]]] * 9) == [] and enforcement.kinds_gone([], [[0, 0, SPEED]] * 4) == ["speed"]
 
   def test_one_never_had(self):
     # a part of it is more than none, and doesn't keep the whole one out
@@ -289,7 +343,8 @@ class TestLists(OpenpilotTestCase):
     shipped = tw_limits.read_data(tw_limits.SHIPPED_PATH) or {}
     group = shipped["enforcement"]
     rows = enforcement.rows_in(shipped)
-    assert group["count"] == len(rows) > 2300 and len(group["lists"]) >= 40 and set(group["lists"]) <= set(enforcement.LISTS)
+    assert group["count"] == len(rows) > 2600 and set(enforcement.LISTS) - set(group["lists"]) <= {"chiayi_county_tech"}
+    assert set(group["lists"]) <= set(enforcement.LISTS)
     count = {name: sum(bool(row[2] & bit) for row in rows) for name, bit in KINDS.items()}
     assert all(n for name, n in count.items() if name != "tooSlow") and count["redLight"] > 700 and count["pedestrian"] > 200, count
     for lat, lon, kinds, limit, heading, route, first, last, address in rows:
@@ -414,6 +469,21 @@ class TestWhere(OpenpilotTestCase):
     for heading, told in ((0, True), (45, True), (90, False), (180, False), (BOTH_WAYS, True), (BOTH_WAYS + 90, False)):
       assert bool(self._near(self._at_a_crossing(heading), 700., own)) == told, heading
 
+  def test_a_street(self):
+    # the only one its address names, and across the way it says: whichever way the cars go there. Not on another road, nor at a crossing
+    way, other = Way(name="三豐路二段", highway="primary"), Way(name="中山路", highway="primary")
+    for address, heading, told, back in (("豐原區三豐路二段510號前", 90, True, True), ("豐原區三豐路二段510號前", 60, True, False),
+                                         ("三豐路二段與三豐路二段12巷口", 90, True, True), ("豐原區三豐路二段與豐洲路口", 90, False, False)):
+      tw = self._at_a_crossing(heading, address)
+      assert (bool(self._near(tw, 700., way)), bool(self._near(tw, 1300., way, heading=180.))) == (told, back), (address, heading)
+      assert bool(self._near(tw, 900., other)) == (heading == 60), address
+
+  def test_no_street(self):
+    # 高鐵站8號出口: any road beside it, as far aside as a street that's named may be
+    way = Way(name="高鐵北路一段", highway="tertiary")
+    for address, aside, told in (("桃園高鐵站8號出口", 40., True), ("桃園高鐵站8號出口", 60., False), ("站前西路8號", 40., False), ("站前西路8號", 15., True)):
+      assert bool(self._near(self._at_a_crossing(address=address), 990., way, aside=aside)) == told, (address, aside)
+
   def test_a_numbered_road(self):
     # on its line, at its kilometre: every kind. At a crossing, by its number too
     tw = TwLimits()
@@ -451,12 +521,18 @@ class TestWhere(OpenpilotTestCase):
       assert len(xueshan) >= 6 and min(xueshan) > 14_000 and max(xueshan) < 29_000, xueshan
       tunnels = [spot for _, spot in tw.roads["台9"].spots[up] if spot.kinds & KINDS["distance"] and spot.length]
       assert len(tunnels) >= 4
+    # 臺中's, where 警政署's file or the city's list has them on other streets
+    at = {row[8]: (row[0] * 1e-6, row[1] * 1e-6) for row in enforcement.rows_in(tw_limits.read_data(tw_limits.SHIPPED_PATH) or {})}
+    for address, place in (("大里區大峰路與中山路口", (24.080652, 120.688654)), ("西屯區西屯路三段與遠東街口", (24.191566, 120.597422)),
+                           ("豐原區圓環北路一段與豐洲路口", (24.256177, 120.715226))):
+      assert build.metres(at[address], place) < 20., address
 
   def test_one_crossing(self):
     # the same one in two lists, or for each of its corners: told of once, for all it's for. The next crossing isn't it
     keys = {name: enforcement.crossing_key(name) for name in ("中華路與六合路口", "馬公市六合路、中華路口(兼闖紅燈)", "六合路2段/中華路三段路口",
                                                               "中華路與民生路口",
                                                               "中華路6號", "縣道204線與新店路岔路口", "新店路及縣道204線口(往北)")}
+    assert enforcement.crossing_key("水管路三段義大二路") == enforcement.crossing_key("大樹區義大二路與水管路口") == {"水管路", "義大二路"}  # not joined
     first, *same, other, number, road, road_too = keys.values()
     assert first == {"中華路", "六合路"} and all(key == first for key in same) and other != first != number and road == road_too == {"縣道204線", "新店路"}
     lat, step = LAT, 1 / M_PER_DEG

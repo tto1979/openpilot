@@ -262,7 +262,7 @@ class TestCameras(OpenpilotTestCase):
   def test_headings(self):
     for text, heading in (("南向北", 0), ("北往南", 180), ("往東", 90), ("西向", 270), ("南下方向", 180), ("北上車道", 0), ("東南向西北", 315),
                           ("介壽路往北", 0), ("往南下方向", 180), ("往北上方向", 0), ("東往西(雙向)", BOTH_WAYS_UNKNOWN), ("往東(超速)", 90),
-                          ("北向南車道", 180),
+                          ("北向南車道", 180), ("北向南、南向北", BOTH_WAYS), ("西往東,東往西", BOTH_WAYS + 90), ("北向南、西向東", BOTH_WAYS_UNKNOWN),
                           # places' names, not ways
                           ("往南崁方向", None), ("往東勢", None), ("往西螺方向", None), ("往北投、石牌", None), ("由北往南投", None),
                           ("南北雙向", BOTH_WAYS), ("東西雙向(區間測速)", BOTH_WAYS + 90), ("東西向", BOTH_WAYS + 90), ("雙向", BOTH_WAYS_UNKNOWN),
@@ -304,10 +304,13 @@ class TestCameras(OpenpilotTestCase):
     assert build.camera_place("建國北路", written) == (written, True)
     address = "深澳坑路118號前"
     assert build.camera_place(address, camera_places.STREETS[address][0]) == (camera_places.STREETS[address][1], False)
+    address = "新北環河快速道路7公里處(往三重)"
+    assert build.camera_place(address, camera_places.CITY_LISTS[address][0]) == (camera_places.CITY_LISTS[address][1], True)
     # all are in the shipped data, at their places; the ones that aren't exact only warn
     cameras = (read_data(SHIPPED_PATH) or {})["cameras"]
     where = {group: {(row[-1], row[0], row[1]) for row in cameras[group]} for group in ("list", "more")}
-    for places, group in ((camera_places.CROSSINGS, "list"), (camera_places.KILOMETRES, "list"), (camera_places.STREETS, "more")):
+    for places, group in ((camera_places.CROSSINGS, "list"), (camera_places.KILOMETRES, "list"), (camera_places.CITY_LISTS, "list"),
+                          (camera_places.STREETS, "more")):
       for address, (written, place) in places.items():
         assert build.metres(written, place) > 100., address
         assert any((name, *(round(v * 1e6) for v in place)) in where[group] for name in (address, address + build.SECTION_MARK)), address

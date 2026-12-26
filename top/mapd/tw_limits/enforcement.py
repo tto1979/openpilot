@@ -19,15 +19,17 @@ from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 
 from openpilot.common.swaglog import cloudlog
-from openpilot.top.mapd.tw_limits import ENFORCEMENT, SHIPPED_PATH, read_data
+from openpilot.top.mapd.tw_limits import ENFORCEMENT, SHIPPED_PATH, camera_places, read_data
 from openpilot.top.mapd.tw_limits.build import BOTH_WAYS, BOTH_WAYS_UNKNOWN, HEADINGS, OFF_THE_ROAD, SECTION_MARK, BuildError, address_heading, \
   camera_heading, decode, freeway_heading, freeway_place, halfwidth, limit_in, metres, position, road_in, stretches
 from openpilot.top.mapd.tw_limits.check import SUFFIXES
 
-ENFORCEMENT_FORM = 1  # what's made of the lists: to be raised when it has more of the same ones (newest_data)
+ENFORCEMENT_FORM = 2  # what's made of the lists: to be raised when it has more of the same ones (newest_data)
 MIN_SHARE = 0.7  # of a list's last count: fewer isn't all of it
 LEAST_SHARE = 0.5  # nor of the one that comes with this branch: not less and less of it with every update
+KIND_GONE = 4  # of what's fined for, that a list had and has none of now: it isn't the same list
 COPY_SAME = 0.8  # of a list that a copy of it still has, and of the copy that the list had
+WRITTEN_M = 20.  # from where a place was written when it was put right: as long as it still is, not once the list has it right
 FREEWAY_LOWEST = 60  # km/h, on any 國道 but its ramps
 PLACES_DATE = "2026-12-26"  # when the lists in the next one were read
 PLACES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "enforcement_places.csv")
@@ -86,13 +88,15 @@ class Listing:
   title: str
   kinds: int = 0  # all of it is for these, whatever else a row says
   county: str = ""  # taken off the start of an address
+  section: bool = False  # all of it is 區間測速, whether a row says so or not
 
 
 LISTS: dict[str, Listing] = {
   "freeway": Listing("國道公路警察局 固定式測速照相", SPEED),
   "freeway_ramps": Listing("國道公路警察局 闖紅燈照相", KINDS["redLight"]),
   "freeway_interchanges": Listing("國道公路警察局 交流道區重點違規錄影"),
-  "yilan": Listing("宜蘭縣 固定式與科技執法", county="宜蘭縣"),
+  "yilan": Listing("宜蘭縣 固定式照相", county="宜蘭縣"),
+  "yilan_tech": Listing("宜蘭縣 科技執法（公告）", county="宜蘭縣"),  # 蘇花改's tunnels and crossings aren't in the other's file
   "keelung": Listing("基隆市 科技執法", county="基隆市"),
   "taipei": Listing("臺北市 固定測速與闖紅燈照相", county="台北市"),
   "taipei_tech": Listing("臺北市 科技執法", county="台北市"),
@@ -100,12 +104,12 @@ LISTS: dict[str, Listing] = {
   "ntpc_tech": Listing("新北市 固定式與科技執法（公告）", county="新北市"),
   "taoyuan": Listing("桃園市 測速暨闖紅燈照相", county="桃園市"),
   "taoyuan_tech": Listing("桃園市 科技執法", county="桃園市"),
-  "taoyuan_sections": Listing("桃園市 區間測速", SPEED, "桃園市"),
+  "taoyuan_sections": Listing("桃園市 區間測速", SPEED, "桃園市", True),
   "hsinchu": Listing("新竹市 固定測速照相", SPEED, "新竹市"),
   "hsinchu_tech": Listing("新竹市 科技執法", county="新竹市"),
   "hsinchu_county": Listing("新竹縣 固定式照相", county="新竹縣"),
   "miaoli_tech": Listing("苗栗縣 科技執法", county="苗栗縣"),
-  "miaoli_sections": Listing("苗栗縣 區間測速", SPEED, "苗栗縣"),
+  "miaoli_sections": Listing("苗栗縣 區間測速", SPEED, "苗栗縣", True),
   "taichung": Listing("臺中市 固定式照相", county="台中市"),
   "taichung_tech": Listing("臺中市 科技執法", county="台中市"),
   "changhua": Listing("彰化縣 固定式照相", county="彰化縣"),
@@ -119,7 +123,7 @@ LISTS: dict[str, Listing] = {
   "chiayi_county_tech": Listing("嘉義縣 科技執法", county="嘉義縣"),
   "tainan_tech": Listing("臺南市 科技執法", county="台南市"),
   "kaohsiung": Listing("高雄市 固定式違規照相", county="高雄市"),
-  "kaohsiung_sections": Listing("高雄市 區間測速", SPEED, "高雄市"),
+  "kaohsiung_sections": Listing("高雄市 區間測速", SPEED, "高雄市", True),
   "kaohsiung_junctions": Listing("高雄市 路口科技執法", county="高雄市"),
   "kaohsiung_transport": Listing("高雄市交通局 科技執法", county="高雄市"),
   "kaohsiung_pedestrian": Listing("高雄市 不停讓行人科技執法", KINDS["pedestrian"], "高雄市"),
@@ -132,7 +136,7 @@ LISTS: dict[str, Listing] = {
   "pingtung_tech": Listing("屏東縣 科技執法", county="屏東縣"),
   "taitung": Listing("臺東縣 固定式照相", county="台東縣"),
   "taitung_tech": Listing("臺東縣 科技執法", county="台東縣"),
-  "taitung_sections": Listing("臺東縣 區間測速", SPEED, "台東縣"),
+  "taitung_sections": Listing("臺東縣 區間測速", SPEED, "台東縣", True),
   "hualien": Listing("花蓮縣 固定式與科技執法（公告）", county="花蓮縣"),
   "penghu": Listing("澎湖縣 固定式照相", county="澎湖縣"),
   "penghu_tech": Listing("澎湖縣 科技執法", county="澎湖縣"),
@@ -230,6 +234,11 @@ def place_in(lat: str, lon: str, county: str = "") -> tuple[float, float] | None
 
 
 _FROM = "東北|東南|西北|西南|東|西|南|北"
+_METRES_TOO = re.compile(r"(?<![\d.])(\d{1,3})公里(\d{1,3})公尺(?!處)")  # 389公里500公尺至392公里500公尺
+_EACH_WAY = re.compile(r"-?(?:[東西南北]往[東西南北](?:為|偵測)[^往]*){2,}$")
+# 往東內門市區方向, not 往東港鎮方向
+_TO_A_TOWN = re.compile(r"往([東西南北])(?![港勢石山區河投門斗埔屯螺湖州化澳崁寮竿庄嶼引莒光里平橋田園海口])[\u4e00-\u9fff]{2,}方向$")
+_BOUND = {"北上": 0, "南下": 180, "東行": 90, "西行": 270}
 
 
 def place_key(address: str) -> str:
@@ -251,6 +260,10 @@ def rows_of(cells: list[str], columns: Columns, listing: Listing, name: str = ""
   said_limit = re.search(r"[,、]?速限:?(\d{2,3})公里", address)  # 宜蘭縣's have it there
   address = whole_address = re.sub(r"[,、]?速限:?(\d{2,3})公里", "", address)
   address = re.sub(rf"^(?:{listing.county})+", "", address) if listing.county else address
+  address = address.replace("褔", "福").replace("\\", "/")  # 五褔三路, 沿海三路\\中利街口: as nothing else has them
+  address = _METRES_TOO.sub(lambda m: f"{int(m[1]) + int(m[2]) / 1000:g}公里", address)
+  if (each := _EACH_WAY.search(address)) is not None:  # 台東縣's: the stretch, then what's measured of it each way
+    address = address[:each.start()]
   road = re.sub(r"\s", "", halfwidth(cell(columns.road)))
   if road and cell(columns.km):  # 國道's: the road and its kilometre
     address = f"{road}{cell(columns.way)}{cell(columns.km)}公里"
@@ -270,7 +283,8 @@ def rows_of(cells: list[str], columns: Columns, listing: Listing, name: str = ""
   kinds = 0 if items == raw else kinds_in(items)
   if listing.kinds:
     kinds = listing.kinds | (kinds & ~OTHER)
-  section = "區間" in address or "區間" in items or "區間平均" in "".join(cells) or (bool(route) and any(a != b for a, b in stretches(address)))
+  section = listing.section or "區間" in address or "區間" in items or "區間平均" in "".join(cells) or \
+    (bool(route) and any(a != b for a, b in stretches(address)))
   if section:
     kinds = kinds & ~OTHER | SPEED
   kinds = kinds or OTHER
@@ -278,17 +292,27 @@ def rows_of(cells: list[str], columns: Columns, listing: Listing, name: str = ""
   said = set(re.findall(r"(?<![東西南北往])([東西南北])向(?![東西南北])", address))
   if len(said) == 1 and (heading is None or route.startswith("國")):  # 台61桃園段41.5K至46.8K北向. 國道's 拍攝方向 may be the camera's own
     heading = HEADINGS[said.pop()]
+  if each is not None:
+    heading = camera_heading("、".join(re.findall(r"[東西南北]往[東西南北]", each[0])))
   if heading is None:
     heading = address_heading(address)
+  if heading is None and section and (to := _TO_A_TOWN.search(address)):
+    heading = HEADINGS[to[1]]
   if heading is None and (to := re.search(r"([東西南北]往[東西南北])|往([東西南北])(?![\u4e00-\u9fff])", address)):
     heading = way_in(to[1]) if to[1] else HEADINGS[to[2]]
+  if heading is not None and 0 <= heading < BOTH_WAYS and not route.startswith("國"):
+    bound = {_BOUND[way] for way in re.findall(r"北上|南下|東行|西行", address)}
+    if bound and all(_off(heading, way) > 90 for way in bound):
+      heading = BOTH_WAYS + heading % 180  # the two columns say the other of each other: 中山路一段560號前北上, 北向南
   km = re.search(r"(\d{1,3})(?:\.(\d+))?(?:K|公里)(?:\+(\d{1,3}))?", address, re.IGNORECASE) if route else None
   at = round(float(f"{km[1]}.{km[2] or 0}") * 1000) + int(km[3] or 0) if km else 0
   if name and (pos is not None or not at):
     where = known_places()[0]
     known, written = where.get((name, place_key(cell(columns.district) + address))) or where.get((name, place_key(whole_address))) or (None, None)
-    if known is not None and (pos is None or (written is not None and metres(pos, written) < 20.)):  # not once the list has it right
+    if known is not None and (pos is None or (written is not None and metres(pos, written) < WRITTEN_M)):
       pos = known
+  if pos is not None:
+    pos = crossing_place(address, pos)
   if pos is None and not at:
     return []  # nothing to tell where
   where = [round(pos[0] * 1e6), round(pos[1] * 1e6)] if pos is not None else [0, 0]
@@ -302,6 +326,8 @@ def rows_of(cells: list[str], columns: Columns, listing: Listing, name: str = ""
     where, heading = [round(value * 1e6) for value in pos], freeway_heading(address, route, heading, pos)
   elif length is not None:
     parts = [(0, round(float(length[1].replace(",", ""))))]
+  elif section and not route and pos is not None and (found := stretches(address)):  # 市道182號28.9K至31.8K: how long, on no road's line
+    parts = [(0, abs(found[0][1] - found[0][0]))]
   if route.startswith("國") and 0 < max(limit for _, limit in limits) < FREEWAY_LOWEST:
     route, parts = "", []  # 國道三號北向122.5公里, of 40: its ramp's
   out = []
@@ -366,6 +392,19 @@ def known_places() -> tuple[dict[tuple[str, str], tuple[Position, Position | Non
   return where, {name: sorted(rows.values()) for name, rows in whole.items()}
 
 
+@functools.cache
+def _crossings_moved() -> dict[frozenset[str], list[camera_places.Place]]:
+  out: dict[frozenset[str], list[camera_places.Place]] = {}
+  for address, place in camera_places.CROSSINGS.items():
+    out.setdefault(crossing_key(address), []).append(place)
+  return out
+
+
+def crossing_place(address: str, pos: Position) -> Position:
+  """where a crossing is that 警政署's file has at another place (camera_places): the city's own list has it there too, in other words"""
+  return next((place for written, place in _crossings_moved().get(crossing_key(address), ()) if metres(pos, written) < WRITTEN_M), pos)
+
+
 def copy_problem(rows: list[Row], date: str, known: dict) -> str | None:
   """why a copy of a list can't be used, or None. known: the list there is. Whoever has the repo it's from can write anything in it:
   only one that's newer, and has a few more, a few fewer or a few others than what's known, is taken for the list. And only a few of
@@ -380,6 +419,13 @@ def copy_problem(rows: list[Row], date: str, known: dict) -> str | None:
     return f"{same} of its {len(rows)} are among the {len(had)} known"
   before = known.get("copied", 0)
   return f"{before} others with the copies before it, {most - same} more" if same - before < COPY_SAME * most else None
+
+
+def kinds_gone(rows: list[Row], had: list[Row]) -> list[str]:
+  """what a list no longer has any for, and had several: 宜蘭縣's file has as many as what its police published together, and not one of
+  蘇花改's tunnels (車距)"""
+  now = functools.reduce(lambda kinds, row: kinds | row[2], rows, OTHER)
+  return [name for name, bit in KINDS.items() if not now & bit and sum(bool(row[2] & bit) for row in had) >= KIND_GONE]
 
 
 def of_copy(rows: list[Row], date: str, known: dict) -> dict:
@@ -402,6 +448,8 @@ def lists(files: dict[str, bytes], current: dict, today: str) -> tuple[dict, dic
       had, least = len(out.get(key, {}).get("list", [])), len(shipped.get(key, {}).get("list", []))
       if not rows or len(rows) < max(MIN_SHARE * had, LEAST_SHARE * least):
         raise BuildError(f"{len(rows)} of {max(had, least)}")
+      if gone := kinds_gone(rows, out.get(key, {}).get("list", [])):
+        raise BuildError(f"none for {', '.join(gone)}: another list?")
       if not isinstance(raw, Copy):
         out[key] = {"list": rows, "date": today, "form": ENFORCEMENT_FORM}
       elif (problem := copy_problem(rows, raw.date, out.get(key, {}))) is None:
@@ -552,7 +600,8 @@ _NOT_A_STREET = re.compile(rf"\([^()]*\)|\s|周邊|[\d一二三四五六七八�
 def crossing_key(address: str) -> frozenset[str]:
   """the streets of a place, in whatever order and however they're joined: 中華路與六合路口 and 六合路、中華路(往北)"""
   text = _NOT_A_STREET.sub("", halfwidth(address))
-  return frozenset(re.sub(r"(?<=[路街道巷線])口$|(?<=路)岔路口$", "", part) for part in re.split(r"(?<=[路街道巷號線口橋])[與和及跟]|[、,/]", text) if part)
+  parts = re.split(r"(?<=[路街道巷號線口橋])[與和及跟]|[、,/]|(?<=[路街道])(?=[\u4e00-\u9fff]{2,4}[路街]口?$)", text)  # 水管路三段義大二路
+  return frozenset(re.sub(r"(?<=[路街道巷線])口$|(?<=路)岔路口$", "", part) for part in parts if part)
 
 
 def crossings(places: Sequence[tuple[float, float, str]]) -> list[int]:

@@ -427,7 +427,7 @@ FREEWAY_CAMERA_OFFSET = 150.  # m from 國道's line, of a road with ramps and s
 FREEWAY_CAMERA_ALONG = 1000.  # m between its place and its address' kilometre: the ones on their road have less, but two
 # 區間測速: the limit is for the average speed over a stretch. At the end of its cameras' address
 SECTION_MARK = "(區間測速)"
-CAMERAS_FORM = 5  # what cameras() makes of the file: a newer one goes before an older one's of a newer file (newest_data)
+CAMERAS_FORM = 6  # what cameras() makes of the file: a newer one goes before an older one's of a newer file (newest_data)
 
 
 def camera_heading(text: str) -> int | None:
@@ -441,6 +441,8 @@ def camera_heading(text: str) -> int | None:
     return BOTH_WAYS + 90
   if re.search(r"雙向|多向", text):
     return BOTH_WAYS_UNKNOWN
+  if len(ways := {HEADINGS[way] for way in re.findall(r"[東西南北][往向至]([東西南北])", text)}) > 1:  # 北向南、南向北: each of them
+    return BOTH_WAYS + min(ways) if len(ways) == 2 and max(ways) - min(ways) == 180 else BOTH_WAYS_UNKNOWN
   for pattern in (rf"(?:{_COMPASS})(?:往|向|至)({_COMPASS}){_WHOLE}", rf"往({_COMPASS}){_WHOLE}", rf"({_COMPASS})(?:向|下|上)"):
     if m := re.search(pattern, text):
       return HEADINGS[m[1]]
@@ -461,7 +463,7 @@ def address_heading(address: str) -> int | None:
   return found.pop() if len(found) == 1 else None
 
 
-def _road_number(text: str) -> int:
+def road_number(text: str) -> int:
   """of a road, as 警政署 writes it: 台64線, 台三線, 國道十號"""
   if text.isdigit():
     return int(text)
@@ -473,10 +475,10 @@ def road_in(address: str) -> str:
   """the numbered road an address (halfwidth, without spaces) names first, 台64 or 國1; "" for none"""
   if "國道" in address:
     m = _FREEWAY_IN_ADDRESS.search(address)
-    return f"國{_road_number(m[1])}{m[2]}" if m else ""
+    return f"國{road_number(m[1])}{m[2]}" if m else ""
   m = _ROUTE_IN_ADDRESS.search(address)
   if m:
-    return f"台{_road_number(m[1])}{m[2]}"
+    return f"台{road_number(m[1])}{m[2]}"
   m = _EXPRESSWAY_IN_ADDRESS.search(address)
   return f"台{m[1] or 74}" if m else ""
 
@@ -540,10 +542,10 @@ def freeway_cameras(group: dict) -> int:
 
 def camera_place(address: str, pos: tuple[float, float]) -> tuple[tuple[float, float], bool]:
   """where a camera is, and whether that's exactly: some are written at another place, up to 11 km away"""
-  for places, exact in ((camera_places.CROSSINGS, True), (camera_places.KILOMETRES, True), (camera_places.STREETS, False)):
+  for places in (camera_places.CROSSINGS, camera_places.KILOMETRES, camera_places.CITY_LISTS, camera_places.STREETS):
     written, place = places.get(address, (None, None))
     if written is not None and place is not None and metres(written, pos) < 10.:
-      return place, exact
+      return place, places is not camera_places.STREETS
   return pos, True
 
 
