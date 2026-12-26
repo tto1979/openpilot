@@ -93,6 +93,10 @@ class TestState(OpenpilotTestCase):
       assert not hud.camera_overspeed()
       hud.speed_limit_offset, hud.speed = -5., 59.  # drives slower, and isn't too fast at the limit
       assert not hud.camera_overspeed()
+    # a mobile one's place whose limit isn't known: nobody is too fast there
+    hud = HUD(speed=120.).update(ui, **AHEAD | {"mobile": True, "limit": 0.})
+    with mock.patch.object(top_state, "ui_state", ui):
+      assert not hud.camera_overspeed() and hud.camera_limit_text() == "---"
     for average, over, text in ((0., False, "--"), (70., False, "70"), (71., True, "71")):
       hud = HUD().update(ui, **STRETCH | {"stretchAverage": average * KPH})
       assert (hud.stretch_overspeed(), hud.stretch_average_text()) == (over, text)
@@ -149,7 +153,8 @@ class TestDrawn(OpenpilotTestCase):
       hud.speed_limit_assist_state = assist
     ui.__dict__.update(driving_personalities_ui_wheel=False, tim_signals=False, status=None)
     with mock.patch.multiple(top_hud, ui_state=ui, tr=lambda t: t, measure_text_cached=lambda f, text, size: rl.Vector2(size * len(text) / 2, size)), \
-         mock.patch.object(top_state, "ui_state", ui), mock.patch("openpilot.selfdrive.ui.onroad.freeway_traffic.ui_state", ui), \
+         mock.patch.multiple(top_state, ui_state=ui, tr=lambda t: t), \
+         mock.patch("openpilot.selfdrive.ui.onroad.freeway_traffic.ui_state", ui), \
          mock.patch("openpilot.selfdrive.ui.onroad.freeway_traffic.tr", lambda t: t), \
          mock.patch.multiple(top_hud.rl, **{name: mock.Mock() for name in ("draw_rectangle_gradient_v", "draw_rectangle_rounded", "draw_circle_v",
                                                                          "draw_rectangle_rounded_lines_ex")}):
@@ -163,6 +168,8 @@ class TestDrawn(OpenpilotTestCase):
     assert self._comma_three(state()) == held
     assert self._comma_three(state(), **AHEAD) == [*held, *camera_ahead]
     assert self._comma_three(state(), speed=55., **AHEAD | {"average": True}) == [*held, ("60", False), ("AVG CAMERA", False), ("480m", False)]
+    assert self._comma_three(state(), **AHEAD | {"mobile": True}) == [*held, ("60", True), ("MOBILE CAM", False), ("480m", False)]
+    assert self._comma_three(state(), **AHEAD | {"mobile": True, "limit": 0.}) == [*held, ("---", False), ("MOBILE CAM", False), ("480m", False)]
     # in a stretch the sign stays, with what's left of it
     assert self._comma_three(state(), **STRETCH) == [*held, ("70", False), *average]
     assert self._comma_three(state(), speed=74., **STRETCH | {"stretchAverage": 75 * KPH})[2:5] == [("70", True), ("AVG SPEED", False), ("75", True)]
@@ -195,7 +202,8 @@ class TestDrawn(OpenpilotTestCase):
     if assist is not None:
       hud.speed_limit_assist_state = assist
     with mock.patch.multiple(mici_hud, ui_state=ui, tr=lambda t: t, measure_text_cached=lambda f, text, size: rl.Vector2(size * len(text) / 2, size)), \
-         mock.patch.object(top_state, "ui_state", ui), mock.patch("openpilot.selfdrive.ui.onroad.freeway_traffic.ui_state", ui), \
+         mock.patch.multiple(top_state, ui_state=ui, tr=lambda t: t), \
+         mock.patch("openpilot.selfdrive.ui.onroad.freeway_traffic.ui_state", ui), \
          mock.patch("openpilot.selfdrive.ui.onroad.freeway_traffic.tr", lambda t: t), \
          mock.patch.multiple(mici_hud.rl, draw_rectangle_rounded=mock.Mock(), draw_circle_v=mock.Mock()):
       shown = hud._sign_shown()
@@ -209,6 +217,7 @@ class TestDrawn(OpenpilotTestCase):
     assert self._comma_four(state()) == [] and self._comma_four(state(), new_limit=True) == [("70", False)]
     assert self._comma_four(state(), **AHEAD) == camera_ahead == self._comma_four(state(always=True), **AHEAD)
     assert self._comma_four(state(), **STRETCH) == average == self._comma_four(state(always=True), **STRETCH)
+    assert self._comma_four(state(), **AHEAD | {"mobile": True}) == [("60", True), ("480m", False), ("MOBILE CAM", False)]
     near_end = STRETCH | {"stretchAverage": 75 * KPH, "stretchLeft": 87.}
     assert self._comma_four(state(), speed=74., **near_end) == [("70", True), ("80m", False), ("AVG 75", True)]
     assert self._comma_four(state(always=True)) == [("70", False)] == self._comma_four(state(), known=False)
@@ -221,7 +230,8 @@ class TestSettings(OpenpilotTestCase):
   def test_where_they_are(self):
     # with Taiwan's maps; the sign's with the speed limits on
     params, api = Params(), SettingsAPI(Params())
-    for country, mode, there in (("TW", 1, {"SpeedLimitSign", "SpeedCameraVoice"}), ("TW", 0, {"SpeedCameraVoice"}), ("US", 1, set()), (None, 3, set())):
+    for country, mode, there in (("TW", 1, {"SpeedLimitSign", "SpeedCameraVoice", "MobileCameraWarning"}),
+                                 ("TW", 0, {"SpeedCameraVoice", "MobileCameraWarning"}), ("US", 1, set()), (None, 3, set())):
       if country is None:
         params.remove("OsmLocationName")
       else:
@@ -229,7 +239,7 @@ class TestSettings(OpenpilotTestCase):
       params.put("SpeedLimitMode", mode, block=True)
       assert (speed_limit.sign_shown(params), speed_limit.cameras_shown(params)) == ("SpeedLimitSign" in there, "SpeedCameraVoice" in there)
       keys = [item["key"] for section in api.schema(Translator("zh-CHT"))["settings"] for item in section["settings"]]
-      assert {k for k in keys if k in ("SpeedLimitSign", "SpeedCameraVoice")} == there, (country, mode)
+      assert {k for k in keys if k in ("SpeedLimitSign", "SpeedCameraVoice", "MobileCameraWarning")} == there, (country, mode)
 
   def test_from_the_phone(self):
     params, api = Params(), SettingsAPI(Params())
@@ -238,3 +248,6 @@ class TestSettings(OpenpilotTestCase):
     assert sign["options"] == ["測速點前", "一直顯示"] and sign["current_value"] == 0 and "最大" in sign["description"]
     assert api.put("SpeedLimitSign", 1) == 1 and params.get("SpeedLimitSign") == 1
     assert api.put("SpeedCameraVoice", False) is False and not params.get_bool("SpeedCameraVoice")
+    mobile = next(item for section in api.schema(Translator("zh-CHT"))["settings"] for item in section["settings"] if item["key"] == "MobileCameraWarning")
+    assert mobile["title"] == "移動測速提示" and "新北市" in mobile["description"] and params.get_default_value("MobileCameraWarning") is True
+    assert api.put("MobileCameraWarning", True) is True and params.get_bool("MobileCameraWarning")

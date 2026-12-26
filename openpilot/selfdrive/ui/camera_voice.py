@@ -2,7 +2,8 @@
 TOP: the speed camera ahead (liveMapDataTOP.speedCamera) told in words, as the warning apps do: what it is, how far and its limit once,
 about a minute before it, then the distance as it comes closer, and a short sound when it's passed. Faster than its limit in the last
 half minute: to slow down, then a sound every few seconds. In 區間測速 its start, an average over the limit, the average so far in the
-last part of it, the last seconds counted down at the car's speed, and its end.
+last part of it, the last seconds counted down at the car's speed, and its end. A place where there's often a mobile one is told
+once, and again when it's near; where many follow each other, not each of them.
 
 soundd plays them where no alert sounds. The words are Chinese, for the cameras there are data of (Taiwan's): with another language set,
 short sounds alone. How the clips were made: openpilot/selfdrive/assets/sounds/camera/README.md. The phone's voice instead of them:
@@ -22,12 +23,13 @@ LANGUAGES = ("zh-CHT", "zh-CHS")
 
 AHEAD_M = range(200, 2100, 100)  # "前方六百公尺", "前方一點二公里": m, rounded down. Closer: "注意"
 CLOSER_M = (1000, 500, 300, 100)
+MOBILE_CLOSER_M = (300,)
 CLOSER_LATER, CLOSER_LATER_M = 0.75, 150.  # of how far it is at first, and m less than that: not said sooner after it
 LIMITS = (20, 25, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120)  # km/h
 AVERAGES = range(20, 131)  # km/h
 COUNT = 10  # s, to the end of a stretch
 TONES = ("passed", "fast")
-WORDS = (*(f"ahead_{m}" for m in AHEAD_M), "ahead", "camera", "average", *(f"limit_{limit}" for limit in LIMITS), *(f"at_{m}" for m in CLOSER_M),
+WORDS = (*(f"ahead_{m}" for m in AHEAD_M), "ahead", "camera", "average", "mobile", *(f"limit_{limit}" for limit in LIMITS), *(f"at_{m}" for m in CLOSER_M),
          "slow", "stretch", "stretch_end", "stretch_fast", "average_is", *(f"kph_{kph}" for kph in AVERAGES),
          *(f"count_{n}" for n in range(COUNT, 0, -1)))
 
@@ -35,6 +37,7 @@ OVER_KPH = 3.  # more than the limit, and the offset set for it
 OVER_WITHIN_S, OVER_WITHIN_M = 30., 200.  # before the camera, not from the first word of it on
 OVER_AGAIN_S = 5.
 AVERAGE_AFTER_S, AVERAGE_AGAIN_S = 15., 30.  # into a stretch before an average over its limit is told, and then again
+MOBILE_GAP_S, MOBILE_AGAIN_S = 20., 120.  # a mobile one's place this soon after the last isn't told, but once in that long
 STRETCH_END_M = 100.  # left when it was last seen: driven to its end, not left on the way
 STRETCH_LAST = 0.3  # of it: the average so far is told
 STRETCH_LAST_S = 6.  # before the countdown at the latest, in a short one: for that to be said
@@ -62,6 +65,7 @@ class CameraAnnouncer:
     self.average_t = 0.  # an average over the limit may be told from here on
     self.told_average = False  # the one in the last part
     self.count = COUNT + 1  # the last second told
+    self.mobile_t = self.told_mobile_t = -math.inf  # a mobile one's place was ahead, and was told, last
 
   def update(self, camera, speed: float, allowed: float, now: float) -> tuple[list[str], bool]:
     """(the clips to say, whether at once, over what's being said). speed: the dash's, km/h; allowed: km/h more than a limit, the
@@ -82,20 +86,28 @@ class CameraAnnouncer:
       said += ["stretch_end"]
     self.stretch_left = camera.stretchLeft
 
-    over = camera.ahead and speed > camera.limit * 3.6 + allowed + OVER_KPH and \
+    over = camera.ahead and camera.limit > 0. and speed > camera.limit * 3.6 + allowed + OVER_KPH and \
       camera.distance <= max(speed / 3.6 * OVER_WITHIN_S, OVER_WITHIN_M)
+    mobile = camera.ahead and camera.mobile
+    follows = mobile and now - self.mobile_t < MOBILE_GAP_S and now - self.told_mobile_t < MOBILE_AGAIN_S
+    if mobile:
+      self.mobile_t = now
     if not camera.ahead:
       self.id = 0
+    elif camera.id != self.id and follows:
+      self.id, self.closer = camera.id, []
     elif camera.id != self.id:
       self.id = camera.id
-      self.closer = [m for m in CLOSER_M if m < min(camera.distance * CLOSER_LATER, camera.distance - CLOSER_LATER_M)]
+      self.closer = [m for m in (MOBILE_CLOSER_M if mobile else CLOSER_M) if m < min(camera.distance * CLOSER_LATER, camera.distance - CLOSER_LATER_M)]
       m, limit = int(camera.distance // 100) * 100, round(camera.limit * 3.6)
-      said += [f"ahead_{min(m, AHEAD_M[-1])}" if m >= AHEAD_M[0] else "ahead", "average" if camera.average else "camera"]
+      said += [f"ahead_{min(m, AHEAD_M[-1])}" if m >= AHEAD_M[0] else "ahead", "mobile" if mobile else "average" if camera.average else "camera"]
       if limit in LIMITS:
         said += [f"limit_{limit}"]
       if over:
         said += ["slow"]
       self.told_slow, self.told_over_t = over, now
+      if mobile:
+        self.told_mobile_t = now
     if said:
       return said, True
 
@@ -109,7 +121,7 @@ class CameraAnnouncer:
       if reached:
         self.closer = [m for m in self.closer if m < reached[-1]]
         return [f"at_{reached[-1]}"], False
-      if over and now - self.told_over_t >= OVER_AGAIN_S:
+      if over and now - self.told_over_t >= OVER_AGAIN_S and not (mobile and self.told_slow):  # it may not be there: once
         name = "fast" if self.told_slow else "slow"
         self.told_slow, self.told_over_t = True, now
         return [name], False
@@ -200,7 +212,7 @@ class CameraVoice:
     if self.playing and not at_once:
       return False
     if not self.words:
-      names = [name for name in names if name in TONES] or (["fast"] if any(n in ("camera", "average", "stretch_fast") for n in names) else [])
+      names = [name for name in names if name in TONES] or (["fast"] if any(n in ("camera", "average", "mobile", "stretch_fast") for n in names) else [])
     if not names:
       return False
     gap = np.zeros(round(GAP_S * self.sample_rate), dtype=np.float32)

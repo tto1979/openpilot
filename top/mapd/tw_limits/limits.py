@@ -17,6 +17,7 @@ from openpilot.top.mapd.tw_limits import SHIPPED_PATH, installed_path, newest_da
 from openpilot.top.mapd.tw_limits.build import BOTH_WAYS, SECTION_MARK, halfwidth, road_in
 from openpilot.top.mapd.tw_limits.cameras import ALERT_MAX, Found, Spot
 from openpilot.top.mapd.tw_limits.check import M_PER_DEG, SUFFIXES, in_taiwan, is_expressway
+from openpilot.top.mapd.tw_limits.mobile import MobilePlace, mobile_places
 
 KPH = 1 / 3.6
 
@@ -306,6 +307,16 @@ class Road:
         self.spots[up].append((s, spot))
         self.spots[up].sort(key=lambda found: found[0])
 
+  def put_mobile(self, place: MobilePlace, spot: Spot) -> None:
+    """where the police often put one: with the road's own limit there, if the list doesn't say"""
+    if not np.any((self.m0 <= place.m) & (place.m <= self.m0 + self.dm)):
+      return
+    for up in place.ways:
+      s = place.m if up else -place.m
+      segment, _ = self.at(s, up)
+      limit = spot.limit or (segment.limit if segment is not None else 0)
+      bisect.insort(self.spots[up], (s, replace(spot, id=spot.id + (0 if up else 1), limit=limit)), key=lambda found: found[0])
+
   def spots_near(self, s: float, up: bool) -> list[Found]:
     return [Found(spot, at - s) for at, spot in self.spots[up] if -WARN_BEHIND - spot.length <= at - s <= ALERT_MAX]
 
@@ -436,6 +447,15 @@ class TwLimits:
           angle = CORNER_ANGLE
         camera = Camera(*where, limit, heading, named, spot, route, only_warns, angle, placed)
         cells.setdefault((math.floor(camera.lat / CELL), math.floor(camera.lon / CELL)), []).append(camera)
+    for place in mobile_places():
+      n += 2
+      spot = Spot(n, place.limit, mobile=True)
+      if place.road:
+        if place.road in roads:
+          roads[place.road].put_mobile(place, spot)
+      else:
+        camera = Camera(place.lat, place.lon, place.limit, place.heading, street(place.street), spot, warn_only=True)
+        cells.setdefault((math.floor(camera.lat / CELL), math.floor(camera.lon / CELL)), []).append(camera)
     self.roads, self.cells = roads, cells
     self.has_cameras = bool(cameras.get("list"))
     self.streets = {str(name): int(limit) for name, limit in data.get("taipei", {}).get("streets", {}).items()}
@@ -535,9 +555,9 @@ class TwLimits:
       out.append((camera, x * sin + y * cos, abs(x * cos - y * sin)))
     return out
 
-  def cameras(self, lat: float, lon: float, heading: float, way: Way) -> list[Found]:
+  def cameras(self, lat: float, lon: float, heading: float, way: Way, mobile: bool = True) -> list[Found]:
     """the cameras to warn of on the road the car is on, where the last update() had it: a numbered road's by its kilometres, a
-    street's by its name or number in their address"""
+    street's by its name or number in their address. mobile: with the places of mobile ones"""
     elevated = road_of(way.ref, way.highway, way.name) == "1H"
     found = []
     if self.here is not None:
@@ -547,7 +567,7 @@ class TwLimits:
     on = street_of(way.name, way.ref, way.highway)
     found += [Found(camera.spot, ahead) for camera, ahead, aside in self._cameras_around(lat, lon, heading)
               if camera.warns(on, way, heading, ahead, aside)]
-    return [f for f in found if f.spot.elevated in (None, elevated)]
+    return [f for f in found if f.spot.elevated in (None, elevated) and (mobile or not f.spot.mobile)]
 
   def _taipei_street(self, lat: float, lon: float, way: Way) -> Limit | None:
     name = street(way.name)

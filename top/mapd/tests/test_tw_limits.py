@@ -601,7 +601,7 @@ class TestShipped(OpenpilotTestCase):
     expressway = found.roads["台64"].spots
     for up, there in ((True, [(10400, 80, 0), (20200, 60, 0), (21400, 70, 1800), (25200, 70, 3000)]),
                       (False, [(-28200, 70, 3000), (-23000, 70, 0), (-9500, 80, 0), (-5400, 80, 3800)])):
-      assert [(round(s, -2), spot.limit, spot.length) for s, spot in expressway[up]] == there
+      assert [(round(s, -2), spot.limit, spot.length) for s, spot in expressway[up] if not spot.mobile] == there
 
   def test_shipped(self):
     shipped = tw_limits.read_data(tw_limits.SHIPPED_PATH)

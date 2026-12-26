@@ -20,6 +20,7 @@ SAMPLE = ("ahead_500", "camera", "limit_70")  # to listen to before it's chosen
 
 RATES = (8000, 48000)  # Hz, of what's sent
 LONGEST_S, SHORTEST_S = 8., 0.15
+LATER = {"mobile": "camera"}  # words added since: a voice made before them says the other one
 LABEL = "voice"  # which one it is, for the app to show
 MAX_LABEL = 80
 
@@ -48,6 +49,7 @@ def _distance(m: int) -> str:
 def sentences() -> dict[str, str]:
   """what each clip says. With a comma where another one follows"""
   return {**{f"ahead_{m}": f"前方{_distance(m)}，" for m in AHEAD_M}, "ahead": "注意，", "camera": "測速照相，", "average": "區間測速，",
+          "mobile": "常有移動測速，",
           **{f"limit_{limit}": f"限速{_number(limit)}公里。" for limit in LIMITS}, **{f"at_{m}": f"{_distance(m)}。" for m in CLOSER_M},
           "average_is": "平均車速，", **{f"kph_{kph}": f"{_number(kph)}公里。" for kph in AVERAGES},
           **{f"count_{n}": f"{_number(n)}。" for n in range(COUNT, 0, -1)}, "slow": "請減速。",
@@ -172,5 +174,11 @@ def load() -> tuple[str, dict[str, np.ndarray]] | None:
   except Exception:  # soundd has to start, with TOP's own clips
     cloudlog.exception("camera voice: the phone's can't be read")
     return "", {}
+  clips |= {name: clips[other] for name, other in LATER.items() if name not in clips and other in clips}
   whole = len(clips) == len(WORDS) and all(c.dtype == np.int16 and c.ndim == 1 and SHORTEST_S <= len(c) / CLIP_RATE <= LONGEST_S for c in clips.values())
   return label, clips if whole else {}
+
+
+def missing(clips: dict[str, np.ndarray]) -> list[str]:
+  """the words of LATER that a voice load() gave hasn't: made before them"""
+  return [name for name, other in LATER.items() if clips and clips[name] is clips[other]]

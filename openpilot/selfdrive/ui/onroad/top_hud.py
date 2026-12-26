@@ -242,7 +242,7 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
       self._speed_limit_assist_frame = 0
       if self.camera_sign_shown():
         self._draw_speed_limit_sign(sign_rect, self.camera_limit_text(), RED if self.camera_overspeed() else BLACK)
-        self._draw_sign_box(sign_rect, tr("AVG CAMERA") if self.camera_average else tr("CAMERA"), countdown_text(self.camera_distance))
+        self._draw_sign_box(sign_rect, self.camera_text(), countdown_text(self.camera_distance))
         return
       if self.stretch_shown() and not self.road_sign_shown():
         self._draw_speed_limit_sign(sign_rect, self.camera_limit_text(), RED if self.camera_overspeed() else BLACK)

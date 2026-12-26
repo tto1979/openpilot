@@ -4,6 +4,9 @@ then, as the warning apps do. Its limit isn't the road's: limits.py has that, wi
 
 區間測速 (the average speed over a stretch) is the same at its start; from there the average so far is told to its end, if the
 data says where that is. Only from its start: a car that came onto the road in the middle of it wasn't timed from there.
+
+A place where the police often put a mobile one (mobile.py) is warned of the same way, but not before a fixed one close behind it,
+nor in 區間測速.
 """
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -16,6 +19,7 @@ PASSED_TIME, PASSED_MIN = 1., 8.  # s, m to it: passed, with the position's age 
 # m driven without finding it where the car is now: another road (the exit before it), not mapd's doubt for a moment
 UNSEEN_M, SECTION_UNSEEN_M = 60., 300.
 SAME_PLACE_M = 60.  # cameras this close are passed as one
+MOBILE_BEFORE_FIXED_M = 500.  # a mobile one's place this close before a fixed one: only the fixed one, sooner
 PASSED_KEEP_M = 1000.  # m a passed one isn't warned of again
 LOST_RESET_S = 300.  # s without a position: another drive
 AVERAGE_MIN_S = 5.  # s into a stretch before its average says anything
@@ -29,6 +33,7 @@ class Spot:
   section: bool = False  # 區間測速: the start of its stretch
   length: float = 0.  # m of the stretch, 0 if it isn't known
   elevated: bool | None = None  # 國道1號's: the elevated road's or the one under it. None: no two of them
+  mobile: bool = False  # only a place where there's often one. limit: 0 if it isn't known
 
 
 @dataclass(frozen=True)
@@ -100,13 +105,19 @@ class CameraWatch:
         self.ahead = None
     if self.ahead is None:
       reach = alert_distance(speed)
-      self.ahead = min((f for f in near.values() if passed_distance(speed) < f.distance <= reach and f.spot.id not in self._passed),
-                       key=lambda f: f.distance, default=None)
+      self.ahead = min((f for f in near.values() if passed_distance(speed) < f.distance <= reach and f.spot.id not in self._passed and
+                        not (f.spot.mobile and self._no_mobile(f, near))), key=lambda f: f.distance, default=None)
       self._unseen = 0.
+
+  def _no_mobile(self, mobile: Found, near: dict[int, Found]) -> bool:
+    """a mobile one's place that isn't warned of: in 區間測速, or with a fixed one there or close behind it"""
+    return self.section is not None or \
+      any(-SAME_PLACE_M <= f.distance - mobile.distance <= MOBILE_BEFORE_FIXED_M for f in near.values() if not f.spot.mobile)
 
   def _pass(self, camera: Found, near: dict[int, Found]) -> None:
     self.ahead = None
-    self.last_passed = camera.spot.id
+    if not camera.spot.mobile:
+      self.last_passed = camera.spot.id
     self._passed[camera.spot.id] = 0.
     for f in near.values():
       if abs(f.distance - camera.distance) <= SAME_PLACE_M:

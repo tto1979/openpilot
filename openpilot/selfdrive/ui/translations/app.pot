@@ -882,6 +882,14 @@ msgid "The device tells the speed camera ahead, how far it is and its limit, and
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
+msgid "Mobile Speed Cameras"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
+msgid "Warns you of the places where the police often put a mobile speed camera too, from the lists that New Taipei and Taichung publish. There may be none when you pass."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
 msgid "Off: Disables the Speed Limit functions."
 msgstr ""
 
@@ -2434,6 +2442,18 @@ msgstr ""
 msgid "{minutes} min · {distance}"
 msgstr ""
 
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "MOBILE CAM"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "AVG CAMERA"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "CAMERA"
+msgstr ""
+
 #: openpilot/selfdrive/ui/onroad/top_hud.py
 msgid "AHEAD"
 msgstr ""
@@ -2453,16 +2473,6 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/onroad/top_hud.py
 msgid "{} left"
-msgstr ""
-
-#: openpilot/selfdrive/ui/mici/onroad/top_hud.py
-#: openpilot/selfdrive/ui/onroad/top_hud.py
-msgid "AVG CAMERA"
-msgstr ""
-
-#: openpilot/selfdrive/ui/mici/onroad/top_hud.py
-#: openpilot/selfdrive/ui/onroad/top_hud.py
-msgid "CAMERA"
 msgstr ""
 
 #: openpilot/selfdrive/ui/onroad/freeway_traffic.py
@@ -3148,6 +3158,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "speed limit sign"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "mobile speed cameras"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py

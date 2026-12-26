@@ -27,7 +27,8 @@ from openpilot.selfdrive.ui.lib import sound_volume
 from openpilot.selfdrive.ui.layouts.settings.osm_common import FREEWAY_DESC, FREEWAY_STATUS_TITLE, FREEWAY_TITLE, \
   TW_LIMITS_CONFIRM, TW_LIMITS_DESC, TW_LIMITS_SOURCE_DESC, TW_LIMITS_SOURCE_TITLE, \
   TW_LIMITS_SOURCES, TW_LIMITS_TITLE
-from openpilot.selfdrive.ui.layouts.settings.speed_limit_common import CAMERA_VOICE_DESC, CAMERA_VOICE_TITLE, MODE_DESCRIPTIONS, SIGN_ASSIST_DESC, SIGN_DESC, \
+from openpilot.selfdrive.ui.layouts.settings.speed_limit_common import CAMERA_VOICE_DESC, CAMERA_VOICE_TITLE, MOBILE_CAMERAS, \
+  MOBILE_CAMERAS_DESC, MOBILE_CAMERAS_TITLE, MODE_DESCRIPTIONS, SIGN_ASSIST_DESC, SIGN_DESC, \
   SIGN_OPTIONS, SIGN_TITLE, SPEED_CAMERA_VOICE, SPEED_LIMIT_SIGN, cameras_shown, sign_shown
 from openpilot.selfdrive.ui.layouts.settings.top_common import CURVE_SPEED_RESET, CURVE_SPEED_RESET_BUTTON, CURVE_SPEED_RESET_CONFIRM, \
   CURVE_SPEED_RESET_CONFIRM_BUTTON, CURVE_SPEED_RESET_DESC, CURVE_SPEED_RESET_TITLE, curve_speed_progress_text, reset_curve_speed
@@ -47,7 +48,7 @@ READ_ONLY = {"dp_dev_opview"}
 WEB_READ_ONLY = {"fleetmanager"}
 
 # TOP: shown only where they do something, as on the device
-SHOWN = {SPEED_LIMIT_SIGN: sign_shown, SPEED_CAMERA_VOICE: cameras_shown,
+SHOWN = {SPEED_LIMIT_SIGN: sign_shown, MOBILE_CAMERAS: cameras_shown, SPEED_CAMERA_VOICE: cameras_shown,
          sound_volume.CAMERA: lambda params: cameras_shown(params) and params.get_bool(SPEED_CAMERA_VOICE)}
 
 # openpilot toggles (selfdrive/ui/layouts/settings/toggles.py): param -> (title, description, icon, needs restart)
@@ -205,6 +206,7 @@ class SettingsAPI:
       Setting("SpeedLimitMode", "text_spin_button_item", tr_noop("Speed Limit Mode"), "<br>".join(MODE_DESCRIPTIONS.values()),
               options=[tr_noop("Off"), tr_noop("Info."), tr_noop("Warning"), tr_noop("Assist")], default=1),
       Setting(SPEED_LIMIT_SIGN, "text_spin_button_item", SIGN_TITLE, SIGN_DESC, options=list(SIGN_OPTIONS), default=0),
+      Setting(MOBILE_CAMERAS, "toggle_item", MOBILE_CAMERAS_TITLE, MOBILE_CAMERAS_DESC),
       Setting(SPEED_CAMERA_VOICE, "toggle_item", CAMERA_VOICE_TITLE, CAMERA_VOICE_DESC),
       Setting(sound_volume.CAMERA, "spin_button_item", sound_volume.CAMERA_TITLE, sound_volume.CAMERA_DESC,
               max_val=sound_volume.FULL, step=sound_volume.STEP, default=sound_volume.STANDARD, slider=True),

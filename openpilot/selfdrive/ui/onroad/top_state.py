@@ -13,6 +13,7 @@ from openpilot.selfdrive.ui.camera_voice import STRETCH_END_M
 from openpilot.selfdrive.ui.onroad.freeway_traffic import Line, distance_text, freeway_lines
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
+from openpilot.system.ui.lib.multilang import tr
 
 AccelPersonality = custom.LongitudinalPlanTOP.AccelerationPersonality
 AssistState = custom.LongitudinalPlanTOP.SpeedLimit.AssistState
@@ -77,6 +78,7 @@ class TopOnroadState:
     self.cameras_known = False  # stays while driving: without a position now, they still are
     self.camera_ahead = False
     self.camera_average = False
+    self.camera_mobile = False
     self.camera_limit = 0.0
     self.camera_distance = 0.0  # m
     self.stretch = False
@@ -123,6 +125,7 @@ class TopOnroadState:
     self.cameras_known = camera.known
     self.camera_ahead = camera.ahead
     self.camera_average = camera.average
+    self.camera_mobile = camera.mobile
     self.camera_limit = camera.limit * conv
     self.camera_distance = camera.distance
     self.stretch = camera.inStretch
@@ -267,11 +270,16 @@ class TopOnroadState:
   def camera_overspeed(self) -> bool:
     """faster than the limit of the camera ahead, or the stretch's, with the offset set for limits"""
     limit = self.camera_limit if self.camera_sign_shown() else self.stretch_limit
-    return nearbyint(limit + max(self.speed_limit_offset, 0.0)) < nearbyint(self.speed)
+    return limit > 0 and nearbyint(limit + max(self.speed_limit_offset, 0.0)) < nearbyint(self.speed)
 
   def camera_limit_text(self) -> str:
-    """on the sign: the limit of the camera ahead, or the stretch's"""
-    return str(nearbyint(self.camera_limit if self.camera_sign_shown() else self.stretch_limit))
+    """on the sign: the limit of the camera ahead, or the stretch's. A mobile one's may not be known"""
+    limit = nearbyint(self.camera_limit if self.camera_sign_shown() else self.stretch_limit)
+    return str(limit) if limit > 0 else "---"
+
+  def camera_text(self) -> str:
+    """what's ahead. A place where the police often put a mobile one: there may be none"""
+    return tr("MOBILE CAM") if self.camera_mobile else tr("AVG CAMERA") if self.camera_average else tr("CAMERA")
 
   def stretch_overspeed(self) -> bool:
     """on average"""

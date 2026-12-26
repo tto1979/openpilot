@@ -41,6 +41,7 @@ class TestSentences(OpenpilotTestCase):
                        ("kph_20", "二十公里。"), ("kph_72", "七十二公里。"), ("kph_102", "一百零二公里。"), ("kph_111", "一百一十一公里。"),
                        ("count_10", "十。"), ("count_2", "二。")):
       assert said[name] == text, name
+    assert own.sentences()["mobile"] == "常有移動測速，"
     assert own.sample() == "前方五百公尺，測速照相，限速七十公里。"
 
 
@@ -115,6 +116,17 @@ class TestKept(OpenpilotTestCase):
     with mock.patch.object(own, "WORDS", (*WORDS, "one_more")):
       assert own.load() == ("x", {})
       np.testing.assert_array_equal(Soundd().camera_voice.clips["camera"], built_in)
+    # but not one made before there were mobile ones: it says 測速照相 for them, all in the one voice
+    own.save(self.clips, "x")
+    assert own.missing((own.load() or ("", {}))[1]) == []
+    with mock.patch.object(own, "WORDS", tuple(name for name in WORDS if name != "mobile")):
+      own.save(self.clips, "x")
+    label, clips = own.load() or ("", {})
+    assert label == "x" and {*clips} == {*WORDS} and own.missing(clips) == ["mobile"] and own.missing({}) == []
+    np.testing.assert_array_equal(clips["mobile"], self.clips["camera"])
+    with mock.patch.object(own, "WORDS", tuple(name for name in WORDS if name not in ("mobile", "camera"))):
+      own.save(self.clips, "x")
+    assert own.load() == ("x", {})
     slow = self.clips["slow"]
     for bad in (slow.astype(np.float32), slow.reshape(1, -1), np.zeros(10, dtype=np.int16), np.zeros(CLIP_RATE * 9, dtype=np.int16)):
       own.save(self.clips | {"slow": bad}, "x")

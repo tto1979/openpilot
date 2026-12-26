@@ -210,7 +210,7 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
       self._speed_limit_assist_frame = 0
       self._draw_sign(sign_rect, self.camera_limit_text(), RED if self.camera_overspeed() else BLACK)
       if self.camera_sign_shown():
-        self._draw_sign_box(sign_rect, countdown_text(self.camera_distance), tr("AVG CAMERA") if self.camera_average else tr("CAMERA"))
+        self._draw_sign_box(sign_rect, countdown_text(self.camera_distance), self.camera_text())
       else:
         self._draw_stretch(sign_rect)
       return sign_rect

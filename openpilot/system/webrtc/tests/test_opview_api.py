@@ -306,7 +306,9 @@ class TestOpviewAPI(OpenpilotTestCase):
 
     assert self.json("POST", f"{path}/clip", json={"name": names[-1], "wav": sound})[0] == 200
     status, state = self.json("POST", f"{path}/save", json={"voice": "cmn-tw-x-ctc-local"})
-    assert status == 200 and state["voice"] == "cmn-tw-x-ctc-local" and not state["incomplete"]
+    assert status == 200 and state["voice"] == "cmn-tw-x-ctc-local" and not state["incomplete"] and state["missing"] == []
+    with mock.patch.object(camera_voice_own, "missing", return_value=["mobile"]):
+      assert self.json("GET", path)[1]["missing"] == ["常有移動測速，"]
     assert (camera_voice_own.load() or ("",))[0] == "cmn-tw-x-ctc-local"
     assert self.json("POST", f"{path}/save", json={"voice": "x"})[1]["code"] == "voice_missing"  # those were used
     # begun again: nothing of the last time in it

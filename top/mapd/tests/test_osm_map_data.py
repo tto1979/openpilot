@@ -3,12 +3,13 @@ import math
 from types import SimpleNamespace
 from unittest import mock
 
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.top.mapd.live_map_data import osm_map_data
 from openpilot.top.mapd.live_map_data.osm_map_data import OUTPUTS_SETTLE_S, POSITION_STALE_S, TW_LIMITS_GOVERNMENT_FIRST, TW_LIMITS_GOVERNMENT_ONLY, \
   TW_LIMITS_OSM_ONLY, OsmMapData
 from openpilot.top.mapd.tw_limits import limits as tw_limits
+from openpilot.top.mapd.tw_limits.cameras import Spot
 
 
 def location(valid: bool, lat: float = 25.03, lon: float = 121.56, gps_ok: bool | None = None, speed: float | None = None,
@@ -555,6 +556,20 @@ class TestTwLimits(OpenpilotTestCase):
     with mock.patch.object(osm_map_data.time, "monotonic", return_value=100. + POSITION_STALE_S + 1.):
       data.update_location()
     assert data.heading is None and data.tw_limit.limit == 0.
+
+  def test_mobile_cameras(self):
+    # a place where there's often one, and the setting
+    for on in (True, False):
+      data = self._data()
+      data.params.get_bool = lambda key, on=on: {"MobileCameraWarning": on}[key]
+      data.tw_limits.roads["台3"].spots[True] = [(4000., Spot(9, 60, mobile=True))]
+      data.tw_limits.has_cameras = True
+      for n in range(11):
+        self._at(data, 100. + 0.2 * n, 3300. + 3. * n)
+      message = custom.LiveMapDataTOP.new_message().speedCamera
+      data.fill_speed_camera(message)
+      assert (message.ahead, message.mobile, message.passedId) == (on, on, 0)
+      assert not on or (abs(message.distance - 670.) < 1. and round(message.limit * 3.6) == 60)
 
   def test_settings_once_a_second(self):
     data = self._data()

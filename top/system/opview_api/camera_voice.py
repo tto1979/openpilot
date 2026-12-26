@@ -29,13 +29,14 @@ class CameraVoiceAPI:
 
   def status(self) -> dict:
     """voice: the phone's that's used, as the app named it, None for TOP's own. incomplete: TOP says more than it did as it was sent.
-    spoken: whether the words are said at all"""
+    missing: the sentences TOP has since, for which that voice says another one. spoken: whether the words are said at all"""
     own = camera_voice_own.load()
     return {
       "offroad": self.offroad,
       "spoken": self.params.get_bool("SpeedCameraVoice") and self.params.get("LanguageSetting", return_default=True) in LANGUAGES,
       "voice": own[0] if own else None,
       "incomplete": own is not None and not own[1],
+      "missing": [camera_voice_own.sentences()[name] for name in camera_voice_own.missing(own[1])] if own else [],
       "sample": camera_voice_own.sample(),
       "sentences": [{"name": name, "text": text} for name, text in camera_voice_own.sentences().items()],
     }

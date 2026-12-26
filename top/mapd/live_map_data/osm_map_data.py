@@ -83,6 +83,7 @@ class OsmMapData(BaseMapData):
     self.cameras_known = False  # the car is in Taiwan, with data that has them and maps that tell its road
     self.cameras_known_t = -math.inf
     self.camera_t: float | None = None  # the last update's
+    self.mobile_cameras = True  # warned of too: MobileCameraWarning
 
   def update_tw_limits(self, now: float, location) -> None:
     """the limit of Taiwan's data on the road mapd has the car on"""
@@ -90,6 +91,7 @@ class OsmMapData(BaseMapData):
       self.tw_limits_checked = now
       self.tw_limits.refresh()
       self.tw_limits_source = self.params.get("TwLimitsSource", return_default=True)
+      self.mobile_cameras = self.params.get_bool("MobileCameraWarning")
     if not self.position_fresh:
       self.heading = None
     velocity = getattr(location, "velocityNED", None)
@@ -113,7 +115,7 @@ class OsmMapData(BaseMapData):
       if self.tw_limits_source != TW_LIMITS_OSM_ONLY:
         self.tw_limit = limit
       if self.localizer_valid:
-        cameras = self.tw_limits.cameras(*place, way)
+        cameras = self.tw_limits.cameras(*place, way, self.mobile_cameras)
     self.update_cameras(now, cameras)
 
   def update_cameras(self, now: float, found: list[Found] | None) -> None:
@@ -132,7 +134,7 @@ class OsmMapData(BaseMapData):
     if (ahead := self.camera_watch.ahead) is not None:
       camera.ahead = True
       camera.id, camera.average, camera.limit = ahead.spot.id, ahead.spot.section, ahead.spot.limit * KPH
-      camera.distance = max(ahead.distance, 0.)
+      camera.distance, camera.mobile = max(ahead.distance, 0.), ahead.spot.mobile
     if (section := self.camera_watch.section) is not None:
       camera.inStretch, camera.stretchLength = True, section.spot.length
       camera.stretchLimit, camera.stretchLeft, camera.stretchAverage = section.spot.limit * KPH, max(section.left, 0.), section.average

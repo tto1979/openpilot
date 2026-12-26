@@ -25,8 +25,8 @@ def plan():
 
 
 def camera(**kw):
-  return SimpleNamespace(**{"known": True, "ahead": False, "id": 0, "average": False, "limit": 0., "distance": 0., "passedId": 0, "inStretch": False,
-                            "stretchLimit": 0., "stretchLeft": 0., "stretchAverage": 0.} | kw)
+  return SimpleNamespace(**{"known": True, "ahead": False, "id": 0, "average": False, "mobile": False, "limit": 0., "distance": 0., "passedId": 0,
+                            "inStretch": False, "stretchLimit": 0., "stretchLeft": 0., "stretchAverage": 0.} | kw)
 
 
 class FakeSM(dict):

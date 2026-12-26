@@ -173,6 +173,8 @@ struct LiveMapDataTOP @0xda96579883444c35 {
     stretchLeft @9 :Float32;  # m
     stretchAverage @10 :Float32;  # m/s since its start, 0 not known yet
     stretchLength @11 :Float32;  # m
+
+    mobile @12 :Bool;  # the one ahead: only a place where the police often put a mobile one. limit: 0 if it isn't known
   }
 
   enum SpeedLimitSource {

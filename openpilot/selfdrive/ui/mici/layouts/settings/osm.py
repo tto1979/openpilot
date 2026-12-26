@@ -14,7 +14,8 @@ from openpilot.selfdrive.ui.layouts.settings.osm_common import FREEWAY_DESC, FRE
   ALL_STATES, OsmState, \
   TW_LIMITS_DESC, TW_LIMITS_SOURCE, TW_LIMITS_SOURCE_DESC, fetch_locations, format_size
 from openpilot.selfdrive.ui.lib import sound_volume
-from openpilot.selfdrive.ui.layouts.settings.speed_limit_common import CAMERA_VOICE_DESC, MODE_DESCRIPTIONS, SIGN_DESC, SPEED_CAMERA_VOICE, SPEED_LIMIT_SIGN, \
+from openpilot.selfdrive.ui.layouts.settings.speed_limit_common import CAMERA_VOICE_DESC, MOBILE_CAMERAS, MOBILE_CAMERAS_DESC, \
+  MODE_DESCRIPTIONS, SIGN_DESC, SPEED_CAMERA_VOICE, SPEED_LIMIT_SIGN, \
   SpeedLimitOffsetType, cameras_shown, sign_shown
 from openpilot.selfdrive.ui.layouts.settings.top_common import NAV_DRIVING_TOGGLES, NAVIGATION_TOGGLE, apply_toggle
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigMultiParamToggle, BigParamControl
@@ -102,6 +103,8 @@ class OsmLayoutMici(NavScroller):
                                            description=tr(SIGN_DESC) + "\n" + tr("While the sign isn't there, the limit the assist drives at is " +
                                                                                  "shown for a few seconds when it changes."))
     self._sign_toggle.set_visible(lambda: sign_shown(self._params))
+    self._mobile_cameras = BigParamControl(tr("mobile speed cameras"), MOBILE_CAMERAS, description=tr(MOBILE_CAMERAS_DESC))
+    self._mobile_cameras.set_visible(lambda: cameras_shown(self._params))
     self._camera_voice = BigParamControl(tr("speed camera voice"), SPEED_CAMERA_VOICE, description=tr(CAMERA_VOICE_DESC))
     self._camera_voice.set_visible(lambda: cameras_shown(self._params))
     self._camera_volume = VolumeButton(tr("speed camera volume"), sound_volume.CAMERA, tr(sound_volume.CAMERA_DESC))
@@ -118,14 +121,14 @@ class OsmLayoutMici(NavScroller):
     self._scroller.add_widgets([self._navigation, *self._nav_driving, self._pairing_btn,
                                 self._update_btn, self._country_btn, self._state_btn, self._delete_btn,
                                 self._tw_limits_btn, self._tw_limits_source, self._freeway, self._freeway_status, self._mode_toggle,
-                                self._sign_toggle, self._camera_voice, self._camera_volume, self._source_btn, self._offset_type_toggle,
+                                self._sign_toggle, self._mobile_cameras, self._camera_voice, self._camera_volume, self._source_btn, self._offset_type_toggle,
                                 self._offset_btn, self._version_btn])
 
   def show_event(self):
     super().show_event()
     self._last_refresh = 0.0
     self._navigation.refresh()  # or turned on/off from the phone
-    for control in (*self._nav_driving, self._freeway, self._camera_voice):
+    for control in (*self._nav_driving, self._freeway, self._mobile_cameras, self._camera_voice):
       control.refresh()
     self._pairing_btn.set_value(pairing_code(self._params))  # made on first use; a reset on the TOP page shows here
     self._tw_limits_source._load_value()

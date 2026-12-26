@@ -53,9 +53,10 @@ SOURCE_DESCRIPTIONS: dict[int, str] = {
   SpeedLimitSourcePolicy.COMBINED: tr_noop("• Combined: Use combined Speed Limit data from Car & OpenStreetMaps"),
 }
 
-# TOP: when the sign is on the driving screen (SpeedLimitSign), and the camera ahead told by the device (SpeedCameraVoice). For Taiwan,
-# whose cameras are known (top/mapd/tw_limits); the comma four's page and opview's API have them too
-SPEED_LIMIT_SIGN, SPEED_CAMERA_VOICE = "SpeedLimitSign", "SpeedCameraVoice"
+# TOP: when the sign is on the driving screen (SpeedLimitSign), the camera ahead told by the device (SpeedCameraVoice), and
+# whether the places of mobile ones count (MobileCameraWarning). For Taiwan, whose cameras are known (top/mapd/tw_limits); the
+# comma four's page and opview's API have them too
+SPEED_LIMIT_SIGN, SPEED_CAMERA_VOICE, MOBILE_CAMERAS = "SpeedLimitSign", "SpeedCameraVoice", "MobileCameraWarning"
 SIGN_TITLE = tr_noop("Speed Limit Sign")
 SIGN_OPTIONS = (tr_noop("Near Cameras"), tr_noop("Always"))
 SIGN_DESC = tr_noop("Near Cameras: The sign comes with a speed camera ahead, with its limit and how far it is, and goes when it's passed. " +
@@ -65,6 +66,10 @@ CAMERA_VOICE_TITLE = tr_noop("Speed Camera Voice")
 CAMERA_VOICE_DESC = tr_noop("The device tells the speed camera ahead, how far it is and its limit, and to slow down if you're faster, until it's passed. " +
                             "In an average speed zone your average near its end, and the last 10 seconds counted down. " +
                             "In Chinese; with another language set, short sounds. topview can change them to your phone's voice.")
+
+MOBILE_CAMERAS_TITLE = tr_noop("Mobile Speed Cameras")
+MOBILE_CAMERAS_DESC = tr_noop("Warns you of the places where the police often put a mobile speed camera too, from the lists that " +
+                              "New Taipei and Taichung publish. There may be none when you pass.")
 
 
 def cameras_shown(params: Params) -> bool:

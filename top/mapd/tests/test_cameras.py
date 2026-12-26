@@ -5,6 +5,7 @@ from openpilot.top.mapd.tw_limits import cameras
 from openpilot.top.mapd.tw_limits.cameras import CameraWatch, Found, Spot, alert_distance, passed_distance
 
 CAMERA, SECTION = Spot(3, 60), Spot(5, 70, section=True, length=3000.)
+MOBILE = Spot(9, 60, mobile=True)
 DT = 0.2
 
 
@@ -159,6 +160,34 @@ class TestCameraWatch(OpenpilotTestCase):
     drive.to(1500.)
     assert drive.to(1700., found="other").section is not None and drive.step().section is not None
     assert drive.to(2100., found="other").section is None
+
+  def test_a_mobile_one(self):
+    # as the others, but none of the passed ones
+    drive = Drive((2000., MOBILE))
+    ahead = drive.to(1000.).ahead
+    assert ahead is not None and ahead.spot is MOBILE
+    watch = drive.to(2100.)
+    assert watch.ahead is None and watch.last_passed == 0 and drive.to(2200.).ahead is None
+
+  def test_a_mobile_one_near_a_fixed_one(self):
+    for mobile, warned in ((1950., False), (1500., False), (1490., True), (2050., False), (2100., True)):
+      drive, seen = Drive((2000., CAMERA), (mobile, MOBILE)), []
+      while drive.m < 2200.:
+        ahead = drive.step().ahead
+        if ahead is not None and ahead.spot not in seen:
+          seen.append(ahead.spot)
+      assert CAMERA in seen and (MOBILE in seen) == warned, mobile
+      assert drive.watch.last_passed == CAMERA.id
+
+  def test_a_mobile_one_in_a_stretch(self):
+    drive = Drive((1000., SECTION), (2000., MOBILE), (5000., MOBILE))
+    while drive.to(drive.m + 4.).section is None:
+      pass
+    while drive.watch.section is not None:
+      assert drive.watch.ahead is None
+      drive.step()
+    drive.step()
+    assert drive.watch.ahead is not None and drive.watch.ahead.spot is MOBILE
 
   def test_a_tunnel(self):
     # no position: the stretch goes on by the distance driven, to its end

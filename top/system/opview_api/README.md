@@ -210,7 +210,7 @@ HLS 播放清單，給 `video_player` 之類的播放器：
 
 ### `POST /stream`
 
-測速點：`liveMapDataTOP.speedCamera` 是現在要提示的測速點（說明在 `top/mapd/tw_limits/README.md` 的「測速點提示」）。`ahead` 為 `true` 時有 `limit`（m/s）、`distance`（m）、`average`（區間測速的起點）；`inStretch` 為 `true` 時在區間測速裡，有 `stretchLimit`、`stretchLength`、`stretchLeft`、`stretchAverage`（還不知道時是 0）。語音由車機說，App 只畫。
+測速點：`liveMapDataTOP.speedCamera` 是現在要提示的測速點（說明在 `top/mapd/tw_limits/README.md` 的「測速點提示」）。`ahead` 為 `true` 時有 `limit`（m/s）、`distance`（m）、`average`（區間測速的起點）、`mobile`（只是警察常擺移動式的地點，不一定有；不知道速限時 `limit` 是 0，牌子畫 `---`）；`inStretch` 為 `true` 時在區間測速裡，有 `stretchLimit`、`stretchLength`、`stretchLeft`、`stretchAverage`（還不知道時是 0）。語音由車機說，App 只畫。
 
 即時畫面，維持 opview 現有格式。TOP 的 HUD 另外要 `bridge_services_out` 加上 `longitudinalPlanTOP`、`liveMapDataTOP`、`topControlsState`、`carControl`，要國道路況的話再加 `freewayTrafficTOP`（只對 TOP 裝置要求：dragonpilot 的 webrtcd 沒有這些服務會回錯誤）。
 
@@ -331,11 +331,11 @@ scp taiwan.pmtiles comma@<裝置 IP>:/data/navigation/offline.pmtiles
 | `POST /api/camera_voice/reset` | 改回內建的。回傳狀態 |
 
 ```json
-{"offroad": true, "spoken": true, "voice": null, "incomplete": false, "sample": "前方五百公尺，測速照相，限速七十公里。",
+{"offroad": true, "spoken": true, "voice": null, "incomplete": false, "missing": [], "sample": "前方五百公尺，測速照相，限速七十公里。",
  "sentences": [{"name": "ahead_200", "text": "前方兩百公尺，"}, {"name": "camera", "text": "測速照相，"}]}
 ```
 
-- `voice`：現在用的手機語音的名稱，`null` 是內建的。`incomplete`：TOP 更新後句子變多了，要重傳；重傳前用內建的。
+- `voice`：現在用的手機語音的名稱，`null` 是內建的。`incomplete`：TOP 更新後句子變多了，要重傳；重傳前用內建的。`missing`：之後才加、那個聲音沒有的句子（「常有移動測速」），照樣用那個聲音，先說別的句子代替（「測速照相」），重傳就有。
 - `spoken`：`SpeedCameraVoice` 開著而且車機語言是中文。不是的話只有短提示音，換了也聽不到。
 - `wav`：16 bit PCM，單聲道或雙聲道，8～48 kHz，最長 8 秒。車機會剪掉前後空白、調成一樣的音量、轉成 24 kHz。
 - 不能做時的 `code`：409 `onroad`、`voice_missing`（還有句子沒傳）；400 `voice_name`（不是句子的名稱）、`voice_clip`（不是這種 WAV）、`voice_silent`（沒有聲音）。

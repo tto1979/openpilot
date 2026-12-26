@@ -23,8 +23,8 @@ KPH = 1 / 3.6
 
 
 def camera(**kw):
-  return SimpleNamespace(**{"known": True, "ahead": False, "id": 0, "average": False, "limit": 0., "distance": 0., "passedId": 0, "inStretch": False,
-                            "stretchLimit": 0., "stretchLeft": 0., "stretchAverage": 0., "stretchLength": 0.} | kw)
+  return SimpleNamespace(**{"known": True, "ahead": False, "id": 0, "average": False, "mobile": False, "limit": 0., "distance": 0., "passedId": 0,
+                            "inStretch": False, "stretchLimit": 0., "stretchLeft": 0., "stretchAverage": 0., "stretchLength": 0.} | kw)
 
 
 class Drive:
@@ -93,6 +93,39 @@ class TestAnnouncer(OpenpilotTestCase):
     assert drive.step(72., ahead=True, id=5, limit=60 * KPH, distance=450., passedId=3) == ["passed", "ahead_400", "camera", "limit_60", "slow"]
     # one gone (the exit before it) and another road's
     assert drive.step(50., passedId=3) == [] and drive.step(50., ahead=True, id=7, limit=50 * KPH, distance=250., passedId=3)[0] == "ahead_200"
+
+  def test_a_mobile_one(self):
+    drive = Drive()
+    assert drive.to_camera(1200., 72., mobile=True) == [["ahead_1200", "mobile", "limit_70"], ["at_300"]]
+    # a limit that isn't known isn't told, nor is anyone too fast for it
+    assert Drive().to_camera(400., 90., 0., mobile=True) == [["ahead_400", "mobile"]]
+    # too fast: once, it may not be there
+    assert Drive().to_camera(640., 80., mobile=True) == [["ahead_600", "mobile", "limit_70", "slow"], ["at_300"]]
+    said = Drive().to_camera(1300., 80., mobile=True)
+    assert said == [["ahead_1300", "mobile", "limit_70"], ["slow"], ["at_300"]]
+
+  def test_mobile_ones_after_each_other(self):
+    def places(drive, n, first=10):
+      for i in range(n):
+        for m in range(100, 0, -4):
+          drive.step(72., ahead=True, mobile=True, id=first + i, limit=70. * KPH, distance=float(m))
+      return drive.said
+    # a hundred metres apart, 5 s each: one notice for two minutes of them
+    assert [names for _, names, _ in places(Drive(), 24)] == [["ahead", "mobile", "limit_70"]]
+    said = places(Drive(), 26)
+    assert len(said) == 2 and said[1][1] == ["ahead", "mobile", "limit_70"]
+    # one some way after them is told of, and a fixed one always
+    drive = Drive()
+    places(drive, 3)
+    for _ in range(105):
+      drive.step(72.)
+    assert len(places(drive, 1, first=20)) == 2
+    # nor how far the next one is, after one left on the way
+    drive = Drive()
+    drive.step(72., ahead=True, mobile=True, id=5, limit=70. * KPH, distance=500.)
+    assert drive.step(72., ahead=True, mobile=True, id=6, limit=70. * KPH, distance=290.) == []
+    assert drive.step(72., ahead=True, id=30, limit=70. * KPH, distance=440.) == ["ahead_400", "camera", "limit_70"]
+    assert drive.step(72., ahead=True, id=30, limit=70. * KPH, distance=99.) == ["at_100"]
 
   def test_a_stretch(self):
     drive = Drive()
@@ -286,7 +319,7 @@ class TestVoice(OpenpilotTestCase):
   def test_other_languages(self):
     self.voice.words = False
     for names, played in ((["ahead_600", "camera", "limit_70"], "fast"), (["passed", "stretch"], "passed"), (["stretch_fast"], "fast"), (["at_300"], None),
-                          (["passed", "ahead_600", "average", "limit_70"], "passed"), (["fast"], "fast")):
+                          (["passed", "ahead_600", "average", "limit_70"], "passed"), (["fast"], "fast"), (["ahead_600", "mobile"], "fast")):
       self.voice.stop()
       assert self.voice.say(names, True) == (played is not None) and self._played() == played, names
 
