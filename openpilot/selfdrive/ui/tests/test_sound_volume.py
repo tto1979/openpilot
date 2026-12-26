@@ -6,9 +6,10 @@ from unittest import mock
 import numpy as np
 import raylib_nb as rl
 
-from openpilot.cereal import log
+from openpilot.cereal import log, messaging
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
+from openpilot.selfdrive.selfdrived.events import EVENTS, Alert
 from openpilot.selfdrive.ui.lib import sound_volume
 from openpilot.selfdrive.ui.lib.sound_volume import ALERTS, CAMERA, CAMERA_LEAST, STANDARD, alert_volume, camera_volume
 from openpilot.selfdrive.ui.mici.widgets import top_controls
@@ -67,8 +68,38 @@ class TestSoundd(OpenpilotTestCase):
     for percent, chime, warning in ((0, 0., 0.2), (25, 0.1, 0.2), (50, 0.2, 0.2), (75, 0.2**0.5, 0.2**0.5), (100, 1., 1.)):
       self.s.alert_percent = percent
       assert abs(self._ratio(AudibleAlert.prompt) - chime) < 1e-3 and self.s.current_volume == 0.2
-      for alert in (AudibleAlert.promptDistracted, AudibleAlert.warningSoft, AudibleAlert.warningImmediateSystem, AudibleAlert.warningImmediateUser):
+      for alert in (AudibleAlert.preAlert, AudibleAlert.promptRepeat, AudibleAlert.promptDistracted,
+                    AudibleAlert.warningSoft, AudibleAlert.warningImmediateSystem, AudibleAlert.warningImmediateUser):
         assert abs(self._ratio(alert) - warning) < 1e-3, alert
+
+  def test_warnings_by_what_they_say(self):
+    # a sound several alerts have (prompt): whether it's a warning is in the alert. As the description says, whatever they're set to
+    warnings, others = set(), set()
+    self.s.alert_percent = 0
+    for name, by_type in EVENTS.items():
+      for alert in by_type.values():
+        if isinstance(alert, Alert) and alert.audible_alert != AudibleAlert.none:
+          msg = messaging.new_message("selfdriveState")
+          msg.selfdriveState.alertSound, msg.selfdriveState.alertStatus = alert.audible_alert, alert.alert_status
+          self.s.current_alert = AudibleAlert.none
+          self.s.get_audible_alert(mock.MagicMock(updated={"selfdriveState": True}, __getitem__=lambda _, key, msg=msg: msg.as_reader().selfdriveState))
+          heard = self.s.get_sound_data(4000).any()
+          (warnings if heard else others).add((alert.alert_text_1, alert.alert_text_2))
+          assert heard or alert.audible_alert in (AudibleAlert.engage, AudibleAlert.disengage, AudibleAlert.refuse, AudibleAlert.engageBrakehold), name
+    assert {("注意", ""), ("PAY ATTENTION", "Sleep Detected"), ("方向盤暫時不受系統控制", ""), ("偵測到車道偏移", ""),
+            ("盲點偵測到車輛或靠近道路邊緣", "")} <= warnings and others
+
+  def test_a_warning_with_the_sound_already_played(self):
+    self.s.alert_percent = 0
+    self.s.update_alert(AudibleAlert.prompt)
+    assert not self.s.get_sound_data(1000).any()
+    self.s.update_alert(AudibleAlert.prompt, warning=True)
+    self.s.update_alert(AudibleAlert.none)  # over before its sound is
+    assert self.s.get_sound_data(1000).any()
+    # and the next one isn't one by that
+    self.s.current_alert = AudibleAlert.none
+    self.s.update_alert(AudibleAlert.prompt)
+    assert not self.s.get_sound_data(1000).any()
 
   def test_a_change_is_heard(self):
     self.s.update_volumes(standing=True)

@@ -45,6 +45,7 @@ CHECK_FAILED_S = 60.
 CHECK_AT_ONCE_S = 5.  # asked to look again sooner than this after the last time: it isn't
 STEP_S = 1.
 ANSWER_S = 20.  # for updated to do what it was asked
+SETTLED_S = 10.  # idle for as long, what it says it has is what it has: it says so some seconds after it's idle
 FAILED_S = 5.  # it failed, and didn't begin again: it does at once if it was busy with something else as it was asked
 SIGNALS = 3
 STATES = {"downloading...": "downloading", "finalizing update...": "finalizing"}  # updated's UpdaterState, here
@@ -156,14 +157,22 @@ def updater_signal(sig: signal.Signals) -> bool:
   return False
 
 
+def not_with_the_next_boot() -> None:
+  """what updated has finalized isn't swapped in (launch_chffrplus.sh) until it has finalized one again"""
+  from openpilot.system.updated.updated import set_consistent_flag
+  set_consistent_flag(False)
+
+
 class UpdateAPI:
   def __init__(self, params: Params, basedir: str = BASEDIR, send: Callable[[signal.Signals], bool] = updater_signal,
-               now: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep):
+               now: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep,
+               drop: Callable[[], None] = not_with_the_next_boot):
     self.params = params
     self.basedir = basedir
     self._send = send
     self._now = now
     self._sleep = sleep
+    self._drop = drop
     self._lock = threading.Lock()
     self._found: list[Commit] = []
     self._topviews: set[str] = set()  # the versions that are out
@@ -306,13 +315,16 @@ class UpdateAPI:
     return self.status()
 
   def install(self, body: dict) -> dict:
-    """what's downloaded already: the device restarts with it"""
+    """what's downloaded already: the device restarts with it. {"branch", "commit"}: the one the app shows (an older
+    app doesn't say)"""
     if (ready := self.ready()) is None:
       raise ApiError(409, "update_gone", "nothing is downloaded")
+    if any(body.get(k) not in (None, ready[k]) for k in ("branch", "commit")):
+      raise ApiError(409, "update_gone", "another one was downloaded since, look again")
     if self.params.get_bool("DisableUpdates"):
       raise ApiError(409, "update_disabled", "updates are turned off on this device")
     self._begin("restarting", ready["branch"])
-    self._start_thread(self._restart)
+    self._start_thread(self._restart, ready["branch"], ready["commit"], False)
     return self.status()
 
   def _start_thread(self, run: Callable, *args) -> None:
@@ -332,15 +344,13 @@ class UpdateAPI:
   def _update(self, asked: Commit) -> None:
     if not self._is_ready(asked, False):
       if (failed := self._download(asked)) is not None:
-        # as it was: updated goes on with the branch the device is on
-        self.params.put("UpdaterTargetBranch", self.params.get("GitBranch") or "", block=True)
+        self._own_branch()
         return self._end(*failed)
-      if not self._is_ready(asked, False) and (ready := self.ready()) is not None:
-        # updated gets the branch, pushed again since it was looked at: not what the driver said yes to. It's there to be
-        # installed (ready, and among the updates once it was looked again), asked again
-        self._asked_t = None
-        return self._end("update_changed", f"{ready['branch']} {ready['commit']}, not {asked.commit[:7]}")
-    self._restart()
+    self._restart(asked.branch, asked.commit[:7], True)
+
+  def _own_branch(self) -> None:
+    """as it was: updated goes on with the branch the device is on"""
+    self.params.put("UpdaterTargetBranch", self.params.get("GitBranch") or "", block=True)
 
   def _download(self, asked: Commit) -> tuple[str, str] | None:
     """why it failed"""
@@ -360,7 +370,9 @@ class UpdateAPI:
         busy = busy or state == "downloading..."
         self._job = STATES.get(state) or self._job
         continue
-      if self._is_ready(asked, busy):
+      # another commit of its branch only once updated is done: it says it's idle before it says what it has now, and goes on at
+      # once with what it was asked while it was busy with one before that
+      if self._is_ready(asked, busy and self._now() - idle_t > SETTLED_S):
         return None
       error = why(self.params.get("LastUpdateException") or "")
       if error and self._now() - idle_t > FAILED_S:
@@ -372,12 +384,33 @@ class UpdateAPI:
         signals, idle_t = signals + 1, self._now()
         ask()
 
-  def _restart(self) -> None:
+  def _changed(self, branch: str, commit: str, asked_for: bool) -> bool:
+    """whether what's downloaded isn't what the driver said yes to: updated gets the branch, and it may have been pushed again since
+    it was looked at. Then it's asked again, among the updates once they're looked at again"""
+    ready = self.ready()
+    if ready is None:  # updated began to download again meanwhile
+      self._end("update_failed", "not downloaded any more")
+      return True
+    if (ready["branch"], ready["commit"]) == (branch, commit):
+      return False
+    self._asked_t = None
+    if asked_for and ready["branch"] == branch != self.params.get("GitBranch"):
+      # nor with the next boot: on another branch it only got by this. The device's own one is kept up with by updated, as ever
+      self._own_branch()
+      self._drop()
+      self.params.put_bool("UpdateAvailable", False, block=True)
+    self._end("update_changed", f"{ready['branch']} {ready['commit']}, not {commit}")
+    return True
+
+  def _restart(self, branch: str, commit: str, asked_for: bool) -> None:
+    """asked_for: it was downloaded for this, not by updated itself or from the device's settings"""
+    if self._changed(branch, commit, asked_for):
+      return
     self._job = "restarting"
     self._sleep(RESTART_IN_S)
     if not self.offroad:  # started just now: it's installed with the next boot
       return self._end("update_onroad")
-    if self.ready() is None:  # updated began to download again meanwhile
-      return self._end("update_failed", "not downloaded any more")
+    if self._changed(branch, commit, asked_for):
+      return
     cloudlog.warning(f"opview: restarting to install {self._job_branch}")
     self.params.put_bool("DoReboot", True, block=True)

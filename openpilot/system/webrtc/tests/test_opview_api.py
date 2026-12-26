@@ -201,6 +201,13 @@ class TestOpviewAPI(OpenpilotTestCase):
          mock.patch.object(server.cloudlog, "exception") as logged:
       status, body = self.json("GET", "/api/settings")
     assert (status, body) == (500, {"error": "FileNotFoundError"}) and logged.called
+    # webrtcd's own
+    self.server.state = webrtcd.ServerState()
+    with mock.patch.object(webrtcd, "handle_get_schema", mock.Mock()), \
+         mock.patch.object(WebrtcdHandler, "_run", side_effect=OSError(2, "gone", "/data/secret")), \
+         self.assertLogs("webrtcd", "ERROR") as logs:
+      status, body = self.json("GET", "/schema")
+    assert (status, body) == (500, {"error": "exception", "message": "FileNotFoundError"}) and "/data/secret" in logs.output[0]
 
   def test_quiet_connection_closed(self):
     # TOP (F-25): a request sent bit by bit (or none) kept one of the server's threads for good

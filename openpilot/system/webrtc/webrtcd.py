@@ -558,7 +558,7 @@ class WebrtcdHandler(ConnectionLimit, RequestDeadline):
           result = self._run(handle_post_notify(self.server.state, payload))
     except Exception as e:
       logging.getLogger("webrtcd").exception("Unhandled error handling %s", self.path)
-      result = _json_response({"error": "exception", "message": f"{type(e).__name__}: {e}"}, status=500)
+      result = _json_response({"error": "exception", "message": type(e).__name__}, status=500)  # TOP: what it says is in the log
 
     self._send(*result)
 

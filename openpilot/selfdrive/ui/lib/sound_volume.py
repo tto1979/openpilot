@@ -15,7 +15,9 @@ CAMERA_LEAST = 0.6  # at STANDARD: words have to be understood in a quiet car to
 ALERTS_TITLE = tr_noop("Alert Volume")
 ALERTS_DESC = tr_noop("How loud the device's alert sounds are: 50% as openpilot has them, 0% silent, 100% full volume. " +
                       "Below 100% they still get louder with the noise in the car. " +
-                      "Warnings to take over or to watch the road are never quieter than at 50%. With the car on, a change is heard at once.")
+                      "Orange and red warnings, and the reminder to watch the road, are never quieter than at 50%. " +
+                      "The other sounds follow this: engaged, disengaged, can't engage. " +
+                      "With the car on, a change is heard at once.")
 CAMERA_TITLE = tr_noop("Speed Camera Volume")
 CAMERA_DESC = tr_noop("How loud the speed camera voice is, apart from the alerts: 0% silent, 100% full volume. " +
                       "Below 100% it still gets louder with the noise in the car. With the car on, a change is heard at once.")

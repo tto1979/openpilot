@@ -37,6 +37,7 @@ if HARDWARE.get_device_type() == "tizi":
   VOLUME_BASE = 10
 
 AudibleAlert = log.SelfdriveState.AudibleAlert
+AlertStatus = log.SelfdriveState.AlertStatus
 # internal sound keys, not AudibleAlerts
 CRITICAL_MAX = -1
 DM_CRITICAL_MAX = -2
@@ -70,9 +71,11 @@ critical_max_sounds = {
   AudibleAlert.warningImmediateUser: DM_CRITICAL_MAX,
 }
 
-# TOP: never quieter than soundd has them (AlertVolume)
+# TOP: never quieter than soundd has them (AlertVolume), nor any other sound of an alert that's shown orange or red: steering that
+# stops for a moment, a car in the blind spot and a lane departure share theirs with what isn't a warning. preAlert is the first for
+# a driver who looks away
 MUST_BE_HEARD = {AudibleAlert.promptRepeat, AudibleAlert.promptDistracted, AudibleAlert.warningSoft, AudibleAlert.warningImmediateSystem,
-                 AudibleAlert.warningImmediateUser}
+                 AudibleAlert.warningImmediateUser, AudibleAlert.preAlert}
 
 def check_selfdrive_timeout_alert(sm):
   ss_missing = time.monotonic() - sm.recv_time['selfdriveState']
@@ -93,6 +96,7 @@ class Soundd:
     self.current_sound = AudibleAlert.none
     self.current_volume = MIN_VOLUME
     self.current_sound_frame = 0
+    self.must_be_heard = False  # TOP: the one being played
 
     self.ramp_start_volume = MIN_VOLUME
     self.ramp_start_time = 0.
@@ -204,14 +208,14 @@ class Soundd:
     # the next alerts silent until the microphone's sound pressure came back (never on a unit without one)
     if self.quiet_drive and self.current_alert in (AudibleAlert.engage, AudibleAlert.disengage):
       return ret * 0.
-    return ret * sound_volume.alert_volume(self.current_volume, self.alert_percent, self.current_alert in MUST_BE_HEARD)  # TOP
+    return ret * sound_volume.alert_volume(self.current_volume, self.alert_percent, self.must_be_heard)  # TOP
 
   def callback(self, data_out: np.ndarray, frames: int, time, status) -> None:
     if status:
       cloudlog.warning(f"soundd stream over/underflow: {status}")
     data_out[:frames, 0] = self.get_sound_data(frames)
 
-  def update_alert(self, new_alert):
+  def update_alert(self, new_alert, warning=False):
     current_alert_played_once = self.current_alert == AudibleAlert.none or self.current_sound_frame >= len(self.loaded_sounds[self.current_sound])
     # let looping sounds finish the current loop instead of cutting off mid tone
     if new_alert == AudibleAlert.none and self.current_alert != AudibleAlert.none and sound_list[self.current_alert][1] is None:
@@ -222,7 +226,10 @@ class Soundd:
         self.current_sound_frame = 0
       return
     self.pending_stop = False
+    if warning and self.current_alert == new_alert:  # with the sound that's being played
+      self.must_be_heard = True
     if self.current_alert != new_alert and (new_alert != AudibleAlert.none or current_alert_played_once):
+      self.must_be_heard = warning or new_alert in MUST_BE_HEARD
       if new_alert in critical_max_sounds:
         self.ramp_start_volume = self.current_volume
         self.ramp_start_time = time.monotonic()
@@ -233,7 +240,7 @@ class Soundd:
   def get_audible_alert(self, sm):
     if sm.updated['selfdriveState']:
       new_alert = sm['selfdriveState'].alertSound.raw
-      self.update_alert(new_alert)
+      self.update_alert(new_alert, sm['selfdriveState'].alertStatus != AlertStatus.normal)
     elif check_selfdrive_timeout_alert(sm):
       self.update_alert(AudibleAlert.warningImmediateSystem)
       self.selfdrive_timeout_alert = True

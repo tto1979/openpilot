@@ -287,11 +287,12 @@ class TestInstall(unittest.TestCase):
     self.params = FakeParams(Version="1.0.0.1 DEV.", GitBranch="TOP1001", GitCommit="a" * 40, UpdaterTargetBranch="TOP1001", UpdaterState="idle")
     self.updated = Updated(self.params)
     says = self.updated.says
-    self.download = {2.: says(UpdaterState="checking..."), 5.: says(UpdaterState="downloading...", UpdateAvailable=False),
+    self.download = {2.: says(UpdaterState="checking..."), 5.: says(UpdaterState="downloading..."),
                      600.: says(UpdaterState="finalizing update..."), 660.: says(UpdaterState="idle"), 663.: says(**ready())}
     self.updated.script = self.download
     self.states: list[str] = []
-    self.api = UpdateAPI(self.params, "/nowhere", self.updated.send, lambda: self.updated.now, self.sleep)  # ty: ignore[invalid-argument-type]
+    self.drop = mock.Mock()
+    self.api = UpdateAPI(self.params, "/nowhere", self.updated.send, lambda: self.updated.now, self.sleep, self.drop)  # ty: ignore[invalid-argument-type]
     self.api._found = [NEW]
     self.api._asked_t = 1e9  # not looked for here
     self.api._start_thread = lambda run, *args: self.run_now(run, *args)
@@ -337,26 +338,66 @@ class TestInstall(unittest.TestCase):
       self.setUp()
       self.params.values.update(other)
       self.start()
-      self.assertEqual((self.updated.signals, self.rebooted()), (1, True))
+      self.assertEqual((self.updated.signals, self.rebooted()), (1, True))  # updated is idle 3 s before it says what it has now
       self.assertGreater(self.updated.now, 700.)
+      self.assertFalse(self.drop.called)
 
   def test_pushed_again_while_it_downloads(self):
-    # what the driver said yes to isn't what came: there to be installed, asked again
+    # what the driver said yes to isn't what came: not installed, now or with the next boot. Asked again
     self.download[663.] = self.updated.says(**ready(commit="d" * 40))
     looked = []
     self.api._check = lambda: looked.append(self.updated.now)
     status = self.start()
-    self.assertEqual((status["failed"], status["state"], self.rebooted()), ("update_changed", "", False))
-    self.assertEqual(status["error"], "TOP1002 ddddddd, not bbbbbbb")
-    self.assertEqual(status["ready"], {"version": "1.0.0.2 DEV. - 2026.12.30", "branch": "TOP1002", "commit": "ddddddd"})
-    self.assertEqual(self.params.values["UpdaterTargetBranch"], "TOP1002")  # what's downloaded stays
+    self.assert_as_it_was(status, "update_changed")
+    self.assertEqual((status["error"], status["ready"], self.drop.call_count), ("TOP1002 ddddddd, not bbbbbbb", None, 1))
+    self.assertNotIn("restarting", self.states)
     self.assertTrue(looked)  # again, for the new one to be among the updates
-    # yes to that one: nothing more to download
+    # yes to that one
     self.api._found = [update.Commit(NEW.branch, "d" * 40, NEW.date, NEW.summary, NEW.version)]
+    self.updated.asked_t = None
     self.api.start({"branch": NEW.branch, "commit": "ddddddd"})
     run, args = self.running.pop()
     run(*args)
-    self.assertEqual((self.updated.signals, self.rebooted(), self.api.status()["failed"]), (1, True, ""))
+    self.assertEqual((self.updated.signals, self.rebooted(), self.api.status()["failed"], self.drop.call_count), (2, True, "", 1))
+
+  def test_pushed_again_on_the_branch_it_is_on(self):
+    # updated keeps up with that one by itself, for the next boot: only not restarted for it
+    self.params.values["GitBranch"] = NEW.branch
+    self.download[663.] = self.updated.says(**ready(commit="d" * 40))
+    status = self.start()
+    self.assertEqual((status["failed"], self.rebooted(), self.drop.called), ("update_changed", False, False))
+    self.assertEqual((status["ready"] or {}).get("commit"), "ddddddd")
+    self.assertEqual(self.params.values["UpdaterTargetBranch"], NEW.branch)
+
+  def test_another_one_in_the_seconds_before_the_restart(self):
+    self.download[666.] = self.updated.says(**ready(commit="d" * 40))
+    status = self.start()
+    self.assertEqual(self.states[-1], "restarting")
+    self.assert_as_it_was(status, "update_changed")
+    self.assertEqual(self.drop.call_count, 1)
+    # one the device downloaded by itself, or from its settings: what's chosen there stays
+    self.setUp()
+    self.params.values.update(ready("TOP1003"), UpdaterTargetBranch="TOP1003")
+    self.api.install({"branch": "TOP1003", "commit": "bbbbbbb"})
+    self.updated.every = {102. - 100.: self.updated.says(**ready("TOP1003", "d" * 40))}
+    run, args = self.running.pop()
+    run(*args)
+    status = self.api.status()
+    self.assertEqual((status["failed"], self.rebooted(), self.drop.called), ("update_changed", False, False))
+    self.assertEqual((self.params.values["UpdaterTargetBranch"], (status["ready"] or {}).get("commit")), ("TOP1003", "ddddddd"))
+
+  def test_dropped(self):
+    # updated's own flag, that launch_chffrplus.sh swaps it in by
+    from openpilot.system.updated import updated
+    with tempfile.TemporaryDirectory() as finalized, mock.patch.object(updated, "FINALIZED", finalized):
+      flag = os.path.join(finalized, ".overlay_consistent")
+      updated.set_consistent_flag(True)
+      self.assertTrue(os.path.exists(flag))
+      for _ in range(2):  # or without one
+        update.not_with_the_next_boot()
+        self.assertFalse(os.path.exists(flag))
+    with open(os.path.join(BASEDIR, "launch_chffrplus.sh")) as f:
+      self.assertIn('if [ -f "${STAGING_ROOT}/finalized/.overlay_consistent" ]; then', f.read())
 
   def test_not_up_yet(self):
     self.updated.takes = 3  # just parked
@@ -441,7 +482,9 @@ class TestInstall(unittest.TestCase):
     self.assertEqual(refused(self.api.install, {}), "onroad")
     self.params.values["IsOffroad"] = True
     self.assertEqual((self.running, self.params.log), ([], []))
-    self.assertEqual(self.api.install({})["state"], "restarting")
+    for other in ({"branch": "TOP1002", "commit": "ccccccc"}, {"branch": "TOP1001", "commit": "bbbbbbb"}, {"commit": ["bbbbbbb"]}):
+      self.assertEqual(refused(self.api.install, other), "update_gone")  # not the one the app showed
+    self.assertEqual(self.api.install({})["state"], "restarting")  # an older app doesn't say
     self.assertEqual(refused(self.api.install, {}), "update_busy")
     self.assertEqual(refused(self.api.start, asked), "update_busy")
     run, args = self.running.pop()

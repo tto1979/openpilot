@@ -521,6 +521,14 @@ class TestPairing(unittest.TestCase):
       opened = browser.get(f"{page}{'' if '?' in page else '?'}token={self.CODE}", headers={"Accept": "text/html,*/*;q=0.8"})
       assert (opened.status_code, opened.headers["Location"]) == (302, there) and self._cookie(browser) == self.CODE, page
       assert self.CODE not in browser.get(there).get_data(as_text=True)
+    # the navigation page, that asks for it by itself: with a wrong one it's there all the same
+    browser = fm.app.test_client()
+    opened = browser.get(f"/nav?token={self.CODE}&lang=en")
+    assert (opened.status_code, opened.headers["Location"]) == (302, "/nav?lang=en") and self._cookie(browser) == self.CODE
+    with mock.patch.object(fm, "_nav", SimpleNamespace(params=self.params, status=dict)):
+      assert browser.get("/nav").status_code == browser.get("/api/nav").status_code == 200
+    browser = fm.app.test_client()
+    assert browser.get("/nav?token=111111").status_code == 200 and self._cookie(browser) is None
     # and only to a page here, from a browser that's paired too: not to //another.site
     for page in ("//evil.example/", "//evil.example/settings", "/none"):
       opened = self.client.get(f"{page}?token=1", base_url="http://127.0.0.1:8082", headers={"Accept": "text/html"})

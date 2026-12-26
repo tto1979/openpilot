@@ -184,6 +184,12 @@ def ask_for_code(refusal: Refusal, back: str, given: bool) -> Response:
   return Response(page, status=refusal.status, headers={**refusal.headers, "Cache-Control": "no-store"})
 
 
+def without_the_code():
+  """to the same page, without ?token="""
+  rest = "&".join(part for part in request.query_string.decode(errors="replace").split("&") if part.partition("=")[0] != "token")
+  return redirect(request.path + (f"?{rest}" if rest else ""))
+
+
 @app.before_request
 def body_with_a_length():
   """TOP: one sent in chunks has no Content-Length: the limits below didn't see it, and it was read whole, on /pair by anyone.
@@ -203,8 +209,7 @@ def paired():
     # from the QR code, or another page's link with it: without the code in the address, which stays in the browser's history. The
     # cookie has it from here on (keep_pairing). Only for a page: what isn't a browser may keep no cookies
     if linked and (request.endpoint == "home_page" or (request.method == "GET" and "text/html" in request.headers.get("Accept", ""))):
-      rest = "&".join(part for part in request.query_string.decode(errors="replace").split("&") if part.partition("=")[0] != "token")
-      return redirect(request.path + (f"?{rest}" if rest else ""))
+      return without_the_code()
     return None
   if not required:
     return None
@@ -418,6 +423,8 @@ def api_refusal(params):
 @app.route("/nav")
 def nav_page():
   """TOP: the opview /nav page, with a link back here (data-home); it asks for the pairing code first, as on opview"""
+  if "token" in request.args and pairing_refusal(device_params()) is None:
+    return without_the_code()  # it's in the cookie
   with open(NAV_HTML, encoding="utf-8") as f:
     page = f.read().replace("<body>", '<body data-home="/">', 1)
   return Response(page, mimetype="text/html", headers={"Cache-Control": "no-store"})

@@ -1279,7 +1279,7 @@ msgid "Home"
 msgstr ""
 
 #: openpilot/selfdrive/ui/lib/sound_volume.py
-msgid "How loud the device's alert sounds are: 50% as openpilot has them, 0% silent, 100% full volume. Below 100% they still get louder with the noise in the car. Warnings to take over or to watch the road are never quieter than at 50%. With the car on, a change is heard at once."
+msgid "How loud the device's alert sounds are: 50% as openpilot has them, 0% silent, 100% full volume. Below 100% they still get louder with the noise in the car. Orange and red warnings, and the reminder to watch the road, are never quieter than at 50%. The other sounds follow this: engaged, disengaged, can't engage. With the car on, a change is heard at once."
 msgstr ""
 
 #: openpilot/selfdrive/ui/lib/sound_volume.py

@@ -1312,8 +1312,8 @@ msgid "Home"
 msgstr "首页"
 
 #: openpilot/selfdrive/ui/lib/sound_volume.py
-msgid "How loud the device's alert sounds are: 50% as openpilot has them, 0% silent, 100% full volume. Below 100% they still get louder with the noise in the car. Warnings to take over or to watch the road are never quieter than at 50%. With the car on, a change is heard at once."
-msgstr "设备警示音的大小：50% 是 openpilot 原本的音量，0% 静音，100% 全开。100% 以下，车内越吵还是会越大声。要你接管或注意路况的警告，不会比 50% 小声。车辆启动时调整，会立刻播一声让你试听。"
+msgid "How loud the device's alert sounds are: 50% as openpilot has them, 0% silent, 100% full volume. Below 100% they still get louder with the noise in the car. Orange and red warnings, and the reminder to watch the road, are never quieter than at 50%. The other sounds follow this: engaged, disengaged, can't engage. With the car on, a change is heard at once."
+msgstr "设备警示音的大小：50% 是 openpilot 原本的音量，0% 静音，100% 全开。100% 以下，车内越吵还是会越大声。画面上橙色和红色的警告，以及提醒你注意路况的声音，不会比 50% 小声。其他声音按这个设置：启用、解除、无法启用。车辆启动时调整，会立刻播一声让你试听。"
 
 #: openpilot/selfdrive/ui/lib/sound_volume.py
 msgid "How loud the speed camera voice is, apart from the alerts: 0% silent, 100% full volume. Below 100% it still gets louder with the noise in the car. With the car on, a change is heard at once."

@@ -202,8 +202,13 @@ function store(key, value) {
 function stored(key) {
   try { return localStorage.getItem(key) || ""; } catch (e) { return ""; }
 }
-let pairingCode = new URLSearchParams(location.search).get("token") || stored("opviewToken");
+const query = new URLSearchParams(location.search);
+let pairingCode = query.get("token") || stored("opviewToken");
 if (pairingCode) store("opviewToken", pairingCode);
+if (query.has("token")) {  // not left in the address: the browser's history, and a link that's shared
+  query.delete("token");
+  try { history.replaceState(null, "", location.pathname + (query.toString() ? "?" + query : "") + location.hash); } catch (e) { /* not here */ }
+}
 
 function say(box, text, ok = false) {
   box.textContent = text;
