@@ -491,6 +491,16 @@ class TestInstall(unittest.TestCase):
     self.assertEqual((status["failed"], self.rebooted(), self.drop.called), ("update_disabled", False, False))
     self.assertEqual((status["ready"] or {}).get("commit"), "bbbbbbb")
 
+  def test_the_car_started_in_the_seconds_before_the_restart(self):
+    # with updates turned off in them too, or another one downloaded: it's not only not restarted, it isn't there for the next boot
+    for meanwhile, failed in (({"DisableUpdates": True}, "update_disabled"), (ready(commit="d" * 40), "update_changed")):
+      self.setUp()
+      self.download[666.] = self.updated.says(IsOffroad=False, **meanwhile)
+      status = self.start()
+      self.assertEqual(self.states[-1], "restarting", failed)
+      self.assert_as_it_was(status, failed)
+      self.assertEqual((status["ready"], self.drop.call_count), (None, 1), failed)
+
   def test_another_branch_chosen_on_the_device_meanwhile(self):
     self.download[300.] = self.updated.says(UpdaterTargetBranch="TOP814", **ready("TOP814"))
     self.download[301.] = self.updated.says(IsOffroad=False)

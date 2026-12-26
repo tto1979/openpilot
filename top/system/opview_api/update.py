@@ -417,9 +417,9 @@ class UpdateAPI:
       return
     self._job = "restarting"
     self._sleep(RESTART_IN_S)
-    if not self.offroad:  # started just now: it's installed with the next boot
-      return self._end("update_onroad")
-    if self._stopped(branch, commit, asked_for):
+    if self._stopped(branch, commit, asked_for):  # before the car: what's left there is installed with the next boot
       return
+    if not self.offroad:  # started just now: with that boot then
+      return self._end("update_onroad")
     cloudlog.warning(f"opview: restarting to install {self._job_branch}")
     self.params.put_bool("DoReboot", True, block=True)

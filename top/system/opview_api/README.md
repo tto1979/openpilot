@@ -295,7 +295,7 @@ scp taiwan.pmtiles comma@<裝置 IP>:/data/navigation/offline.pmtiles
 - **怎麼算新版**：看車機的 `origin`（ct921 裝的看 ct921，tto1979 裝的看 tto1979）上 `TOP` 加數字的分支，比 commit 標題裡的版本號（`Update to T.O.P v1.0.0.2 …`），不比分支名稱（`TOP010110` 是 0.10.1.10）。只抓這些 commit，不動 `/data/openpilot`。
 - `updates`：`kind` 是 `release`（版本號比較新，換到那個分支）或 `branch`（目前這個分支有新的 commit）。`release` 是 false 的是開發分支，topview 只列在更新頁，不跳提示。
 - `state`：空字串、`starting`、`downloading`、`finalizing`、`restarting`。車機自己在下載時也會是 `downloading`。
-- `failed`：`update_changed`（下載期間、或重開機前那 5 秒分支又有新的 commit，下載到的不是駕駛確認的那一版。不會重開機，新的那一版在 `updates`，請駕駛再確認一次。換分支的更新，下載到的那一版也不會在下次開機時裝上；車機原本那個分支的，更新程式本來就會自己下載、下次開機裝上）、`update_failed`（`error` 是 git 的原因）、`update_no_answer`（更新程式沒回應）、`update_onroad`（車子發動了，中斷）、`update_disabled`（下載期間裝置關閉了更新，不會重開機）。失敗時目前的版本不受影響，目標分支會改回來。
+- `failed`：`update_changed`（下載期間、或重開機前那 5 秒分支又有新的 commit，下載到的不是駕駛確認的那一版。不會重開機，新的那一版在 `updates`，請駕駛再確認一次。換分支的更新，下載到的那一版也不會在下次開機時裝上；車機原本那個分支的，更新程式本來就會自己下載、下次開機裝上）、`update_failed`（`error` 是 git 的原因）、`update_no_answer`（更新程式沒回應）、`update_onroad`（車子發動了，中斷。如果已經下載好、正要重開機，`ready` 還在，那一版在下次開機時裝上）、`update_disabled`（下載期間裝置關閉了更新，不會重開機）。除了前面說的這一種，失敗時目前的版本不受影響，目標分支會改回來。
 - 不能做時回 409：`onroad`、`update_busy`、`update_gone`（不是查到的版本，請再查一次）、`update_disabled`（`DisableUpdates`）。
 - `installed.topview` 是這版 TOP 搭配的 topview，寫在 `top/TOPVIEW`；`topview_out` 是那一版發佈了沒有。`updates` 不帶搭配的 topview：**TOP 更新完，topview 才提示更新自己**。
 
