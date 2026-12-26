@@ -567,7 +567,7 @@ class TestSignal(unittest.TestCase):
       early = self.updated("import os, time\nos.setpgrp()")
       child = self.updated("import signal, time\nsignal.signal(signal.SIGHUP, print)")  # of its own group's leader
       self.assertFalse(update.updater_signal(signal.SIGHUP))
-      process = self.updated("import os, signal, sys, time\nos.setpgrp()\nsignal.signal(signal.SIGHUP, lambda *_: (print('asked', flush=True), sys.exit(3)))")
+      process = self.updated("import os, signal, time\nos.setpgrp()\nsignal.signal(signal.SIGHUP, lambda *_: os._exit(3))")  # it may still be printing
       self.assertTrue(update.updater_signal(signal.SIGHUP))
       self.assertEqual(process.wait(10), 3)
       self.assertEqual((early.poll(), child.poll()), (None, None))
