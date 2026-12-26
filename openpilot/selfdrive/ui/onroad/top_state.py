@@ -132,8 +132,8 @@ class TopOnroadState:
 
   def _update_camera(self, sm, conv: float) -> None:
     alive = bool(sm.alive['liveMapDataTOP'] and sm.recv_frame['liveMapDataTOP'] > 0)
-    if not alive:  # not one passed long ago, from a mapd_manager that stopped
-      self.camera_ahead = self.stretch = self.ticket_ahead = False
+    if not alive:  # not one passed long ago, from a mapd_manager that stopped. Nobody knows of the next one: the road's sign again
+      self.cameras_known = self.camera_ahead = self.stretch = self.ticket_ahead = False
       return
     camera = sm['liveMapDataTOP'].speedCamera
     self.cameras_known = camera.known
@@ -286,19 +286,30 @@ class TopOnroadState:
   def assist_limit_new(self) -> bool:
     return self.assist_limit() is not None and time.monotonic() - self._assist_limit_t < ASSIST_LIMIT_S
 
+  def _camera_limit_shown(self) -> float:
+    """the limit of the camera ahead, or the stretch's. One that isn't known (a mobile one's place): the road's, for as long as it's
+    ahead, up to a minute"""
+    limit = self.camera_limit if self.camera_sign_shown() else self.stretch_limit
+    return limit if limit > 0 or not self.has_speed_limit() else self.speed_limit_last
+
   def camera_overspeed(self) -> bool:
     """faster than the limit of the camera ahead, or the stretch's, with the offset set for limits"""
-    limit = self.camera_limit if self.camera_sign_shown() else self.stretch_limit
+    limit = self._camera_limit_shown()
     return limit > 0 and nearbyint(limit + max(self.speed_limit_offset, 0.0)) < nearbyint(self.speed)
 
   def camera_limit_text(self) -> str:
-    """on the sign: the limit of the camera ahead, or the stretch's. A mobile one's may not be known"""
-    limit = nearbyint(self.camera_limit if self.camera_sign_shown() else self.stretch_limit)
+    """on the sign: the limit of the camera ahead, or the stretch's"""
+    limit = nearbyint(self._camera_limit_shown())
     return str(limit) if limit > 0 else "---"
 
   def camera_text(self) -> str:
     """what's ahead. A place where the police often put a mobile one: there may be none"""
     return tr("MOBILE CAM") if self.camera_mobile else tr("AVG CAMERA") if self.camera_average else tr("CAMERA")
+
+  def camera_text_and_limit(self) -> str:
+    """the same below the road's sign, that asks to confirm the assist: with its limit when that's another"""
+    limit = nearbyint(self.camera_limit)
+    return f"{self.camera_text()} {limit}" if limit > 0 and str(limit) != self.speed_limit_text() else self.camera_text()
 
   def ticket_text(self) -> str:
     """what's fined for at the place ahead, each of it in turn"""

@@ -133,6 +133,11 @@ _TICKET = (int, int, int, int, int, str, int, int, str)  # [lat, lon, kinds, lim
 _ROWS = {"cameras": (("list", "more"), _CAMERA, (0, 1), 2), "mobile_ntpc": (("list",), _MOBILE, (4, 5), 3),
          "mobile_taichung": (("list",), _MOBILE, (4, 5), 3), "enforcement": (("list",), _TICKET, (0, 1), 3)}
 
+# more isn't this data, and the car's place is looked for in all of it several times a second (Dec 2026: 1905 cameras, 220 mobile places
+# and 266 rows of a list at most, 95 roads of 14919 points and 10558 limits, 35 streets, 110 characters)
+MAX_ROWS = {"cameras": 10_000, "mobile_ntpc": 3000, "mobile_taichung": 3000, "enforcement": 3000}
+MAX_ROADS, MAX_POINTS, MAX_ROAD_LIMITS, MAX_STREETS, MAX_TEXT = 400, 150_000, 80_000, 5000, 1000
+
 
 def shape_problem(name: str, group: dict) -> str | None:
   """why a group of the data ("enforcement": one of its lists) can't be used by limits.py, or None: also for one with nothing in it.
@@ -149,17 +154,25 @@ def shape_problem(name: str, group: dict) -> str | None:
       if not all(isinstance(limits, list) and all(_integers(e, 3) and e[1] in LIMITS and (e[2] == 0 or e[2] in LIMITS) for e in limits) for limits in (up,
                                                                                                                                                        down)):
         return f"not the limits of {road}"
+    points = sum(len(piece) for road in routes.values() for piece in road["line"])
+    if len(routes) > MAX_ROADS or points > MAX_POINTS or limit_count(group) > MAX_ROAD_LIMITS:
+      return f"too much: {len(routes)} roads, {points} points, {limit_count(group)} limits"
     return None
   if name == "taipei":
     streets = group.get("streets", {})
-    return None if isinstance(streets, dict) and all(type(limit) is int and limit in LIMITS for limit in streets.values()) else "not streets"
+    whole = isinstance(streets, dict) and len(streets) <= MAX_STREETS and all(type(limit) is int and limit in LIMITS for limit in streets.values())
+    return None if whole else "not streets"
   lists, kinds, (lat, lon), limit = _ROWS[name]
   for rows in (group.get(which, []) for which in lists):
     if not isinstance(rows, list):
       return "no list"
+    if len(rows) > MAX_ROWS[name]:
+      return f"too much: {len(rows)} rows"
     for row in rows:
       if not isinstance(row, list) or len(row) != len(kinds) or not all(type(value) is kind for value, kind in zip(row, kinds, strict=True)):
         return f"not a row: {str(row)[:80]}"
+      if any(isinstance(value, str) and len(value) > MAX_TEXT for value in row):
+        return f"too long: {str(row)[:80]}"
       if (row[lat] or row[lon]) and not in_taiwan(row[lat] * 1e-6, row[lon] * 1e-6):
         return f"not in Taiwan: {str(row)[:80]}"
       if row[limit] and row[limit] not in LIMITS:

@@ -125,7 +125,7 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
   def _camera_shown(self) -> bool:
     """the camera ahead or 區間測速 in the sign's place"""
     return self.speed_limit_assist_state != AssistState.preActive and \
-      (self.camera_sign_shown() or (self.stretch_shown() and not self.road_sign_shown()))
+      (self.camera_sign_shown() or (self.stretch_shown() and not (self.road_sign_shown() and self.is_cruise_available)))
 
   def _sign_shown(self) -> bool:
     return self._camera_shown() or (self.is_cruise_available and (self.speed_limit_assist_state == AssistState.preActive or
@@ -229,9 +229,23 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
       self._speed_limit_assist_frame = 0
       show = self._sign_shown()
 
+    if show:
+      self._draw_road_sign(sign_rect)
+    if self.speed_limit_assist_state == AssistState.preActive:  # what's ahead all the same, and doesn't blink
+      if self.camera_sign_shown():
+        self._draw_sign_box(sign_rect, countdown_text(self.camera_distance), self.camera_text_and_limit())
+      elif self.stretch_shown():
+        self._draw_stretch(sign_rect)
+      return sign_rect
     if not show:
-      return sign_rect if self.speed_limit_assist_state == AssistState.preActive else None
+      return None
+    if self.stretch_shown():
+      self._draw_stretch(sign_rect)
+    elif self.show_speed_limit_ahead():
+      self._draw_sign_box(sign_rect, str(nearbyint(self.speed_limit_ahead)), self._ahead_distance_text())
+    return sign_rect
 
+  def _draw_road_sign(self, sign_rect: rl.Rectangle) -> None:
     warning = ui_state.speed_limit_mode >= SPEED_LIMIT_MODE_WARNING
     if warning and self.speed_limit_overspeed():
       text_color = RED
@@ -248,14 +262,6 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
       rl.draw_circle_v(bubble, OFFSET_SIZE / 2, BLACK)
       self._text_in_rect(self._font_bold, offset, 13 if len(offset) >= 3 else 15,
                          rl.Rectangle(bubble.x - OFFSET_SIZE / 2, bubble.y - OFFSET_SIZE / 2, OFFSET_SIZE, OFFSET_SIZE), rl.WHITE)
-
-    if self.speed_limit_assist_state == AssistState.preActive:
-      return sign_rect
-    if self.stretch_shown():
-      self._draw_stretch(sign_rect)
-    elif self.show_speed_limit_ahead():
-      self._draw_sign_box(sign_rect, str(nearbyint(self.speed_limit_ahead)), self._ahead_distance_text())
-    return sign_rect
 
   def _draw_ticket(self, rect: rl.Rectangle) -> rl.Rectangle:
     """what else than the speed is fined for ahead, and how far that is. The sign's place, there or not"""

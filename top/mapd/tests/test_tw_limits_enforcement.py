@@ -11,7 +11,7 @@ from openpilot.top.mapd import tw_limits
 from openpilot.top.mapd.tw_limits import build, camera_places, enforcement
 from openpilot.top.mapd.tw_limits.build import BOTH_WAYS, BOTH_WAYS_UNKNOWN, BuildError
 from openpilot.top.mapd.tw_limits.cameras import CameraWatch, Spot, ticket_distance
-from openpilot.top.mapd.tw_limits.check import M_PER_DEG, in_taiwan
+from openpilot.top.mapd.tw_limits.check import M_PER_DEG, MAX_ROWS, in_taiwan
 from openpilot.top.mapd.tw_limits.enforcement import AREAS, KINDS, SPEED, kinds_in, limits_in, names_of, read, speed_cameras, ticket_kinds, way_in
 from openpilot.top.mapd.tw_limits.limits import TwLimits, Way
 from openpilot.top.mapd.tw_limits.sources import SOURCES
@@ -51,14 +51,20 @@ class TestWords(OpenpilotTestCase):
   def test_limits(self):
     for text, found in (("50", [(None, 50)]), ("50(往北)\n60(往南)", [(0, 50), (180, 60)]), ("快車道60 機慢車道40", [(None, 60)]), ("70公里", [(None, 70)]),
                         ("40(20噸以上大貨車)50(其他車種)", [(None, 50)]), ("60(小型車)", [(None, 60)]), ("-", []), ("", []), ("33", []), ("50 60", []),
-                        ("南下50、北上60", [(180, 50), (0, 60)]), ("90/80", [(None, 90)]), ("60/40", [(None, 60)]), ("40/60", [])):
+                        ("南下50、北上60", [(180, 50), (0, 60)]), ("90/80", [(None, 90)]), ("60/40", [(None, 60)]), ("40/60", []),
+                        # what a heavy one may, in a note on a car's limit: not the note of a heavy one's
+                        ("50(大型車40)", [(None, 50)]), ("50(大型車除外)", [(None, 50)]), ("50公里(大貨車40公里)", [(None, 50)]), ("40(大型車)", []),
+                        ("40(20噸以上大貨車)", [])):
       assert limits_in(text) == found, (text, limits_in(text))
 
   def test_ways(self):
     for text, way in (("北往南", 180), ("東向西", 270), ("南北雙向", BOTH_WAYS), ("東西雙向", BOTH_WAYS + 90), ("雙向", -1), ("單向", None), ("多向", -1),
                       ("", None),
                       ("北往西", 180), ("東往北", 270), ("南、北往東", BOTH_WAYS), ("東、西往北", BOTH_WAYS + 90), ("東北往西南", 225), ("往北", 0),
-                      ("北向南、東向北", -1), ("北向南、南向北", BOTH_WAYS), ("東往西、西往東", BOTH_WAYS + 90)):
+                      ("北向南、東向北", -1), ("北向南、南向北", BOTH_WAYS), ("東往西、西往東", BOTH_WAYS + 90),
+                      ("東行", 90), ("西行", 270), ("南下", 180), ("北上", 0), ("東行、西行", BOTH_WAYS + 90), ("南下及北上", BOTH_WAYS),
+                      ("往北、往南", BOTH_WAYS), ("往北及往東", -1), ("往北、南", BOTH_WAYS), ("往東與西", BOTH_WAYS + 90), ("往南和路", None),
+                      ("東行路", None), ("北上、東行", -1)):
       assert way_in(text) == way, (text, way_in(text))
 
 
@@ -162,6 +168,10 @@ class TestRead(OpenpilotTestCase):
     for text, items, places in (("121.143973,22.757187至121.146473,22.756804", "闖紅燈", {(22757187, 121143973), (22756804, 121146473)}),
                                 ("121.133435, 22.766135 /121.133769,22.766248", "闖紅燈", {(22766135, 121133435)}),
                                 ("121.143973,22.757187", "闖紅燈", {(22757187, 121143973)}),
+                                ("22.757187,121.143973至22.756804,121.146473", "闖紅燈", {(22757187, 121143973), (22756804, 121146473)}),
+                                ("22.757187, 121.143973 / 121.146473, 22.756804", "闖紅燈", {(22757187, 121143973), (22756804, 121146473)}),
+                                ("22.757187121.143973", "闖紅燈", {(22757187, 121143973)}),
+                                ("(22.757187,121.143973)、(22.756804,121.146473)", "闖紅燈", {(22757187, 121143973), (22756804, 121146473)}),
                                 ("121.143973,22.757187至121.146473,22.756804", "測速(區間平均速率)", {(22757187, 121143973)})):
       rows = self._one("taitung_tech", header, [address, text, items])
       assert len(rows) == len(places) and {tuple(row[:2]) for row in rows} == places, (text, rows)
@@ -250,6 +260,23 @@ class TestRead(OpenpilotTestCase):
                                   ("196線11k大洲段東行", "東向西", BOTH_WAYS + 90)):
       assert self._one("yilan", header, [address, "測速", way, str(LAT), str(LON)])[0][4] == heading, (address, way)
 
+  def test_the_ways_in_an_address(self):
+    # all that it says, not the first alone
+    for address, heading in (("中正路口往北", 0), ("中正路口往北及往南", BOTH_WAYS), ("中正路口(往北、往南)", BOTH_WAYS),
+                             ("中正路口北往南、南往北", BOTH_WAYS),
+                             ("中正路口往東與往西", BOTH_WAYS + 90), ("中正路口往北及往東", -1), ("往南投市中正路口", -1), ("中正路口", -1)):
+      assert self._one("kaohsiung", ["設置地點", "取締項目", "緯度", "經度"], [address, "闖紅燈", str(LAT), str(LON)])[0][4] == heading, address
+
+  def test_said_to_be_a_section(self):
+    # in its own words, in whichever column; and not one that says it isn't
+    header = ["設置地點", "取締項目", "緯度", "經度", "備註"]
+    for address, items, note, section in (
+      ("中正路", "超速", "", False), ("中正路", "超速", "區間測速", True), ("中正路", "超速", "平均速率", True), ("中正路", "超速(平均速率)", "", True),
+      ("中正路", "超速", "區間車速執法", True), ("中正路", "超速", "平均車速", True), ("中正路區間", "超速", "", True),
+      ("中正路", "超速", "非區間測速", False), ("中正路", "超速(非區間)", "", False), ("中正路", "超速", "平均每日三件", False)):
+      row = self._one("kaohsiung", header, [address, items, str(LAT), str(LON), note])[0]
+      assert row[8].endswith(build.SECTION_MARK) == section and row[2] == ["speed"], (address, items, note, row)
+
   def test_sections(self):
     # 區間測速 lists whose rows don't say so, or in words of their own
     header = ["設置地點", "拍攝方向", "速限", "緯度", "經度"]
@@ -323,6 +350,15 @@ class TestLists(OpenpilotTestCase):
     for rows in (1, 3, 10):
       group, failed = enforcement.lists({"kinmen_tech": b"\n".join(lines[:rows + 1]).replace(b"25.13,121.74", b"24.44,118.33")}, group, "2027-01-05")
       assert not failed and len(group["lists"]["kinmen_tech"]["list"]) == rows
+
+  def test_too_much(self):
+    # what the car couldn't use: the list there is stays
+    known = enforcement.lists({"keelung": self.FILE}, {}, "2026-12-10")[0]
+    header = ["設置地點", "取締項目", "緯度", "經度"]
+    every = [[f"中正路與民生{n}街口", "闖紅燈", 25.13, 121.74] for n in range(MAX_ROWS["enforcement"] + 1)]
+    for rows, why in (([*every[:9], ["中正路與民生街口" + "旁" * 1000, *every[0][1:]]], "too long"), (every, "too much")):
+      group, failed = enforcement.lists({"keelung": csv_of(header, *rows)}, known, "2026-12-20")
+      assert why in str(failed["keelung"]) and group["lists"]["keelung"] == known["lists"]["keelung"], why
 
   def test_a_copy(self):
     # anybody's repo: only one that's newer, and mostly what's known. With the day it's of, not today's

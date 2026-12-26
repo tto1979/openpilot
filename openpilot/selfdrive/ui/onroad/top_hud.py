@@ -104,7 +104,7 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
     if self.is_cruise_available:
       self._draw_set_speed(rect)
       self._draw_scc_badges(rect)
-    if self.is_cruise_available or self.camera_sign_shown() or (self.stretch_shown() and not self.road_sign_shown()):
+    if self.is_cruise_available or self.camera_sign_shown() or self.stretch_shown():
       self._draw_speed_limit(rect)
     if self.ticket_ahead:
       self._draw_ticket(rect)
@@ -241,28 +241,30 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
     sign_rect = self._sign_rect(rect)
     if self.speed_limit_assist_state == AssistState.preActive:
       self._speed_limit_assist_frame += 1
-      show = self._pulse(self._speed_limit_assist_frame)
       self._sign_bottom = sign_rect.y + sign_rect.height  # it blinks there: what's below it stays where it is
       self._draw_pre_active_arrow(sign_rect)
-    else:
-      self._speed_limit_assist_frame = 0
+      if self._pulse(self._speed_limit_assist_frame):
+        self._draw_road_speed_limit_sign(sign_rect)
+      # what's ahead all the same, and doesn't blink
       if self.camera_sign_shown():
-        self._draw_speed_limit_sign(sign_rect, self.camera_limit_text(), RED if self.camera_overspeed() else BLACK)
-        self._draw_sign_box(sign_rect, self.camera_text(), countdown_text(self.camera_distance))
-        return
-      if self.stretch_shown() and not self.road_sign_shown():
-        self._draw_speed_limit_sign(sign_rect, self.camera_limit_text(), RED if self.camera_overspeed() else BLACK)
+        self._draw_sign_box(sign_rect, self.camera_text_and_limit(), countdown_text(self.camera_distance))
+      elif self.stretch_shown():
         self._draw_stretch(sign_rect)
-        return
-      show = self.road_sign_shown()
+      return
 
-    if show:
+    self._speed_limit_assist_frame = 0
+    if self.camera_sign_shown():
+      self._draw_speed_limit_sign(sign_rect, self.camera_limit_text(), RED if self.camera_overspeed() else BLACK)
+      self._draw_sign_box(sign_rect, self.camera_text(), countdown_text(self.camera_distance))
+    elif self.stretch_shown() and not (self.road_sign_shown() and self.is_cruise_available):
+      self._draw_speed_limit_sign(sign_rect, self.camera_limit_text(), RED if self.camera_overspeed() else BLACK)
+      self._draw_stretch(sign_rect)
+    elif self.road_sign_shown():
       self._draw_road_speed_limit_sign(sign_rect)
-      if self.speed_limit_assist_state != AssistState.preActive:
-        if self.stretch_shown():
-          self._draw_stretch(sign_rect)
-        else:
-          self._draw_upcoming_speed_limit(sign_rect)
+      if self.stretch_shown():
+        self._draw_stretch(sign_rect)
+      else:
+        self._draw_upcoming_speed_limit(sign_rect)
 
   def _draw_road_speed_limit_sign(self, sign_rect: rl.Rectangle) -> None:
     warning_enabled = ui_state.speed_limit_mode >= SPEED_LIMIT_MODE_WARNING

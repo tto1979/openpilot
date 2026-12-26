@@ -1,5 +1,6 @@
 """TOP: Taiwan's limit where the car is and the one ahead: along a road by its kilometres and direction, by a street's
 camera or name, and not where the data doesn't know"""
+import datetime
 import gzip
 import itertools
 import json
@@ -7,12 +8,14 @@ import math
 import os
 import random
 import tempfile
+import threading
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.top.mapd import tw_limits
-from openpilot.top.mapd.tw_limits import build, limits
+from openpilot.top.mapd.tw_limits import build, check, limits
 from openpilot.top.mapd.tw_limits.build import BOTH_WAYS, BOTH_WAYS_UNKNOWN, M_PER_DEG
 from openpilot.top.mapd.tw_limits.limits import KPH, TwLimits, Way, refs
 
@@ -329,26 +332,26 @@ class TestFiles(OpenpilotTestCase):
     tw_limits.write_data(data({"台3": road()}, built="2026-12-20"), self.installed)
     found.refresh()
     assert found.built == "2026-12-20" and "台3" in found.roads
-    tw_limits.write_data(data({"台9": road()}, built="2027-01-05"), self.shipped)  # the branch updated since
+    tw_limits.write_data(data({"台9": road()}, built="2026-12-26"), self.shipped)  # the branch updated since
     found.refresh()
-    assert found.built == "2027-01-05"
+    assert found.built == "2026-12-26"
     assert set(found.roads) == {"台9"}
     assert sorted(os.listdir(os.path.dirname(self.shipped))) == ["installed.json.gz", "shipped.json.gz"]
 
   def test_newest_of_each_group(self):
     # the shipped data has no 國道 nor 臺北市 (none before the first update): a newer one doesn't take the update's away
     updated = data({"台3": road([(0, 60, 0)])}, {"國1": road([(0, 110, 0)])}, streets={"市民大道": 60}, built="2026-12-20")
-    updated["cameras"]["date"] = "2027-01-01"  # as after an update that had only these
+    updated["cameras"]["date"] = "2026-12-26"  # as after an update that had only these
     tw_limits.write_data(updated, self.installed)
-    shipped = data({"台3": road([(0, 70, 0)])}, built="2026-12-30") | {"freeway": {"count": 0}, "taipei": {"count": 0}}
+    shipped = data({"台3": road([(0, 70, 0)])}, built="2026-12-24") | {"freeway": {"count": 0}, "taipei": {"count": 0}}
     tw_limits.write_data(shipped, self.shipped)
     found = tw_limits.newest_data()
-    assert found == {"version": tw_limits.VERSION, "built": "2026-12-30", "provincial": shipped["provincial"], "freeway": updated["freeway"],
+    assert found == {"version": tw_limits.VERSION, "built": "2026-12-24", "provincial": shipped["provincial"], "freeway": updated["freeway"],
                      "cameras": updated["cameras"], "taipei": updated["taipei"], "mobile_ntpc": {}, "mobile_taichung": {},
                      "enforcement": {"lists": {}, "count": 0, "date": ""}}
     drive = TwLimits()
     drive.refresh()
-    assert set(drive.roads) == {"台3", "國1"} and drive.streets == {"市民大道": 60} and drive.built == "2026-12-30"
+    assert set(drive.roads) == {"台3", "國1"} and drive.streets == {"市民大道": 60} and drive.built == "2026-12-24"
 
   def test_newest_of_each_list(self):
     def one(date, *ways, form=1):
@@ -427,6 +430,88 @@ class TestFiles(OpenpilotTestCase):
       tw_limits.write_data(data(built="2026-12-20") | {"provincial": empty}, self.installed)
       assert (tw_limits.newest_data() or {})["provincial"] == shipped["provincial"], empty
 
+  def test_a_date_to_come(self):
+    # nothing would ever be newer: the shipped data's is, and of a list too. Not looked at while the device doesn't know what day it is
+    def one(date, way):
+      return {"list": [[24900000, 121200000, 2, 50, way, "", 0, 0, "中正路口"]], "date": date, "form": 1}
+    shipped = data(streets={"市民大道": 60}, built="2026-12-01") | {"enforcement": {"lists": {"keelung": one("2026-12-01", 1)}, "count": 1}}
+    tw_limits.write_data(shipped, self.shipped)
+    for clock, date, kept in ((True, "9999-12-31", False), (True, "2099-01-01", False), (True, "20261220", False), (True, "2026-12-20", True),
+                              (False, "9999-12-31", False), (False, "2026-12-20", True)):
+      updated = data(streets={"市民大道": 70}, built=date) | {"enforcement": {"lists": {"keelung": one(date, 2)}, "count": 1}}
+      tw_limits.write_data(updated, self.installed)
+      with mock.patch.object(tw_limits, "system_time_valid", return_value=clock), \
+           mock.patch.object(tw_limits, "datetime", datetime if clock else SimpleNamespace(date=SimpleNamespace(today=lambda: datetime.date(1970, 1, 2)))):
+        found = tw_limits.newest_data() or {}
+      assert found["taipei"] == (updated if kept else shipped)["taipei"], (clock, date)
+      assert found["enforcement"]["lists"]["keelung"]["list"][0][4] == (2 if kept else 1), (clock, date)
+
+  def test_too_much(self):
+    # what the car can't look through several times a second isn't used, whatever file it's from
+    ticket, camera_row = [24900000, 121200000, 2, 50, 0, "", 0, 0, "中正路口"], [24900000, 121200000, 50, 0, "", 0, 0, "中正路1號"]
+    most = check.MAX_ROWS
+    for name, group, fits in (("enforcement", {"list": [ticket] * most["enforcement"]}, True),
+                              ("enforcement", {"list": [ticket] * (most["enforcement"] + 1)}, False),
+                              ("cameras", {"list": [], "more": [camera_row] * (most["cameras"] + 1)}, False),
+                              ("enforcement", {"list": [[*ticket[:-1], "路" * (check.MAX_TEXT + 1)]]}, False),
+                              ("taipei", {"streets": {f"{n}路": 50 for n in range(check.MAX_STREETS + 1)}}, False),
+                              ("provincial", {"routes": {f"台{n}": road() for n in range(check.MAX_ROADS)}}, True),
+                              ("provincial", {"routes": {f"台{n}": road() for n in range(check.MAX_ROADS + 1)}}, False),
+                              ("freeway", {"routes": {"國1": road(line=[[point(m) for m in range(check.MAX_POINTS + 1)]])}}, False),
+                              ("freeway", {"routes": {"國1": road(up=[(m, 60, 0) for m in range(check.MAX_ROAD_LIMITS + 1)])}}, False)):
+      assert (check.shape_problem(name, group) is None) == fits, name
+
+  def test_read_again_while_driving(self):
+    # the new data is read in a thread, with the old one in use until then. What was ahead, passed and measured goes on: the same cameras
+    # have the same ids, whatever else came before them
+    lines = {"台3": road([(0, 60, 0)])}
+    ahead, passed, stretch = camera(6000, 60, 0, "台3", address="台3線6K"), camera(4900, 60, 0, "台3", address="台3線4.9K"), \
+      camera(3000, 60, 0, "台3", (3000, 9000), "台3線3K至9K(區間測速)")
+    mobile = {"mobile_ntpc": {"list": [["台3", 7000, 1, 50, 0, 0, 0, "", "台3線7K"]], "count": 1, "date": "2026-12-01"}}
+    street = [round(at(5200)[0] * 1e6), round(at(5200)[1] * 1e6), 2, 0, -1, "", 0, 0, "中正路與中山路口"]
+    tickets = {"enforcement": {"lists": {"keelung": {"list": [street], "date": "2026-12-01", "form": 1}}, "count": 1}}
+    tw_limits.write_data(data(lines, cameras=[stretch, passed, ahead], built="2026-12-01") | mobile | tickets, self.shipped)
+    found = TwLimits()
+    found.refresh()
+
+    def seen():
+      way = Way("3", "primary", "中正路")
+      found.update(1., *at(5000), NORTH, 4., way)
+      return {(f.spot.id, round(f.distance)) for f in (*found.cameras(*at(5000), NORTH, way), *found.tickets_near(*at(5000), NORTH, way))}
+    before = seen()
+    assert len(before) == 5 and len({n for n, _ in before}) == 5 and all(0 < n < 2 ** 31 for n, _ in before)
+    here = found.here[1:] if found.here is not None else None
+
+    more = [camera(100 * n, 60, 0, "台3", address=f"台3線{n / 10}K") for n in range(5, 9)]
+    another = [*street[:4], 90, *street[5:-1], "他路口"]
+    others = {"enforcement": {"lists": {"keelung": {"list": [another, street], "date": "2026-12-20", "form": 1}}, "count": 2}}
+    tw_limits.write_data(data(lines | {"台1": road()}, cameras=[*more, stretch, passed, ahead], built="2026-12-20") | mobile | others, self.installed)
+    go, read = threading.Event(), limits.newest_data
+
+    def slowly():
+      go.wait(10.)
+      return read()
+    with mock.patch.object(limits, "newest_data", slowly):
+      found.refresh()
+      found.refresh()
+      assert found.built == "2026-12-01" and seen() == before
+      go.set()
+      assert found._reading is not None
+      found._reading[0].join(10.)
+      found.refresh()
+    assert found.built == "2026-12-20" and set(found.roads) == {"台1", "台3"} and found.here is not None and found.here[1:] == here
+    assert found.here[0] is found.road is found.roads["台3"] and before <= seen()
+    found.refresh()
+    assert found._reading is None
+    # a road that isn't in it any more
+    tw_limits.write_data(data({"台1": road()}, cameras=[ahead], built="2026-12-22"), self.installed)
+    tw_limits.write_data(data({"台1": road()}, cameras=[ahead], built="2026-12-22"), self.shipped)
+    found.refresh()
+    assert found._reading is not None
+    found._reading[0].join(10.)
+    found.refresh()
+    assert found.built == "2026-12-22" and found.road is None and found.here is None and found.go_on(1.) is None
+
   def test_only_when_changed(self):
     tw_limits.write_data(data(), self.shipped)
     found = TwLimits()
@@ -437,7 +522,7 @@ class TestFiles(OpenpilotTestCase):
 
   def test_cameras_read_anew(self):
     # the shipped cameras say more than the ones an older version made of a newer file; not when that's what this one made
-    shipped, updated = data(cameras=[camera(1, 50, 0)], built="2026-12-01"), data(cameras=[camera(2, 50, 0)], built="2027-01-01")
+    shipped, updated = data(cameras=[camera(1, 50, 0)], built="2026-12-01"), data(cameras=[camera(2, 50, 0)], built="2026-12-20")
     shipped["cameras"]["form"] = 2
     tw_limits.write_data(shipped, self.shipped)
     for form, newest in ((None, 1), (1, 1), (2, 2), ("2", 1), (True, 1)):
@@ -446,7 +531,7 @@ class TestFiles(OpenpilotTestCase):
         updated["cameras"]["form"] = form
       tw_limits.write_data(updated, self.installed)
       found = tw_limits.newest_data() or {}
-      assert found["cameras"]["list"] == [list(camera(newest, 50, 0))] and found["taipei"]["date"] == "2027-01-01", form
+      assert found["cameras"]["list"] == [list(camera(newest, 50, 0))] and found["taipei"]["date"] == "2026-12-20", form
 
   def test_bad_files(self):
     # cut short, another version's, not the data, or with something in it that can't be used: the shipped one, or none

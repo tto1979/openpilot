@@ -21,8 +21,8 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.common.time_helpers import system_time_valid
 from openpilot.top.mapd.tw_limits import ENFORCEMENT, GROUPS, MOBILE, SHIPPED_PATH, VERSION, build, enforcement, installed_path, mobile, newest_data, \
   read_data, write_data
-from openpilot.top.mapd.tw_limits.check import COPY_GROUP, copy_problem, date_problem, limit_count, routes_problem
-from openpilot.top.mapd.tw_limits.sources import COPY_HOSTS, COPY_MAX_BYTES, SOURCES, DownloadError, copy_url, download, get, new_session
+from openpilot.top.mapd.tw_limits.check import COPY_GROUP, copy_problem, date_problem, limit_count, routes_problem, shape_problem
+from openpilot.top.mapd.tw_limits.sources import COPY_MAX_BYTES, SOURCES, DownloadError, branch_of, copy_url, download, get, new_session
 
 if TYPE_CHECKING:
   from openpilot.common.params import Params
@@ -74,6 +74,9 @@ def updated_lists(fetch: Callable[[str], bytes], keys: list[str], current: dict,
     except DownloadError as e:
       cloudlog.warning(f"tw_limits: {key} not updated: {e}")
       offline, error = offline and e.offline, e
+    except Exception as e:  # whatever is wrong with one is no reason to go without the others
+      cloudlog.exception(f"tw_limits: {key}")
+      offline, error = False, e
   if not files:
     raise DownloadError(str(error), offline=offline)
   group, failed = enforcement.lists(files, current, today)
@@ -107,6 +110,8 @@ def updated(fetch: Callable[[str], bytes], current: dict | None, today: str,
         new = READERS[group](*files, (groups.get("provincial") or (current or {}).get("provincial") or {}).get("routes", {}))
       else:
         new = READERS[group](*files)
+      if (problem := shape_problem(group, new)) is not None:
+        raise build.BuildError(problem)
       found, had = size(group, new), size(group, (current or {}).get(group, {}))
       if found < MIN_SHARE * had:
         raise build.BuildError(f"{found} of {had}")
@@ -137,7 +142,7 @@ def copied(session: requests.Session, remote: str | None, current: dict | None, 
   if url is None:
     return None
   try:
-    data = read_data(io.BytesIO(get(session, url, COPY_MAX_BYTES, hosts=COPY_HOSTS, until=until)))
+    data = read_data(io.BytesIO(get(session, url, COPY_MAX_BYTES, branch=branch_of(url), until=until)))
   except DownloadError as e:
     cloudlog.warning(f"tw_limits: no copy of {COPY_GROUP}: {e}")
     return None

@@ -21,8 +21,8 @@ from dataclasses import dataclass
 from openpilot.common.swaglog import cloudlog
 from openpilot.top.mapd.tw_limits import ENFORCEMENT, SHIPPED_PATH, camera_places, read_data
 from openpilot.top.mapd.tw_limits.build import BOTH_WAYS, BOTH_WAYS_UNKNOWN, HEADINGS, OFF_THE_ROAD, SECTION_MARK, BuildError, address_heading, \
-  camera_heading, decode, freeway_heading, freeway_place, halfwidth, limit_in, metres, position, road_in, stretches
-from openpilot.top.mapd.tw_limits.check import SUFFIXES
+  camera_heading, decode, freeway_heading, freeway_place, halfwidth, limit_in, metres, position, road_in, stretches, together
+from openpilot.top.mapd.tw_limits.check import SUFFIXES, shape_problem
 
 ENFORCEMENT_FORM = 4  # what's made of the lists: to be raised when it has more of the same ones (newest_data)
 MIN_SHARE = 0.7  # of a list's last count: fewer isn't all of it
@@ -161,6 +161,7 @@ _RAMP = re.compile(r"匝道|環道|交會處")
 _ROAD_ALONE = re.compile(rf"^台(\d{{1,2}}[{SUFFIXES}]?)(?=[\u4e00-\u9fff]{{2}}段|快速道路)")  # 台61桃園段41.5K, 台66快速道路3K
 _AT_A_CROSSING = re.compile(r"(?<=[Kk])[\u4e00-\u9fff]{1,6}路口")  # 51.7K健康路口至50.5K新龍路口
 _HEAVY = re.compile(r"噸|大貨|大客|大型|大車|貨車|機慢|慢車道")
+_BUT_HEAVY = re.compile(r"\d(?!\d|噸)|除外|以外|不含")  # 50(大型車40), 50(大型車除外): a car's all the same
 
 
 _WAY_ALONE = re.compile(r"[、,]?(?:南下|北上|東行|西行|往?[東西南北]向?)")
@@ -173,7 +174,7 @@ def limits_in(text: str) -> list[tuple[int | None, int]]:
     text = two[1]
   found = []
   for before, value, note in re.findall(r"([^\d()/\n]*)(?<!\d)(\d{2,3})(?!\d|噸)(?:公里)?(\([^()]*\))?", text):
-    if (limit := limit_in(value)) and not _HEAVY.search(before + note):
+    if (limit := limit_in(value)) and not _HEAVY.search(before + ("" if _BUT_HEAVY.search(note) else note)):
       way = note.strip("()") or (before.strip("、,") if _WAY_ALONE.fullmatch(before) else "")  # 南下50、北上60
       found.append((camera_heading(way) if way else None, limit))
   if len(found) > 1 and any(heading is None for heading, _ in found):
@@ -244,6 +245,8 @@ def place_in(lat: str, lon: str, county: str = "") -> tuple[float, float] | None
 
 
 _FROM = "東北|東南|西北|西南|東|西|南|北"
+# 區間測速, in whichever column. Not one that it says it isn't
+_SECTION_SAID = re.compile(r"(?<!非)(?:區間(?:測速|平均|速率|車速|超速|科技)|平均(?:車速|速率|速度|時速))")
 _METRES_TOO = re.compile(r"(?<![\d.])(\d{1,3})公里(\d{1,3})公尺(?!處)")  # 389公里500公尺至392公里500公尺
 _EACH_WAY = re.compile(r"-?(?:[東西南北]往[東西南北](?:為|偵測)[^往]*){2,}$")
 # 往東內門市區方向, not 往東港鎮方向
@@ -286,9 +289,9 @@ def rows_of(cells: list[str], columns: Columns, listing: Listing, name: str = ""
   others: list[Position] = []  # more of the same row
   if columns.both is not None:
     both = halfwidth(cell(columns.both))  # 22.586728120.405140 too
-    found_lat, found_lon = re.search(r"(?<!\d)2\d\.\d+?(?=1[12]\d\.|\D|$)", both), re.search(r"1[12]\d\.\d+", both)
-    pos = place_in(found_lat[0], found_lon[0], listing.county) if found_lat and found_lon else None
-    for lon, lat in re.findall(r"(1[12]\d\.\d+),(2\d\.\d+)", re.sub(r"\s", "", both))[1:]:  # 121.143973,22.757187至121.146473,22.756804
+    lats, lons = re.findall(r"(?<![\d.])2\d\.\d+?(?=1[12]\d\.|\D|$)", both), re.findall(r"1[12]\d\.\d+", both)
+    pos = place_in(lats[0], lons[0], listing.county) if lats and lons else None
+    for lat, lon in zip(lats[1:], lons[1:], strict=False):  # 121.143973,22.757187至121.146473,22.756804, or each the other way round
       if pos is not None and (other := place_in(lat, lon, listing.county)) is not None and metres(pos, other) > SAME_CROSSING_M:
         others.append(other)
   else:
@@ -299,7 +302,7 @@ def rows_of(cells: list[str], columns: Columns, listing: Listing, name: str = ""
   kinds = 0 if items == raw else kinds_in(items)
   if listing.kinds:
     kinds = listing.kinds | (kinds & ~OTHER)
-  section = listing.section or "區間" in address or "區間" in items or "區間平均" in "".join(cells) or \
+  section = listing.section or re.search(r"(?<!非)區間", f"{address} {items}") is not None or _SECTION_SAID.search(halfwidth("".join(cells))) is not None or \
     (bool(route) and any(a != b for a, b in stretches(address)))
   if section:
     kinds = kinds & ~OTHER | SPEED
@@ -314,8 +317,9 @@ def rows_of(cells: list[str], columns: Columns, listing: Listing, name: str = ""
     heading = address_heading(address)
   if heading is None and section and (to := _TO_A_TOWN.search(address)):
     heading = HEADINGS[to[1]]
-  if heading is None and (to := re.search(r"([東西南北]往[東西南北])|往([東西南北])(?![\u4e00-\u9fff])", address)):
-    heading = way_in(to[1]) if to[1] else HEADINGS[to[2]]
+  if heading is None and (to := re.findall(r"([東西南北]往[東西南北])|往([東西南北])(?=[及與和或兼]|[^\u4e00-\u9fff]|$)", address)):  # 往北及往南
+    heading = together({way if (way := way_in(both_ends)) is not None else 0 for both_ends, _ in to if both_ends} |
+                        {HEADINGS[one] for _, one in to if one})
   if heading is not None and 0 <= heading < BOTH_WAYS and not route.startswith("國"):
     bound = {_BOUND[way] for way in re.findall(r"北上|南下|東行|西行", address)}
     if bound and all(_off(heading, way) > 90 for way in bound):
@@ -466,6 +470,8 @@ def lists(files: dict[str, bytes], current: dict, today: str) -> tuple[dict, dic
       had, least = len(out.get(key, {}).get("list", [])), len(shipped.get(key, {}).get("list", []))
       if not rows or len(rows) < max(MIN_SHARE * had, LEAST_SHARE * least):
         raise BuildError(f"{len(rows)} of {max(had, least)}")
+      if (problem := shape_problem(ENFORCEMENT, {"list": rows})) is not None:
+        raise BuildError(problem)
       if gone := kinds_gone(rows, out.get(key, {}).get("list", [])):
         raise BuildError(f"none for {', '.join(gone)}: another list?")
       if not isinstance(raw, Copy):

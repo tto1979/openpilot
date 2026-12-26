@@ -16,6 +16,7 @@ The data: JSON, gzipped. Its groups are updated and kept on their own (one sourc
 - taipei: 臺北市's streets with a limit other than 50
 - mobile_ntpc, mobile_taichung: the places of mobile speed cameras, from 新北市's and 臺中市's police
 """
+import datetime
 import gzip
 import json
 import os
@@ -24,7 +25,8 @@ from typing import BinaryIO
 
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.swaglog import cloudlog
-from openpilot.top.mapd.tw_limits.check import MAX_JSON_BYTES, VERSION, shape_problem
+from openpilot.common.time_helpers import system_time_valid
+from openpilot.top.mapd.tw_limits.check import MAX_JSON_BYTES, VERSION, date_problem, shape_problem
 
 MOBILE = ("mobile_ntpc", "mobile_taichung")  # not in data from before there were any
 ENFORCEMENT = "enforcement"  # nor this one: of many lists, each with a date of its own (enforcement.py)
@@ -57,18 +59,30 @@ def read_data(path: str | BinaryIO) -> dict | None:
   return data
 
 
+NO_CLOCK = datetime.date(2100, 1, 1)  # today, for as long as the device doesn't know: only a date that never can be is one
+
+
+def _dated(group: dict, today: datetime.date) -> dict:
+  """without a date it can't have, of a day to come: nothing newer would come after it, not what's shipped with a later version either"""
+  if "date" not in group or date_problem(group["date"], today) is None:
+    return group
+  return {key: value for key, value in group.items() if key != "date"}
+
+
 def sound(data: dict) -> dict:
-  """the data without the groups, and the lists of ENFORCEMENT, that can't be used: newer or not, the other data's are"""
+  """the data without the groups, and the lists of ENFORCEMENT, that can't be used: newer or not, the other data's are. And without
+  the dates that can't be"""
+  today = datetime.date.today() if system_time_valid() else NO_CLOCK
   out = dict(data)
   for name in GROUPS:
     if name == ENFORCEMENT:
       lists = data[name].get("lists")
       whole = {key: one for key, one in lists.items() if isinstance(one, dict)} if isinstance(lists, dict) else {}
       problems = {key: shape_problem(name, one) for key, one in whole.items()}
-      out[name] = data[name] | {"lists": {key: one for key, one in whole.items() if problems[key] is None}}
+      out[name] = data[name] | {"lists": {key: _dated(one, today) for key, one in whole.items() if problems[key] is None}}
     else:
       problems = {name: shape_problem(name, data[name])}
-      out[name] = data[name] if problems[name] is None else {}
+      out[name] = _dated(data[name], today) if problems[name] is None else {}
     for key, problem in problems.items():
       if problem is not None:
         cloudlog.error(f"tw_limits: {key} can't be used: {problem}")

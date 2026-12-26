@@ -7,7 +7,9 @@ import functools
 import math
 import os
 import re
-from dataclasses import dataclass, replace
+import threading
+import zlib
+from dataclasses import astuple, dataclass, replace
 from typing import Any, TypeVar
 
 import numpy as np
@@ -348,6 +350,20 @@ def warn_angle(address: str) -> float:
   return CORNER_ANGLE if _CORNER.search(address) else ONLY_STREET_ANGLE
 
 
+class SpotIds:
+  """each camera's, by what it is: the same after the data was read again, for what goes on over it (the one ahead, those passed, the
+  stretch the car is in, what the voice told of). Even: the next one is its road's other way's"""
+  def __init__(self):
+    self._used = {0}
+
+  def of(self, *what) -> int:
+    n = zlib.crc32(repr(what).encode()) & 0x7FFFFFFE
+    while n in self._used:
+      n = (n + 2) & 0x7FFFFFFE
+    self._used.add(n)
+    return n
+
+
 Placed = TypeVar("Placed", "Camera", "Ticket")
 
 
@@ -431,6 +447,7 @@ class TwLimits:
     self.streets: dict[str, int] = {}
     self.has_cameras = False
     self._files: tuple | None = None
+    self._reading: tuple[threading.Thread, TwLimits] | None = None
     self.reset()
 
   def reset(self) -> None:
@@ -445,7 +462,15 @@ class TwLimits:
     self.elevated = False  # 國道1號's elevated road
 
   def refresh(self) -> None:
-    """the data, when its files changed. Once a second or so: reading it takes a tenth of a second on the device"""
+    """the data, when its files changed. Once a second or so. Reading it takes most of a second on the device: with some there already,
+    in a thread, that data used until the new one is read"""
+    if self._reading is not None:
+      thread, new = self._reading
+      if thread.is_alive():
+        return
+      self._reading = None
+      self._take(new)
+
     def stamp(path: str):
       try:
         return os.stat(path).st_mtime_ns
@@ -455,6 +480,24 @@ class TwLimits:
     if files == self._files:
       return
     self._files = files
+    if self.has_cameras:
+      new = TwLimits()
+      self._reading = threading.Thread(target=new.read, daemon=True), new
+      self._reading[0].start()
+    else:
+      self.read()
+
+  def _take(self, new: "TwLimits") -> None:
+    """another one's data, where the car is as it was"""
+    self.roads, self.cells, self.tickets, self.streets, self.has_cameras, self.built = \
+      new.roads, new.cells, new.tickets, new.streets, new.has_cameras, new.built
+    if self.road is not None:
+      self.road = self.roads.get(self.road.name)
+    if self.here is not None:
+      road, s, up = self.here
+      self.here = (self.roads[road.name], s, up) if road.name in self.roads else None
+
+  def read(self) -> None:
     for read in (newest_data, lambda: read_data(SHIPPED_PATH), dict):  # the one that comes with this branch rather than none
       try:
         self.load(read() or {})
@@ -478,7 +521,7 @@ class TwLimits:
       if up and route in named and route not in roads:
         roads[route] = Road(route, {"line": [[[m, lat * 1e6, lon * 1e6] for m, lat, lon in side.line]], "up": [], "down": []}, math.inf, "freeway")
     by_place = set(cameras.get("by_place", []))
-    n = 1  # their ids: two each, a road's for each way
+    ids = SpotIds()
     others = speed_cameras(data, lambda road, m: roads[road].place(m) if road in roads else None)
     by_place |= {row[7] for row in others.missing}
     groups = (False, cameras.get("list", [])), (True, cameras.get("more", [])), (True, others.missing)
@@ -492,10 +535,10 @@ class TwLimits:
         if (lat, lon, limit, heading, route, first, last, address) in others.replaced:
           continue
         where = lat * 1e-6, lon * 1e-6
-        n += 2
         lower = others.lower.get((lat, lon, limit, heading, address), limit)
         ramp = "國道" in address and not route
-        spot = Spot(n, lower, SECTION_MARK[1:-1] in address, 0. if route else float(last - first), elevated="高架" in address if route == "國1" else None)
+        spot = Spot(ids.of(lat, lon, limit, heading, route, first, last, address), lower, SECTION_MARK[1:-1] in address,
+                    0. if route else float(last - first), elevated="高架" in address if route == "國1" else None)
         road = roads.get(route)
         only_warns = warn_only or bool(route) or lower != limit  # its limit may be the road's, not this street's
         if road is not None:
@@ -518,8 +561,7 @@ class TwLimits:
         camera = Camera(*where, limit, heading, named, spot, route, only_warns, angle, placed, ramp)
         cells.setdefault((math.floor(camera.lat / CELL), math.floor(camera.lon / CELL)), []).append(camera)
     for place in mobile_places(data):
-      n += 2
-      spot = Spot(n, place.limit, mobile=True)
+      spot = Spot(ids.of(*astuple(place)), place.limit, mobile=True)
       if place.road:
         if place.road in roads:
           roads[place.road].put_mobile(place, spot)
@@ -527,12 +569,12 @@ class TwLimits:
         camera = Camera(place.lat, place.lon, place.limit, place.heading, street(place.street), spot, warn_only=True)
         cells.setdefault((math.floor(camera.lat / CELL), math.floor(camera.lon / CELL)), []).append(camera)
     self.roads, self.cells = roads, cells
-    self.tickets = self._load_tickets(data, n)
+    self.tickets = self._load_tickets(data, ids)
     self.has_cameras = bool(cameras.get("list"))
     self.streets = {str(name): int(limit) for name, limit in data.get("taipei", {}).get("streets", {}).items()}
     self.built = str(data.get("built", ""))
 
-  def _load_tickets(self, data: dict, n: int) -> dict[tuple[int, int], list[Ticket]]:
+  def _load_tickets(self, data: dict, ids: SpotIds) -> dict[tuple[int, int], list[Ticket]]:
     """on the numbered roads' lines, else in cells"""
     cells: dict[tuple[int, int], list[Ticket]] = {}
     cameras = data.get("cameras", {})
@@ -544,7 +586,7 @@ class TwLimits:
     places = crossings([(*(pos or (0., 0.)), row[8] if pos is not None else str(i)) for i, (row, pos) in enumerate(zip(rows, where, strict=True))])
     first_id: dict[int, int] = {}
     for (lat, lon, kinds, _, heading, route, first, last, address), place in zip(rows, places, strict=True):
-      n += 2
+      n = ids.of(lat, lon, kinds, heading, route, first, last, address)
       spot = Spot(n, 0, elevated="高架" in address if route == "國1" else None, kinds=kinds & ~SPEED, place=first_id.setdefault(place, n) if place else 0)
       road = self.roads.get(route)
       crossing = _CROSSING.search(re.sub(r"\([^()]*\)", "", address)) is not None

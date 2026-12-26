@@ -412,7 +412,7 @@ BOTH_WAYS = 1000
 BOTH_WAYS_UNKNOWN = -1
 HEADINGS = {"北": 0, "東北": 45, "東": 90, "東南": 135, "南": 180, "西南": 225, "西": 270, "西北": 315}
 _COMPASS = "東北|東南|西北|西南|東|西|南|北"
-_WHOLE = r"(?=$|方向|[向下上行側,、/()]|車道)"  # after it: 往南, 往南方向. Not a place's name: 往南崁
+_WHOLE = r"(?=$|方向|[向下上行側,、/()]|車道|[及與和]往?[東西南北])"  # after it: 往南, 往南方向, 往南及往北. Not a place's name: 往南崁
 _NUMERALS = "一二三四五六七八九十"
 _ROUTE_IN_ADDRESS = re.compile(rf"台\s*(\d{{1,2}}|[{_NUMERALS}]{{1,3}})\s*([{SUFFIXES}]?)\s*線")
 _EXPRESSWAY_IN_ADDRESS = re.compile(r"中彰快速道路|快速道路(\d{2})線")  # 台74 has a name as well
@@ -430,6 +430,14 @@ SECTION_MARK = "(區間測速)"
 CAMERAS_FORM = 7  # what cameras() makes of the file: a newer one goes before an older one's of a newer file (newest_data)
 
 
+def together(headings: set[int]) -> int:
+  """of the ways that are said, each of cars that come one way: 南下、北上"""
+  if len(headings) == 1:
+    return min(headings)
+  low, high = min(headings), max(headings)
+  return BOTH_WAYS + low if len(headings) == 2 and high - low == 180 else BOTH_WAYS_UNKNOWN
+
+
 def camera_heading(text: str) -> int | None:
   """the heading of its cars, None if it doesn't say"""
   text = halfwidth(text).replace(" ", "")
@@ -442,10 +450,11 @@ def camera_heading(text: str) -> int | None:
   if re.search(r"雙向|多向", text):
     return BOTH_WAYS_UNKNOWN
   if len(ways := {HEADINGS[way] for way in re.findall(r"[東西南北][往向至]([東西南北])", text)}) > 1:  # 北向南、南向北: each of them
-    return BOTH_WAYS + min(ways) if len(ways) == 2 and max(ways) - min(ways) == 180 else BOTH_WAYS_UNKNOWN
-  for pattern in (rf"(?:{_COMPASS})(?:往|向|至)({_COMPASS}){_WHOLE}", rf"往({_COMPASS}){_WHOLE}", rf"({_COMPASS})(?:向|下|上)"):
-    if m := re.search(pattern, text):
-      return HEADINGS[m[1]]
+    return together(ways)
+  text = re.sub(rf"往({_COMPASS})[及與和、]({_COMPASS}){_WHOLE}", r"往\1、往\2", text)
+  for pattern in (rf"(?:{_COMPASS})(?:往|向|至)({_COMPASS}){_WHOLE}", rf"往({_COMPASS}){_WHOLE}", rf"({_COMPASS})(?:向|下|上|行{_WHOLE})"):
+    if said := {HEADINGS[way] for way in re.findall(pattern, text)}:
+      return together(said)
   return None
 
 

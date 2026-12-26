@@ -15,6 +15,8 @@ camera_voice_own.py
 import math
 import os
 import wave
+from collections.abc import Callable
+from functools import partial
 
 import numpy as np
 
@@ -28,6 +30,7 @@ AHEAD_M = range(200, 2100, 100)  # "前方六百公尺", "前方一點二公里"
 CLOSER_M = (1000, 500, 300, 100)
 MOBILE_CLOSER_M = (300,)
 CLOSER_LATER, CLOSER_LATER_M = 0.75, 150.  # of how far it is at first, and m less than that: not said sooner after it
+CLOSER_STILL = 0.85  # of what the words say: "前方三百公尺" that had to wait isn't said at 250
 LIMITS = (20, 25, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120)  # km/h
 AVERAGES = range(20, 131)  # km/h
 COUNT = 10  # s, to the end of a stretch
@@ -54,6 +57,7 @@ STRETCH_END_M = 100.  # left when it was last seen: driven to its end, not left 
 STRETCH_LAST = 0.3  # of it: the average so far is told
 STRETCH_LAST_S = 6.  # before the countdown at the latest, in a short one: for that to be said
 COUNT_EARLY_S = 0.3  # until a number is heard: liveMapDataTOP comes 5 times a second, the audio stream has blocks of 85 ms
+AVERAGE_TAKES_S = 3.  # "平均車速八十五": not begun later than that before the countdown
 COUNT_MIN_KPH = 20.  # slower, in a queue at the end, its seconds don't mean anything
 
 # for the device's small speaker, which hardly plays what's below LOW_HZ (most of a voice's level): without it, and as loud as fits
@@ -67,6 +71,8 @@ HOLD_S = 3.  # an alert's sound goes before the words: not said any more when it
 class CameraAnnouncer:
   """what to say of the camera, and when. No sound here"""
   def __init__(self):
+    # update()'s last words weren't heard (something else was being said, or an alert took too long): they, or what's true by then, come again
+    self.undo: Callable[[], None] = lambda: None
     self.id = 0  # of the camera told of
     self.closer: list[int] = []
     self.told_over_t = 0.
@@ -83,15 +89,21 @@ class CameraAnnouncer:
     """(the clips to say, whether at once, over what's being said). speed: the dash's, km/h; allowed: km/h more than a limit, the
     offset set for it"""
     said: list[str] = []
-    passed = self.passed_id is not None and camera.passedId != self.passed_id
+    before: dict = {}
+    self.undo = partial(vars(self).update, before)
+    first = self.passed_id is None
+    passed = not first and camera.passedId != self.passed_id
     self.passed_id = camera.passedId
 
+    if first and camera.inStretch:  # turned on in it: not "進入區間測速", but its average, from now on
+      self.in_stretch, self.average_t = True, now
     entered, left_it = camera.inStretch and not self.in_stretch, self.in_stretch and not camera.inStretch
     self.in_stretch = camera.inStretch
     if passed:
       said += ["passed"]
     if entered:
       said += ["stretch"]
+      before["in_stretch"] = False
       self.average_t = now + AVERAGE_AFTER_S
       self.told_average, self.count = False, COUNT + 1
     elif left_it and self.stretch_left <= STRETCH_END_M:
@@ -109,6 +121,7 @@ class CameraAnnouncer:
     elif camera.id != self.id and follows:
       self.id, self.closer = camera.id, []
     elif camera.id != self.id:
+      before |= {"id": 0, "told_mobile_t": self.told_mobile_t}
       self.id = camera.id
       self.closer = [m for m in (MOBILE_CLOSER_M if mobile else CLOSER_M) if m < min(camera.distance * CLOSER_LATER, camera.distance - CLOSER_LATER_M)]
       m, limit = int(camera.distance // 100) * 100, round(camera.limit * 3.6)
@@ -123,6 +136,7 @@ class CameraAnnouncer:
     if said:
       return said, True
 
+    before |= {name: getattr(self, name) for name in ("closer", "told_slow", "told_over_t", "average_t", "told_average")}
     if camera.inStretch:
       names, counting = self._stretch_ends(camera, speed, allowed, now)
       if names or counting:
@@ -132,7 +146,8 @@ class CameraAnnouncer:
       reached = [m for m in self.closer if camera.distance <= m]
       if reached:
         self.closer = [m for m in self.closer if m < reached[-1]]
-        return [f"at_{reached[-1]}"], False
+        if camera.distance >= reached[-1] * CLOSER_STILL:
+          return [f"at_{reached[-1]}"], False
       if over and now - self.told_over_t >= OVER_AGAIN_S and not (mobile and self.told_slow):  # it may not be there: once
         name = "fast" if self.told_slow else "slow"
         self.told_slow, self.told_over_t = True, now
@@ -154,7 +169,7 @@ class CameraAnnouncer:
         return [], True
       self.count = n
       return [f"count_{n}"], True
-    if self.told_average or camera.stretchAverage <= 0. or \
+    if self.told_average or camera.stretchAverage <= 0. or left - COUNT_EARLY_S <= COUNT + AVERAGE_TAKES_S or \
        camera.stretchLeft > max(camera.stretchLength * STRETCH_LAST, speed / 3.6 * (COUNT + STRETCH_LAST_S)):
       return [], False
     self.told_average, self.average_t = True, now + AVERAGE_AGAIN_S
@@ -167,6 +182,7 @@ class CameraAnnouncer:
 class TicketAnnouncer:
   """the same of the place ahead that fines for something else"""
   def __init__(self):
+    self.undo: Callable[[], None] = lambda: None  # as CameraAnnouncer's
     self.id = 0  # of the place told of, or not to be
     self.told: dict[str, float] = {}  # when each kind was
 
@@ -187,8 +203,9 @@ class TicketAnnouncer:
     return [f"ahead_{min(m, AHEAD_M[-1])}" if m >= AHEAD_M[0] else "ahead", *names]
 
   def said(self, enforcement, now: float) -> None:
+    self.undo = partial(vars(self).update, {"id": 0, "told": self.told})
     self.id = enforcement.id
-    self.told |= {str(kind): now for kind in enforcement.kinds}
+    self.told = self.told | {str(kind): now for kind in enforcement.kinds}
 
 
 def before_the_end(camera) -> bool:
@@ -244,18 +261,21 @@ class CameraVoice:
     self._playing: tuple[np.ndarray, list[int]] | None = None
     self._at = 0
     self._held = 0
+    self._undo: Callable[[], None] | None = None  # of what's played
+    self.lost: Callable[[], None] | None = None  # of what an alert held for so long that it wasn't said, for soundd's thread to call
 
   @property
   def playing(self) -> bool:
     return self._playing is not None
 
-  def say(self, names: list[str], at_once: bool, minor: bool = False) -> bool:
+  def say(self, names: list[str], at_once: bool, minor: bool = False, undo: Callable[[], None] | None = None) -> bool:
+    """whether they will be. undo: their announcer's, to be called when they weren't after all: an alert (lost), or others over them"""
     if self.playing and not at_once and (minor or not self.minor):
       return False
     if not self.words:
       names = [name for name in names if name in TONES] or (["fast"] if not SPOKEN_AS_TONE.isdisjoint(names) else [])
     if not names:
-      return False
+      return True  # nothing of them in this language: not to come again
     gap = np.zeros(round(GAP_S * self.sample_rate), dtype=np.float32)
     parts, starts, at = [], [], 0
     one_voice = self.not_own.isdisjoint(names)  # not two in one sentence
@@ -263,7 +283,11 @@ class CameraVoice:
       starts.append(at)
       parts += [at_rate(louder(self.clips[name] if one_voice or name in self.not_own else read_clip(name)), self.sample_rate), gap]
       at += len(parts[-2]) + len(gap)
+    playing, cut = self._playing, self._undo
+    if playing is not None and self.minor and not minor and cut is not None and self._at < playing[1][-1]:
+      cut()  # before it said what for: comes again after these
     self._playing, self._at, self._held = None, 0, 0
+    self._undo, self.lost = undo, None
     self._playing, self.minor = (np.concatenate(parts), starts), minor
     return True
 
@@ -280,7 +304,7 @@ class CameraVoice:
       self._held += count
       self._at = max(start for start in starts if start <= self._at)
       if self._held > HOLD_S * self.sample_rate:
-        self._playing = None
+        self._playing, self.lost = None, self._undo
       return None
     out = np.zeros(count, dtype=np.float32)
     part = sound[self._at:self._at + count]

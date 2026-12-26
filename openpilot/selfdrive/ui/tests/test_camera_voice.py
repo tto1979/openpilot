@@ -386,13 +386,25 @@ class TestVoice(OpenpilotTestCase):
       self.voice.frames(4800, True)
     assert not self.voice.playing
 
+  def test_lost(self):
+    # what an alert held for too long: whose it was is called for once, and not when something else is said meanwhile
+    undo = mock.Mock()
+    for names, lost in (([], True), (["at_300"], False)):
+      self.voice.say(["ahead_600"], True, undo=undo)
+      for _ in range(int(HOLD_S / 0.1) + 1):
+        self.voice.frames(4800, True)
+      if names:
+        self.voice.say(names, True)
+      assert (self.voice.lost is undo) == lost and not undo.called
+
   def test_other_languages(self):
     self.voice.words = False
     for names, played in ((["ahead_600", "camera", "limit_70"], "fast"), (["passed", "stretch"], "passed"), (["stretch_fast"], "fast"), (["at_300"], None),
                           (["passed", "ahead_600", "average", "limit_70"], "passed"), (["fast"], "fast"), (["ahead_600", "mobile"], "fast"),
                           (["ahead_300", "red_light", "enforcement"], "fast")):
       self.voice.stop()
-      assert self.voice.say(names, True) == (played is not None) and self._played() == played, names
+      # nothing to say of it is no reason to come with it again
+      assert self.voice.say(names, True) and self.voice.playing == (played is not None) and self._played() == played, names
 
 
 class TestSoundd(OpenpilotTestCase):
@@ -444,11 +456,13 @@ class TestSoundd(OpenpilotTestCase):
     ahead = {"ahead": True, "id": 3, "limit": 70 * KPH, "distance": 560.}
     s.update_camera_voice(self._sm(**ahead), 100.)
     assert not s.camera_voice_on and not s.camera_voice.playing and not s.camera_voice.words
-    # turned on on the way: not told of again
+    # turned on on the way: told of it then, and once
     params.put_bool("SpeedCameraVoice", True, block=True)
     s.update_camera_voice_settings()
     s.update_camera_voice(self._sm(**ahead), 101.)
-    assert not s.camera_voice.playing
+    assert s.camera_voice.playing
+    s.camera_voice.stop()
+    s.update_camera_voice(self._sm(**ahead), 101.2)
     s.update_camera_voice(self._sm(**ahead | {"distance": 290.}), 102.)
     assert not s.camera_voice.playing  # no words
     s.update_camera_voice(self._sm(passedId=3), 103.)
@@ -470,12 +484,122 @@ class TestSoundd(OpenpilotTestCase):
     s.camera_voice.stop()
     s.update_camera_voice(self._sm(tickets=red, **ahead), 105.)
     assert not s.camera_voice.playing
-    # turned on on the way: not told of again
+    # turned on on the way: told of it then
     s.camera_voice_on = False
     s.update_camera_voice(self._sm(tickets=red | {"id": 9}), 106.)
+    assert not s.camera_voice.playing
     s.camera_voice_on = True
     s.update_camera_voice(self._sm(tickets=red | {"id": 9}), 107.)
-    assert not s.camera_voice.playing and s.ticket_announcer.id == 9
+    assert s.camera_voice.playing and s.ticket_announcer.id == 9
+
+  def _said(self, say):
+    """the clips of what's said since it was asked for last"""
+    said = say.call_args.args[0] if say.called else None
+    say.reset_mock()
+    return said
+
+  def test_turned_on_in_a_stretch(self):
+    # not told that it starts, but at once that the average is too high. Nor that it ended while it was off, nor what was passed then
+    stretch = {"inStretch": True, "stretchLimit": 70 * KPH, "stretchLength": 3000., "stretchLeft": 1500., "passedId": 3}
+    for average, said in ((80., ["stretch_fast"]), (60., None)):
+      s = Soundd()
+      s.camera_voice_on = False
+      s.update_camera_voice(self._sm(), 99.)
+      s.camera_voice_on = True
+      with mock.patch.object(s.camera_voice, "say", return_value=True) as say:
+        s.update_camera_voice(self._sm(**stretch, stretchAverage=average * KPH), 100.)
+        assert self._said(say) == said, average
+        s.update_camera_voice(self._sm(**stretch | {"stretchLeft": 50.}), 130.)
+        say.reset_mock()
+        s.camera_voice_on = False
+        s.update_camera_voice(self._sm(passedId=3), 131.)
+        s.camera_voice_on = True
+        s.update_camera_voice(self._sm(passedId=5), 132.)
+        assert self._said(say) is None
+
+  def test_what_had_to_wait(self):
+    # something else is being said when it's its turn: as soon as that's over, if it's still true
+    params = Params()
+    params.put("LanguageSetting", "zh-CHT", block=True)
+    params.put_bool("SpeedCameraVoice", True, block=True)
+    near = {"ahead": True, "id": 3, "limit": 70 * KPH}
+    stretch = {"inStretch": True, "stretchLimit": 70 * KPH, "stretchLength": 3000., "stretchAverage": 80 * KPH}
+    for start, wait, then, said in (
+      (near | {"distance": 560.}, near | {"distance": 299.}, near | {"distance": 270.}, ["at_300"]),
+      (near | {"distance": 560.}, near | {"distance": 299.}, near | {"distance": 250.}, None),  # not three hundred any more
+      (near | {"distance": 560.}, near | {"distance": 299.}, near | {"distance": 99.}, ["at_100"]),
+      (near | {"distance": 560., "speed": 22.}, near | {"distance": 440., "speed": 22.}, near | {"distance": 420., "speed": 22.}, ["fast"]),
+      (near | {"distance": 560., "speed": 20.}, near | {"distance": 440., "speed": 22.}, near | {"distance": 420., "speed": 22.}, ["slow"]),
+      (stretch | {"stretchLeft": 2900.}, stretch | {"stretchLeft": 1500.}, stretch | {"stretchLeft": 1400.}, ["stretch_fast"])):
+      s = Soundd()
+      s.update_camera_voice(self._sm(), 99.)
+      s.update_camera_voice(self._sm(**start), 100.)
+      assert s.camera_voice.playing
+      s.update_camera_voice(self._sm(**wait), 120.)
+      s.update_camera_voice(self._sm(**wait), 120.2)
+      s.camera_voice.stop()
+      with mock.patch.object(s.camera_voice, "say", return_value=True) as say:
+        for t in (121., 121.2):
+          s.update_camera_voice(self._sm(**then), t)
+          assert self._said(say) == (said if t == 121. else None), (wait, then)
+
+  def test_cut_short(self):
+    # by the speed camera's words: said again after them, unless all that matters of it was heard
+    params = Params()
+    params.put("LanguageSetting", "zh-CHT", block=True)
+    params.put_bool("SpeedCameraVoice", True, block=True)
+    red, ahead = {"ahead": True, "id": 7, "kinds": ["redLight"]}, {"ahead": True, "id": 3, "limit": 70 * KPH}
+    for heard, again in ((0., True), (0.5, True), (0.99, False)):
+      s = Soundd()
+      s.update_camera_voice(self._sm(), 99.)
+      s.update_camera_voice(self._sm(tickets=red | {"distance": 640.}), 100.)
+      assert s.camera_voice._playing is not None
+      sound = s.camera_voice._playing[0]
+      s.camera_voice.frames(int(heard * len(sound)), False)
+      s.update_camera_voice(self._sm(tickets=red | {"distance": 620.}, **ahead, distance=900.), 101.)
+      assert s.camera_voice.playing and not s.camera_voice.minor and s.ticket_announcer.id == (0 if again else 7), heard
+      s.camera_voice.stop()
+      s.update_camera_voice(self._sm(tickets=red | {"distance": 540.}, **ahead, distance=820.), 105.)
+      assert s.camera_voice.playing == again and s.ticket_announcer.id == 7, heard
+
+  def test_an_alert_instead(self):
+    # what an alert held for too long is told after it, as it is by then
+    params = Params()
+    params.put("LanguageSetting", "zh-CHT", block=True)
+    params.put_bool("SpeedCameraVoice", True, block=True)
+    red = {"ahead": True, "id": 7, "kinds": ["redLight"]}
+    near, mobile = {"ahead": True, "id": 3, "limit": 70 * KPH}, {"ahead": True, "id": 4, "mobile": True}
+    stretch = {"inStretch": True, "stretchLimit": 70 * KPH, "stretchLength": 3000.}
+    average = stretch | {"stretchAverage": 80 * KPH}
+    for first, then, said in (
+      (near | {"distance": 560.}, near | {"distance": 430.}, ["ahead_400", "camera", "limit_70"]),
+      (mobile | {"distance": 560.}, mobile | {"distance": 430.}, ["ahead_400", "mobile"]),
+      (stretch | {"stretchLeft": 2990.}, stretch | {"stretchLeft": 2900.}, ["stretch"]),
+      (average | {"stretchLeft": 890.}, average | {"stretchLeft": 810.}, ["average_is", "kph_80", "slow"]),
+      (average | {"stretchLeft": 890.}, average | {"stretchLeft": 250.}, None),  # the countdown comes
+      (near | {"distance": 560.}, {"passedId": 3}, ["passed"]),
+      ({"tickets": red | {"distance": 340.}}, {"tickets": red | {"distance": 210.}}, ["ahead_200", "red_light", "enforcement"]),
+      ({"tickets": red | {"distance": 340., "kinds": ["distance"]}}, {"tickets": red | {"distance": 210., "kinds": ["distance"]}},
+       ["ahead_200", "too_close", "enforcement"]),
+      ({"tickets": red | {"distance": 340.}}, {}, None)):
+      s = Soundd()
+      s.update_camera_voice(self._sm(**(first if "stretchAverage" in first else {})), 99.)
+      s.update_camera_voice(self._sm(**first), 100.)
+      assert s.camera_voice.playing
+      s.update_alert(AudibleAlert.warningImmediateUser)
+      while s.camera_voice.playing:
+        s.get_sound_data(4096)
+      with mock.patch.object(s.camera_voice, "say", return_value=True) as say:
+        for t in (104., 104.2):
+          s.update_camera_voice(self._sm(**then), t)
+          assert self._said(say) == (said if t == 104. else None), (first, then)
+      # one that was heard isn't told again
+      s = Soundd()
+      s.update_camera_voice(self._sm(), 99.)
+      s.update_camera_voice(self._sm(**first), 100.)
+      while s.camera_voice.playing:
+        s.get_sound_data(4096)
+      assert s.camera_voice.lost is None
 
   def test_speed(self):
     # the dash's, with the offset set for limits; none of a service that stopped

@@ -140,16 +140,22 @@ class Soundd:
     """TOP: what there is to say of the speed camera ahead"""
     if not sm.updated['liveMapDataTOP']:
       return
+    if not self.camera_voice_on:  # turned on on the way to a camera: told of it then
+      self.camera_announcer, self.ticket_announcer = CameraAnnouncer(), TicketAnnouncer()
+      return
+    if (lost := self.camera_voice.lost) is not None:  # an alert sounded instead: again, by where the car is now
+      self.camera_voice.lost = None
+      lost()
     car_state, plan = sm['carState'], sm['longitudinalPlanTOP']
     speed = max(car_state.vEgoCluster, car_state.vEgo) if sm.alive['carState'] else 0.
     offset = max(plan.speedLimit.resolver.speedLimitOffset, 0.) if sm.alive['longitudinalPlanTOP'] else 0.
     camera, enforcement = sm['liveMapDataTOP'].speedCamera, sm['liveMapDataTOP'].enforcement
     names, at_once = self.camera_announcer.update(camera, speed * CV.MS_TO_KPH, offset * CV.MS_TO_KPH, now)
-    if names and self.camera_voice_on:
-      self.camera_voice.say(names, at_once)
+    if names and not self.camera_voice.say(names, at_once, undo=self.camera_announcer.undo):
+      self.camera_announcer.undo()
     # what else is fined for: after it, when there's nothing to be said of the camera
     names = self.ticket_announcer.update(enforcement, camera, speed * CV.MS_TO_KPH, now)
-    if names and (not self.camera_voice_on or self.camera_voice.say(names, False, minor=True)):
+    if names and self.camera_voice.say(names, False, minor=True, undo=lambda: self.ticket_announcer.undo()):
       self.ticket_announcer.said(enforcement, now)
 
   def update_quiet_drive(self):

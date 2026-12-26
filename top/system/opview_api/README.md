@@ -210,7 +210,7 @@ HLS 播放清單，給 `video_player` 之類的播放器：
 
 ### `POST /stream`
 
-測速點：`liveMapDataTOP.speedCamera` 是現在要提示的測速點（說明在 `top/mapd/tw_limits/README.md` 的「測速點提示」）。`ahead` 為 `true` 時有 `limit`（m/s）、`distance`（m）、`average`（區間測速的起點）、`mobile`（只是警察常擺移動式的地點，不一定有；不知道速限時 `limit` 是 0，牌子畫 `---`）；`inStretch` 為 `true` 時在區間測速裡，有 `stretchLimit`、`stretchLength`、`stretchLeft`、`stretchAverage`（還不知道時是 0）。語音由車機說，App 只畫。
+測速點：`liveMapDataTOP.speedCamera` 是現在要提示的測速點（說明在 `top/mapd/tw_limits/README.md` 的「測速點提示」）。`ahead` 為 `true` 時有 `limit`（m/s）、`distance`（m）、`average`（區間測速的起點）、`mobile`（只是警察常擺移動式的地點，不一定有；不知道速限時 `limit` 是 0，牌子畫道路的速限，也不知道才畫 `---`）；`inStretch` 為 `true` 時在區間測速裡，有 `stretchLimit`、`stretchLength`、`stretchLeft`、`stretchAverage`（還不知道時是 0）。語音由車機說，App 只畫。隧道裡沒有定位時這個訊息的 `valid` 是 `false`，測速點仍照行駛的距離繼續倒數，所以看各欄位自己的 `ahead`、`inStretch`，不要因為 `valid` 不畫。
 
 闖紅燈等其他取締：`liveMapDataTOP.enforcement`，`ahead` 為 `true` 時有 `distance`（m）和 `kinds`（同一個地點取締的種類，至少一種）：`redLight` 闖紅燈、`distance` 車距、`laneChange` 變換車道、`pedestrian` 禮讓行人、`turn` 違規轉彎、`signs` 標誌標線、`junction` 路口淨空、`parking` 違規停車、`banned` 禁行車種、`seatbelt` 安全帶、`tooSlow` 車速過慢、`other` 其他科技執法。之後可能再加，App 不認得的當作 `other`。和測速點各自獨立，可能同時有；沒有這個欄位是舊版 TOP。設定 `EnforcementWarning` 關掉時 `ahead` 一直是 `false`。
 

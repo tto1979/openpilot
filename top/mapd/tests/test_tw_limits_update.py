@@ -4,11 +4,13 @@ import datetime
 import gzip
 import json
 import os
+import socket
 import ssl
 import sys
 import tempfile
 import threading
 import time
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, cast
 from unittest import mock
@@ -64,7 +66,7 @@ class TestSources(OpenpilotTestCase):
     self.root, self.session = start_site(self)
     self.allowed = sources.allowed
     for name, value in (("RETRY_WAIT_S", 0.), ("DATASET_API", self.root + "/dataset/{}"),
-                        ("allowed", lambda url, hosts=None: url.startswith((self.root + "/", "https://new/", "https://old")))):
+                        ("allowed", lambda url: url.startswith((self.root + "/", "https://new/", "https://old")))):
       patch = mock.patch.object(sources, name, value)
       patch.start()
       self.addCleanup(patch.stop)
@@ -88,7 +90,7 @@ class TestSources(OpenpilotTestCase):
     # data.gov.tw's answer and a site's redirect say where to go next: only to the government's sites, only by TLS
     for url in ("https://www.thb.gov.tw/Common/x?SN=488&format=4", "https://data.gov.tw/api", "https://opdadm.moi.gov.tw:443/a", "https://gov.tw/",
                 "https://data.taipei/api/dataset/x/download", "https://tcgbusfs.blob.gov.taipei/x", "https://www.tgos.tw/x", "HTTPS://WWW.FREEWAY.GOV.TW/x"):
-      assert self.allowed(url) and not self.allowed(url, sources.COPY_HOSTS), url
+      assert self.allowed(url), url
     for url in ("http://www.thb.gov.tw/x", "https://192.168.1.1/x", "https://localhost/x", "https://127.0.0.1:8082/x", "https://thb.gov.tw.evil.com/x",
                 "https://evilgov.tw/x", "https://data.gov.tw:8443/x", "https://data.gov.tw@evil.com/x", "https://user@data.gov.tw/x", "https://evil.taipei/x",
                 "https://raw.githubusercontent.com/a/b/c",
@@ -97,25 +99,85 @@ class TestSources(OpenpilotTestCase):
       assert not self.allowed(url), url
     for source in SOURCES.values():
       assert self.allowed(source.url) if source.group != tw_limits.ENFORCEMENT else not source.url and source.dataset, source
-    assert self.allowed(sources.DATASET_API.format(1).replace(self.root, "https://data.gov.tw"))  and \
-      all(self.allowed(str(url), sources.COPY_HOSTS) for url in (sources.copy_url("https://github.com/a/b"), sources.LISTS_COPY, sources.LISTS_COPY_MANIFEST))
+    assert self.allowed(sources.DATASET_API.format(1).replace(self.root, "https://data.gov.tw"))
 
   def test_copies_only_from_where_they_are(self):
-    # GitHub has whatever anybody puts there: not asked for an address that data.gov.tw or a site names, nor a site for a copy
+    # GitHub has whatever anybody puts there: not asked for an address that data.gov.tw or a site names, nor a site for a copy, nor
+    # another repo, or another branch of the same, that a redirect names
     raw, site = "https://raw.githubusercontent.com/a/b/c", "https://www.thb.gov.tw/a"
+    copy = sources.copy_url("https://github.com/tto1979/openpilot") or ""
+    branch = sources.branch_of(copy)
+    assert branch == "https://raw.githubusercontent.com/tto1979/openpilot/tw-limits/"
+    assert sources.branch_of(sources.LISTS_COPY) == sources.branch_of(sources.LISTS_COPY_MANIFEST) != branch
     session = mock.MagicMock()
     session.get_redirect_target.side_effect = lambda response: to.pop(0)
+    within = sources._within(branch)
     with mock.patch.object(sources, "allowed", self.allowed):
-      for first, then, hosts, asked in ((raw, None, sources.HOSTS, 0), (site, raw, sources.HOSTS, 1), (site, None, sources.COPY_HOSTS, 0),
-                                        (raw, site, sources.COPY_HOSTS, 1)):
+      for first, then, may_ask, asked in ((raw, None, sources.allowed, 0), (site, raw, sources.allowed, 1), (site, None, within, 0), (copy, site, within, 1),
+                                          (copy, "https://raw.githubusercontent.com/evil/openpilot/tw-limits/tw_limits.json.gz", within, 1),
+                                          (copy, copy.replace("/tw-limits/", "/tw-limits2/"), within, 1), (copy, branch + "../main/x", within, 1),
+                                          (copy, branch + "%2e%2e/main/x", within, 1), (copy, branch + "%252e%252e/main/x", within, 1)):
         to: list = [then, None]
         session.get.reset_mock()
         with self.assertRaisesRegex(DownloadError, "not asked"):
-          sources._open(session, first, hosts)
+          sources._open(session, first, may_ask)
         assert session.get.call_count == asked, (first, then)
+        to[:] = [then, None]
+        with self.assertRaisesRegex(DownloadError, "not asked"):
+          sources.get(session, first, 100, tries=1, branch=branch if may_ask is within else "")
+      to = [branch + "new.gz", None]
+      sources._open(session, copy, within)
       self._dataset((raw, "CSV", "清單"))
       with mock.patch.object(sources, "_get", return_value=Site.files["/dataset/7"][1]):
         assert sources.address(self.session, Source("cameras", "", "https://old", "7")) == "https://old"
+
+  def test_a_trickle(self):
+    # a site that never ends what it says, each time before a read's timeout: not waited for longer than there is
+    for slow in ("headers", "body"):
+      with socket.create_server(("127.0.0.1", 0)) as server:
+        stop = threading.Event()
+
+        def trickle(server=server, slow=slow, stop=stop):
+          connection, _ = server.accept()
+          with connection:
+            connection.recv(4096)
+            connection.sendall(b"HTTP/1.1 200 OK\r\n" + (b"Content-Length: 100000\r\n\r\n" if slow == "body" else b""))
+            while not stop.wait(0.05):
+              try:
+                connection.sendall(b"x" if slow == "body" else b"X-More: 1\r\n")
+              except OSError:
+                return
+        thread = threading.Thread(target=trickle, daemon=True)
+        thread.start()
+        url = f"http://127.0.0.1:{server.getsockname()[1]}/"
+        started = time.monotonic()
+        with mock.patch.object(sources, "allowed", lambda _: True), self.assertRaisesRegex(DownloadError, "not whole in 0 s"):
+          sources.get(requests.Session(), url, 1 << 20, tries=1, until=time.monotonic() + 0.4)
+        assert time.monotonic() - started < 2., slow
+        stop.set()
+        thread.join()
+
+  def test_the_newest_file(self):
+    # by when the descriptions say they're of, of those that are the same but for that
+    source = Source("cameras", "", "", "7", latest=True)
+    for titles, newest in ((("桃園市區間測速地點及舉發數量(2024上半年)", "桃園市區間測速地點及舉發數量(2024下半年)"), 1),
+                           (("第1次公告", "第4次公告", "第3次公告"), 1),
+                           (("114年第4次公告", "115年第1次公告"), 1), (("115年第2次公告", "115年第1次公告", "114年第4次公告"), 0),
+                           (("2024年", "114年"), 1), (("設置地點", "設置地點 113年"), 0),
+                           (("設置地點(自114.12.1更新)", "設置地點(自115.1.15更新)", "舉發件數(自115.12.1更新)"), 1),
+                           (("", "科技執法(自115.12.1更新)"), 0), (("甲", "乙"), 0)):
+      self._dataset(*((f"https://new/{i}", "CSV", title) for i, title in enumerate(titles)))
+      assert sources.address(self.session, source) == f"https://new/{newest}", titles
+    # 臺東縣's three in one, 臺北市's two
+    titles = "", "CSV-臺東縣警察局科技執法偵測設置地點一覽表 (自115.12.1更新)", "CSV-臺東縣警察局區間平均速率執法設備設置地點一覽表 (自115.12.1更新)"
+    self._dataset(*((f"https://new/{i}", "CSV", title) for i, title in enumerate(titles)))
+    names = "taitung", "taitung_tech", "taitung_sections"
+    assert [sources.address(self.session, replace(SOURCES[f"enforcement.{name}"], dataset="7")) for name in names] == [f"https://new/{i}" for i in range(3)]
+    self._dataset(*((f"https://new/{i}", "CSV", title) for i, title in enumerate(titles) if title))  # none of the cameras: not another's
+    assert [sources.address(self.session, replace(SOURCES[f"enforcement.{name}"], dataset="7")) for name in names] == ["", "https://new/1", "https://new/2"]
+    titles = "臺北市政府警察局區間測速設備取締件數統計表", "臺北市政府警察局固定式違規照相設備及區間測速裝置設置地點一覽表"
+    self._dataset(*((f"https://new/{i}", "CSV", title) for i, title in enumerate(titles)))
+    assert sources.address(self.session, replace(SOURCES["enforcement.taipei"], dataset="7")) == "https://new/1"
 
   def test_until(self):
     # the update's time: nothing is asked after it, nor tried again, and a file isn't waited for longer
@@ -156,7 +218,7 @@ class TestSources(OpenpilotTestCase):
     session = mock.MagicMock()
     session.get_redirect_target.side_effect = ["http://www.thb.gov.tw/b", None]
     with mock.patch.object(sources, "allowed", self.allowed):
-      sources._open(session, "https://www.thb.gov.tw/a")
+      sources._open(session, "https://www.thb.gov.tw/a", sources.allowed)
     assert [call.args[0] for call in session.get.call_args_list] == ["https://www.thb.gov.tw/a", "https://www.thb.gov.tw/b"]
     assert all(call.kwargs["allow_redirects"] is False for call in session.get.call_args_list)
 
@@ -195,9 +257,9 @@ class TestSources(OpenpilotTestCase):
     for files in ((), (("http://new/50", "CSV", "50公里"),), (("https://192.168.1.1/50", "CSV", "50公里"),),
                   (("https://a", "CSV", "50公里"), ("https://b", "CSV", "50公里"))):
       self._dataset(*files)
-      with mock.patch.object(sources, "allowed", lambda url, hosts=None: url.startswith((self.root, "https://a", "https://b"))):
+      with mock.patch.object(sources, "allowed", lambda url: url.startswith((self.root, "https://a", "https://b"))):
         assert sources.address(self.session, source) == "https://old", files
-    for reply in ((500, b""), (200, b"<html>"), (200, b"{}"), (200, b'{"result": null}'), (200, b"[]")):
+    for reply in ((500, b""), (200, b"<html>"), (200, b"{}"), (200, b'{"result": null}'), (200, b"[]"), (200, b"[" * 100_000)):
       Site.files["/dataset/7"] = reply
       assert sources.address(self.session, source) == "https://old", reply
     Site.asked = []
@@ -266,28 +328,29 @@ class TestSources(OpenpilotTestCase):
     # the newest announcement of the dataset; once; its copy when its site doesn't have it, and no other site's
     source = Source(tw_limits.ENFORCEMENT, "", "", "7", latest=True, copy="taitung.csv")
     self._dataset((self.root + "/2", "CSV", "第 2 次公告"), (self.root + "/10", "CSV", "第10次公告"), (self.root + "/9.json", "JSON", "第11次公告"))
-    Site.files |= {"/2": (200, b"second"), "/10": (200, b"tenth"), "/copy/taitung.csv": (200, b"copy")}
+    Site.files |= {"/2": (200, b"second"), "/10": (200, b"tenth"), "/o/r/main/taitung.csv": (200, b"copy")}
     manifest = (200, b'{"schema": 1, "generated": "2026-12-20T19:10:36Z", "files": []}')
-    Site.files["/copy/manifest.json"] = manifest
+    Site.files["/o/r/main/manifest.json"] = manifest
     self.addCleanup(sources.copies_date.cache_clear)
-    with mock.patch.multiple(sources, LISTS_COPY=self.root + "/copy/", LISTS_COPY_MANIFEST=self.root + "/copy/manifest.json"):
+    with mock.patch.multiple(sources, LISTS_COPY=self.root + "/o/r/main/", LISTS_COPY_MANIFEST=self.root + "/o/r/main/manifest.json"):
       found = sources.download(self.session, source)
       assert found == b"tenth" and not isinstance(found, enforcement.Copy)
       # not a copy of a day nobody says
-      for reply in ((404, b""), (200, b"[]"), (200, b"{}"), (200, b'{"generated": "soon"}'), (200, b'{"generated": 7}')):
-        Site.files |= {"/10": (404, b""), "/copy/manifest.json": reply}
+      for reply in ((404, b""), (200, b"[]"), (200, b"{}"), (200, b'{"generated": "soon"}'), (200, b'{"generated": 7}'),
+                    (200, b'{"generated": "9999-12-31T00:00:00Z"}'), (200, b"[" * 100_000)):  # nor of one to come: no list after it would be newer
+        Site.files |= {"/10": (404, b""), "/o/r/main/manifest.json": reply}
         sources.copies_date.cache_clear()
         with self.assertRaisesRegex(DownloadError, "404"):
           sources.download(self.session, source)
-      Site.files["/copy/manifest.json"] = manifest
+      Site.files["/o/r/main/manifest.json"] = manifest
       sources.copies_date.cache_clear()
       copy = sources.download(self.session, source)
       assert isinstance(copy, enforcement.Copy) and (copy, copy.date) == (b"copy", "2026-12-20")
-      assert [path for path, _ in Site.asked].count("/copy/manifest.json") == 6
+      assert [path for path, _ in Site.asked].count("/o/r/main/manifest.json") == 8
       for reply in ((503, b"busy"), (404, b""), (403, b"no"), (200, b""), (200, b"<html>an error")):
         Site.files["/10"], Site.asked = reply, []
         assert sources.download(self.session, source) == b"copy", reply
-        assert [path for path, _ in Site.asked] == ["/dataset/7", "/10", "/copy/taitung.csv"], reply
+        assert [path for path, _ in Site.asked] == ["/dataset/7", "/10", "/o/r/main/taitung.csv"], reply
       self._dataset((self.root + "/2", "CSV", "地點"), (self.root + "/10", "CSV", "地點"))  # none says which: the first
       assert sources.download(self.session, source) == b"second"
       with self.assertRaisesRegex(DownloadError, "403"):
@@ -349,24 +412,33 @@ class TestUpdated(OpenpilotTestCase):
       assert set(failed) == (set() if enough else {"cameras"}), len(now["more"])
       assert data["cameras"].get("more") == (now if enough else cameras(100))["more"]
 
+  def test_not_rows(self):
+    # what was made of a file that the car couldn't use: the last ones are kept
+    current = {g: {"count": 100, "date": "2026-11-01"} for g in tw_limits.GROUPS}
+    for row, bad in (([24900000, 121200000, 50, 0, "", 0, 0, ""], False), ([24900000, 121200000, 52, 0, "", 0, 0, ""], True), ([1], True)):
+      made = {"count": 100, "list": [row] * 100}
+      data, failed, *_ = self._updated(current=current, readers={"cameras": lambda *files, made=made: made})
+      assert set(failed) == ({"cameras"} if bad else set()) and data["cameras"]["date"] == ("2026-11-01" if bad else "2026-12-23"), row
+
   def test_mobile_on_the_roads(self):
     # by 省道's lines: the new ones, or the ones there are if they didn't come
     asked = []
+    new_line, old_line = ({"line": [[[0, 24900000, 121200000], [m, 24909000, 121200000]]], "up": [], "down": []} for m in (1000, 1001))
 
     def mobile(page, lines):
       asked.append((page, lines))
       return {"count": 100}
 
     def provincial(*files):
-      return {"count": 100, "routes": {"台9": "new"}}
+      return {"count": 100, "routes": {"台9": new_line}}
 
     def fetch(key):
       if key == "signs" and not new:
         raise DownloadError("a web page", refused=True)
       return key.encode()
 
-    current = {g: {"count": 100, "date": "2026-11-01"} for g in tw_limits.GROUPS} | {"provincial": {"count": 100, "routes": {"台9": "old"}}}
-    for new, lines in ((True, {"台9": "new"}), (False, {"台9": "old"})):
+    current = {g: {"count": 100, "date": "2026-11-01"} for g in tw_limits.GROUPS} | {"provincial": {"count": 100, "routes": {"台9": old_line}}}
+    for new, lines in ((True, {"台9": new_line}), (False, {"台9": old_line})):
       asked.clear()
       _, failed, *_ = self._updated(fetch, current, {"provincial": provincial, "mobile_ntpc": mobile, "mobile_taichung": mobile})
       assert asked == [(b"mobile_ntpc", lines), (b"mobile_taichung", lines)] and set(failed) == (set() if new else {"provincial"})
@@ -381,7 +453,7 @@ class TestUpdated(OpenpilotTestCase):
 
     def fetch(key):
       if key in failing:
-        raise DownloadError("HTTP 404")
+        raise DownloadError("HTTP 404") if failing.index(key) % 2 else RecursionError("whatever else is wrong with it")
       return key.encode()
 
     def read(files, current, today):
@@ -563,15 +635,15 @@ class TestCopy(OpenpilotTestCase):
   def setUp(self):
     super().setUp()
     self.root, self.session = start_site(self)
-    for target, name, value in ((update, "copy_url", lambda remote: remote and self.root + "/copy"),
-                                (sources, "allowed", lambda url, hosts=None: url.startswith(self.root))):
+    for target, name, value in ((update, "copy_url", lambda remote: remote and self.root + "/o/r/tw-limits/copy"),
+                                (sources, "allowed", lambda url: url.startswith(self.root))):
       patch = mock.patch.object(target, name, value)
       patch.start()
       self.addCleanup(patch.stop)
 
   def _copy(self, group, version=tw_limits.VERSION):
     raw = json.dumps({g: {"count": 0} for g in tw_limits.GROUPS} | {"version": version, "built": "", "provincial": group}).encode()
-    Site.files["/copy"] = (200, gzip.compress(raw))
+    Site.files["/o/r/tw-limits/copy"] = (200, gzip.compress(raw))
 
   def test_url(self):
     for remote in ("https://github.com/me/openpilot.git", "https://github.com/me/openpilot", "git@github.com:me/openpilot.git"):
@@ -599,9 +671,16 @@ class TestCopy(OpenpilotTestCase):
     self._copy(good, version=tw_limits.VERSION + 1)
     assert update.copied(self.session, "x", current) is None
     for reply in ((404, b"Not Found"), (200, b"<html>"), (200, b"x" * 100), (200, gzip.compress(b"[]")), (200, b"x" * (sources.COPY_MAX_BYTES + 1))):
-      Site.files["/copy"] = reply
+      Site.files["/o/r/tw-limits/copy"] = reply
       with mock.patch.object(sources, "RETRY_WAIT_S", 0.):
         assert update.copied(self.session, "x", current) is None, reply[0]
+    # moved within its branch, and to another's, the same data there
+    for to, there in (("/o/r/tw-limits/new", True), ("/o/r/other/copy", False), ("/evil/r/tw-limits/copy", False)):
+      self._copy(good)
+      Site.files[to] = Site.files["/o/r/tw-limits/copy"]
+      Site.files["/o/r/tw-limits/copy"] = (302, to.encode())
+      with mock.patch.object(sources, "RETRY_WAIT_S", 0.), mock.patch.object(sources, "branch_of", lambda url: self.root + "/o/r/tw-limits/"):
+        assert update.copied(self.session, "x", current) == (good if there else None), to
 
   def test_with_copy(self):
     def day(provincial, built="2026-12-20"):

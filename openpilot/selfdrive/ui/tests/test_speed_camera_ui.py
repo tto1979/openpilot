@@ -77,13 +77,15 @@ class TestState(OpenpilotTestCase):
       assert self._shown(state(mode=0), active=False, **cam) == (False, False, False, None)
 
   def test_mapd_manager_stopped(self):
-    # its last camera isn't ahead any more, nor is its stretch gone on with
+    # its last camera isn't ahead any more, nor is its stretch gone on with; and the road's sign comes again: nobody tells of the next one
     ui = state()
     for cam in (AHEAD, STRETCH):
       hud = HUD().update(ui, **cam)
       assert hud.camera_ahead or hud.stretch
-      hud.update(ui, FakeSM(map_alive=False), **cam)
-      assert not hud.camera_ahead and not hud.stretch and hud.cameras_known
+      with mock.patch.object(top_state, "ui_state", ui):
+        assert not hud.road_sign_shown()
+        hud.update(ui, FakeSM(map_alive=False), **cam)
+        assert not hud.camera_ahead and not hud.stretch and hud.road_sign_shown()
 
   def test_too_fast(self):
     ui = state()
@@ -96,9 +98,13 @@ class TestState(OpenpilotTestCase):
       assert not hud.camera_overspeed()
       hud.speed_limit_offset, hud.speed = -5., 59.  # drives slower, and isn't too fast at the limit
       assert not hud.camera_overspeed()
-    # a mobile one's place whose limit isn't known: nobody is too fast there
-    hud = HUD(speed=120.).update(ui, **AHEAD | {"mobile": True, "limit": 0.})
+    # a mobile one's place whose limit isn't known: the road's. Nor that: nobody is too fast there
+    hud = HUD(speed=71.).update(ui, **AHEAD | {"mobile": True, "limit": 0.})
     with mock.patch.object(top_state, "ui_state", ui):
+      assert hud.camera_overspeed() and hud.camera_limit_text() == "70"
+      hud.speed_limit_valid, hud.speed_limit_last_valid = False, True
+      assert hud.camera_overspeed() and hud.camera_limit_text() == "70"
+      hud.speed_limit_valid = hud.speed_limit_last_valid = False
       assert not hud.camera_overspeed() and hud.camera_limit_text() == "---"
     for average, over, text in ((0., False, "--"), (70., False, "70"), (71., True, "71")):
       hud = HUD().update(ui, **STRETCH | {"stretchAverage": average * KPH})
@@ -173,7 +179,7 @@ class TestDrawn(OpenpilotTestCase):
     assert self._comma_three(state(), **AHEAD) == [*held, *camera_ahead]
     assert self._comma_three(state(), speed=55., **AHEAD | {"average": True}) == [*held, ("60", False), ("AVG CAMERA", False), ("480m", False)]
     assert self._comma_three(state(), **AHEAD | {"mobile": True}) == [*held, ("60", True), ("MOBILE CAM", False), ("480m", False)]
-    assert self._comma_three(state(), **AHEAD | {"mobile": True, "limit": 0.}) == [*held, ("---", False), ("MOBILE CAM", False), ("480m", False)]
+    assert self._comma_three(state(), **AHEAD | {"mobile": True, "limit": 0.}) == [*held, ("70", False), ("MOBILE CAM", False), ("480m", False)]
     # in a stretch the sign stays, with what's left of it
     assert self._comma_three(state(), **STRETCH) == [*held, ("70", False), *average]
     assert self._comma_three(state(), speed=74., **STRETCH | {"stretchAverage": 75 * KPH})[2:5] == [("70", True), ("AVG SPEED", False), ("75", True)]
@@ -187,12 +193,21 @@ class TestDrawn(OpenpilotTestCase):
     assert self._comma_three(always, **STRETCH) == [*set_speed, ("70", False), *average]
     # not without the cameras; the assist to be confirmed: its sign
     assert self._comma_three(state(), known=False) == [*set_speed, ("70", False)]
-    assert self._comma_three(state(), assist=AssistState.preActive, **AHEAD) == [*set_speed, ("70", False)]
+    # and what's ahead below it, that doesn't blink with it
+    for pulse, road in ((True, [("70", False)]), (False, [])):
+      asked = {"assist": AssistState.preActive, "pulse": pulse}
+      assert self._comma_three(state(), **asked) == [*set_speed, *road]
+      assert self._comma_three(state(), **asked, **AHEAD) == [*set_speed, *road, ("CAMERA 60", False), ("480m", False)]
+      assert self._comma_three(state(), **asked, **AHEAD | {"limit": 70 * KPH}) == [*set_speed, *road, ("CAMERA", False), ("480m", False)]
+      assert self._comma_three(state(), **asked, **AHEAD | {"limit": 0., "mobile": True}) == [*set_speed, *road, ("MOBILE CAM", False), ("480m", False)]
+      assert self._comma_three(state(), **asked, **STRETCH) == [*set_speed, *road, *average]
     assert self._comma_three(state(), assist=AssistState.disabled) == set_speed
     # a car whose cruise control is off: the camera all the same, no road's sign
     assert self._comma_three(state(), cruise=False, **AHEAD) == camera_ahead and \
       self._comma_three(state(), cruise=False, **STRETCH) == [("70", False), *average]
     assert self._comma_three(state(), cruise=False) == [] == self._comma_three(always, cruise=False)
+    for ui in (state(), always):  # the stretch's limit, whatever the road's
+      assert self._comma_three(ui, cruise=False, road=90., **STRETCH) == [("70", False), *average], ui
 
   def test_what_else_is_fined_for(self):
     box = [("RED LIGHT", False), ("310m", False)]
@@ -204,7 +219,9 @@ class TestDrawn(OpenpilotTestCase):
                                 (state(), STRETCH, 4, sign_bottom + 10 + 184 + 10), (state(always=True), {}, 1, sign_bottom + 10),
                                 (state(always=True), STRETCH, 4, sign_bottom + 10 + 184 + 10), (state(mode=0), {}, 0, top_hud.SIGN_Y),
                                 (state(), {"cruise": False}, 0, top_hud.SIGN_Y), (state(), AHEAD | {"cruise": False}, 3, sign_bottom + 144),
-                                (state(always=True), preactive, 1, sign_bottom + 10), (state(always=True), preactive | {"pulse": False}, 0, sign_bottom + 10)):
+                                (state(always=True), preactive, 1, sign_bottom + 10), (state(always=True), preactive | {"pulse": False}, 0, sign_bottom + 10),
+                                (state(), preactive | AHEAD | {"pulse": False}, 2, sign_bottom + 144),
+                                (state(), preactive | STRETCH, 4, sign_bottom + 204)):
         without, drawn = self._comma_three(ui, **kw), self._comma_three(ui, ticket=TICKET, **kw)
         assert drawn == [*without, *box] and (len(without) if kw.get("cruise") is False else len(without) - 2) == sign, (kw, drawn)
         assert (self.frames[-1].y, self.frames[-1].height) == (top, 124), (kw, self.frames[-1].y)
@@ -234,7 +251,7 @@ class TestDrawn(OpenpilotTestCase):
          mock.patch.multiple(mici_hud.rl, draw_rectangle_rounded=mock.Mock(), draw_circle_v=mock.Mock()):
       shown = hud._sign_shown()
       sign = hud._draw_speed_limit(rl.Rectangle(0, 0, 536, 240)) if cruise or hud._camera_shown() else None
-    assert (sign is not None) == shown == bool(drawn)
+    assert (sign is not None) == shown == (bool(drawn) or assist == AssistState.preActive)
     return drawn
 
   def test_comma_four(self):
@@ -247,7 +264,15 @@ class TestDrawn(OpenpilotTestCase):
     near_end = STRETCH | {"stretchAverage": 75 * KPH, "stretchLeft": 87.}
     assert self._comma_four(state(), speed=74., **near_end) == [("70", True), ("80m", False), ("AVG 75", True)]
     assert self._comma_four(state(always=True)) == [("70", False)] == self._comma_four(state(), known=False)
-    assert self._comma_four(state(), assist=AssistState.preActive, **AHEAD) == [("70", False)]
+    for pulse, road in ((True, [("70", False)]), (False, [])):
+      asked = {"assist": AssistState.preActive, "pulse": pulse}
+      assert self._comma_four(state(), **asked) == road
+      assert self._comma_four(state(), **asked, **AHEAD) == [*road, ("480m", False), ("CAMERA 60", False)]
+      assert self._comma_four(state(), **asked, **AHEAD | {"limit": 70 * KPH}) == [*road, ("480m", False), ("CAMERA", False)]
+      assert self._comma_four(state(), **asked, **STRETCH) == [*road, *average[1:]]
+    assert self._comma_four(state(), **AHEAD | {"mobile": True, "limit": 0.}) == [("70", False), ("480m", False), ("MOBILE CAM", False)]
+    for ui in (state(), state(always=True)):  # cruise control off: the stretch's limit, whatever the road's
+      assert self._comma_four(ui, cruise=False, road=90., **STRETCH) == average, ui
     assert self._comma_four(state(), cruise=False, **AHEAD) == camera_ahead and self._comma_four(state(always=True), cruise=False) == []
     assert self._comma_four(state(mode=0), **AHEAD) == []
 
