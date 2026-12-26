@@ -886,7 +886,7 @@ msgid "Mobile Speed Cameras"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
-msgid "Warns you of the places where the police often put a mobile speed camera too, from the lists that New Taipei and Taichung publish. There may be none when you pass."
+msgid "Warns you of the places where the police often put a mobile speed camera too, from the lists that New Taipei and Taichung publish. There may be none when you pass. Taiwan Speed Limit Data updates them."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
@@ -1523,7 +1523,7 @@ msgid "Taiwan Speed Limit Data"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
-msgid "Speed limits of freeways, expressways and provincial highways, of fixed speed cameras and of some streets in Taipei, from the government's open data. Updating downloads the newest and uses it, with an internet connection."
+msgid "Speed limits of freeways, expressways and provincial highways, of fixed speed cameras and of some streets in Taipei, and the places of mobile speed cameras in New Taipei and Taichung, from the government's open data. Updating downloads the newest and uses it, with an internet connection."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
@@ -1596,6 +1596,14 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "Taipei"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "New Taipei's mobile cameras"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "Taichung's mobile cameras"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py

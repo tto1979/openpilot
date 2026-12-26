@@ -1,11 +1,13 @@
 """
 TOP: where tw_limits' files come from, and downloading them. data.gov.tw is asked for each file's address first: some
-change with every release (the cameras', daily). Its last known one otherwise.
+change with every release (the cameras', daily). Its last known one otherwise. A list that's a page of a site is looked for in the
+site's own index of them.
 """
 import json
 import re
 import time
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 
 import requests
@@ -22,6 +24,7 @@ TRIES = 2
 RETRY_WAIT_S = 3.
 MAX_REDIRECTS = 5
 DATASET_MAX_BYTES = 1024 * 1024  # data.gov.tw's answer: some kB
+INDEX_MAX_BYTES = 2 * 1024 * 1024
 
 # the only sites asked, for every address and every redirect: data.gov.tw's answer names where a file is, and a site where it
 # went, neither is to send the device anywhere else (its own network, a site without TLS)
@@ -48,7 +51,8 @@ class Source:
   title: str
   url: str  # the last known address
   dataset: str = ""  # data.gov.tw's number, "" if the file isn't there
-  match: str = ""  # in the description of the one wanted, of a dataset with several
+  match: str = ""  # in the description of the one wanted, of a dataset with several, or in its title in the index
+  index: str = ""  # what's wanted is a page, and this the one that links to it, the newest first
   max_mb: int = 24
 
 
@@ -67,6 +71,12 @@ SOURCES = {
   "taipei": Source("taipei", "臺北市交通管制工程處 市區道路速限",
                    "https://data.taipei/api/dataset/ba35cc86-d2b7-4367-ab26-d0032967050f/resource/bf38a8ff-8af3-447d-a1b4-962019fb10cb/download",
                    "121671", "50公里"),
+  "mobile_ntpc": Source("mobile_ntpc", "新北市政府警察局交通警察大隊 移動式科學儀器執法設備設置地點",
+                        "https://www.traffic.police.ntpc.gov.tw/cp-3313-97704-27.html", match="移動式科學儀器執法設備設置地點",
+                        index="https://www.traffic.police.ntpc.gov.tw/lp-3313-27-1-60.html", max_mb=4),
+  "mobile_taichung": Source("mobile_taichung", "臺中市政府警察局 移動式測速照相取締地點",
+                            "https://newdatacenter.taichung.gov.tw/api/v1/no-auth/resource.download?rid=98a68386-8664-4004-a00b-5318e826646e",
+                            "170672", max_mb=4),
 }
 
 
@@ -96,7 +106,7 @@ def _open(session: requests.Session, url: str) -> requests.Response:
   raise DownloadError(f"more than {MAX_REDIRECTS} redirects")
 
 
-def _get(session: requests.Session, url: str, max_bytes: int) -> bytes:
+def _get(session: requests.Session, url: str, max_bytes: int, page: bool = False) -> bytes:
   deadline = time.monotonic() + FILE_TIMEOUT_S
   with _open(session, url) as response:
     if response.status_code != 200:
@@ -112,17 +122,17 @@ def _get(session: requests.Session, url: str, max_bytes: int) -> bytes:
     if not size:
       raise DownloadError("empty")
     file = b"".join(chunks)
-    if file[:64].lstrip(b"\xef\xbb\xbf \r\n\t").startswith(b"<"):
+    if not page and file[:64].lstrip(b"\xef\xbb\xbf \r\n\t").startswith(b"<"):
       # 公路局's site asks who it takes for a robot to show it's a browser (Dec 2026, after many downloads in an hour)
       raise DownloadError("a web page, not the file", refused=True)
     return file
 
 
-def get(session: requests.Session, url: str, max_bytes: int) -> bytes:
-  """the file, tried again once unless the site refuses it. DownloadError says why not (never the TLS check left out)"""
+def get(session: requests.Session, url: str, max_bytes: int, page: bool = False) -> bytes:
+  """the file (or the page it is), tried again once unless the site refuses it. DownloadError says why not (never the TLS check left out)"""
   for n in range(TRIES):
     try:
-      return _get(session, url, max_bytes)
+      return _get(session, url, max_bytes, page)
     except DownloadError as e:
       if e.refused:
         raise
@@ -143,8 +153,43 @@ def copy_url(remote: str | None) -> str | None:
   return f"https://raw.githubusercontent.com/{m[1]}/{m[2]}/{COPY_BRANCH}/{COPY_FILE}" if m else None
 
 
+class _Links(HTMLParser):
+  """[(address, text)] of a page's links"""
+  def __init__(self):
+    super().__init__()
+    self.found: list[tuple[str, str]] = []
+    self._open = False
+
+  def handle_starttag(self, tag, attrs):
+    if tag == "a":
+      self.found.append((dict(attrs).get("href") or "", ""))
+      self._open = True
+
+  def handle_endtag(self, tag):
+    self._open = self._open and tag != "a"
+
+  def handle_data(self, data):
+    if self._open:
+      href, text = self.found[-1]
+      self.found[-1] = href, text + data
+
+
+def indexed(session: requests.Session, source: Source) -> str:
+  """a page's address in its site's index, the last known one if it isn't there"""
+  links = _Links()
+  try:
+    links.feed(_get(session, source.index, INDEX_MAX_BYTES, page=True).decode("utf-8", "replace"))
+    url = next((urljoin(source.index, href.strip()) for href, text in links.found if source.match in text), "")
+  except (DownloadError, requests.exceptions.RequestException, ValueError) as e:
+    cloudlog.warning(f"tw_limits: {source.index}: {type(e).__name__}, its last known address")
+    return source.url
+  return url or source.url  # download() asks the known one if this isn't one of HOSTS
+
+
 def address(session: requests.Session, source: Source) -> str:
   """the file's address now, data.gov.tw's; the last known one if it can't tell"""
+  if source.index:
+    return indexed(session, source)
   if not source.dataset:
     return source.url
   try:
@@ -164,9 +209,10 @@ def address(session: requests.Session, source: Source) -> str:
 def download(session: requests.Session, source: Source) -> bytes:
   url = address(session, source)
   max_bytes = source.max_mb * 1024 * 1024
+  page = bool(source.index)
   try:
-    return get(session, url, max_bytes)
+    return get(session, url, max_bytes, page)
   except DownloadError as e:
     if url == source.url or e.offline or e.refused:
       raise
-    return get(session, source.url, max_bytes)
+    return get(session, source.url, max_bytes, page)

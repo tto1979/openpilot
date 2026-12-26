@@ -1,53 +1,173 @@
-"""TOP: the places of mobile speed cameras (top/mapd/tw_limits/mobile.py, mobile_cameras.csv): what's in the file, and warned of on the
-road it says, the way it says"""
+"""TOP: the places of mobile speed cameras (top/mapd/tw_limits/mobile.py): the lists the police publish read into the data, what's shipped of
+them, and warned of on the road it says, the way it says"""
+import csv
 import math
+import os
 import tempfile
 from unittest import mock
 
-import numpy as np
-
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.top.mapd.tw_limits import SHIPPED_PATH, limits, mobile, read_data
+from openpilot.top.mapd import tw_limits
+from openpilot.top.mapd.tw_limits import MOBILE, SHIPPED_PATH, build, mobile, read_data
 from openpilot.top.mapd.tw_limits.build import BOTH_WAYS, BOTH_WAYS_UNKNOWN
 from openpilot.top.mapd.tw_limits.cameras import CameraWatch
-from openpilot.top.mapd.tw_limits.check import M_PER_DEG, in_taiwan
+from openpilot.top.mapd.tw_limits.check import M_PER_DEG
 from openpilot.top.mapd.tw_limits.limits import TwLimits, Way
+from openpilot.top.mapd.tw_limits.mobile import DOWN, NTPC_AREA, TAICHUNG_AREA, UP
 
-HEADER = "city,road,metres,way,limit,lat,lon,heading,street,place\n"
 SPEED = 80 / 3.6
+SHIPPED = read_data(SHIPPED_PATH) or {}
+LINES = SHIPPED["provincial"]["routes"]
 
 
-def shipped(places=mobile.mobile_places) -> TwLimits:
+def shipped(**groups) -> TwLimits:
   found = TwLimits()
-  with mock.patch.object(limits, "mobile_places", places):
-    found.load(read_data(SHIPPED_PATH) or {})
+  found.load(SHIPPED | groups)
   return found
 
 
-def at(road: limits.Road, m: float, up: bool) -> tuple[float, float, float]:
+def at(road: str, m: float, up: bool) -> tuple[float, float, float]:
   """(lat, lon, the way the cars go) at a road's kilometre"""
-  i = int(np.flatnonzero((road.m0 <= m) & (m <= road.m0 + road.dm))[0])
-  t = (m - road.m0[i]) / road.dm[i]
-  heading = math.degrees(math.atan2(road.dlon[i] * math.cos(math.radians(road.lat0[i])), road.dlat[i]))
-  return float(road.lat0[i] + t * road.dlat[i]), float(road.lon0[i] + t * road.dlon[i]), (heading if up else heading + 180.) % 360.
+  place = mobile.place_at(LINES[road]["line"], m)
+  assert place is not None, (road, m)
+  return *place[:2], place[2] if up else (place[2] + 180.) % 360.
 
 
-class TestFile(OpenpilotTestCase):
+def page(*rows: tuple[str, str]) -> bytes:
+  """as 新北市's site has it: the table in the layout's, some rows with another one in their cell"""
+  text = "".join(f'<tr>\n<td>{district}</td>\n<td>{f"<table><tbody><tr><td>{place}</td></tr></tbody></table>" if n % 3 == 2 else place}</td></tr>'
+                 for n, (district, place) in enumerate(rows))
+  return ("<!DOCTYPE html><html><body><table><tr><td><ul><li>關於我們</li></ul></td><td><h2>移動式科學儀器執法設備設置地點1141126</h2>" +
+          f"<table><caption>移動式</caption><thead></thead><tbody><tr><th>地區別</th><th>地點</th></tr>{text}</tbody></table></td></tr></table></html>").encode()
+
+
+class TestRead(OpenpilotTestCase):
+  def _placed(self, *rows, area=NTPC_AREA):
+    """{what's in the data of a row's place: (road, m, UP | DOWN) or (lat, lon, heading, street)}"""
+    found = mobile.placed([(*row, "", 0, None) if len(row) == 2 else row for row in rows], LINES, area)
+    assert found["count"] == len(found["list"]) and found["form"] == mobile.MOBILE_FORM
+    return [(row[0], row[1], row[2]) if row[0] else tuple(row[4:8]) for row in found["list"]]
+
+  def test_kilometres(self):
+    # as they're written there
+    for district, place, road, m, ways in (
+        ("板橋區", "板橋區臺64線快速公路20.1K(往八里)", "台64", 20100, DOWN), ("八里區", "臺64線2.65公里(往板橋)", "台64", 2650, UP),
+        ("五股區", "五股區臺64線快速公路6.5K(往東)", "台64", 6500, UP), ("林口區", "臺61線11.9K+40m往八里", "台61", 11940, DOWN),
+        ("林口區", "林口區臺61線12.4K+70M往桃園方向", "台61", 12470, UP), ("林口區", "林口區臺61線16K+450(往桃園)", "台61", 16450, UP),
+        ("林口區", "林口區臺15線13.5K旁汕頭32號前(往八里)", "台15", 13500, DOWN), ("土城區", "土城區臺65線北向9.4公里", "台65", 9400, DOWN),
+        ("淡水區", "淡水區民權路臺2線0.1K(往北市)", "台2", 100, DOWN), ("三芝區", "三芝區臺2線14.85K(往臺北)", "台2", 14850, DOWN),
+        ("瑞芳區", "瑞芳區臺2丁線7K+50(往瑞芳)", "台2丁", 7050, UP), ("瑞芳區", "瑞芳區臺2線75.52K往宜蘭", "台2", 75520, UP),
+        ("瑞芳區", "瑞芳區臺62線快速公路14K(往東)", "台62", 14000, UP), ("三峽區", "臺7乙線5.7K(往南)", "台7乙", 5700, UP),
+        ("三峽區", "臺3線26.2K(往北)", "台3", 26200, DOWN), ("三峽區", "臺3線28.2K(往桃園)", "台3", 28200, UP),
+        ("坪林區", "臺9線48.2K雙向", "台9", 48200, UP | DOWN), ("坪林區", "臺9線31.7公里雙向", "台9", 31700, UP | DOWN),
+        ("坪林區", "臺9線53.4K(往宜蘭)", "台9", 53400, UP), ("雙溪區", "雙溪區臺2丙線12.1K(平雙隧道內避車彎)", "台2丙", 12100, UP | DOWN),
+        ("雙溪區", "雙溪區臺2丙線15K(往雙溪)", "台2丙", 15000, UP), ("雙溪區", "雙溪區臺2丙線23.4K(往雙溪)", "台2丙", 23400, DOWN),
+        ("金山區", "金山區臺2甲線1.7K往臺北方向", "台2甲", 1700, UP), ("萬里區", "臺2線49.8K(往金山)", "台2", 49800, DOWN),
+        ("石碇區", "石碇區臺9線24.3K+50M(往新店)", "台9", 24350, DOWN)):
+      assert self._placed((district, place)) == [(road, m, ways)], place
+    # another way there, or the same row again: one place
+    rows = ("石碇區", "石碇區臺9線21.2K(往新店)"), ("石碇區", "臺9線21.2K(往坪林)"), ("石碇區", "石碇區臺9線21.2K(往新店)")
+    assert self._placed(*rows) == [("台9", 21200, UP | DOWN)] and self._placed(rows[0], rows[2]) == [("台9", 21200, DOWN)]
+    # a place nobody knows the way to, or that the road is next to: either way
+    for place in ("臺9線21.2K(往某處)", "臺9線21.2K", "臺2線41.5K(往金山)"):
+      assert self._placed(("石碇區", place))[0][2] == UP | DOWN, place
+
+  def test_not_placed(self):
+    for place in ("中正路455-1號(往板橋)", "環漢路5段226031燈桿(往板橋)", "106線51.5K(往平溪)", "環河西路5段7K+500M(往中和)", "臺2線乾華派出所前(往金山)",
+                  "臺9線999K(往宜蘭)", "臺99線3K", "臺1線165.5K", ""):  # a road there isn't, past its end, and one in 臺中
+      assert self._placed(("板橋區", place)) == [], place
+    with self.assertRaises(build.BuildError):
+      mobile.placed([], {}, NTPC_AREA)
+
+  def test_streets(self):
+    bridge = self._placed(("板橋區", "板橋區浮洲橋(往樹林)"))
+    assert len(bridge) == 1 and bridge[0][3] == "浮洲橋" and bridge == self._placed(("板橋區", "浮洲橋(板橋往樹林)"), ("板橋區", "板橋區 浮洲橋（往樹林）"))
+    assert self._placed(("板橋區", "板橋區浮洲橋(往板橋)")) != bridge
+    # written another way, and the same words in another district
+    corner = self._placed(("土城區", "土城區明德路1段與青隆街(往清水路)"))
+    assert corner[0][3] == "明德路一段" and corner == self._placed(("土城區", "明德路一段與青隆街(往清水路)。"))
+    assert self._placed(("板橋區", "明德路1段與青隆街(往清水路)")) == []
+
+  def test_ntpc(self):
+    rows = [("板橋區", "板橋區臺64線快速公路20.1K(往八里)"), ("坪林區", "臺9線48.2K雙向"), ("板橋區", "板橋區浮洲橋(往板橋)"),
+            ("樹林區", "中正路455-1號(往板橋)"), ("雙溪區", "雙溪區臺2丙線21公里(往基隆)"), ("雙溪區", "雙溪區臺2丙線21公里(往福隆)")]
+    with mock.patch.dict(build.MIN_COUNTS, ntpc_mobile=4):
+      found = mobile.ntpc(page(*rows), LINES)
+      assert [row[:3] for row in found["list"]] == [["", 0, 0], ["台2丙", 21000, UP | DOWN], ["台64", 20100, DOWN], ["台9", 48200, UP | DOWN]]
+      assert found["list"][2][3:] == [0, 0, 0, 0, "", "板橋區台64線快速公路20.1K(往八里)"]
+      # not another table's
+      other = page(*rows).replace(b"</body>", b"").replace(b"</html>", "<table><tr><td>路況</td><td>臺9線30.2K(往宜蘭)</td></tr></table>".encode())
+      assert mobile.ntpc(other, LINES) == found != mobile.ntpc(other.replace("路況".encode(), "坪林區".encode()), LINES)
+      # its end tags left out
+      short = page(*rows).replace(b"</td>", b"").replace(b"</tr>", b"")
+      assert mobile.ntpc(short, LINES) == found
+      for bad in (b"", b"<html>", page(), page(*rows)[:-600], "<html>請勾選我是真實訪客".encode(), b"\xff\xfe\xfd"):
+        with self.assertRaises(build.BuildError):
+          mobile.ntpc(bad, LINES)
+    with self.assertRaises(build.BuildError):  # the list as it is has more
+      mobile.ntpc(page(*rows), LINES)
+
+  def test_taichung(self):
+    def raw(*rows, columns="\ufeff編號,轄區分局,行政區,取締地點,取締行向,速限Speed,經度,緯度"):
+      return ("\ufeff" + "\n".join((columns, *(f"{n},和平分局,{row}" for n, row in enumerate(rows))))).encode()
+
+    def read(*rows, **kw):
+      with mock.patch.dict(build.MIN_COUNTS, taichung_mobile=0):
+        return mobile.taichung(raw(*rows, **kw), LINES)["list"]
+
+    assert read("和平區,東關路(臺8線)25.92公里處,北往南,50,,", "清水區,中華路(台1線165.5K處),北往南,70,,") == \
+      [["台1", 165500, UP, 70, 0, 0, 0, "", "清水區中華路(台1線165.5K處)"], ["台8", 25920, DOWN, 50, 0, 0, 0, "", "和平區東關路(台8線)25.92公里處"]]
+    # 臺7甲線's kilometres in 宜蘭
+    assert read("和平區,東崎路(臺7甲線)12.5公里處,南往北,40,,") == [] != read("和平區,中興路(臺7甲線)46.347公里處,南往北,30,,")
+    assert [read(f"和平區,東關路(臺8線)25.92公里處,{way},40,,")[0][2] for way in ("東西向", "東往西", "西往東", "下坡處")] == [UP | DOWN, DOWN, UP, UP | DOWN]
+    # a street by the file's position, if it's filled in and there; by the street of the row only
+    row = "西區,向上路一段30號近大進街口,{},60/40,{},{}"
+    assert read(row.format("南往北", "120.6613", "24.14674")) == [["", 0, 0, 60, 24146740, 120661300, 0, "向上路一段30號", "西區向上路一段30號近大進街口"]]
+    for way in ("雙向", "往市區"):
+      assert read(row.format(way, "120.6613", "24.14674"))[0][6] == BOTH_WAYS_UNKNOWN
+    for lon, lat in (("", ""), ("121.5", "25.05"), ("24.14674", "120.6613"), ("x", "y")):
+      assert read(row.format("南往北", lon, lat)) == [], (lon, lat)
+    # else where its two streets meet; the slow lane's limit isn't the cars'
+    known = read("西區,臺灣大道二段近中興街口(機/慢車道限速40公里),西往東,60/40,,")
+    assert len(known) == 1 and known[0][3] == 60 and known[0][7] == "台灣大道二段"
+    assert [row[3] for row in read("和平區,東關路(臺8線)17.5公里處(慢車道),雙向,40,,", "和平區,東關路(臺8線)19公里處,雙向,40,,")] == [0, 40]
+    slow = [row for row in SHIPPED["mobile_taichung"]["list"] if "慢車道)" in row[-1] and "限速" not in row[-1]]
+    assert slow and all(row[3] == 0 for row in slow)
+    for bad in (raw(columns="a,b"), b"<html>", raw()):
+      with self.assertRaises(build.BuildError):
+        mobile.taichung(bad, LINES)
+
+
+class TestShipped(OpenpilotTestCase):
   @classmethod
   def setUpClass(cls):
     super().setUpClass()
-    cls.places, cls.tw = mobile.mobile_places(), shipped()
+    cls.places, cls.tw = mobile.mobile_places(SHIPPED), shipped()
 
   def test_places(self):
-    assert len(self.places) > 300 and len(set(self.places)) == len(self.places)
-    for place in self.places:
-      assert place.limit in (0, *range(20, 100, 10)), place
-      if place.road:
-        road = self.tw.roads[place.road]
-        assert any(low <= place.m <= high for low, high in road.pieces) and place.ways and not place.street, place
-      else:
-        assert in_taiwan(place.lat, place.lon) and len(place.street) >= 2 and not place.ways, place
-        assert place.heading == BOTH_WAYS_UNKNOWN or 0 <= place.heading % BOTH_WAYS < 360, place
+    for group, area in zip(MOBILE, (NTPC_AREA, TAICHUNG_AREA), strict=True):
+      data = SHIPPED[group]
+      assert data["count"] == len(data["list"]) >= build.MIN_COUNTS[f"{group.removeprefix('mobile_')}_mobile"]
+      (south, west), (north, east) = area
+      for road, m, ways, limit, lat, lon, heading, street, place in data["list"]:
+        assert limit in (0, *range(20, 100, 10)) and place, place
+        if road:
+          there = mobile.place_at(LINES[road]["line"], m)
+          assert there is not None and ways in (UP, DOWN, UP | DOWN) and not street, place
+          lat, lon = there[0] * 1e6, there[1] * 1e6
+        else:
+          assert len(street) >= 2 and not ways and (heading == BOTH_WAYS_UNKNOWN or 0 <= heading % BOTH_WAYS < 360), place
+        assert south * 1e6 <= lat <= north * 1e6 and west * 1e6 <= lon <= east * 1e6, place
+
+  def test_known_streets(self):
+    known = mobile.known_streets()
+    with open(mobile.STREETS_PATH, newline="", encoding="utf-8") as f:
+      assert len(list(csv.reader(f))) == len(known) + 1  # each once
+    for name, (lat, lon, _, street) in known.items():
+      district, place, way = name.split("|")
+      assert mobile.key(district, place, way) == name, name  # as it's looked for
+      south, west = min(NTPC_AREA[0], TAICHUNG_AREA[0]), min(NTPC_AREA[0][1], TAICHUNG_AREA[0][1])
+      assert south[0] * 1e6 < lat and west * 1e6 < lon and street, name
 
   def test_all_on_the_roads(self):
     # each of them is warned of from where it's looked at
@@ -65,19 +185,23 @@ class TestFile(OpenpilotTestCase):
     assert len(set(ids)) == len(ids) and not set(ids) & {camera.spot.id for cell in self.tw.cells.values() for camera in cell}
 
   def test_no_limit_of_a_road(self):
-    without = shipped(list)
+    without = shipped(**{group: {} for group in MOBILE})
     for name, road in self.tw.roads.items():
       assert road.segments == without.roads[name].segments, name
     for camera in (c for cell in self.tw.cells.values() for c in cell if c.spot.mobile):
       assert camera.warn_only
 
-  def test_a_file_that_cant_be_read(self):
-    assert mobile.mobile_places("/nowhere/mobile_cameras.csv") == []
-    for row in ("新北市,台64,x,down,0,,,,,\n", "新北市,台64,100,left,0,,,,,\n", "新北市,,,,0,,,,某街,\n"):
-      with tempfile.NamedTemporaryFile("w", suffix=".csv", encoding="utf-8") as f:
-        f.write(HEADER + "新北市,台64,20100,down,0,,,,,\n" + row)
-        f.flush()
-        assert mobile.mobile_places(f.name) == [], row
+  def test_data_from_before(self):
+    # an update from a TOP without them: it stays in use, with the places that come with this one
+    folder = self.enterContext(tempfile.TemporaryDirectory())
+    path = os.path.join(folder, "tw_limits.json.gz")
+    old = {group: SHIPPED[group] for group in tw_limits.GROUPS if group not in MOBILE} | {"version": tw_limits.VERSION, "built": "2099-01-01"}
+    tw_limits.write_data(old | {"taipei": {"count": 1, "streets": {"某路": 40}, "date": "2099-01-01"}}, path)
+    data = read_data(path)
+    assert data is not None and all(data[group] == {} for group in MOBILE)
+    with mock.patch.object(tw_limits, "installed_path", lambda: path):
+      newest = tw_limits.newest_data() or {}
+    assert newest["taipei"]["streets"] == {"某路": 40} and all(newest[group] == SHIPPED[group] for group in MOBILE)
 
 
 class TestWarned(OpenpilotTestCase):
@@ -91,7 +215,7 @@ class TestWarned(OpenpilotTestCase):
     self.tw.reset()
     watch, told, m, t, up = CameraWatch(), [], start, 0., end > start
     while (m < end) == up:
-      place = at(self.tw.roads[name], m, up)
+      place = at(name, m, up)
       way = Way(name[1:], highway)
       self.tw.update(t, *place, SPEED * 0.2, way)
       watch.update(0.2, SPEED, self.tw.cameras(*place, way, on))
@@ -120,7 +244,7 @@ class TestWarned(OpenpilotTestCase):
     assert {spot.limit for _, spot in self.tw.roads["台8"].spots[True] if spot.mobile} == {30, 40, 50, 60}
 
   def test_a_street(self):
-    place = next(p for p in mobile.mobile_places() if p.street == "溪城路")
+    place = next(p for p in mobile.mobile_places(SHIPPED) if p.street == "溪城路")
     lat, lon = place.lat, place.lon
     k = math.cos(math.radians(lat)) * M_PER_DEG
     heading = float(place.heading)
@@ -140,6 +264,6 @@ class TestWarned(OpenpilotTestCase):
     for road, m, up, to in (("台2", 34800., False, (25.168, 121.445)), ("台9", 23100., True, (24.757, 121.753)), ("台65", 7000., False, (25.036, 121.45)),
                             ("台61", 18100., True, (24.8, 121.0)), ("台62", 13300., True, (25.109, 121.806)), ("台2甲", 3400., True, (25.047, 121.517))):
       assert any(spot.mobile and abs(abs(s) - m) < 1. for s, spot in self.tw.roads[road].spots[up]), (road, m)
-      here, further = at(self.tw.roads[road], m, up), at(self.tw.roads[road], m + (3000. if up else -3000.), up)
+      here, further = at(road, m, up), at(road, m + (3000. if up else -3000.), up)
       away = [math.hypot(p[0] - to[0], (p[1] - to[1]) * 0.9) for p in (here, further)]
       assert away[1] < away[0], (road, m)

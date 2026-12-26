@@ -14,10 +14,10 @@ from openpilot.top.mapd.tw_limits import SHIPPED_PATH, camera_places, check, rea
 from openpilot.top.mapd.tw_limits.check import LIMITS, M_PER_DEG, SUFFIXES, highest, in_taiwan, is_expressway
 
 # fewer isn't the whole file (Dec 2026: 95 roads, 11622 signs, 30089 posts, 10 freeways, 23975 freeway posts, 1729 cameras
-# and 166 of 國道, 35 streets). About as much of them as update.MIN_SHARE: a device's first 國道 and 臺北市 have no last ones to be
-# compared with
+# and 166 of 國道, 35 streets, 220 and 119 places of mobile cameras). About as much of them as update.MIN_SHARE: a device's first
+# 國道 and 臺北市 have no last ones to be compared with
 MIN_COUNTS = {"roads": check.MIN_ROADS, "signs": 8000, "posts": 20000, "limits": check.MIN_LIMITS,
-              "freeways": 9, "freeway_posts": 16000, "cameras": 1200, "freeway_cameras": 110, "streets": 24}
+              "freeways": 9, "freeway_posts": 16000, "cameras": 1200, "freeway_cameras": 110, "streets": 24, "ntpc_mobile": 140, "taichung_mobile": 80}
 
 # *** a road's line ***
 MERGE_M = 40.  # posts and signs this close along the road are one point: on its two sides, their line would cross it

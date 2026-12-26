@@ -159,6 +159,24 @@ class TestSources(OpenpilotTestCase):
     Site.asked = []
     assert sources.address(self.session, Source("freeway", "", "https://old")) == "https://old" and not Site.asked
 
+  def test_a_page(self):
+    # 新北市's list is a page: the newest of them in the site's index, and it isn't taken for a refusal
+    source = Source("mobile_ntpc", "", self.root + "/site/cp-1.html", match="移動式", index=self.root + "/site/lp-1.html")
+    index = """<html><a href="cp-9.html">「固定式」1151221</a>移動式<li><a class=x href=' cp-3.html '><b>移動式</b>設置地點1151126</a> 115-11-26
+               <a href="cp-2.html">移動式設置地點1141126</a>移動式<a name="top"></a></html>"""
+    Site.files |= {"/site/lp-1.html": (200, index.encode()), "/site/cp-3.html": (200, b"<html>new"), "/site/cp-1.html": (200, b"<html>known")}
+    assert sources.download(self.session, source) == b"<html>new"
+    # the last known one: without the index, one that names none, or one somewhere else
+    for reply in ((404, b""), (200, b"<html></html>"), (200, "<a href='https://elsewhere/'>移動式</a>".encode()), (200, b"\xff\xfe<a")):
+      Site.files["/site/lp-1.html"] = reply
+      assert sources.download(self.session, source) == b"<html>known", reply
+    Site.files |= {"/site/lp-1.html": (200, index.encode()), "/site/cp-3.html": (404, b"")}
+    assert sources.download(self.session, source) == b"<html>known"
+    Site.files["/site/cp-3.html"] = (403, b"<html>")
+    with self.assertRaises(DownloadError) as e:
+      sources.download(self.session, source)
+    assert e.exception.refused
+
   def test_old_address(self):
     # data.gov.tw's address that doesn't work: the last known one
     source = Source("cameras", "", self.root + "/old", "7")
@@ -189,7 +207,7 @@ class TestUpdated(OpenpilotTestCase):
   def test_all(self):
     data, failed, offline, steps = self._updated()
     assert not failed and not offline and data["version"] == tw_limits.VERSION and data["built"] == "2026-12-23"
-    assert {g: data[g]["files"] for g in tw_limits.GROUPS} == {"provincial": 2, "freeway": 2, "cameras": 1, "taipei": 1}
+    assert {g: data[g]["files"] for g in tw_limits.GROUPS} == {"provincial": 2, "freeway": 2, "cameras": 1, "taipei": 1, "mobile_ntpc": 2, "mobile_taichung": 2}
     assert all(data[g]["date"] == "2026-12-23" for g in tw_limits.GROUPS)
     assert steps == [(n, len(SOURCES)) for n in range(len(SOURCES))]
 
@@ -211,7 +229,7 @@ class TestUpdated(OpenpilotTestCase):
     assert set(failed) == {"freeway", "cameras", "taipei"} and not offline
     assert data["provincial"]["date"] == data["built"] == "2026-12-23"
     assert all(data[g] == current[g] for g in failed)
-    assert steps[-1] == (5, 6) and steps == sorted(steps)
+    assert steps[-1] == (7, 8) and steps == sorted(steps)
     data, failed, *_ = self._updated(fetch)  # none kept: there wasn't any
     assert data["freeway"] == {"count": 0}
 
@@ -228,6 +246,31 @@ class TestUpdated(OpenpilotTestCase):
       assert set(failed) == (set() if enough else {"cameras"}), len(now["more"])
       assert data["cameras"].get("more") == (now if enough else cameras(100))["more"]
 
+  def test_mobile_on_the_roads(self):
+    # by 省道's lines: the new ones, or the ones there are if they didn't come
+    asked = []
+
+    def mobile(page, lines):
+      asked.append((page, lines))
+      return {"count": 100}
+
+    def provincial(*files):
+      return {"count": 100, "routes": {"台9": "new"}}
+
+    def fetch(key):
+      if key == "signs" and not new:
+        raise DownloadError("a web page", refused=True)
+      return key.encode()
+
+    current = {g: {"count": 100, "date": "2026-11-01"} for g in tw_limits.GROUPS} | {"provincial": {"count": 100, "routes": {"台9": "old"}}}
+    for new, lines in ((True, {"台9": "new"}), (False, {"台9": "old"})):
+      asked.clear()
+      _, failed, *_ = self._updated(fetch, current, {"provincial": provincial, "mobile_ntpc": mobile, "mobile_taichung": mobile})
+      assert asked == [(b"mobile_ntpc", lines), (b"mobile_taichung", lines)] and set(failed) == (set() if new else {"provincial"})
+    asked.clear()
+    self._updated(fetch, None, {"mobile_ntpc": mobile, "mobile_taichung": mobile})
+    assert [lines for _, lines in asked] == [{}, {}]
+
   def test_nothing(self):
     def fetch(offline):
       def fail(key):
@@ -235,7 +278,7 @@ class TestUpdated(OpenpilotTestCase):
       return fail
     for offline in (True, False):
       data, failed, no_connection, _ = self._updated(fetch(offline))
-      assert data is None and len(failed) == 4 and no_connection == offline
+      assert data is None and set(failed) == set(tw_limits.GROUPS) and no_connection == offline
 
     def one(*keys, offline):
       """these otherwise than offline (True) or not (False)"""

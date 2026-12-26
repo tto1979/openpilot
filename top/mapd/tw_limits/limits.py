@@ -447,7 +447,7 @@ class TwLimits:
           angle = CORNER_ANGLE
         camera = Camera(*where, limit, heading, named, spot, route, only_warns, angle, placed)
         cells.setdefault((math.floor(camera.lat / CELL), math.floor(camera.lon / CELL)), []).append(camera)
-    for place in mobile_places():
+    for place in mobile_places(data):
       n += 2
       spot = Spot(n, place.limit, mobile=True)
       if place.road:

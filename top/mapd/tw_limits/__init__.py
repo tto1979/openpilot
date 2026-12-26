@@ -5,6 +5,7 @@ TOP: Taiwan's speed limits from the government's open data, for liveMapDataTOP i
 - build.py: the files read and checked, into the data below
 - check.py: what 省道's data has to be, for the copy of it that comes from the repo's tw-limits branch too
 - update.py: the update, a process of its own that mapd_manager starts (the navigation maps page's button)
+- mobile.py: the lists of the places where the police often put a mobile speed camera, read as build.py does the others
 - limits.py: the limit where the car is, and the one ahead
 
 The data: JSON, gzipped. Its groups are updated and kept on their own (one source that can't be had keeps its last data):
@@ -13,6 +14,7 @@ The data: JSON, gzipped. Its groups are updated and kept on their own (one sourc
 - freeway: 國道 (高速公路局): the same, from its table of limits and its sections' shapes
 - cameras: the fixed speed cameras (警政署), each with its road's limit, and what's known of the stretches they're of (區間測速)
 - taipei: 臺北市's streets with a limit other than 50
+- mobile_ntpc, mobile_taichung: the places of mobile speed cameras, from 新北市's and 臺中市's police
 """
 import gzip
 import json
@@ -24,7 +26,8 @@ from openpilot.common.hardware.hw import Paths
 from openpilot.common.swaglog import cloudlog
 from openpilot.top.mapd.tw_limits.check import MAX_JSON_BYTES, VERSION
 
-GROUPS = ("provincial", "freeway", "cameras", "taipei")
+MOBILE = ("mobile_ntpc", "mobile_taichung")  # not in data from before there were any
+GROUPS = ("provincial", "freeway", "cameras", "taipei", *MOBILE)  # MOBILE's are put on provincial's roads: after it
 
 SHIPPED_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tw_limits.json.gz")
 
@@ -45,6 +48,8 @@ def read_data(path: str | BinaryIO) -> dict | None:
   except (OSError, EOFError, ValueError, zlib.error, RecursionError):
     cloudlog.exception(f"tw_limits: can't read {path}")
     return None
+  if isinstance(data, dict):
+    data = {group: {} for group in MOBILE} | data
   if not isinstance(data, dict) or data.get("version") != VERSION or not all(isinstance(data.get(g), dict) for g in GROUPS):
     cloudlog.warning(f"tw_limits: {path} isn't version {VERSION}'s data")
     return None

@@ -17,7 +17,7 @@ import requests
 
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.time_helpers import system_time_valid
-from openpilot.top.mapd.tw_limits import GROUPS, SHIPPED_PATH, VERSION, build, installed_path, newest_data, read_data, write_data
+from openpilot.top.mapd.tw_limits import GROUPS, MOBILE, SHIPPED_PATH, VERSION, build, installed_path, mobile, newest_data, read_data, write_data
 from openpilot.top.mapd.tw_limits.check import COPY_GROUP, copy_problem, date_problem, limit_count, routes_problem
 from openpilot.top.mapd.tw_limits.sources import COPY_MAX_BYTES, SOURCES, DownloadError, copy_url, download, get
 
@@ -32,7 +32,7 @@ TIMEOUT_S = 15 * 60.  # the whole update
 MIN_SHARE = 0.7
 
 READERS: dict[str, Callable[..., dict]] = {"provincial": build.provincial, "freeway": build.freeway, "cameras": build.cameras,
-                                           "taipei": build.taipei}
+                                           "taipei": build.taipei, "mobile_ntpc": mobile.ntpc, "mobile_taichung": mobile.taichung}
 
 
 def size(name: str, group: dict) -> int:
@@ -71,7 +71,10 @@ def updated(fetch: Callable[[str], bytes], current: dict | None, today: str,
         files.append(fetch(key))
         offline = False
         done += 1
-      new = READERS[group](*files)
+      if group in MOBILE:  # by the kilometres of 省道's lines, the new ones if they came
+        new = READERS[group](*files, (groups.get("provincial") or (current or {}).get("provincial") or {}).get("routes", {}))
+      else:
+        new = READERS[group](*files)
       found, had = size(group, new), size(group, (current or {}).get(group, {}))
       if found < MIN_SHARE * had:
         raise build.BuildError(f"{found} of {had}")

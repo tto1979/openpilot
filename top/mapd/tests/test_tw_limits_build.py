@@ -252,7 +252,7 @@ class TestFreeway(OpenpilotTestCase):
   def test_first_one(self):
     # a device's first 國道 and 臺北市 have no last ones to be compared with: as much of them as there has to be of the next
     real = {"roads": 95, "signs": 11622, "posts": 30089, "limits": 10545, "freeways": 10, "freeway_posts": 23975, "cameras": 1729,
-            "freeway_cameras": 166, "streets": 35}
+            "freeway_cameras": 166, "streets": 35, "ntpc_mobile": 220, "taichung_mobile": 119}
     assert set(real) == set(build.MIN_COUNTS)
     for what, least in build.MIN_COUNTS.items():
       assert 0.6 * real[what] <= least <= 0.9 * real[what], what
