@@ -508,8 +508,8 @@ class TestOpviewAPI(OpenpilotTestCase):
       return [section["title"] for section in sections]
     self.params.put("OsmLocationName", "US", block=True)
     without = titles()
-    assert without == ["加減速與跟車", "轉向與變換車道", "彎道減速", "速限控制", "導航與路況", "地圖與速限資料", "警示、音量與螢幕", "車輛",
-                       "手機連線與行車檔案", "裝置"]
+    assert without == ["裝置", "加減速與跟車", "轉向與變換車道", "彎道減速", "速限控制", "導航與路況", "地圖與速限資料", "警示、音量與螢幕", "車輛",
+                       "手機連線與行車檔案"]
     self.params.put("OsmLocationName", "TW", block=True)
     assert [title for title in titles() if title not in without] == ["測速與取締提示"]
 

@@ -52,9 +52,10 @@ WEB_READ_ONLY = {"fleetmanager"}
 SHOWN = {SPEED_LIMIT_SIGN: sign_shown, MOBILE_CAMERAS: cameras_shown, ENFORCEMENT: cameras_shown, SPEED_CAMERA_VOICE: cameras_shown,
          sound_volume.CAMERA: lambda params: cameras_shown(params) and params.get_bool(SPEED_CAMERA_VOICE)}
 
-# TOP: the page's sections, and what's in them. What's set most comes first, an option right after its setting, what's of the
-# device itself last. Every setting is in one (test_opview_api.py); a section with nothing to show isn't there
+# TOP: the page's sections, and what's in them. The device itself first, then what's set most, an option right after its
+# setting. Every setting is in one (test_opview_api.py); a section with nothing to show isn't there
 SECTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
+  (tr_noop("Device"), ("OpenpilotEnabledToggle", "LanguageSetting", "IsMetric", "RecordFront", "RecordAudio")),
   (tr_noop("Speed and Following"), (
     "LongitudinalPersonality", "Dynamic_Follow", "AccelPersonality", "ExperimentalMode", "SmoothStops", "topsng", "sng_e2e",
     "DisengageOnAccelerator", "ToyotaTune", "toyota_stock_long")),
@@ -71,7 +72,6 @@ SECTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
   (tr_noop("Car"), (
     "CarModel", "ToyotaDriveMode", "ReverseAccChange", "AleSato_AutomaticBrakeHold", "toyota_bsm", "toyotaautolock", "toyotaautounlock")),
   (tr_noop("Phone and Drive Files"), ("dp_dev_opview", "OpviewStreamPairing", "fleetmanager", "FleetManagerPairing")),
-  (tr_noop("Device"), ("OpenpilotEnabledToggle", "LanguageSetting", "IsMetric", "RecordFront", "RecordAudio")),
 )
 
 # openpilot toggles (selfdrive/ui/layouts/settings/toggles.py): param -> (title, description, icon, needs restart)

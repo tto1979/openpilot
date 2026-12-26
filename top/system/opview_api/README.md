@@ -86,6 +86,10 @@ fleetmanager（port 8082：行程、rlog、錯誤紀錄和導航頁）用的是�
 
 ```json
 {"settings": [
+  {"title": "裝置", "settings": [
+    {"key": "LanguageSetting", "type": "text_spin_button_item", "title": "裝置語言",
+     "options": ["English", "...", "中文（繁體）", "..."], "current_value": 8, "enabled": true}
+  ]},
   {"title": "加減速與跟車", "settings": [
     {"key": "LongitudinalPersonality", "type": "text_spin_button_item", "title": "駕駛風格",
      "options": ["積極", "標準", "從容"], "current_value": 1, "enabled": true}
@@ -101,10 +105,6 @@ fleetmanager（port 8082：行程、rlog、錯誤紀錄和導航頁）用的是�
   {"title": "車輛", "settings": [
     {"key": "CarModel", "type": "select_item", "title": "車型", "current_value": "[-Not selected-]",
      "options": ["[-Not selected-]", "TOYOTA_COROLLA_TSS2", "..."], "enabled": true}
-  ]},
-  {"title": "裝置", "settings": [
-    {"key": "LanguageSetting", "type": "text_spin_button_item", "title": "裝置語言",
-     "options": ["English", "...", "中文（繁體）", "..."], "current_value": 8, "enabled": true}
   ]}
 ]}
 ```
