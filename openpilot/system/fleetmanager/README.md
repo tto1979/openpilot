@@ -33,5 +33,7 @@ page is `templates/settings.html`, with nothing from the internet, its API `/api
 `SettingsAPI` (`top/system/opview_api/settings.py`, the format is in its README). A setting added there is on the page too.
 
 - Needs the pairing code with `FleetManagerPairing` off too
+- The pairing codes' toggles (`FleetManagerPairing`, `OpviewStreamPairing`) can be turned on here and in topview, and off on the
+  device only
 - The fleet manager's own toggle can't be changed here (it would close the page): change it on the device or in topview
 - On an iPhone: Safari, Share, Add to Home Screen. It opens full screen from there, and asks for the pairing code once more

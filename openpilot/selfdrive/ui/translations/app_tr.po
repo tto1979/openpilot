@@ -1189,6 +1189,10 @@ msgstr ""
 msgid "For maximum effectiveness, bring your device inside weekly."
 msgstr ""
 
+#: top/system/opview_api/settings.py
+msgid "For security, this can only be turned off on the device."
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Force a car model instead of fingerprinting. Select [-Not selected-] to go back to automatic detection. Reboot the device to apply."
 msgstr ""

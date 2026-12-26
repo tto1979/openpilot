@@ -408,6 +408,38 @@ class TestFleetManager(unittest.TestCase):
     assert self.client.get("/about", headers={"Host": "192.168.1.213:8082"}).status_code == 200
     assert self.client.get("/about", headers={"Host": "192.168.1.213:8082", "Origin": "http://192.168.1.213:8082"}).status_code == 200
 
+  def test_rlog_downloads_limited(self):
+    # TOP (B-58): each held a server thread and its files for as long as the client took, as many as came
+    with tempfile.TemporaryDirectory() as tmp:
+      fn = os.path.join(tmp, "rlog.zst")
+      with open(fn, "wb") as f:
+        f.write(b"x" * 1000)
+      with mock.patch.object(fm.fleet, "rlog_path", return_value=fn), mock.patch.object(fm.fleet, "dongle_prefix", return_value=""):
+        url = "/rlog/00000001--0123456789--0"
+        taken = [fm._rlog_turns.take() for _ in range(fm.RLOG_JOBS)]
+        try:
+          assert self.client.get(url).status_code == 503
+        finally:
+          for turn in taken:
+            assert turn is not None
+            turn.release()
+        response = self.client.get(url)
+        assert response.status_code == 200 and response.data == b"x" * 1000
+        response.close()  # read to the end, then closed: its turn given back once
+        response = self.client.get(url, buffered=False)  # closed before it was read
+        response.close()
+        taken = [fm._rlog_turns.take() for _ in range(fm.RLOG_JOBS)]
+        assert fm._rlog_turns.take() is None
+        for turn in taken:
+          assert turn is not None
+          turn.release()
+
+  def test_thumbnail_busy(self):
+    # TOP (B-58): thumbnails waiting for a turn are limited: past it, 503 and the page asks again
+    with mock.patch.object(fm.fleet, "route_thumbnail", side_effect=fm.fleet.ThumbnailBusy("r")):
+      response = self.client.get("/thumbnail/0123456789abcdefghij")
+    assert response.status_code == 503 and response.headers["Retry-After"] == "2"
+
 
 class TestPairing(unittest.TestCase):
   """TOP (B-06): anyone on the network could watch and download every drive, and its rlogs with where the car was"""
@@ -598,6 +630,21 @@ class TestPairing(unittest.TestCase):
     assert item["enabled"] is False and item["disabled_reason"]
     assert self.client.post("/api/settings/params/dp_dev_opview", json={"value": False}).status_code == 409
 
+  def test_pairing_turned_off_on_the_device_only(self):
+    # with the code, from a browser it was typed into once, the drives could be left open to the whole network
+    params = self._settings()
+    self._pair(self.CODE)
+    for parent in ("fleetmanager", "dp_dev_opview"):
+      params.put_bool(parent, True, block=True)
+    for key in ("FleetManagerPairing", "OpviewStreamPairing"):
+      params.put_bool(key, True, block=True)
+      item = self._items(headers={"Accept-Language": "zh-TW"})[key]
+      assert (item["current_value"], item["enabled"], item["disabled_reason"]) == (True, False, "為了安全，只能在裝置上關閉。"), key
+      assert self.client.post(f"/api/settings/params/{key}", json={"value": False}).status_code == 409 and params.get(key) is True
+      params.put_bool(key, False, block=True)
+      assert self._items()[key]["enabled"] is True
+      assert self.client.post(f"/api/settings/params/{key}", json={"value": True}).status_code == 200 and params.get(key) is True
+
   def test_settings_always_need_the_code(self):
     self._settings()
     self.params.values[fm.FLEETMANAGER_PAIRING_PARAM] = False
@@ -639,42 +686,6 @@ class TestPairing(unittest.TestCase):
     for value, required in ((None, True), (True, True), (False, False)):
       with mock.patch.object(fm, "device_params", lambda value=value: mock.Mock(get=mock.Mock(return_value=value))):
         assert fm.pairing_required() is required
-
-
-if __name__ == "__main__":
-  unittest.main()
-
-  def test_rlog_downloads_limited(self):
-    # TOP (B-58): each held a server thread and its files for as long as the client took, as many as came
-    with tempfile.TemporaryDirectory() as tmp:
-      fn = os.path.join(tmp, "rlog.zst")
-      with open(fn, "wb") as f:
-        f.write(b"x" * 1000)
-      with mock.patch.object(fm.fleet, "rlog_path", return_value=fn), mock.patch.object(fm.fleet, "dongle_prefix", return_value=""):
-        url = "/rlog/00000001--0123456789--0"
-        taken = [fm._rlog_turns.take() for _ in range(fm.RLOG_JOBS)]
-        try:
-          assert self.client.get(url).status_code == 503
-        finally:
-          for turn in taken:
-            assert turn is not None
-            turn.release()
-        response = self.client.get(url)
-        assert response.status_code == 200 and response.data == b"x" * 1000
-        response.close()  # read to the end, then closed: its turn given back once
-        response = self.client.get(url, buffered=False)  # closed before it was read
-        response.close()
-        taken = [fm._rlog_turns.take() for _ in range(fm.RLOG_JOBS)]
-        assert fm._rlog_turns.take() is None
-        for turn in taken:
-          assert turn is not None
-          turn.release()
-
-  def test_thumbnail_busy(self):
-    # TOP (B-58): thumbnails waiting for a turn are limited: past it, 503 and the page asks again
-    with mock.patch.object(fm.fleet, "route_thumbnail", side_effect=fm.fleet.ThumbnailBusy("r")):
-      response = self.client.get("/thumbnail/0123456789abcdefghij")
-    assert response.status_code == 503 and response.headers["Retry-After"] == "2"
 
 
 class TestFleetHelpers(unittest.TestCase):
@@ -774,3 +785,6 @@ class TestFleetHelpers(unittest.TestCase):
         fm.fleet.routes_by_time()
       assert scan.call_count == 3 and fm.fleet._route_times == {route: [1, None]}
 
+
+if __name__ == "__main__":
+  unittest.main()

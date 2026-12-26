@@ -104,6 +104,7 @@ fleetmanager（port 8082：行程、rlog、錯誤紀錄和導航頁）用的是�
 
 - `description` 是 HTML（`<br>`、`<b>`）。
 - `enabled: false` 表示目前不能從手機改，`disabled_reason` 說明原因（已翻譯）；沒有 `disabled_reason` 是唯讀項目（例如 `dp_dev_opview`，關掉會讓 App 斷線）。
+- 配對碼的兩個開關（`OpviewStreamPairing`、`FleetManagerPairing`）開著時是 `enabled: false`，寫入回 409：為了安全，只能在裝置上關（拿到過配對碼的人，不能從手機把即時畫面和行車影片開放給整個網路）。關著時可以從手機打開。
 - 裝置語言（`LanguageSetting`）：車機自己的語言，值是 `options` 的索引，不是語言代碼；只能在 openpilot 沒上路時改。C3／C3X 的畫面直接換，C4 的畫面會重新啟動（`selfdrive/ui/lib/language.py`）。API 回的文字照樣跟手機語言。
 - 子選項只有母選項開啟時才有：`CurveSpeedReset`（`CurveSpeedLearning`）、`FleetManagerPairing`（`fleetmanager`）、`OpviewStreamPairing`（`dp_dev_opview`）。所以改完一項要重新讀，項目會增減。
 - 內容與裝置上的 TOP 設定頁、openpilot 常用開關、速限設定、導航地圖（OSM）頁一致。
@@ -199,7 +200,7 @@ HLS 播放清單，給 `video_player` 之類的播放器：
 
 即時畫面，維持 opview 現有格式。TOP 的 HUD 另外要 `bridge_services_out` 加上 `longitudinalPlanTOP`、`liveMapDataTOP`、`topControlsState`、`carControl`，要國道路況的話再加 `freewayTrafficTOP`（只對 TOP 裝置要求：dragonpilot 的 webrtcd 沒有這些服務會回錯誤）。
 
-**配對碼**：由裝置的「opview 即時畫面需要配對碼」開關決定（`OpviewStreamPairing`，TOP 設定頁，也能從 `/api/settings` 改）。預設開啟（2026-12-24 起；`map` 分支更早的版本預設關閉，那時存下的「關」更新後不會變，要自己打開）。舊版 opview 不會帶，看不到即時畫面：topview 0.2.0（含）以前都是，`main` 的 21e0373 起會帶。這種手機要更新 App，或在裝置上關掉這個開關。
+**配對碼**：由裝置的「opview 即時畫面需要配對碼」開關決定（`OpviewStreamPairing`，TOP 設定頁；`/api/settings` 只能打開，關掉只能在裝置上）。預設開啟（2026-12-24 起；`map` 分支更早的版本預設關閉，那時存下的「關」更新後不會變，要自己打開）。舊版 opview 不會帶，看不到即時畫面：topview 0.2.0（含）以前都是，`main` 的 21e0373 起會帶。這種手機要更新 App，或在裝置上關掉這個開關。
 
 - 帶法和 `/api/*` 一樣：header `X-Opview-Token: <配對碼>`（或 `?token=`）。關閉時帶了也沒關係，裝置不檢查，所以 App 有配對碼就一律帶上最簡單。
 - 開啟時沒帶、帶錯回 401，猜錯太多次回 429，格式同上面的「配對錯誤」。這兩種回覆會關掉連線（`Connection: close`）。

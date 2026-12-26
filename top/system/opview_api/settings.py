@@ -37,6 +37,7 @@ from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISE
 from openpilot.system.ui.lib.multilang import multilang, tr_noop
 from openpilot.top.system.opview_api import osm
 from openpilot.top.system.opview_api.i18n import Translator
+from openpilot.top.system.opview_api.pairing import PAIRING_TOGGLES, pairing_on
 
 LITE = os.getenv("LITE") is not None
 
@@ -103,6 +104,8 @@ SPEED_LIMIT_OFFSET_DESC = [
 ONROAD_LOCKED_REASON = tr_noop("Change this on the device, or after the car is off.")
 LONG_UNAVAILABLE_REASON = tr_noop("Experimental mode is currently unavailable on this car since the car's stock ACC is used for longitudinal control.")
 LOCKED_BY_NAVIGATION_REASON = tr_noop("Always on with navigation.")
+# TOP: whoever has the code once (a phone that was lent) could leave the live view and the drives open to the whole network with it
+PAIRING_ON_REASON = tr_noop("For security, this can only be turned off on the device.")
 LOCKED_BY_NNFF_REASON = tr_noop("Always on with NNFF Torque Control.")
 
 
@@ -252,6 +255,8 @@ class SettingsAPI:
     if s.key == CURVE_SPEED_RESET:
       return curve_speed_progress_text(p)
     if s.type == "toggle_item":
+      if s.key in PAIRING_TOGGLES:
+        return pairing_on(p, s.key)
       if s.key == "ExperimentalMode":  # TOP (B-53): kept on a car without openpilot longitudinal, off there as it is
         return p.get_bool(s.key) and long_available(p) is not False
       return p.get_bool(s.key)
@@ -276,6 +281,8 @@ class SettingsAPI:
       return ""
     if s.key == "dp_dev_opview" and opview_locked(p.get_bool("NavigationEnabled")):
       return LOCKED_BY_NAVIGATION_REASON
+    if s.key in PAIRING_TOGGLES and pairing_on(p, s.key):
+      return PAIRING_ON_REASON
     try:
       if p.get_bool(s.key + "Lock"):
         return ""
@@ -340,6 +347,8 @@ class SettingsAPI:
     if s is None:
       raise SettingError(403, "Unknown param")
     reason = self.disabled_reason(s)
+    if reason == PAIRING_ON_REASON and value is True:
+      reason = None  # on again, from a page that still has it off
     if reason is not None:
       raise SettingError(409, reason or "Read-only param")
 

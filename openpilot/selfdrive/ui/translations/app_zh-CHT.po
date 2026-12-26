@@ -1216,6 +1216,10 @@ msgstr ""
 msgid "For maximum effectiveness, bring your device inside weekly."
 msgstr "為達最佳效果，請每週將裝置帶進室內。"
 
+#: top/system/opview_api/settings.py
+msgid "For security, this can only be turned off on the device."
+msgstr "為了安全，只能在裝置上關閉。"
+
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Force a car model instead of fingerprinting. Select [-Not selected-] to go back to automatic detection. Reboot the device to apply."
 msgstr "強制指定車型，不使用自動辨識。選擇 [-Not selected-] 可恢復自動辨識。重新開機後生效。"

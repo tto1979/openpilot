@@ -387,9 +387,36 @@ class TestOpviewAPI(OpenpilotTestCase):
     self.params.remove("OpviewStreamPairing")  # by default
     assert self.json("GET", "/api/init", auth=False)[1]["top"]["stream_pairing"] is True
     self.params.put_bool("dp_dev_opview", True, block=True)
-    setting = self.settings()["OpviewStreamPairing"]
-    assert setting["type"] == "toggle_item" and setting["enabled"] and self.put("OpviewStreamPairing", False)[0] == 200
-    assert self.json("GET", "/api/init", auth=False)[1]["top"]["stream_pairing"] is False
+    self.params.put_bool("fleetmanager", True, block=True)
+    for key in ("OpviewStreamPairing", "FleetManagerPairing"):
+      # off is for the device only: whoever has the code once could leave the live view and the drives open to the whole network.
+      # Nothing saved yet is on
+      for saved in (None, True):
+        if saved is None:
+          self.params.remove(key)
+        else:
+          self.params.put_bool(key, saved, block=True)
+        setting = self.settings(params={"lang": "en"})[key]
+        assert (setting["type"], setting["current_value"], setting["enabled"]) == ("toggle_item", True, False), (key, saved)
+        assert setting["disabled_reason"] == "For security, this can only be turned off on the device."
+        assert self.settings(params={"lang": "zh-CHT"})[key]["disabled_reason"] == "為了安全，只能在裝置上關閉。"
+        status, body = self.put(key, False)
+        assert (status, body["error"]) == (409, self.settings()[key]["disabled_reason"])
+        assert self.params.get(key) is saved
+        for value in (0, "false", None):
+          assert self.put(key, value)[0] == 409 and self.params.get(key) is saved, value
+      # nor with its page off, where it isn't shown
+      parent = "dp_dev_opview" if key == "OpviewStreamPairing" else "fleetmanager"
+      self.params.put_bool(parent, False, block=True)
+      assert key not in self.settings() and self.put(key, False)[0] == 409 and self.params.get(key) is True
+      self.params.put_bool(parent, True, block=True)
+      # turned off on the device: on again from the phone, and not off again
+      self.params.put_bool(key, False, block=True)
+      setting = self.settings()[key]
+      assert (setting["current_value"], setting["enabled"], "disabled_reason" in setting) == (False, True, False), key
+      for _ in range(2):  # and from a page that still has it off
+        assert self.put(key, True)[0] == 200 and self.params.get(key) is True
+      assert self.put(key, False)[0] == 409 and self.params.get(key) is True
 
   # *** settings ***
 

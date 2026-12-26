@@ -46,7 +46,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.top.system.connection_limit import ConnectionLimit, Turn, Turns, released
 from openpilot.top.system.local_host import request_allowed
 from openpilot.top.system.opview_api.i18n import Translator, resolve_language
-from openpilot.top.system.opview_api.pairing import FLEETMANAGER_PAIRING_PARAM, TOKEN_HEADER, PairingGuard, Refusal
+from openpilot.top.system.opview_api.pairing import FLEETMANAGER_PAIRING_PARAM, TOKEN_HEADER, PairingGuard, Refusal, pairing_on
 from openpilot.top.system.request_deadline import RequestDeadline
 
 app = Flask(__name__)
@@ -145,7 +145,7 @@ def device_params() -> Params:
 
 
 def pairing_required() -> bool:
-  return device_params().get(FLEETMANAGER_PAIRING_PARAM, return_default=True) is not False
+  return pairing_on(device_params(), FLEETMANAGER_PAIRING_PARAM)
 
 
 def request_codes() -> list[str]:

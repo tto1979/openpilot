@@ -4098,6 +4098,10 @@ msgid "Always on with navigation."
 msgstr ""
 
 #: top/system/opview_api/settings.py
+msgid "For security, this can only be turned off on the device."
+msgstr ""
+
+#: top/system/opview_api/settings.py
 msgid "Always on with NNFF Torque Control."
 msgstr ""
 
