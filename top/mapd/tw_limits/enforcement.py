@@ -24,7 +24,7 @@ from openpilot.top.mapd.tw_limits.build import BOTH_WAYS, BOTH_WAYS_UNKNOWN, HEA
   camera_heading, decode, freeway_heading, freeway_place, halfwidth, limit_in, metres, position, road_in, stretches
 from openpilot.top.mapd.tw_limits.check import SUFFIXES
 
-ENFORCEMENT_FORM = 3  # what's made of the lists: to be raised when it has more of the same ones (newest_data)
+ENFORCEMENT_FORM = 4  # what's made of the lists: to be raised when it has more of the same ones (newest_data)
 MIN_SHARE = 0.7  # of a list's last count: fewer isn't all of it
 LEAST_SHARE = 0.5  # nor of the one that comes with this branch: not less and less of it with every update
 KIND_GONE = 4  # of what's fined for, that a list had and has none of now: it isn't the same list
@@ -253,7 +253,8 @@ _BOUND = {"北上": 0, "南下": 180, "東行": 90, "西行": 270}
 
 def place_key(address: str) -> str:
   """of a place's name, however it's joined: 舊城南路、神農路、中山路口 and 舊城南路,神農路及中山路口"""
-  return re.sub(r"\([^()]*\)|[與和及、,./\s]|周邊|路?段?$", "", halfwidth(address)).replace("路口", "路")
+  text = re.sub(r"\([^()]*\)|[與和及、,./\s]|周邊", "", halfwidth(address))
+  return re.sub(r"(?<=[路街道巷線])口", "", text)  # 中山路與林森西路 too
 
 
 def rows_of(cells: list[str], columns: Columns, listing: Listing, name: str = "") -> list[Row]:
@@ -282,10 +283,14 @@ def rows_of(cells: list[str], columns: Columns, listing: Listing, name: str = ""
   address = _ROAD_ALONE.sub(r"台\1線", address).replace("號甲線", "甲線")
   if not address:
     return []
+  others: list[Position] = []  # more of the same row
   if columns.both is not None:
     both = halfwidth(cell(columns.both))  # 22.586728120.405140 too
     found_lat, found_lon = re.search(r"(?<!\d)2\d\.\d+?(?=1[12]\d\.|\D|$)", both), re.search(r"1[12]\d\.\d+", both)
     pos = place_in(found_lat[0], found_lon[0], listing.county) if found_lat and found_lon else None
+    for lon, lat in re.findall(r"(1[12]\d\.\d+),(2\d\.\d+)", re.sub(r"\s", "", both))[1:]:  # 121.143973,22.757187至121.146473,22.756804
+      if pos is not None and (other := place_in(lat, lon, listing.county)) is not None and metres(pos, other) > SAME_CROSSING_M:
+        others.append(other)
   else:
     at_lat, at_lon = cell(columns.lat), cell(columns.lon)
     pos = place_in(at_lat, at_lon, listing.county) or place_in(at_lat, at_lon.removesuffix(at_lat), listing.county)  # 121.6219225.03584
@@ -349,6 +354,8 @@ def rows_of(cells: list[str], columns: Columns, listing: Listing, name: str = ""
       if a != b and pos is None and ways == BOTH_WAYS_UNKNOWN and len(parts) > 1:
         ways = 180 if a < b else 0  # each its own way: 省道's kilometres go up to the south
       out.append([*where, kinds, limit, ways, route, *sorted((a, b)), address])
+  if not section:
+    out += [[round(lat * 1e6), round(lon * 1e6), *row[2:]] for lat, lon in others for row in out]
   return out
 
 

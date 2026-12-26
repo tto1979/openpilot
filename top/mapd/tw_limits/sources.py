@@ -23,7 +23,8 @@ from openpilot.top.mapd.tw_limits.enforcement import LISTS, Copy
 from openpilot.top.selfdrive.modeld.driving_models import GITHUB_REMOTE_RE
 
 DATASET_API = "https://data.gov.tw/api/v2/rest/dataset/{}"
-HEADERS = {"User-Agent": "openpilot-TOP (Taiwan speed limit data update)"}  # what it is: no browser
+# what it is: no browser. 彰化縣's and 嘉義市's sites answered 400 to "openpilot-TOP (Taiwan speed limit data update)" (Dec 2026)
+HEADERS = {"User-Agent": "openpilot-TOP/1.0"}
 # 嘉義縣's (Dec 2026): DH_KEY_TOO_SMALL, 1024 bits. What Python offers by itself, with RSA's key exchange for DHE
 WEAK_DHE = ("https://ws-tm.cyhg.gov.tw/",)
 NO_DHE = "ECDHE+AESGCM:ECDHE+CHACHA20:ECDHE+AES:RSA+AESGCM:RSA+AES:!aNULL:!eNULL:!SHA1"

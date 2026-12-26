@@ -156,6 +156,16 @@ class TestRead(OpenpilotTestCase):
     for lon, found in ((f"{LON}{LAT}", [HERE]), (f"{LON}25.1", []), (str(LAT), [])):
       assert [row[:2] for row in self._one("miaoli_tech", header, ["中正路口", "超速", str(LAT), lon])] == found, lon
 
+  def test_two_positions(self):
+    # a stretch's two ends, or two crossings, in one row: both, but not two corners of one, nor the end of a 區間測速
+    header, address = ["設置地點", "經緯度", "取締項目"], "正氣路與傳廣路口至正氣路與南京路口"
+    for text, items, places in (("121.143973,22.757187至121.146473,22.756804", "闖紅燈", {(22757187, 121143973), (22756804, 121146473)}),
+                                ("121.133435, 22.766135 /121.133769,22.766248", "闖紅燈", {(22766135, 121133435)}),
+                                ("121.143973,22.757187", "闖紅燈", {(22757187, 121143973)}),
+                                ("121.143973,22.757187至121.146473,22.756804", "測速(區間平均速率)", {(22757187, 121143973)})):
+      rows = self._one("taitung_tech", header, [address, text, items])
+      assert len(rows) == len(places) and {tuple(row[:2]) for row in rows} == places, (text, rows)
+
   def test_freeway(self):
     # at its kilometre, whatever its position says, going the way the cars go there: 國道一號北向 is to the east at 林口
     header = ["設置地點", "取締項目", "座標緯度", "座標經度", "拍攝方向", "速限"]
@@ -185,10 +195,10 @@ class TestRead(OpenpilotTestCase):
     # where the list doesn't say, known_places() does: by its name, however it's joined. Nothing where nobody knows
     header = ["編號", "設置地點", "取締項目", "緯度", "經度"]
     where = {name for name, _ in enforcement.known_places()[0]}
-    assert {"chiayi_tech", "tainan_tech", "taitung_tech"} <= where
+    assert {"chiayi_tech", "tainan_tech"} <= where
     (lat, lon), written = enforcement.known_places()[0]["chiayi_tech", enforcement.place_key("中山路與中正路口")]
     assert written is None
-    for name in ("中山路與中正路口", "中山路、中正路口", "嘉義市中山路及中正路口"):
+    for name in ("中山路與中正路口", "中山路、中正路口", "嘉義市中山路及中正路口", "中山路與中正路"):
       assert self._one("chiayi_tech", header, ["1", name, "闖紅燈", "", ""])[0][:2] == [round(lat * 1e6), round(lon * 1e6)], name
     assert self._one("chiayi_tech", header, ["1", "中山路與中正路口", "闖紅燈", str(LAT), str(LON)])[0][:2] == HERE  # what the list says goes first
     assert self._one("chiayi_tech", header, ["1", "不知道在哪裡路口", "闖紅燈", "", ""], ["2", "", "", "", ""]) == []
@@ -348,8 +358,7 @@ class TestLists(OpenpilotTestCase):
     shipped = tw_limits.read_data(tw_limits.SHIPPED_PATH) or {}
     group = shipped["enforcement"]
     rows = enforcement.rows_in(shipped)
-    assert group["count"] == len(rows) > 2600 and set(enforcement.LISTS) - set(group["lists"]) <= {"chiayi_county_tech"}
-    assert set(group["lists"]) <= set(enforcement.LISTS)
+    assert group["count"] == len(rows) > 2700 and set(enforcement.LISTS) == set(group["lists"])
     for name, whole in enforcement.known_places()[1].items():  # what PLACES_PATH has now
       assert group["lists"][name]["list"] == whole, name
     count = {name: sum(bool(row[2] & bit) for row in rows) for name, bit in KINDS.items()}
