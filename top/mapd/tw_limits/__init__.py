@@ -27,7 +27,8 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.top.mapd.tw_limits.check import MAX_JSON_BYTES, VERSION
 
 MOBILE = ("mobile_ntpc", "mobile_taichung")  # not in data from before there were any
-GROUPS = ("provincial", "freeway", "cameras", "taipei", *MOBILE)  # MOBILE's are put on provincial's roads: after it
+ENFORCEMENT = "enforcement"  # nor this one: of many lists, each with a date of its own (enforcement.py)
+GROUPS = ("provincial", "freeway", "cameras", "taipei", *MOBILE, ENFORCEMENT)  # MOBILE's are put on provincial's roads: after it
 
 SHIPPED_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tw_limits.json.gz")
 
@@ -49,7 +50,7 @@ def read_data(path: str | BinaryIO) -> dict | None:
     cloudlog.exception(f"tw_limits: can't read {path}")
     return None
   if isinstance(data, dict):
-    data = {group: {} for group in MOBILE} | data
+    data = {group: {} for group in (*MOBILE, ENFORCEMENT)} | data
   if not isinstance(data, dict) or data.get("version") != VERSION or not all(isinstance(data.get(g), dict) for g in GROUPS):
     cloudlog.warning(f"tw_limits: {path} isn't version {VERSION}'s data")
     return None
@@ -65,6 +66,18 @@ def _newness(group: dict) -> tuple[int, str]:
   return form if type(form) is int else 0, str(group.get("date", ""))
 
 
+def newest_lists(groups: list[dict]) -> dict:
+  """ENFORCEMENT's: the newest of each of its lists"""
+  lists: dict[str, dict] = {}
+  for group in groups:
+    found = group.get("lists")
+    for name, one in found.items() if isinstance(found, dict) else ():
+      if isinstance(one, dict) and isinstance(one.get("list"), list) and _newness(one) > _newness(lists.get(name, {})):
+        lists[name] = one
+  return {"lists": lists, "count": sum(len(one["list"]) for one in lists.values()),
+          "date": max((str(one.get("date", "")) for one in lists.values()), default="")}
+
+
 def newest_data() -> dict | None:
   """each group's newest, of the updated data and the one shipped with this branch: a branch updated since may have newer
   ones, or none at all of a group the update had"""
@@ -72,6 +85,7 @@ def newest_data() -> dict | None:
   if not found:
     return None
   newest = {g: max((d[g] for d in found), key=_newness) for g in GROUPS}
+  newest[ENFORCEMENT] = newest_lists([d[ENFORCEMENT] for d in found])
   return newest | {"version": VERSION, "built": max(str(d.get("built", "")) for d in found)}
 
 

@@ -7,14 +7,18 @@ data says where that is. Only from its start: a car that came onto the road in t
 
 A place where the police often put a mobile one (mobile.py) is warned of the same way, but not before a fixed one close behind it,
 nor in 區間測速.
+
+What else is fined for (enforcement.py: 闖紅燈, 車距...) has a CameraWatch of its own (liveMapDataTOP.enforcement), from later on: a town
+has one at many crossings.
 """
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 KPH = 1 / 3.6
 
 ALERT_TIME = 60.  # s before a camera at the car's speed: 1200 m at 72 km/h. Early, with the distance counted down on the screen
 ALERT_MIN, ALERT_MAX = 300., 2000.  # m
+TICKET_TIME, TICKET_MIN = 25., 250.  # s, m before a place for something else than the speed
 PASSED_TIME, PASSED_MIN = 1., 8.  # s, m to it: passed, with the position's age and the pole's place
 # m driven without finding it where the car is now: another road (the exit before it), not mapd's doubt for a moment
 UNSEEN_M, SECTION_UNSEEN_M = 60., 300.
@@ -34,6 +38,7 @@ class Spot:
   length: float = 0.  # m of the stretch, 0 if it isn't known
   elevated: bool | None = None  # 國道1號's: the elevated road's or the one under it. None: no two of them
   mobile: bool = False  # only a place where there's often one. limit: 0 if it isn't known
+  kinds: int = 0  # what else than the speed it's for (enforcement.KINDS): then it isn't a speed camera
 
 
 @dataclass(frozen=True)
@@ -61,13 +66,18 @@ def alert_distance(speed: float) -> float:
   return min(max(speed * ALERT_TIME, ALERT_MIN), ALERT_MAX)
 
 
+def ticket_distance(speed: float) -> float:
+  return min(max(speed * TICKET_TIME, TICKET_MIN), ALERT_MAX)
+
+
 def passed_distance(speed: float) -> float:
   return max(speed * PASSED_TIME, PASSED_MIN)
 
 
 class CameraWatch:
   """the camera warned of, from one update to the next"""
-  def __init__(self):
+  def __init__(self, reach: Callable[[float], float] = alert_distance):
+    self.reach = reach
     self.reset()
 
   def reset(self) -> None:
@@ -78,10 +88,12 @@ class CameraWatch:
     self._unseen = 0.
     self._lost = 0.
     self._speed = 0.
+    self._kinds = 0
 
-  def update(self, dt: float, speed: float | None, found: Iterable[Found] | None) -> None:
+  def update(self, dt: float, speed: float | None, found: Iterable[Found] | None, lost: bool = False) -> None:
     """speed: m/s, None if it isn't known. found: the cameras around on the road the car is on; None without a position (a tunnel):
-    the one ahead, and the stretch, go on by the distance driven"""
+    the one ahead, and the stretch, go on by the distance driven. lost: without a position, but found by that distance along the road"""
+    lost = lost or found is None
     self._lost = self._lost + dt if found is None else 0.
     if self._lost > LOST_RESET_S:
       self.reset()
@@ -91,23 +103,32 @@ class CameraWatch:
     moved = speed * dt
     near = {f.spot.id: f for f in found or ()}
     self._passed = {i: m + moved for i, m in self._passed.items() if m + moved <= PASSED_KEEP_M}
-    self._update_section(dt, moved, timed, near, found is None)
-    self._update_ahead(speed, moved, near)
+    self._update_section(dt, moved, timed, near, lost)
+    self._update_ahead(speed, moved, near, found is not None and lost)
 
-  def _update_ahead(self, speed: float, moved: float, near: dict[int, Found]) -> None:
+  @property
+  def kinds(self) -> int:
+    """what the place ahead is for: of all that are there"""
+    return self._kinds if self.ahead is not None else 0
+
+  def _update_ahead(self, speed: float, moved: float, near: dict[int, Found], by_distance: bool) -> None:
     if self.ahead is not None:
       seen = near.get(self.ahead.spot.id)
-      self._unseen = 0. if seen is not None else self._unseen + moved
+      self._unseen = 0. if seen is not None or by_distance else self._unseen + moved
       self.ahead = seen or Found(self.ahead.spot, self.ahead.distance - moved)
       if self.ahead.distance <= passed_distance(speed):
         self._pass(self.ahead, near)
       elif self._unseen > UNSEEN_M:
         self.ahead = None
     if self.ahead is None:
-      reach = alert_distance(speed)
+      reach = self.reach(speed)
       self.ahead = min((f for f in near.values() if passed_distance(speed) < f.distance <= reach and f.spot.id not in self._passed and
                         not (f.spot.mobile and self._no_mobile(f, near))), key=lambda f: f.distance, default=None)
-      self._unseen = 0.
+      self._unseen, self._kinds = 0., 0
+    if self.ahead is not None:
+      for f in (self.ahead, *near.values()):
+        if abs(f.distance - self.ahead.distance) <= SAME_PLACE_M:
+          self._kinds |= f.spot.kinds
 
   def _no_mobile(self, mobile: Found, near: dict[int, Found]) -> bool:
     """a mobile one's place that isn't warned of: in 區間測速, or with a fixed one there or close behind it"""

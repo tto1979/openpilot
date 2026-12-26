@@ -7,7 +7,7 @@ import numpy as np
 
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.ui import camera_voice_own as own
-from openpilot.selfdrive.ui.camera_voice import CLIP_RATE, TONES, WORDS, CameraVoice
+from openpilot.selfdrive.ui.camera_voice import CLIP_RATE, TICKET, TICKETS, TONES, WORDS, CameraVoice
 from openpilot.selfdrive.ui.soundd import SAMPLE_RATE, Soundd
 
 
@@ -127,6 +127,15 @@ class TestKept(OpenpilotTestCase):
     with mock.patch.object(own, "WORDS", tuple(name for name in WORDS if name not in ("mobile", "camera"))):
       own.save(self.clips, "x")
     assert own.load() == ("x", {})
+    # nor one from before what else is fined for: those sentences are TOP's own, whole
+    with mock.patch.object(own, "WORDS", tuple(name for name in WORDS if name not in own.SINCE)):
+      own.save({name: clip for name, clip in self.clips.items() if name not in own.SINCE}, "x")
+    label, clips = own.load() or ("", {})
+    assert label == "x" and {*clips} == {*WORDS} - own.SINCE and {*own.missing(clips)} == own.SINCE == {*TICKETS.values(), TICKET}
+    voice = Soundd().camera_voice
+    np.testing.assert_array_equal(voice.clips["camera"], self.clips["camera"])
+    np.testing.assert_array_equal(voice.clips["red_light"], CameraVoice(SAMPLE_RATE).clips["red_light"])
+    assert voice.not_own == own.SINCE
     slow = self.clips["slow"]
     for bad in (slow.astype(np.float32), slow.reshape(1, -1), np.zeros(10, dtype=np.int16), np.zeros(CLIP_RATE * 9, dtype=np.int16)):
       own.save(self.clips | {"slow": bad}, "x")

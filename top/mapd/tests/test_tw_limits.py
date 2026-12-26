@@ -344,10 +344,26 @@ class TestFiles(OpenpilotTestCase):
     tw_limits.write_data(shipped, self.shipped)
     found = tw_limits.newest_data()
     assert found == {"version": tw_limits.VERSION, "built": "2026-12-30", "provincial": shipped["provincial"], "freeway": updated["freeway"],
-                     "cameras": updated["cameras"], "taipei": updated["taipei"], "mobile_ntpc": {}, "mobile_taichung": {}}
+                     "cameras": updated["cameras"], "taipei": updated["taipei"], "mobile_ntpc": {}, "mobile_taichung": {},
+                     "enforcement": {"lists": {}, "count": 0, "date": ""}}
     drive = TwLimits()
     drive.refresh()
     assert set(drive.roads) == {"台3", "國1"} and drive.streets == {"市民大道": 60} and drive.built == "2026-12-30"
+
+  def test_newest_of_each_list(self):
+    def one(date, *rows, form=1):
+      return {"list": list(rows), "date": date, "form": form}
+    lists = {"enforcement": {"lists": {"keelung": one("2026-12-20", 1), "yilan": one("2026-12-20", 2, 3), "taipei": one("2026-12-20", 9)}, "count": 4}}
+    shipped = {"keelung": one("2026-12-01", 4), "yilan": one("2026-12-24", 5), "sections": one("2026-12-24", 6, 7, 8), "taipei": one("2026-01-01", 10, form=2)}
+    tw_limits.write_data(data(built="2026-12-20") | lists, self.installed)
+    tw_limits.write_data(data(built="2026-12-24") | {"enforcement": {"lists": shipped, "count": 5}}, self.shipped)
+    found = (tw_limits.newest_data() or {})["enforcement"]
+    assert found == {"lists": {"keelung": one("2026-12-20", 1), "yilan": shipped["yilan"], "sections": shipped["sections"], "taipei": shipped["taipei"]},
+                     "count": 6, "date": "2026-12-24"}
+    # an update from before there were any; one that isn't whole
+    for group in ({}, {"count": 0}, {"lists": None}, {"lists": {"keelung": None, "yilan": {"date": "2099-01-01"}}}):
+      tw_limits.write_data(data(built="2026-12-20") | ({"enforcement": group} if group else {}), self.installed)
+      assert (tw_limits.newest_data() or {})["enforcement"]["lists"] == shipped, group
 
   def test_an_empty_group_isnt_newer(self):
     # an update that left one with nothing in it, but a date: the shipped one's limits stayed away
@@ -595,7 +611,7 @@ class TestShipped(OpenpilotTestCase):
     for some in (on_roads, spots[len(on_roads):]):  # a few are both on their road and where they're written
       ids = [spot.id for spot in some]
       assert len(set(ids)) == len(ids) and min(ids) > 0
-    stretches = [spot for spot in spots if spot.length]
+    stretches = [spot for spot in spots if spot.length and not spot.kinds]
     assert len(stretches) >= 50 and all(spot.section and 500 <= spot.length <= 13000 for spot in stretches)
     # 台64: eastwards the cameras at 10.4K and 20.2K, and the stretches from 21.4K and 25.2K; westwards the ones from 28.2K and 5.4K
     expressway = found.roads["台64"].spots

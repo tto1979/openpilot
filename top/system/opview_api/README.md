@@ -212,6 +212,8 @@ HLS 播放清單，給 `video_player` 之類的播放器：
 
 測速點：`liveMapDataTOP.speedCamera` 是現在要提示的測速點（說明在 `top/mapd/tw_limits/README.md` 的「測速點提示」）。`ahead` 為 `true` 時有 `limit`（m/s）、`distance`（m）、`average`（區間測速的起點）、`mobile`（只是警察常擺移動式的地點，不一定有；不知道速限時 `limit` 是 0，牌子畫 `---`）；`inStretch` 為 `true` 時在區間測速裡，有 `stretchLimit`、`stretchLength`、`stretchLeft`、`stretchAverage`（還不知道時是 0）。語音由車機說，App 只畫。
 
+闖紅燈等其他取締：`liveMapDataTOP.enforcement`，`ahead` 為 `true` 時有 `distance`（m）和 `kinds`（同一個地點取締的種類，至少一種）：`redLight` 闖紅燈、`distance` 車距、`laneChange` 變換車道、`pedestrian` 禮讓行人、`turn` 違規轉彎、`signs` 標誌標線、`junction` 路口淨空、`parking` 違規停車、`banned` 禁行車種、`seatbelt` 安全帶、`tooSlow` 車速過慢、`other` 其他科技執法。之後可能再加，App 不認得的當作 `other`。和測速點各自獨立，可能同時有；沒有這個欄位是舊版 TOP。設定 `EnforcementWarning` 關掉時 `ahead` 一直是 `false`。
+
 即時畫面，維持 opview 現有格式。TOP 的 HUD 另外要 `bridge_services_out` 加上 `longitudinalPlanTOP`、`liveMapDataTOP`、`topControlsState`、`carControl`，要國道路況的話再加 `freewayTrafficTOP`（只對 TOP 裝置要求：dragonpilot 的 webrtcd 沒有這些服務會回錯誤）。
 
 **配對碼**：由裝置的「opview 即時畫面需要配對碼」開關決定（`OpviewStreamPairing`，TOP 設定頁；`/api/settings` 只能打開，關掉只能在裝置上）。預設開啟（2026-12-24 起；`map` 分支更早的版本預設關閉，那時存下的「關」更新後不會變，要自己打開）。舊版 opview 不會帶，看不到即時畫面：topview 0.2.0（含）以前都是，`main` 的 21e0373 起會帶。這種手機要更新 App，或在裝置上關掉這個開關。

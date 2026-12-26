@@ -5,6 +5,9 @@ half minute: to slow down, then a sound every few seconds. In 區間測速 its s
 last part of it, the last seconds counted down at the car's speed, and its end. A place where there's often a mobile one is told
 once, and again when it's near; where many follow each other, not each of them.
 
+What else is fined for (liveMapDataTOP.enforcement: 闖紅燈, 車距...) is told once, when nothing else is being said: for what, the first
+TICKETS_SAID of it (the screen has them all).
+
 soundd plays them where no alert sounds. The words are Chinese, for the cameras there are data of (Taiwan's): with another language set,
 short sounds alone. How the clips were made: openpilot/selfdrive/assets/sounds/camera/README.md. The phone's voice instead of them:
 camera_voice_own.py
@@ -29,15 +32,24 @@ LIMITS = (20, 25, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120)  # km/h
 AVERAGES = range(20, 131)  # km/h
 COUNT = 10  # s, to the end of a stretch
 TONES = ("passed", "fast")
+# of liveMapDataTOP.enforcement's kinds, and what ends the sentence
+TICKETS = {"redLight": "red_light", "distance": "too_close", "laneChange": "lane_change", "pedestrian": "pedestrian", "turn": "turn", "signs": "signs",
+           "junction": "junction", "parking": "parking", "banned": "banned", "seatbelt": "seatbelt", "tooSlow": "too_slow"}
+TICKET = "enforcement"
+SPOKEN_AS_TONE = frozenset(("camera", "average", "mobile", "stretch_fast", TICKET))  # with another language: a sound for a sentence with one
 WORDS = (*(f"ahead_{m}" for m in AHEAD_M), "ahead", "camera", "average", "mobile", *(f"limit_{limit}" for limit in LIMITS), *(f"at_{m}" for m in CLOSER_M),
          "slow", "stretch", "stretch_end", "stretch_fast", "average_is", *(f"kph_{kph}" for kph in AVERAGES),
-         *(f"count_{n}" for n in range(COUNT, 0, -1)))
+         *(f"count_{n}" for n in range(COUNT, 0, -1)), *TICKETS.values(), TICKET)
 
 OVER_KPH = 3.  # more than the limit, and the offset set for it
 OVER_WITHIN_S, OVER_WITHIN_M = 30., 200.  # before the camera, not from the first word of it on
 OVER_AGAIN_S = 5.
 AVERAGE_AFTER_S, AVERAGE_AGAIN_S = 15., 30.  # into a stretch before an average over its limit is told, and then again
 MOBILE_GAP_S, MOBILE_AGAIN_S = 20., 120.  # a mobile one's place this soon after the last isn't told, but once in that long
+TICKETS_SAID = 3
+TICKET_AGAIN_S = 120.  # those that aren't at a crossing (雪山隧道 has eight for the same): once in that long
+TICKET_SAME_M = 60.  # from a speed camera: it's told how far that is
+TICKET_QUIET_S = 25.  # before the end of a stretch: its average and the countdown are told
 STRETCH_END_M = 100.  # left when it was last seen: driven to its end, not left on the way
 STRETCH_LAST = 0.3  # of it: the average so far is told
 STRETCH_LAST_S = 6.  # before the countdown at the latest, in a short one: for that to be said
@@ -152,6 +164,33 @@ class CameraAnnouncer:
     return ["average_is", f"kph_{average}", *(["slow"] if over else [])], False
 
 
+class TicketAnnouncer:
+  """the same of the place ahead that fines for something else"""
+  def __init__(self):
+    self.id = 0  # of the place told of, or not to be
+    self.told: dict[str, float] = {}  # when each kind was
+
+  def update(self, enforcement, camera, speed: float, now: float) -> list[str]:
+    """the clips to say, until said() is told that they are. speed: the dash's, km/h"""
+    if not enforcement.ahead or enforcement.id == self.id:
+      return []
+    kinds = [str(kind) for kind in enforcement.kinds] or ["other"]
+    if "redLight" not in kinds and all(now - self.told.get(kind, -math.inf) < TICKET_AGAIN_S for kind in kinds):
+      self.id = enforcement.id
+      return []
+    if camera.inStretch and camera.stretchLeft < max(speed / 3.6, 1.) * TICKET_QUIET_S:
+      return []
+    names = [TICKETS[kind] for kind in kinds if kind in TICKETS][:TICKETS_SAID] + [TICKET]
+    if camera.ahead and abs(camera.distance - enforcement.distance) <= TICKET_SAME_M:
+      return names
+    m = int(enforcement.distance // 100) * 100
+    return [f"ahead_{min(m, AHEAD_M[-1])}" if m >= AHEAD_M[0] else "ahead", *names]
+
+  def said(self, enforcement, now: float) -> None:
+    self.id = enforcement.id
+    self.told |= {str(kind): now for kind in enforcement.kinds}
+
+
 def before_the_end(camera) -> bool:
   """a camera ahead in a stretch that comes before its end, not at it"""
   return camera.distance < camera.stretchLeft - STRETCH_END_M
@@ -197,8 +236,10 @@ class CameraVoice:
   def __init__(self, sample_rate: int, own: dict[str, np.ndarray] | None = None):
     """own: the words in another voice (camera_voice_own.py), {} or None for the ones that come with TOP"""
     self.sample_rate = sample_rate
-    self.clips = {name: own[name] if own and name in WORDS else read_clip(name) for name in (*TONES, *WORDS)}  # at CLIP_RATE
+    self.clips = {name: own[name] if own and name in own else read_clip(name) for name in (*TONES, *WORDS)}  # at CLIP_RATE
+    self.not_own = {name for name in WORDS if name not in own} if own else set()  # added to TOP since that voice was made
     self.words = True
+    self.minor = False  # what's played gives way to all that isn't
     # what's played: the sound, where each of its clips starts, how far it is, how long an alert has held it
     self._playing: tuple[np.ndarray, list[int]] | None = None
     self._at = 0
@@ -208,21 +249,22 @@ class CameraVoice:
   def playing(self) -> bool:
     return self._playing is not None
 
-  def say(self, names: list[str], at_once: bool) -> bool:
-    if self.playing and not at_once:
+  def say(self, names: list[str], at_once: bool, minor: bool = False) -> bool:
+    if self.playing and not at_once and (minor or not self.minor):
       return False
     if not self.words:
-      names = [name for name in names if name in TONES] or (["fast"] if any(n in ("camera", "average", "mobile", "stretch_fast") for n in names) else [])
+      names = [name for name in names if name in TONES] or (["fast"] if not SPOKEN_AS_TONE.isdisjoint(names) else [])
     if not names:
       return False
     gap = np.zeros(round(GAP_S * self.sample_rate), dtype=np.float32)
     parts, starts, at = [], [], 0
+    one_voice = self.not_own.isdisjoint(names)  # not two in one sentence
     for name in names:
       starts.append(at)
-      parts += [at_rate(louder(self.clips[name]), self.sample_rate), gap]
+      parts += [at_rate(louder(self.clips[name] if one_voice or name in self.not_own else read_clip(name)), self.sample_rate), gap]
       at += len(parts[-2]) + len(gap)
     self._playing, self._at, self._held = None, 0, 0
-    self._playing = np.concatenate(parts), starts
+    self._playing, self.minor = (np.concatenate(parts), starts), minor
     return True
 
   def stop(self) -> None:

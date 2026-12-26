@@ -5,6 +5,7 @@
   upcoming speed limit box and the speed limit assist +/- arrows
 - where the speed cameras are known (Taiwan): the sign with the limit of the one ahead and how far it is, until it's passed, and
   no sign without one (SpeedLimitSign); the average speed in 區間測速; the limit the assist drives at in the set speed's box
+- the place ahead where cameras fine for something else, 闖紅燈 or 車距: a box of its own, below the sign
 - Smart Cruise Control V-TSC / M-TSC / N-TSC badges, right of the current speed
 - set speed colors for speed limit assist
 - driving personality icon (DrivingPersonalitiesUIWheel), the acceleration personality's gauge left of it (a tap on either
@@ -18,7 +19,7 @@ import time
 import raylib_nb as rl
 from openpilot.selfdrive.ui.onroad.freeway_traffic import countdown_text, draw_freeway_lines, freeway_box
 from openpilot.selfdrive.ui.onroad.hud_renderer import HudRenderer, UI_CONFIG, FONT_SIZES, COLORS, CRUISE_DISABLED_CHAR
-from openpilot.selfdrive.ui.onroad.top_state import TopOnroadState, AssistState, SPEED_LIMIT_MODE_WARNING, TAKE_S, near, \
+from openpilot.selfdrive.ui.onroad.top_state import TopOnroadState, AssistState, SPEED_LIMIT_MODE_WARNING, TAKE_S, TICKET_AMBER, near, \
   nearbyint as _round
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.system.ui.lib.application import gui_app, FontWeight
@@ -28,6 +29,7 @@ from openpilot.system.ui.lib.text_measure import measure_text_cached
 
 SIGN_Y = 45
 SIGN_HEIGHT = 204
+TICKET_TITLE_WIDTH = 206  # at most: what is fined for, in its box
 
 PERSONALITY_IMAGES = ("aggressive.png", "standard.png", "relaxed.png")
 PERSONALITY_NAMES = (tr_noop("Aggressive"), tr_noop("Standard"), tr_noop("Relaxed"))
@@ -97,12 +99,15 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
     start = BRAKE_GRADIENT_START if self.brake_lights else COLORS.HEADER_GRADIENT_START
     rl.draw_rectangle_gradient_v(int(rect.x), int(rect.y), int(rect.width), UI_CONFIG.header_height, start, COLORS.HEADER_GRADIENT_END)
     self._draw_road_name(rect)
+    self._sign_bottom: float | None = None  # of the sign and the box below it, None without
 
     if self.is_cruise_available:
       self._draw_set_speed(rect)
       self._draw_scc_badges(rect)
     if self.is_cruise_available or self.camera_sign_shown() or (self.stretch_shown() and not self.road_sign_shown()):
       self._draw_speed_limit(rect)
+    if self.ticket_ahead:
+      self._draw_ticket(rect)
 
     self._draw_current_speed(rect)
 
@@ -237,6 +242,7 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
     if self.speed_limit_assist_state == AssistState.preActive:
       self._speed_limit_assist_frame += 1
       show = self._pulse(self._speed_limit_assist_frame)
+      self._sign_bottom = sign_rect.y + sign_rect.height  # it blinks there: what's below it stays where it is
       self._draw_pre_active_arrow(sign_rect)
     else:
       self._speed_limit_assist_frame = 0
@@ -276,7 +282,14 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
       speed_color = BLACK
     self._draw_speed_limit_sign(sign_rect, limit_text, speed_color, sub_text if has_limit else "")
 
+  def _draw_ticket(self, rect: rl.Rectangle) -> None:
+    """what else than the speed is fined for ahead, and how far that is"""
+    sign_rect = self._sign_rect(rect)
+    top = sign_rect.y if self._sign_bottom is None else self._sign_bottom + 10
+    self._draw_sign_box(sign_rect, self.ticket_text(), countdown_text(self.ticket_distance), color=TICKET_AMBER, top=top)
+
   def _draw_speed_limit_sign(self, sign_rect: rl.Rectangle, limit_text: str, speed_color: rl.Color, sub_text: str = "") -> None:
+    self._sign_bottom = sign_rect.y + sign_rect.height
     sub_factor = 0.475 if len(sub_text) >= 3 else (0.5 if ui_state.is_metric else 0.6)
     if ui_state.is_metric:
       # EU Vienna Convention style round sign
@@ -323,18 +336,22 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
       return
     self._draw_sign_box(sign_rect, tr("AHEAD"), str(_round(self.speed_limit_ahead)), self._ahead_distance_text())
 
-  def _draw_sign_box(self, sign_rect: rl.Rectangle, title: str, value: str, note: str = "") -> None:
-    """a box below the sign: a title, and a number with a line below it, or a distance"""
-    size, top = (70, 38) if note else (54, 52)
-    widths = measure_text_cached(self._font_semi_bold, title, 40).x, measure_text_cached(self._font_bold, value, size).x
+  def _draw_sign_box(self, sign_rect: rl.Rectangle, title: str, value: str, note: str = "", color: rl.Color | None = None, top: float | None = None) -> None:
+    """a box below the sign (or from top on): a title, and a number with a line below it, or a distance. color: the title's and the frame's"""
+    size, value_top = (70, 38) if note else (54, 52)
+    title_size = 40
+    while top is not None and title_size > 26 and measure_text_cached(self._font_semi_bold, title, title_size).x > TICKET_TITLE_WIDTH:
+      title_size -= 1  # beside the set speed when there's no sign
+    widths = measure_text_cached(self._font_semi_bold, title, title_size).x, measure_text_cached(self._font_bold, value, size).x
     w = max(170, *(width + 32 for width in widths))
     h = 160 if note else 124
-    r = rl.Rectangle(sign_rect.x + (sign_rect.width - w) / 2, sign_rect.y + sign_rect.height + 10, w, h)
+    r = rl.Rectangle(sign_rect.x + (sign_rect.width - w) / 2, sign_rect.y + sign_rect.height + 10 if top is None else top, w, h)
+    self._sign_bottom = r.y + h
     rl.draw_rectangle_rounded(r, 32 / h, 10, rl.Color(0, 0, 0, 180))
-    rl.draw_rectangle_rounded_lines_ex(r, 32 / h, 10, 3, rl.Color(255, 255, 255, 100))
+    rl.draw_rectangle_rounded_lines_ex(r, 32 / h, 10, 3, color or rl.Color(255, 255, 255, 100))
     cx = r.x + w / 2
-    self._text_centered(self._font_semi_bold, title, 40, cx, r.y + (4 if note else 9), rl.Color(200, 200, 200, 255))
-    self._text_centered(self._font_bold, value, size, cx, r.y + top, rl.WHITE)
+    self._text_centered(self._font_semi_bold, title, title_size, cx, r.y + (4 if note else 9) + (40 - title_size) / 2, color or rl.Color(200, 200, 200, 255))
+    self._text_centered(self._font_bold, value, size, cx, r.y + value_top, rl.WHITE)
     if note:
       self._text_centered(self._font_normal, note, 40, cx, r.y + 110, rl.Color(180, 180, 180, 255))
 
@@ -343,6 +360,7 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
     title, left = tr("AVG SPEED"), tr("{} left").format(countdown_text(self.stretch_left))
     w = max(170, measure_text_cached(self._font_semi_bold, title, 40).x + 32, measure_text_cached(self._font_bold, left, 46).x + 32)
     r = rl.Rectangle(sign_rect.x + (sign_rect.width - w) / 2, sign_rect.y + sign_rect.height + 10, w, 184)
+    self._sign_bottom = r.y + r.height
     rl.draw_rectangle_rounded(r, 32 / r.height, 10, rl.Color(0, 0, 0, 180))
     rl.draw_rectangle_rounded_lines_ex(r, 32 / r.height, 10, 3, rl.Color(255, 255, 255, 100))
     cx = r.x + w / 2

@@ -10,6 +10,7 @@ import io
 import os
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
@@ -17,7 +18,8 @@ import requests
 
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.time_helpers import system_time_valid
-from openpilot.top.mapd.tw_limits import GROUPS, MOBILE, SHIPPED_PATH, VERSION, build, installed_path, mobile, newest_data, read_data, write_data
+from openpilot.top.mapd.tw_limits import ENFORCEMENT, GROUPS, MOBILE, SHIPPED_PATH, VERSION, build, enforcement, installed_path, mobile, newest_data, \
+  read_data, write_data
 from openpilot.top.mapd.tw_limits.check import COPY_GROUP, copy_problem, date_problem, limit_count, routes_problem
 from openpilot.top.mapd.tw_limits.sources import COPY_MAX_BYTES, SOURCES, DownloadError, copy_url, download, get
 
@@ -30,6 +32,7 @@ STATUS_PARAM = "TwLimitsStatus"
 TIMEOUT_S = 15 * 60.  # the whole update
 # a file much shorter than the last one's isn't whole: the last data is kept
 MIN_SHARE = 0.7
+LISTS_TIME_S = 6 * 60.  # for ENFORCEMENT's lists: those that haven't come by then keep their last data
 
 READERS: dict[str, Callable[..., dict]] = {"provincial": build.provincial, "freeway": build.freeway, "cameras": build.cameras,
                                            "taipei": build.taipei, "mobile_ntpc": mobile.ntpc, "mobile_taichung": mobile.taichung}
@@ -55,6 +58,28 @@ def usable(data: dict | None, today: datetime.date) -> dict | None:
   return out
 
 
+def updated_lists(fetch: Callable[[str], bytes], keys: list[str], current: dict, today: str, step: Callable[[int], None]) -> dict:
+  """ENFORCEMENT's: each of its lists that came, the last ones of the others. An error only if none did"""
+  files: dict[str, bytes] = {}
+  error: Exception = build.BuildError("no list")
+  offline, started = True, time.monotonic()
+  for n, key in enumerate(keys):
+    step(n)
+    try:
+      if time.monotonic() - started > LISTS_TIME_S:
+        raise DownloadError("no time left")
+      files[key.removeprefix(f"{ENFORCEMENT}.")] = fetch(key)
+    except DownloadError as e:
+      cloudlog.warning(f"tw_limits: {key} not updated: {e}")
+      offline, error = offline and e.offline, e
+  if not files:
+    raise DownloadError(str(error), offline=offline)
+  group, failed = enforcement.lists(files, current, today)
+  if len(failed) == len(files):
+    raise build.BuildError("none of its lists can be read")
+  return group
+
+
 def updated(fetch: Callable[[str], bytes], current: dict | None, today: str,
             step: Callable[[int, int], None]) -> tuple[dict | None, dict[str, Exception], bool]:
   """(the data, why each group that has no new one hasn't, whether there was no connection at all). None if nothing is new"""
@@ -65,6 +90,11 @@ def updated(fetch: Callable[[str], bytes], current: dict | None, today: str,
   for group in GROUPS:
     keys = [key for key, source in SOURCES.items() if source.group == group]
     try:
+      if group == ENFORCEMENT:
+        groups[group] = updated_lists(fetch, keys, (current or {}).get(group, {}), today, lambda n, before=done: step(before + n, len(SOURCES)))
+        offline = False
+        done += len(keys)
+        continue
       files = []
       for key in keys:
         step(done, len(SOURCES))
@@ -135,7 +165,7 @@ def ship() -> int:
                               lambda done, total: print(f"{done}/{total}", flush=True))
   if data is not None:
     write_data(data, SHIPPED_PATH)
-    print({g: data[g]["count"] for g in GROUPS})
+    print({g: data[g]["count"] for g in GROUPS}, lists_updated(data, datetime.date.today().isoformat()))
   print("not updated:", failed)
   return 1 if failed else 0
 
@@ -172,7 +202,14 @@ def main() -> None:
     return
   cloudlog.warning(f"tw_limits: updated, {({g: data[g]['count'] for g in GROUPS})}, not {sorted(failed)}")
   status("done", failed=sorted(failed), refused=sorted(g for g, e in failed.items() if isinstance(e, DownloadError) and e.refused),
-         kept={g: data[g]["date"] for g in GROUPS if data[g].get("date", today) != today})
+         kept={g: data[g]["date"] for g in GROUPS if data[g].get("date", today) != today}, lists=lists_updated(data, today))
+
+
+def lists_updated(data: dict, today: str) -> list[int]:
+  """[how many of ENFORCEMENT's lists came, how many there are to download]"""
+  asked = [key.removeprefix(f"{ENFORCEMENT}.") for key, source in SOURCES.items() if source.group == ENFORCEMENT]
+  found = data[ENFORCEMENT].get("lists", {})
+  return [sum(found.get(name, {}).get("date") == today for name in asked), len(asked)]
 
 
 def lower_priority(pid: int) -> None:

@@ -12,7 +12,7 @@ from openpilot.selfdrive.ui.layouts.settings import speed_limit
 from openpilot.selfdrive.ui.mici.onroad import top_hud as mici_hud
 from openpilot.selfdrive.ui.onroad import freeway_traffic, top_hud, top_state
 from openpilot.selfdrive.ui.onroad.top_state import AssistState, TopOnroadState
-from openpilot.selfdrive.ui.tests.test_top_state import FakeSM, camera
+from openpilot.selfdrive.ui.tests.test_top_state import FakeSM, camera, enforcement
 from openpilot.top.system.opview_api.i18n import Translator
 from openpilot.top.system.opview_api.settings import SettingsAPI
 
@@ -20,6 +20,8 @@ KPH = 1 / 3.6
 AHEAD = {"ahead": True, "id": 3, "limit": 60 * KPH, "distance": 480.}
 STRETCH = {"inStretch": True, "passedId": 3, "stretchLimit": 70 * KPH, "stretchLeft": 1800., "stretchAverage": 66 * KPH}
 RECT = rl.Rectangle(0, 0, 2000, 1000)
+CAMERA_SETTINGS = ("SpeedCameraVoice", "MobileCameraWarning", "EnforcementWarning")
+TICKET = {"ahead": True, "id": 7, "distance": 312., "kinds": ["redLight", "pedestrian"]}
 
 
 def state(mode=3, always=False, **kw):
@@ -33,9 +35,10 @@ class HUD(TopOnroadState):
     self.speed = 65.
     self.__dict__.update(kw)
 
-  def update(self, ui, sm=None, active=True, road=70., **cam):
+  def update(self, ui, sm=None, active=True, road=70., ticket=None, **cam):
     sm = sm or FakeSM()
     sm["liveMapDataTOP"].speedCamera = camera(**cam)
+    sm["liveMapDataTOP"].enforcement = enforcement(**ticket or {})
     resolver = sm["longitudinalPlanTOP"].speedLimit.resolver
     resolver.speedLimit = resolver.speedLimitLast = resolver.speedLimitFinalLast = road * KPH
     sm["longitudinalPlanTOP"].speedLimit.assist.active = active
@@ -136,7 +139,7 @@ class TestCountdown(OpenpilotTestCase):
 
 
 class TestDrawn(OpenpilotTestCase):
-  def _comma_three(self, ui, cruise=True, assist=None, speed=65., set_speed=120., cruise_set=True, **cam):
+  def _comma_three(self, ui, cruise=True, assist=None, speed=65., set_speed=120., cruise_set=True, pulse=True, **cam):
     """[what's drawn]: the sign's number, the box's title and number, the average's, and the set speed's box"""
     hud = cast(Any, top_hud.TopHudRenderer.__new__(top_hud.TopHudRenderer))
     drawn: list = []
@@ -144,7 +147,7 @@ class TestDrawn(OpenpilotTestCase):
     hud._init_top_state()
     hud.__dict__.update(fonts, speed=speed, set_speed=set_speed, is_cruise_set=cruise_set, is_cruise_available=cruise, _draw_road_name=mock.Mock(),
                         _draw_scc_badges=mock.Mock(), _draw_current_speed=mock.Mock(), _exp_button=mock.Mock(), hide_bottom_icons=False,
-                        _draw_freeway=mock.Mock(), _pulse=lambda frame: True, _draw_pre_active_arrow=mock.Mock(),
+                        _draw_freeway=mock.Mock(), _pulse=lambda frame: pulse, _draw_pre_active_arrow=mock.Mock(),
                         _text_centered=lambda font, text, size, cx, top, color: drawn.append((text, color is top_hud.STRETCH_RED)),
                         _text_in_rect=lambda font, text, size, r, color: drawn.append((text, color is top_hud.RED)))
     HUD.update(hud, ui, active=assist is None, **cam)
@@ -156,9 +159,10 @@ class TestDrawn(OpenpilotTestCase):
          mock.patch.multiple(top_state, ui_state=ui, tr=lambda t: t), \
          mock.patch("openpilot.selfdrive.ui.onroad.freeway_traffic.ui_state", ui), \
          mock.patch("openpilot.selfdrive.ui.onroad.freeway_traffic.tr", lambda t: t), \
-         mock.patch.multiple(top_hud.rl, **{name: mock.Mock() for name in ("draw_rectangle_gradient_v", "draw_rectangle_rounded", "draw_circle_v",
-                                                                         "draw_rectangle_rounded_lines_ex")}):
+         mock.patch.multiple(top_hud.rl, **{name: mock.Mock() for name in ("draw_rectangle_gradient_v", "draw_rectangle_rounded", "draw_circle_v")}), \
+         mock.patch.object(top_hud.rl, "draw_rectangle_rounded_lines_ex") as frames:
       hud._render(RECT)
+    self.frames = [call.args[0] for call in frames.call_args_list]
     return drawn
 
   def test_comma_three(self):
@@ -190,12 +194,34 @@ class TestDrawn(OpenpilotTestCase):
       self._comma_three(state(), cruise=False, **STRETCH) == [("70", False), *average]
     assert self._comma_three(state(), cruise=False) == [] == self._comma_three(always, cruise=False)
 
-  def _comma_four(self, ui, cruise=True, assist=None, new_limit=False, speed=65., **cam):
+  def test_what_else_is_fined_for(self):
+    box = [("RED LIGHT", False), ("310m", False)]
+    # (drawn before it, of those the sign and its box, where it's from): below whatever is there, in the sign's place when nothing
+    # is, whatever the speed limits and the cruise control are set to
+    sign_bottom, preactive = top_hud.SIGN_Y + top_hud.SIGN_HEIGHT, {"assist": AssistState.preActive}
+    with mock.patch.object(top_state.time, "monotonic", return_value=0.):
+      for ui, kw, sign, top in ((state(), {}, 0, top_hud.SIGN_Y), (state(), AHEAD, 3, sign_bottom + 10 + 124 + 10),
+                                (state(), STRETCH, 4, sign_bottom + 10 + 184 + 10), (state(always=True), {}, 1, sign_bottom + 10),
+                                (state(always=True), STRETCH, 4, sign_bottom + 10 + 184 + 10), (state(mode=0), {}, 0, top_hud.SIGN_Y),
+                                (state(), {"cruise": False}, 0, top_hud.SIGN_Y), (state(), AHEAD | {"cruise": False}, 3, sign_bottom + 144),
+                                (state(always=True), preactive, 1, sign_bottom + 10), (state(always=True), preactive | {"pulse": False}, 0, sign_bottom + 10)):
+        without, drawn = self._comma_three(ui, **kw), self._comma_three(ui, ticket=TICKET, **kw)
+        assert drawn == [*without, *box] and (len(without) if kw.get("cruise") is False else len(without) - 2) == sign, (kw, drawn)
+        assert (self.frames[-1].y, self.frames[-1].height) == (top, 124), (kw, self.frames[-1].y)
+    with mock.patch.object(top_state.time, "monotonic", return_value=top_state.TICKET_TURN_S):
+      assert self._comma_three(state(), ticket=TICKET)[-2:] == [("CROSSWALK", False), ("310m", False)]  # each of them in turn
+    # one this version doesn't know (a newer mapd): still something. Not from a mapd_manager that stopped
+    assert self._comma_three(state(), ticket=TICKET | {"kinds": ["sonic"]})[-2] == ("ENFORCEMENT", False)
+    assert self.frames[-1].x >= 260 and self.frames[-1].x + self.frames[-1].width <= 500  # beside the set speed, whatever its name
+    hud, ui = HUD(), state()
+    assert hud.update(ui, ticket=TICKET).ticket_ahead and not hud.update(ui, sm=FakeSM(map_alive=False), ticket=TICKET).ticket_ahead
+
+  def _comma_four(self, ui, cruise=True, assist=None, new_limit=False, speed=65., pulse=True, width=536, **cam):
     hud = cast(Any, mici_hud.TopHudRendererMici.__new__(mici_hud.TopHudRendererMici))
     drawn: list = []
     hud._init_top_state()
     hud.__dict__.update(dict.fromkeys(("_font_bold", "_font_semi_bold", "_font_medium")), speed=speed, set_speed=120., is_cruise_available=cruise,
-                        _pulse=lambda frame: True, _draw_assist_arrow=mock.Mock(),
+                        _pulse=lambda frame: pulse, _draw_assist_arrow=mock.Mock(),
                         _text_in_rect=lambda font, text, size, r, color: drawn.append((text, color in (mici_hud.RED, mici_hud.STRETCH_RED))))
     HUD.update(hud, ui, active=assist is None, **cam)
     hud._assist_limit_t = top_state.time.monotonic() if new_limit else -100.
@@ -230,8 +256,7 @@ class TestSettings(OpenpilotTestCase):
   def test_where_they_are(self):
     # with Taiwan's maps; the sign's with the speed limits on
     params, api = Params(), SettingsAPI(Params())
-    for country, mode, there in (("TW", 1, {"SpeedLimitSign", "SpeedCameraVoice", "MobileCameraWarning"}),
-                                 ("TW", 0, {"SpeedCameraVoice", "MobileCameraWarning"}), ("US", 1, set()), (None, 3, set())):
+    for country, mode, there in (("TW", 1, {"SpeedLimitSign", *CAMERA_SETTINGS}), ("TW", 0, {*CAMERA_SETTINGS}), ("US", 1, set()), (None, 3, set())):
       if country is None:
         params.remove("OsmLocationName")
       else:
@@ -239,7 +264,7 @@ class TestSettings(OpenpilotTestCase):
       params.put("SpeedLimitMode", mode, block=True)
       assert (speed_limit.sign_shown(params), speed_limit.cameras_shown(params)) == ("SpeedLimitSign" in there, "SpeedCameraVoice" in there)
       keys = [item["key"] for section in api.schema(Translator("zh-CHT"))["settings"] for item in section["settings"]]
-      assert {k for k in keys if k in ("SpeedLimitSign", "SpeedCameraVoice", "MobileCameraWarning")} == there, (country, mode)
+      assert {k for k in keys if k in ("SpeedLimitSign", *CAMERA_SETTINGS)} == there, (country, mode)
 
   def test_from_the_phone(self):
     params, api = Params(), SettingsAPI(Params())
@@ -251,3 +276,6 @@ class TestSettings(OpenpilotTestCase):
     mobile = next(item for section in api.schema(Translator("zh-CHT"))["settings"] for item in section["settings"] if item["key"] == "MobileCameraWarning")
     assert mobile["title"] == "移動測速提示" and "新北市" in mobile["description"] and params.get_default_value("MobileCameraWarning") is True
     assert api.put("MobileCameraWarning", True) is True and params.get_bool("MobileCameraWarning")
+    others = next(item for section in api.schema(Translator("zh-CHT"))["settings"] for item in section["settings"] if item["key"] == "EnforcementWarning")
+    assert others["title"] == "闖紅燈與科技執法提示" and "車距" in others["description"] and params.get_default_value("EnforcementWarning") is True
+    assert api.put("EnforcementWarning", False) is False and not params.get_bool("EnforcementWarning")

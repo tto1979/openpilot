@@ -6,10 +6,10 @@ from collections.abc import Callable
 import raylib_nb as rl
 
 from openpilot.common.params import Params
-from openpilot.selfdrive.ui.layouts.settings.speed_limit_common import CAMERA_VOICE_DESC, CAMERA_VOICE_TITLE, MOBILE_CAMERAS, \
-  MOBILE_CAMERAS_DESC, MOBILE_CAMERAS_TITLE, MODE_DESCRIPTIONS, OFFSET_DESCRIPTIONS, SIGN_ASSIST_DESC, SIGN_DESC, SIGN_OPTIONS, \
-  SIGN_TITLE, SOURCE_DESCRIPTIONS, SPEED_CAMERA_VOICE, SPEED_LIMIT_SIGN, SpeedLimitMode, SpeedLimitOffsetType, SpeedLimitSourcePolicy, \
-  _param_int, cameras_shown, sign_shown
+from openpilot.selfdrive.ui.layouts.settings.speed_limit_common import CAMERA_VOICE_DESC, CAMERA_VOICE_TITLE, ENFORCEMENT, ENFORCEMENT_DESC, \
+  ENFORCEMENT_TITLE, MOBILE_CAMERAS, MOBILE_CAMERAS_DESC, MOBILE_CAMERAS_TITLE, MODE_DESCRIPTIONS, OFFSET_DESCRIPTIONS, SIGN_ASSIST_DESC, \
+  SIGN_DESC, SIGN_OPTIONS, SIGN_TITLE, SOURCE_DESCRIPTIONS, SPEED_CAMERA_VOICE, SPEED_LIMIT_SIGN, SpeedLimitMode, SpeedLimitOffsetType, \
+  SpeedLimitSourcePolicy, _param_int, cameras_shown, sign_shown
 from openpilot.selfdrive.ui.lib import sound_volume
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.widgets.top_list import percent_slider_item, value_step_item
@@ -112,6 +112,9 @@ class SpeedLimitLayout(SubPage):
                                        initial_state=self._params.get_bool(MOBILE_CAMERAS),
                                        callback=lambda state: self._params.put_bool(MOBILE_CAMERAS, state))
     self._mobile_cameras.set_visible(lambda: cameras_shown(self._params))
+    self._enforcement = toggle_item(lambda: tr(ENFORCEMENT_TITLE), lambda: tr(ENFORCEMENT_DESC), initial_state=self._params.get_bool(ENFORCEMENT),
+                                    callback=lambda state: self._params.put_bool(ENFORCEMENT, state))
+    self._enforcement.set_visible(lambda: cameras_shown(self._params))
     self._camera_voice = toggle_item(lambda: tr(CAMERA_VOICE_TITLE), lambda: tr(CAMERA_VOICE_DESC),
                                      initial_state=self._params.get_bool(SPEED_CAMERA_VOICE),
                                      callback=lambda state: self._params.put_bool(SPEED_CAMERA_VOICE, state))
@@ -121,8 +124,8 @@ class SpeedLimitLayout(SubPage):
       lambda value: self._params.put(sound_volume.CAMERA, value, block=True), sound_volume.STEP)
     self._camera_volume.set_visible(lambda: cameras_shown(self._params) and self._camera_voice.action_item.get_state())
 
-    super().__init__([self._mode, self._sign, self._mobile_cameras, self._camera_voice, self._camera_volume, self._source, self._offset_type,
-                      self._offset], back_callback)
+    super().__init__([self._mode, self._sign, self._mobile_cameras, self._enforcement, self._camera_voice, self._camera_volume, self._source,
+                      self._offset_type, self._offset], back_callback)
 
   def _mode_value(self) -> int:
     return _param_int(self._params, "SpeedLimitMode", SpeedLimitMode.INFO)
@@ -151,6 +154,7 @@ class SpeedLimitLayout(SubPage):
     self._offset_type.action_item.set_selected_button(self._offset_type_value())
     self._sign.action_item.set_selected_button(_param_int(self._params, SPEED_LIMIT_SIGN, 0))
     self._mobile_cameras.action_item.set_state(self._params.get_bool(MOBILE_CAMERAS))
+    self._enforcement.action_item.set_state(self._params.get_bool(ENFORCEMENT))
     self._camera_voice.action_item.set_state(self._params.get_bool(SPEED_CAMERA_VOICE))
 
   def _render(self, rect: rl.Rectangle):

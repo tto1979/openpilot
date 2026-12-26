@@ -13,7 +13,7 @@ from openpilot.common.utils import retry
 from openpilot.common.swaglog import cloudlog
 
 from openpilot.selfdrive.ui import camera_voice_own
-from openpilot.selfdrive.ui.camera_voice import LANGUAGES, CameraAnnouncer, CameraVoice
+from openpilot.selfdrive.ui.camera_voice import LANGUAGES, CameraAnnouncer, CameraVoice, TicketAnnouncer
 from openpilot.selfdrive.ui.lib import sound_volume
 from openpilot.system import micd
 from openpilot.common.params import Params
@@ -110,7 +110,7 @@ class Soundd:
     self.update_quiet_drive()
 
     # TOP: the speed camera ahead, in words
-    self.camera_announcer = CameraAnnouncer()
+    self.camera_announcer, self.ticket_announcer = CameraAnnouncer(), TicketAnnouncer()
     _, own = camera_voice_own.load() or ("", {})  # the phone's voice, sent by topview
     self.camera_voice = CameraVoice(SAMPLE_RATE, own)
     self.camera_voice_on = False
@@ -143,9 +143,14 @@ class Soundd:
     car_state, plan = sm['carState'], sm['longitudinalPlanTOP']
     speed = max(car_state.vEgoCluster, car_state.vEgo) if sm.alive['carState'] else 0.
     offset = max(plan.speedLimit.resolver.speedLimitOffset, 0.) if sm.alive['longitudinalPlanTOP'] else 0.
-    names, at_once = self.camera_announcer.update(sm['liveMapDataTOP'].speedCamera, speed * CV.MS_TO_KPH, offset * CV.MS_TO_KPH, now)
+    camera, enforcement = sm['liveMapDataTOP'].speedCamera, sm['liveMapDataTOP'].enforcement
+    names, at_once = self.camera_announcer.update(camera, speed * CV.MS_TO_KPH, offset * CV.MS_TO_KPH, now)
     if names and self.camera_voice_on:
       self.camera_voice.say(names, at_once)
+    # what else is fined for: after it, when there's nothing to be said of the camera
+    names = self.ticket_announcer.update(enforcement, camera, speed * CV.MS_TO_KPH, now)
+    if names and (not self.camera_voice_on or self.camera_voice.say(names, False, minor=True)):
+      self.ticket_announcer.said(enforcement, now)
 
   def update_quiet_drive(self):
     # TOP: read again while running (once a second in soundd_thread), the toggle may change onroad

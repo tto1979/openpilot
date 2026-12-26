@@ -73,6 +73,13 @@ class TestStatus(OpenpilotTestCase):
     for status in (done | {"state": "running"}, done | {"state": "failed"}, {"state": "done", "failed": []}, {"state": "done"}, {}, []):
       self._text(status)
       assert self.osm.tw_limits_note(plain) == "" and self.osm.tw_limits_desc(plain) == osm_common.TW_LIMITS_DESC, status
+    # of the counties' lists some that didn't come: how many did. None is said above, all is nothing to say
+    some = "The counties' lists: 40 of 46 updated. The others stay in use as they were."
+    for lists, note in (([40, 46], some), ([46, 46], ""), ([0, 46], ""), ([], ""), (None, ""), ([1], "")):
+      self._text({"state": "done", "failed": [], "lists": lists})
+      assert self.osm.tw_limits_note(plain) == note, lists
+    self._text(done | {"failed": ["enforcement"], "refused": [], "kept": {}, "lists": [0, 46]})
+    assert self.osm.tw_limits_note(plain) == "the counties' lists: the download failed. Try again later."
     self._text({"state": "done", "failed": ["provincial"]})  # by an older update.py
     assert self.osm.tw_limits_note(plain) == "provincial highways: the download failed. Try again later."
 

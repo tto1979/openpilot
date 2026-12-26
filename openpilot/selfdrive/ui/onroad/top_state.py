@@ -13,7 +13,7 @@ from openpilot.selfdrive.ui.camera_voice import STRETCH_END_M
 from openpilot.selfdrive.ui.onroad.freeway_traffic import Line, distance_text, freeway_lines
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
-from openpilot.system.ui.lib.multilang import tr
+from openpilot.system.ui.lib.multilang import tr, tr_noop
 
 AccelPersonality = custom.LongitudinalPlanTOP.AccelerationPersonality
 AssistState = custom.LongitudinalPlanTOP.SpeedLimit.AssistState
@@ -28,6 +28,15 @@ SPEED_LIMIT_MODE_OFF = 0
 SPEED_LIMIT_MODE_WARNING = 2
 SPEED_LIMIT_AHEAD_VALID_FRAME_THRESHOLD = 5
 ASSIST_LIMIT_S = 5.0  # C4: the limit the assist drives at, after it changed, while its sign isn't there
+
+
+# liveMapDataTOP.enforcement's kinds, short: in a box beside the road
+TICKET_NAMES = {"redLight": tr_noop("RED LIGHT"), "distance": tr_noop("TAILGATING"), "laneChange": tr_noop("LANE CHANGE"),
+                "pedestrian": tr_noop("CROSSWALK"), "turn": tr_noop("TURNS"), "signs": tr_noop("ROAD SIGNS"), "junction": tr_noop("KEEP CLEAR"),
+                "parking": tr_noop("NO PARKING"), "banned": tr_noop("NO ENTRY"), "seatbelt": tr_noop("SEAT BELT"),
+                "tooSlow": tr_noop("TOO SLOW"), "other": tr_noop("ENFORCEMENT")}
+TICKET_TURN_S = 1.5  # each of several is there
+TICKET_AMBER = rl.Color(255, 200, 60, 255)
 
 
 def nearbyint(v: float) -> int:
@@ -88,6 +97,11 @@ class TopOnroadState:
     self._assist_limit: int | None = None
     self._assist_limit_t = -100.0
 
+    # the place ahead where cameras fine for something else than the speed (liveMapDataTOP.enforcement)
+    self.ticket_ahead = False
+    self.ticket_kinds: list[str] = []
+    self.ticket_distance = 0.0  # m
+
     # smart cruise control
     self.scc_vision_enabled = False
     self.scc_vision_active = False
@@ -119,7 +133,7 @@ class TopOnroadState:
   def _update_camera(self, sm, conv: float) -> None:
     alive = bool(sm.alive['liveMapDataTOP'] and sm.recv_frame['liveMapDataTOP'] > 0)
     if not alive:  # not one passed long ago, from a mapd_manager that stopped
-      self.camera_ahead = self.stretch = False
+      self.camera_ahead = self.stretch = self.ticket_ahead = False
       return
     camera = sm['liveMapDataTOP'].speedCamera
     self.cameras_known = camera.known
@@ -132,6 +146,11 @@ class TopOnroadState:
     self.stretch_limit = camera.stretchLimit * conv
     self.stretch_average = camera.stretchAverage * conv
     self.stretch_left = camera.stretchLeft
+    enforcement = sm['liveMapDataTOP'].enforcement
+    self.ticket_ahead = enforcement.ahead
+    if enforcement.ahead:
+      self.ticket_kinds = [str(kind) for kind in enforcement.kinds]
+      self.ticket_distance = enforcement.distance
 
   def _update_top_state(self) -> None:
     sm = ui_state.sm
@@ -280,6 +299,11 @@ class TopOnroadState:
   def camera_text(self) -> str:
     """what's ahead. A place where the police often put a mobile one: there may be none"""
     return tr("MOBILE CAM") if self.camera_mobile else tr("AVG CAMERA") if self.camera_average else tr("CAMERA")
+
+  def ticket_text(self) -> str:
+    """what's fined for at the place ahead, each of it in turn"""
+    names = [TICKET_NAMES[kind] for kind in self.ticket_kinds if kind in TICKET_NAMES] or [TICKET_NAMES["other"]]
+    return tr(names[int(time.monotonic() / TICKET_TURN_S) % len(names)])
 
   def stretch_overspeed(self) -> bool:
     """on average"""

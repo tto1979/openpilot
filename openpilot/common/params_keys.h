@@ -224,6 +224,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
 
     // Speed Limit
     {"MobileCameraWarning", {PERSISTENT, BOOL, "1"}},  // liveMapDataTOP.speedCamera has the places of mobile cameras too
+    {"EnforcementWarning", {PERSISTENT, BOOL, "1"}},  // liveMapDataTOP.enforcement: what else than the speed cameras fine for
     {"SpeedCameraVolume", {PERSISTENT, INT, "50"}},  // AlertVolume's, for the words of SpeedCameraVoice
     {"SpeedCameraVoice", {PERSISTENT, BOOL, "1"}},  // the speed camera ahead (liveMapDataTOP.speedCamera), told by soundd
     {"SpeedLimitMode", {PERSISTENT, INT, "1"}},

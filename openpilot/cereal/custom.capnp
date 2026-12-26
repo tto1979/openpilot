@@ -157,6 +157,7 @@ struct LiveMapDataTOP @0xda96579883444c35 {
   roadLevel @8 :RoadLevel;  # TOP: mapd's: on a viaduct or the road under it, none without two of them here
   roadLevelChosen @9 :Bool;  # TOP: the driver's choice (MapRoadLevel)
   speedCamera @10 :SpeedCamera;  # TOP
+  enforcement @11 :Enforcement;  # TOP
 
   # TOP: the fixed speed camera to warn of (top/mapd/tw_limits/cameras.py), whatever the road's limit is
   struct SpeedCamera {
@@ -175,6 +176,29 @@ struct LiveMapDataTOP @0xda96579883444c35 {
     stretchLength @11 :Float32;  # m
 
     mobile @12 :Bool;  # the one ahead: only a place where the police often put a mobile one. limit: 0 if it isn't known
+  }
+
+  # TOP: the place ahead where cameras fine for something else than the speed (top/mapd/tw_limits/enforcement.py)
+  struct Enforcement {
+    ahead @0 :Bool;  # from some way before it until it's passed. What follows is of it:
+    id @1 :UInt32;
+    distance @2 :Float32;  # m
+    kinds @3 :List(Kind);  # for what, the ones that matter most to a car first
+
+    enum Kind {
+      other @0;  # 科技執法: the police don't say for what, or it's something else
+      redLight @1;  # 闖紅燈
+      distance @2;  # 車距: too close to the car ahead
+      laneChange @3;  # 變換車道, 跨越雙白線, 槽化線
+      pedestrian @4;  # 未停讓行人
+      turn @5;  # 違規轉彎, 迴轉
+      signs @6;  # 未依標誌, 標線, 號誌指示行駛
+      junction @7;  # 路口未淨空
+      parking @8;  # 違規停車
+      banned @9;  # 禁行車種
+      seatbelt @10;  # 未繫安全帶
+      tooSlow @11;  # below the lowest speed allowed
+    }
   }
 
   enum SpeedLimitSource {

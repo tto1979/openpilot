@@ -8,4 +8,4 @@
 
 使用者可以在 topview 把整套換成自己手機的語音（例如台灣口音），存在車機的 `/data/media/0/camera_voice.npz`，不進 repo：`openpilot/selfdrive/ui/camera_voice_own.py`。
 
-要加一句：用同一個說話者合成，檔名加進 `camera_voice.py` 的 `WORDS`，句子加進 `camera_voice_own.py` 的 `sentences()`。多了句子以後，使用者傳過的手機語音會不完整，改用內建的，topview 會提醒重傳；意思有現成的句子能代替時，寫進 `camera_voice_own.py` 的 `LATER`，就繼續用他的聲音。測試（`openpilot/selfdrive/ui/tests/test_camera_voice.py`）會檢查檔案和名單一致、速限資料裡的每一種速限都有聲音。
+要加一句：用同一個說話者合成，檔名加進 `camera_voice.py` 的 `WORDS`，句子加進 `camera_voice_own.py` 的 `sentences()`。多了句子以後，使用者傳過的手機語音會不完整，改用內建的，topview 會提醒重傳；意思有現成的句子能代替時，寫進 `camera_voice_own.py` 的 `LATER`，就繼續用他的聲音；沒有能代替的寫進 `SINCE`，有那些字的整句改用內建的，其他句還是他的聲音（闖紅燈等取締的 12 句）。測試（`openpilot/selfdrive/ui/tests/test_camera_voice.py`）會檢查檔案和名單一致、速限資料裡的每一種速限都有聲音。

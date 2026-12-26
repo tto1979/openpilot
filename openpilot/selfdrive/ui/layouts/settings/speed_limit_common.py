@@ -54,9 +54,10 @@ SOURCE_DESCRIPTIONS: dict[int, str] = {
 }
 
 # TOP: when the sign is on the driving screen (SpeedLimitSign), the camera ahead told by the device (SpeedCameraVoice), and
-# whether the places of mobile ones count (MobileCameraWarning). For Taiwan, whose cameras are known (top/mapd/tw_limits); the
-# comma four's page and opview's API have them too
+# whether the places of mobile ones (MobileCameraWarning) and of what else is fined for (EnforcementWarning) count. For Taiwan,
+# whose cameras are known (top/mapd/tw_limits); the comma four's page and opview's API have them too
 SPEED_LIMIT_SIGN, SPEED_CAMERA_VOICE, MOBILE_CAMERAS = "SpeedLimitSign", "SpeedCameraVoice", "MobileCameraWarning"
+ENFORCEMENT = "EnforcementWarning"
 SIGN_TITLE = tr_noop("Speed Limit Sign")
 SIGN_OPTIONS = (tr_noop("Near Cameras"), tr_noop("Always"))
 SIGN_DESC = tr_noop("Near Cameras: The sign comes with a speed camera ahead, with its limit and how far it is, and goes when it's passed. " +
@@ -70,6 +71,13 @@ CAMERA_VOICE_DESC = tr_noop("The device tells the speed camera ahead, how far it
 MOBILE_CAMERAS_TITLE = tr_noop("Mobile Speed Cameras")
 MOBILE_CAMERAS_DESC = tr_noop("Warns you of the places where the police often put a mobile speed camera too, from the lists that " +
                               "New Taipei and Taichung publish. There may be none when you pass. Taiwan Speed Limit Data updates them.")
+
+
+ENFORCEMENT_TITLE = tr_noop("Red Lights and Other Fines")
+ENFORCEMENT_DESC = tr_noop("Warns you of the places where cameras fine for something else than your speed, in a yellow box and with the speed " +
+                           "cameras' voice: running a red light, tailgating, changing lanes, not stopping for pedestrians, turns, signs and lane " +
+                           "markings, parking and more, from the lists that the police of the counties and the freeways publish. " +
+                           "Taiwan Speed Limit Data updates them.")
 
 
 def cameras_shown(params: Params) -> bool:

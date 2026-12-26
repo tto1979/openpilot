@@ -4,6 +4,7 @@
   red when over the limit in warning mode, the upcoming limit below it and the speed limit assist arrow
 - where the speed cameras are known (Taiwan): that sign with the limit of the one ahead and how far it is, until it's passed, and no
   sign without one (SpeedLimitSign), but for a moment the limit the assist drives at after it changed; the average speed in 區間測速
+- the place ahead where cameras fine for something else, 闖紅燈 or 車距: a box of its own, below the sign and its box
 - V-TSC / M-TSC / N-TSC chips next to the sign, blinking while they slow the car down
 - blinker (green) / blind spot (yellow) strips on the left and right edge
 - the acceleration personality's gauge left of the torque bar, right of it beside the navigation panel (a tap changes it:
@@ -20,7 +21,7 @@ import time
 import raylib_nb as rl
 from openpilot.selfdrive.ui.mici.onroad.hud_renderer import HudRenderer
 from openpilot.selfdrive.ui.onroad.freeway_traffic import countdown_text, draw_freeway_lines, freeway_box
-from openpilot.selfdrive.ui.onroad.top_state import TopOnroadState, AssistState, SPEED_LIMIT_MODE_WARNING, nearbyint
+from openpilot.selfdrive.ui.onroad.top_state import TopOnroadState, AssistState, SPEED_LIMIT_MODE_WARNING, TICKET_AMBER, nearbyint
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr
@@ -100,15 +101,19 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
     super()._render(rect)
 
     # alerts cover the top of the screen
-    if self._can_draw_top_icons and (self.is_cruise_available or self._camera_shown()):
-      sign_rect = self._draw_speed_limit(rect)
+    self._sign_bottom: float | None = None  # of the sign and the box below it, None without
+    if self._can_draw_top_icons and (self.is_cruise_available or self._camera_shown() or self.ticket_ahead):
+      sign_rect = self._draw_speed_limit(rect) if self.is_cruise_available or self._camera_shown() else None
+      if self.ticket_ahead:
+        sign_rect = self._draw_ticket(rect)
       # beside the navigation panel the set speed takes their place for the moment it's shown, as the driver's face does
       if self.is_cruise_available and not (self._narrow(rect) and self.drawing_top_icons()):
         self._draw_scc_chips(rect, sign_rect)
     self._accel_box = None
     if self._can_draw_top_icons:
       self._draw_accel_personality(rect)
-      if self.freeway and not self.drawing_top_icons():  # the set speed takes its place for the moment it's shown
+      covered = self._narrow(rect) and self._sign_bottom is not None and self._sign_bottom > rect.y + FREEWAY_Y_NARROW
+      if self.freeway and not self.drawing_top_icons() and not covered:  # the set speed takes its place for the moment it's shown
         draw_freeway_lines(*self._freeway_box(rect))
 
   # *** where things are ***
@@ -136,7 +141,7 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
     return sign_rect.x - (CHIP_GAP_ASSIST if self.speed_limit_assist_state == AssistState.preActive else CHIP_GAP)
 
   def _top_left_width(self, rect: rl.Rectangle) -> float:
-    left = self._chips_right(rect, self._sign_rect(rect) if self._sign_shown() else None)
+    left = self._chips_right(rect, self._sign_rect(rect) if self._sign_shown() or self.ticket_ahead else None)
     if not self._narrow(rect) and (self.scc_vision_enabled or self.scc_map_enabled or self.scc_nav_enabled):
       left -= CHIP_WIDTH
     return left - rect.x - TOP_LEFT_X - TOP_LEFT_GAP
@@ -218,6 +223,7 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
     if self.speed_limit_assist_state == AssistState.preActive:
       self._speed_limit_assist_frame += 1
       show = self._pulse(self._speed_limit_assist_frame)
+      self._sign_bottom = sign_rect.y + SIGN_SIZE  # it blinks there: what's below it stays where it is
       self._draw_assist_arrow(sign_rect)
     else:
       self._speed_limit_assist_frame = 0
@@ -251,8 +257,16 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
       self._draw_sign_box(sign_rect, str(nearbyint(self.speed_limit_ahead)), self._ahead_distance_text())
     return sign_rect
 
+  def _draw_ticket(self, rect: rl.Rectangle) -> rl.Rectangle:
+    """what else than the speed is fined for ahead, and how far that is. The sign's place, there or not"""
+    sign_rect = self._sign_rect(rect)
+    top = sign_rect.y if self._sign_bottom is None else self._sign_bottom + BOX_MARGIN
+    self._draw_sign_box(sign_rect, countdown_text(self.ticket_distance), self.ticket_text(), TICKET_AMBER, top)
+    return sign_rect
+
   def _draw_sign(self, sign_rect: rl.Rectangle, text: str, text_color: rl.Color) -> None:
     width = sign_rect.width
+    self._sign_bottom = sign_rect.y + SIGN_SIZE
     if ui_state.is_metric:
       center = rl.Vector2(sign_rect.x + width / 2, sign_rect.y + SIGN_SIZE / 2)
       rl.draw_circle_v(center, SIGN_SIZE / 2, RED)
@@ -268,17 +282,21 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
       self._text_in_rect(self._font_bold, text, 22 if len(text) >= 3 else 26, rl.Rectangle(inner.x, inner.y + 14, inner.width, inner.height - 14),
                          text_color)
 
-  def _draw_sign_box(self, sign_rect: rl.Rectangle, value: str, note: str, note_color: rl.Color = NOTE_GREY) -> None:
-    """a box below the sign: a value, and a smaller line below it"""
+  def _draw_sign_box(self, sign_rect: rl.Rectangle, value: str, note: str, note_color: rl.Color = NOTE_GREY, top: float | None = None) -> None:
+    """a box below the sign (or from top on): a value, and a smaller line below it"""
     size, most = 22, sign_rect.width + MARGIN - BOX_MARGIN + CHIP_GAP - BOX_MARGIN  # from the edge to the chips left of the sign
     while size > 14 and measure_text_cached(self._font_bold, value, size).x + 10 > most:
       size -= 1
-    width = max(68, measure_text_cached(self._font_bold, value, size).x + 10, measure_text_cached(self._font_medium, note, 14).x + 10)
+    note_size = 14
+    while top is not None and note_size > 10 and measure_text_cached(self._font_medium, note, note_size).x + 10 > most:
+      note_size -= 1  # beside the chips when there's no sign
+    width = max(68, measure_text_cached(self._font_bold, value, size).x + 10, measure_text_cached(self._font_medium, note, note_size).x + 10)
     x = min(sign_rect.x + sign_rect.width / 2 - width / 2, sign_rect.x + sign_rect.width + MARGIN - BOX_MARGIN - width)
-    box = rl.Rectangle(x, sign_rect.y + SIGN_SIZE + 6, width, AHEAD_HEIGHT)
+    box = rl.Rectangle(x, sign_rect.y + SIGN_SIZE + 6 if top is None else top, width, AHEAD_HEIGHT)
+    self._sign_bottom = box.y + box.height
     rl.draw_rectangle_rounded(box, 0.3, 8, rl.Color(0, 0, 0, 180))
     self._text_in_rect(self._font_bold, value, size, rl.Rectangle(box.x, box.y + 2, box.width, 24), rl.WHITE)
-    self._text_in_rect(self._font_medium, note, 14, rl.Rectangle(box.x, box.y + 25, box.width, 16), note_color)
+    self._text_in_rect(self._font_medium, note, note_size, rl.Rectangle(box.x, box.y + 25, box.width, 16), note_color)
 
   def _draw_stretch(self, sign_rect: rl.Rectangle) -> None:
     """區間測速, below the sign as before its start: what's left of it, counted down to its end, and the average speed so far"""

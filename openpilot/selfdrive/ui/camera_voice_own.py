@@ -13,7 +13,7 @@ import numpy as np
 
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.swaglog import cloudlog
-from openpilot.selfdrive.ui.camera_voice import AHEAD_M, AVERAGES, CLIP_RATE, CLOSER_M, COUNT, LIMITS, WORDS
+from openpilot.selfdrive.ui.camera_voice import AHEAD_M, AVERAGES, CLIP_RATE, CLOSER_M, COUNT, LIMITS, TICKET, TICKETS, WORDS
 
 DIGITS = "零一二三四五六七八九"
 SAMPLE = ("ahead_500", "camera", "limit_70")  # to listen to before it's chosen
@@ -21,6 +21,7 @@ SAMPLE = ("ahead_500", "camera", "limit_70")  # to listen to before it's chosen
 RATES = (8000, 48000)  # Hz, of what's sent
 LONGEST_S, SHORTEST_S = 8., 0.15
 LATER = {"mobile": "camera"}  # words added since: a voice made before them says the other one
+SINCE = frozenset((*TICKETS.values(), TICKET))  # and those with no other for them: TOP's own voice has the whole sentence then
 LABEL = "voice"  # which one it is, for the app to show
 MAX_LABEL = 80
 
@@ -53,7 +54,9 @@ def sentences() -> dict[str, str]:
           **{f"limit_{limit}": f"限速{_number(limit)}公里。" for limit in LIMITS}, **{f"at_{m}": f"{_distance(m)}。" for m in CLOSER_M},
           "average_is": "平均車速，", **{f"kph_{kph}": f"{_number(kph)}公里。" for kph in AVERAGES},
           **{f"count_{n}": f"{_number(n)}。" for n in range(COUNT, 0, -1)}, "slow": "請減速。",
-          "stretch": "進入區間測速。", "stretch_end": "區間測速結束。", "stretch_fast": "平均車速過快，請減速。"}
+          "stretch": "進入區間測速。", "stretch_end": "區間測速結束。", "stretch_fast": "平均車速過快，請減速。",
+          "red_light": "闖紅燈，", "too_close": "車距，", "lane_change": "變換車道，", "pedestrian": "禮讓行人，", "turn": "違規轉彎，", "signs": "標誌標線，",
+          "junction": "路口淨空，", "parking": "違規停車，", "banned": "禁行車種，", "seatbelt": "安全帶，", "too_slow": "車速過慢，", TICKET: "科技執法。"}
 
 
 def sample() -> str:
@@ -175,10 +178,11 @@ def load() -> tuple[str, dict[str, np.ndarray]] | None:
     cloudlog.exception("camera voice: the phone's can't be read")
     return "", {}
   clips |= {name: clips[other] for name, other in LATER.items() if name not in clips and other in clips}
-  whole = len(clips) == len(WORDS) and all(c.dtype == np.int16 and c.ndim == 1 and SHORTEST_S <= len(c) / CLIP_RATE <= LONGEST_S for c in clips.values())
+  whole = SINCE.union(clips) >= set(WORDS) and \
+    all(c.dtype == np.int16 and c.ndim == 1 and SHORTEST_S <= len(c) / CLIP_RATE <= LONGEST_S for c in clips.values())
   return label, clips if whole else {}
 
 
 def missing(clips: dict[str, np.ndarray]) -> list[str]:
-  """the words of LATER that a voice load() gave hasn't: made before them"""
-  return [name for name, other in LATER.items() if clips and clips[name] is clips[other]]
+  """the words of LATER and SINCE that a voice load() gave hasn't: made before them"""
+  return [name for name in WORDS if clips and (name not in clips or (name in LATER and clips[name] is clips[LATER[name]]))]

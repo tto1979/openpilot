@@ -1,0 +1,498 @@
+"""
+TOP: what else a camera fines for (闖紅燈, 車距, 未停讓行人, 違規轉彎, 違規停車...) and where, to warn of (cameras.py), and the speed cameras
+警政署's file (7320) doesn't have, from the lists that the police of the counties and of 國道 publish: read into tw_limits' data (the
+"enforcement" group), as build.py does the others, and from it. Nothing that can end in a fine is left out for what it is: what a list
+calls by a name that isn't known here is 科技執法. Only to warn: none of it is a road's limit.
+
+The group has a list for each of LISTS, with a date of its own: one that can't be had keeps its last. A row: [lat * 1e6, lon * 1e6 (0, 0:
+by its road's kilometres only), kinds (KINDS' bits), limit (0: not said), heading (build.camera_heading), route ("" a street), from m, to m
+(the same: at that kilometre; 0, 0: not said; of a street, 0 and the stretch's length), address]. More: README.md
+"""
+import csv
+import functools
+import io
+import math
+import os
+import re
+import zipfile
+from collections.abc import Callable, Collection, Iterable
+from dataclasses import dataclass
+
+from openpilot.common.swaglog import cloudlog
+from openpilot.top.mapd.tw_limits import ENFORCEMENT
+from openpilot.top.mapd.tw_limits.build import BOTH_WAYS, BOTH_WAYS_UNKNOWN, HEADINGS, OFF_THE_ROAD, SECTION_MARK, BuildError, address_heading, \
+  camera_heading, decode, freeway_heading, freeway_place, halfwidth, limit_in, metres, position, road_in, stretches
+from openpilot.top.mapd.tw_limits.check import SUFFIXES
+
+ENFORCEMENT_FORM = 1  # what's made of the lists: to be raised when it has more of the same ones (newest_data)
+MIN_SHARE = 0.7  # of a list's last count: fewer isn't all of it
+FREEWAY_LOWEST = 60  # km/h, on any 國道 but its ramps
+PLACES_DATE = "2026-12-26"  # when the lists in the next one were read
+PLACES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "enforcement_places.csv")
+ZIP_MAX_BYTES = 4 * 1024 * 1024
+
+# what's fined, in the order it's told: (its name in the messages, how the lists write it). The name is in custom.capnp too
+_KINDS = (
+  ("speed", r"超速|測速|平均速率"),
+  ("redLight", r"闖紅燈|紅燈越線"),
+  ("distance", r"車距|安全距離|安距"),
+  ("laneChange", r"變換車道|雙白|雙黃|槽化線|跨線|跨越"),
+  ("pedestrian", r"停讓行人|禮讓行人|讓行人|暫停讓"),
+  ("turn", r"轉彎|違左|違右|左轉|右轉|迴轉|迴車"),
+  ("signs", r"標誌|標線|號誌|標字|行駛車道|側車道|行駛路肩|人行道|行穿道|人行穿越道線|遵行方向|公路命令|方向燈|內車道|外車道|逆向|占用|佔用|上匝|停車再開"),
+  ("junction", r"淨空"),
+  ("parking", r"違規停車|違停|臨停|停車時間|\(臨時?\)停車|下客|攬客|^停車$"),
+  ("banned", r"禁行|禁駛|砂石車|貨車違規|公車專用道|機車違規|機車行駛|汽車行駛機車道|違規駛入|限制車種"),
+  ("seatbelt", r"安全帶"),
+  ("tooSlow", r"低速|最低速限"),
+  ("other", r"(?!)"),  # 科技執法: a name not known here
+)
+KINDS = {name: 1 << i for i, (name, _) in enumerate(_KINDS)}
+SPEED, OTHER = KINDS["speed"], KINDS["other"]
+_PATTERNS = tuple((KINDS[name], re.compile(pattern)) for name, pattern in _KINDS)
+_NOT_A_KIND = re.compile(r"偵測長度|執法距離|公尺|速限|公里|^\d|多車道")  # what's written with them
+
+XUESHAN = "雪山隧道科技執法"  # 警政署's file has the speed cameras of 國道5號's tunnel, that look at these as well (data.gov.tw 100857)
+XUESHAN_KINDS = KINDS["distance"] | KINDS["laneChange"] | KINDS["tooSlow"]
+
+Row = list  # as above
+
+
+@dataclass(frozen=True)
+class Listing:
+  title: str
+  kinds: int = 0  # all of it is for these, whatever else a row says
+  county: str = ""  # taken off the start of an address
+
+
+LISTS: dict[str, Listing] = {
+  "freeway": Listing("國道公路警察局 固定式測速照相", SPEED),
+  "freeway_ramps": Listing("國道公路警察局 闖紅燈照相", KINDS["redLight"]),
+  "freeway_interchanges": Listing("國道公路警察局 交流道區重點違規錄影"),
+  "yilan": Listing("宜蘭縣 固定式與科技執法", county="宜蘭縣"),
+  "keelung": Listing("基隆市 科技執法", county="基隆市"),
+  "taipei": Listing("臺北市 固定測速與闖紅燈照相", county="台北市"),
+  "taipei_tech": Listing("臺北市 科技執法", county="台北市"),
+  "ntpc": Listing("新北市 固定測速照相", SPEED, "新北市"),
+  "ntpc_tech": Listing("新北市 固定式與科技執法（公告）", county="新北市"),
+  "taoyuan": Listing("桃園市 測速暨闖紅燈照相", county="桃園市"),
+  "taoyuan_tech": Listing("桃園市 科技執法", county="桃園市"),
+  "taoyuan_sections": Listing("桃園市 區間測速", SPEED, "桃園市"),
+  "hsinchu": Listing("新竹市 固定測速照相", SPEED, "新竹市"),
+  "hsinchu_tech": Listing("新竹市 科技執法", county="新竹市"),
+  "hsinchu_county": Listing("新竹縣 固定式照相", county="新竹縣"),
+  "miaoli_tech": Listing("苗栗縣 科技執法", county="苗栗縣"),
+  "miaoli_sections": Listing("苗栗縣 區間測速", SPEED, "苗栗縣"),
+  "taichung": Listing("臺中市 固定式照相", county="台中市"),
+  "taichung_tech": Listing("臺中市 科技執法", county="台中市"),
+  "changhua": Listing("彰化縣 固定式照相", county="彰化縣"),
+  "changhua_tech": Listing("彰化縣 科技執法", county="彰化縣"),
+  "nantou": Listing("南投縣 固定式照相", county="南投縣"),
+  "yunlin": Listing("雲林縣 固定式照相", county="雲林縣"),
+  "yunlin_tech": Listing("雲林縣 科技執法", county="雲林縣"),
+  "chiayi": Listing("嘉義市 測速與闖紅燈照相", county="嘉義市"),
+  "chiayi_tech": Listing("嘉義市 科技執法", county="嘉義市"),
+  "chiayi_county": Listing("嘉義縣 固定式照相", county="嘉義縣"),
+  "chiayi_county_tech": Listing("嘉義縣 科技執法", county="嘉義縣"),
+  "tainan_tech": Listing("臺南市 科技執法", county="台南市"),
+  "kaohsiung": Listing("高雄市 固定式違規照相", county="高雄市"),
+  "kaohsiung_sections": Listing("高雄市 區間測速", SPEED, "高雄市"),
+  "kaohsiung_junctions": Listing("高雄市 路口科技執法", county="高雄市"),
+  "kaohsiung_transport": Listing("高雄市交通局 科技執法", county="高雄市"),
+  "kaohsiung_pedestrian": Listing("高雄市 不停讓行人科技執法", KINDS["pedestrian"], "高雄市"),
+  "kaohsiung_rented": Listing("高雄市 租賃式車不停讓行人科技執法", KINDS["pedestrian"], "高雄市"),
+  "kaohsiung_red_light": Listing("高雄市 租賃式闖紅燈科技執法", KINDS["redLight"], "高雄市"),
+  "kaohsiung_parking": Listing("高雄市 違規停車科技執法", KINDS["parking"], "高雄市"),
+  "kaohsiung_banned": Listing("高雄市 限制車種違規駛入", KINDS["banned"], "高雄市"),
+  "kaohsiung_light_rail": Listing("高雄市 輕軌沿線科技執法", county="高雄市"),
+  "pingtung": Listing("屏東縣 固定測速照相", SPEED, "屏東縣"),
+  "pingtung_tech": Listing("屏東縣 科技執法", county="屏東縣"),
+  "taitung": Listing("臺東縣 固定式照相", county="台東縣"),
+  "taitung_tech": Listing("臺東縣 科技執法", county="台東縣"),
+  "taitung_sections": Listing("臺東縣 區間測速", SPEED, "台東縣"),
+  "hualien": Listing("花蓮縣 固定式與科技執法（公告）", county="花蓮縣"),
+  "penghu": Listing("澎湖縣 固定式照相", county="澎湖縣"),
+  "penghu_tech": Listing("澎湖縣 科技執法", county="澎湖縣"),
+  "kinmen_tech": Listing("金門縣 科技執法", county="金門縣"),
+  "sections": Listing("區間測速的長度（公告）", SPEED),
+}
+
+
+# *** what a row says ***
+
+def kinds_in(text: str) -> int:
+  """what it's for: every kind that's named, and OTHER for a part of it that names none known here"""
+  found = 0
+  for part in re.split(r"[、,;\n]|兼|與(?=闖)", halfwidth(text)):
+    part = re.sub(r"\s", "", part)
+    named = sum(bit for bit, pattern in _PATTERNS if pattern.search(part))
+    found |= named or (OTHER if part and not _NOT_A_KIND.search(part) else 0)
+  return found
+
+
+_RAMP = re.compile(r"匝道|環道|交會處")
+_ROAD_ALONE = re.compile(rf"^台(\d{{1,2}}[{SUFFIXES}]?)(?=[\u4e00-\u9fff]{{2}}段|快速道路)")  # 台61桃園段41.5K, 台66快速道路3K
+_AT_A_CROSSING = re.compile(r"(?<=[Kk])[\u4e00-\u9fff]{1,6}路口")  # 51.7K健康路口至50.5K新龍路口
+_HEAVY = re.compile(r"噸|大貨|大客|大型|大車|貨車|機慢|慢車道")
+
+
+def limits_in(text: str) -> list[tuple[int | None, int]]:
+  """[(heading or None, a car's limit)]: 50, 50(往北)60(往南), 快車道60 機慢車道40, 40(20噸以上大貨車)50(其他車種)"""
+  text = re.sub(r"[ \t]", "", halfwidth(text))
+  found = []
+  for before, value, note in re.findall(r"([^\d()/\n]*)(?<!\d)(\d{2,3})(?!\d|噸)(?:公里)?(\([^()]*\))?", text):
+    if (limit := limit_in(value)) and not _HEAVY.search(before + note):
+      found.append((camera_heading(note.strip("()")) if note else None, limit))
+  if len(found) > 1 and any(heading is None for heading, _ in found):
+    return found[:1] if len({limit for _, limit in found}) == 1 else []
+  return found
+
+
+def way_in(text: str) -> int | None:
+  """the way the cars come, of 拍攝方向 too: 北往西 are those from the north, that turn"""
+  if m := re.search(rf"^({_FROM}|[東西南北]、[東西南北])(?:往|向)([東西南北])$", text):
+    came = [HEADINGS[c] for c in m[1].split("、")]
+    turns = (HEADINGS[m[2]] - came[0]) % 180 != 0
+    if len(came) == 2:
+      return BOTH_WAYS + min(came) % 180 if (came[0] - came[1]) % 360 == 180 else BOTH_WAYS_UNKNOWN
+    if turns:
+      return (came[0] + 180) % 360
+  return camera_heading(text)
+
+
+def _column(names: list[str], *patterns: str) -> int | None:
+  """the first of the columns that one of these is all of, the first pattern first"""
+  return next((i for pattern in patterns for i, name in enumerate(names) if re.fullmatch(pattern, name)), None)
+
+
+@dataclass(frozen=True)
+class Columns:
+  address: int
+  street: int | None  # 臺北市's: 設置路段 before its 設置地點
+  items: int | None
+  lat: int | None
+  lon: int | None
+  both: int | None  # 座標: the two in one
+  way: int | None
+  limit: int | None
+  km: int | None
+  road: int | None
+  district: int | None = None
+  length: int | None = None
+
+  @staticmethod
+  def of(row: list[str]) -> "Columns | None":
+    """None if this row isn't the columns' names: some files have a title above them"""
+    names = [re.sub(r"[\s\ufeff\"]", "", halfwidth(cell)).lower() for cell in row]
+    address = _column(names, r"設置地點.*", r"設置位置.*", r"測照地點.*", r"取締地點.*", r"設置路段.*", r"地點.*", r"路段",
+                      r"address", r"location", r"position")
+    if address is None:
+      return None
+    street = _column(names, r"設置路段")
+    return Columns(address, street if street != address else None,
+                   _column(names, r"違?規?取締項目.*", r"測照型式", r"ban", r"功能", r"設備型式", r"備註"),
+                   _column(names, r".*緯度?.*", r"latitude|lat"), _column(names, r".*經度?.*", r"longitude|lon|lng"), _column(names, r"座標"),
+                   _column(names, r"(?:拍攝|測照|取締|道路|行車)?(?:方向|行向)", r"direct(?:ion)?"),
+                   _column(names, r"[速限]{2}.*", r"limit|speed(?:limit)?"), _column(names, r"里程數.*"), _column(names, r"道路編號"),
+                   _column(names, r"行政區"), _column(names, r"偵.長度.*"))
+
+
+def place_in(lat: str, lon: str) -> tuple[float, float] | None:
+  """some lists have the two in each other's column"""
+  return position(lat, lon) or position(lon, lat)
+
+
+_FROM = "東北|東南|西北|西南|東|西|南|北"
+
+
+def place_key(address: str) -> str:
+  """of a place's name, however it's joined: 舊城南路、神農路、中山路口 and 舊城南路,神農路及中山路口"""
+  return re.sub(r"\([^()]*\)|[與和及、,./\s]|周邊|路?段?$", "", halfwidth(address)).replace("路口", "路")
+
+
+def rows_of(cells: list[str], columns: Columns, listing: Listing, name: str = "") -> list[Row]:
+  """more than one if it has more than one way, limit or place: 西區臺灣大道與忠明南路口西區臺灣大道與忠明路口"""
+  if columns.address < len(cells) and len(parts := re.split(r"(?<=路口)\s*(?=[\u4e00-\u9fff]{1,2}區)", cells[columns.address].strip())) > 1:
+    both = cells[columns.address]
+    return [row for part in parts for row in rows_of([part if cell == both else cell for cell in cells], columns, listing, name)]
+
+  def cell(i: int | None) -> str:
+    return cells[i].strip() if i is not None and i < len(cells) else ""
+
+  raw = cell(columns.address)
+  address = re.sub(r"\s", "", halfwidth(cell(columns.street) + raw))
+  said_limit = re.search(r"[,、]?速限:?(\d{2,3})公里", address)  # 宜蘭縣's have it there
+  address = whole_address = re.sub(r"[,、]?速限:?(\d{2,3})公里", "", address)
+  address = re.sub(rf"^(?:{listing.county})+", "", address) if listing.county else address
+  road = re.sub(r"\s", "", halfwidth(cell(columns.road)))
+  if road and cell(columns.km):  # 國道's: the road and its kilometre
+    address = f"{road}{cell(columns.way)}{cell(columns.km)}公里"
+  elif road.startswith("國道") and "國道" not in address:
+    address = road + address  # 桃園交流道南下入口匝道
+  address = _ROAD_ALONE.sub(r"台\1線", address).replace("號甲線", "甲線")
+  if not address:
+    return []
+  if columns.both is not None:
+    both = halfwidth(cell(columns.both))  # 22.586728120.405140 too
+    at_lat, at_lon = re.search(r"(?<!\d)2\d\.\d+?(?=1[12]\d\.|\D|$)", both), re.search(r"1[12]\d\.\d+", both)
+    pos = place_in(at_lat[0], at_lon[0]) if at_lat and at_lon else None
+  else:
+    pos = place_in(cell(columns.lat), cell(columns.lon))
+  items = cell(columns.items)
+  route = "" if (_RAMP if "國道" in address else OFF_THE_ROAD).search(address) else road_in(address)
+  kinds = 0 if items == raw else kinds_in(items)
+  if listing.kinds:
+    kinds = listing.kinds | (kinds & ~OTHER)
+  section = "區間" in address or "區間" in items or "區間平均" in "".join(cells) or (bool(route) and any(a != b for a, b in stretches(address)))
+  if section:
+    kinds = kinds & ~OTHER | SPEED
+  kinds = kinds or OTHER
+  heading = way_in(re.sub(r"\s", "", halfwidth(cell(columns.way))))
+  said = set(re.findall(r"(?<![東西南北往])([東西南北])向(?![東西南北])", address))
+  if len(said) == 1 and (heading is None or route.startswith("國")):  # 台61桃園段41.5K至46.8K北向. 國道's 拍攝方向 may be the camera's own
+    heading = HEADINGS[said.pop()]
+  if heading is None:
+    heading = address_heading(address)
+  if heading is None and (to := re.search(r"([東西南北]往[東西南北])|往([東西南北])(?![\u4e00-\u9fff])", address)):
+    heading = way_in(to[1]) if to[1] else HEADINGS[to[2]]
+  km = re.search(r"(\d{1,3})(?:\.(\d+))?(?:K|公里)(?:\+(\d{1,3}))?", address, re.IGNORECASE) if route else None
+  at = round(float(f"{km[1]}.{km[2] or 0}") * 1000) + int(km[3] or 0) if km else 0
+  if name and (pos is not None or not at):
+    where = known_places()[0]
+    known, written = where.get((name, place_key(cell(columns.district) + address))) or where.get((name, place_key(whole_address))) or (None, None)
+    if known is not None and (pos is None or (written is not None and metres(pos, written) < 20.)):  # not once the list has it right
+      pos = known
+  if pos is None and not at:
+    return []  # nothing to tell where
+  where = [round(pos[0] * 1e6), round(pos[1] * 1e6)] if pos is not None else [0, 0]
+  limits = limits_in(cell(columns.limit)) or limits_in((said_limit or re.search(r"速限(\d{2,3})公里", items) or ("", ""))[1]) or [(None, 0)]
+  if section and SECTION_MARK not in address:
+    address += SECTION_MARK
+  length = re.search(r"([\d,]{3,}(?:\.\d+)?)公尺", halfwidth(f"{cell(columns.length)},{items}").replace(" ", "")) if section and not route else None
+  parts = stretches(_AT_A_CROSSING.sub("", address)) if section and route else []
+  if route.startswith("國") and pos is not None and heading is not None:
+    pos = freeway_place(address, route, heading, pos)  # some are written km away from it
+    where, heading = [round(value * 1e6) for value in pos], freeway_heading(address, route, heading, pos)
+  elif length is not None:
+    parts = [(0, round(float(length[1].replace(",", ""))))]
+  if route.startswith("國") and 0 < max(limit for _, limit in limits) < FREEWAY_LOWEST:
+    route, parts = "", []  # 國道三號北向122.5公里, of 40: its ramp's
+  out = []
+  for its_heading, limit in limits:
+    its = heading if its_heading is None else its_heading
+    for a, b in parts or [(at, at)]:
+      ways = BOTH_WAYS_UNKNOWN if its is None else its
+      if a != b and pos is None and ways == BOTH_WAYS_UNKNOWN and len(parts) > 1:
+        ways = 180 if a < b else 0  # each its own way: 省道's kilometres go up to the south
+      out.append([*where, kinds, limit, ways, route, *sorted((a, b)), address])
+  return out
+
+
+def read(raw: bytes, name: str) -> list[Row]:
+  """a list's file: a CSV, or one in a ZIP"""
+  if raw[:2] == b"PK":
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+      found = [info for info in archive.infolist() if info.filename.lower().endswith(".csv") and info.file_size <= ZIP_MAX_BYTES]
+      if not found:
+        raise BuildError("no CSV file in it")
+      raw = archive.read(max(found, key=lambda info: info.file_size))  # the other one is about it: manifest.csv
+  listing = LISTS[name]
+  table = list(csv.reader(io.StringIO(decode(raw))))
+  first, columns = next(((i, found) for i, names in enumerate(table[:5], 1) if (found := Columns.of(names)) is not None), (0, None))
+  if columns is None:
+    raise BuildError(f"columns {table[0][:12] if table else None}")
+  out: dict[tuple, Row] = {}
+  left = 0
+  for cells in table[first:]:
+    if not any(i is not None and i < len(cells) and cells[i].strip() for i in (columns.address, columns.street)):
+      continue  # 臺南市's ends with a hundred of them
+    rows = rows_of(cells, columns, listing, name)
+    left += not rows
+    out.update({tuple(row): row for row in rows})
+  if left:
+    cloudlog.warning(f"tw_limits: {listing.title}: {left} rows don't say where")
+  return sorted(out.values())
+
+
+# *** the group ***
+
+Position = tuple[float, float]
+
+
+@functools.cache
+def known_places() -> tuple[dict[tuple[str, str], tuple[Position, Position | None]], dict[str, list[Row]]]:
+  """(where the places of the lists without positions are, by the list and place_key(), and of those that are written elsewhere, with
+  what's written; the lists that aren't a file a program can read, whole): PLACES_PATH's, found with OpenStreetMap's roads: where the
+  two streets of a place meet"""
+  where: dict[tuple[str, str], tuple[Position, Position | None]] = {}
+  whole: dict[str, dict[tuple, Row]] = {}
+  with open(PLACES_PATH, newline="", encoding="utf-8") as f:
+    table = csv.reader(f)
+    columns = Columns(1, None, 2, 5, 6, None, 3, 4, None, None)
+    next(table)
+    for row in table:
+      if row[2]:
+        whole.setdefault(row[0], {}).update({tuple(found): found for found in rows_of(row, columns, LISTS[row[0]])})
+      else:
+        written = (float(row[7]), float(row[8])) if row[7] else None
+        where[row[0], place_key(row[1])] = (float(row[5]), float(row[6])), written
+  return where, {name: sorted(rows.values()) for name, rows in whole.items()}
+
+
+def lists(files: dict[str, bytes], current: dict, today: str) -> tuple[dict, dict[str, Exception]]:
+  """(the group: the files' lists that came, and current's others; why each that can't be read can't)"""
+  out = {key: found for key, found in (current.get("lists") or {}).items() if key in LISTS}
+  for key, rows in known_places()[1].items():
+    out[key] = {"list": rows, "date": PLACES_DATE, "form": ENFORCEMENT_FORM}
+  failed: dict[str, Exception] = {}
+  for key, raw in files.items():
+    try:
+      rows = read(raw, key)
+      had = len(out.get(key, {}).get("list", []))
+      if not rows or len(rows) < MIN_SHARE * had:
+        raise BuildError(f"{len(rows)} of {had}")
+      out[key] = {"list": rows, "date": today, "form": ENFORCEMENT_FORM}
+    except Exception as e:  # one that can't be read is no reason to stop the others
+      cloudlog.warning(f"tw_limits: {key} not updated: {type(e).__name__}: {e}")
+      failed[key] = e
+  return {"lists": out, "count": sum(len(one["list"]) for one in out.values()), "date": today}, failed
+
+
+def rows_in(data: dict) -> list[Row]:
+  """all lists' rows of tw_limits' data"""
+  return [row for one in (data.get(ENFORCEMENT, {}).get("lists") or {}).values() for row in one.get("list", ())]
+
+
+# *** with the speed cameras of 警政署's file ***
+
+SAME_M = 120.  # between where two lists have a camera: the same one
+SAME_ANGLE = 60.  # deg between the ways they say it looks
+SAME_KM = 0.3  # km between their kilometres, on the same road
+SECTION_M = 400.  # 區間測速 whose length isn't known, this close to the start of one whose is: that one
+SECTION_AROUND_M = 2500.  # and one without anything more of it, near one that's known
+SECTION_ENDS_M = 500.  # between the ends of a stretch in two lists
+SECTION_PART = 0.75  # a stretch in a longer one, this much of it at most: a list has it in several, each with its own average
+_SECTION = re.compile("區間")
+_KILOMETRE = re.compile(r"(\d{1,3}(?:\.\d+)?)(?:K|公里)(?:\+(\d{1,3}))?", re.IGNORECASE)
+_CELL = 0.01  # deg
+
+
+def _ways(heading: int) -> list[int]:
+  return [] if heading < 0 else [heading % BOTH_WAYS % 180, heading % BOTH_WAYS % 180 + 180] if heading >= BOTH_WAYS else [heading]
+
+
+def _off(a: int, b: int) -> float:
+  return abs((a - b + 180) % 360 - 180)
+
+
+def _cells(rows: Iterable[Row]) -> dict[tuple[int, int], list[Row]]:
+  cells: dict[tuple[int, int], list[Row]] = {}
+  for row in rows:
+    cells.setdefault((math.floor(row[0] * 1e-6 / _CELL), math.floor(row[1] * 1e-6 / _CELL)), []).append(row)
+  return cells
+
+
+def _near(cells: dict[tuple[int, int], list[Row]], lat: float, lon: float, reach: float) -> list[Row]:
+  row, column = math.floor(lat / _CELL), math.floor(lon / _CELL)
+  return [found for i in (-1, 0, 1) for j in (-1, 0, 1) for found in cells.get((row + i, column + j), ())
+          if metres((found[0] * 1e-6, found[1] * 1e-6), (lat, lon)) <= reach]
+
+
+@dataclass
+class SpeedCameras:
+  """what the counties' lists say of the speed cameras. Rows of the "cameras" group (build.cameras): [lat, lon, limit, heading, route,
+  from m, to m, address]"""
+  missing: list[Row]  # those that 警政署's file doesn't have, or not that way
+  lower: dict[tuple, int]  # {(lat, lon, limit, heading, address) of one it has: the lower limit another list says}
+  replaced: set[tuple]  # 區間測速 it has without its length, that missing has with it
+
+
+def _kilometre(row: Row) -> float | None:
+  m = _KILOMETRE.search(row[7]) if row[4] else None
+  return float(m[1]) + float(m[2] or 0) * 1e-3 if m else None
+
+
+def _same_stretch(a: Row, b: Row) -> bool:
+  return bool(a[4]) and a[4] == b[4] and abs(a[5] - b[5]) <= SECTION_ENDS_M and abs(a[6] - b[6]) <= SECTION_ENDS_M
+
+
+def speed_cameras(data: dict, place_of: Callable[[str, float], tuple[float, float] | None]) -> SpeedCameras:
+  """place_of: where a road's metre is, None if that isn't known"""
+  cameras = data.get("cameras", {})
+  known = [*cameras.get("list", ()), *cameras.get("more", ())]
+  points = _cells(row for row in known if not _SECTION.search(row[7]))
+  sections = [row for row in known if _SECTION.search(row[7])]
+  by_road: dict[str, list[tuple[float, Row]]] = {}  # their address' kilometres: a list may have another position for it
+  for row in known:
+    if row[4] and (km := _kilometre(row)) is not None:
+      by_road.setdefault(row[4], []).append((km, row))
+  rows: list[Row] = []
+  for lat, lon, kinds, limit, heading, route, first, last, address in rows_in(data):
+    if not kinds & SPEED:
+      continue
+    if not lat:
+      start = place_of(route, last if last > first and heading in (0, 270, 315) else first)
+      if start is None:
+        continue
+      lat, lon = round(start[0] * 1e6), round(start[1] * 1e6)
+    elif last == first or (heading < 0 and not route):
+      first = last = 0  # its position says it better; and a street's length says nothing without its way
+    rows.append([lat, lon, limit, heading, route, first, last, address])
+  # those that say most first: a stretch's length, a limit, the way
+  rows.sort(key=lambda row: (row[6] <= row[5], not row[2], row[3] < 0, row))
+  found = SpeedCameras([], {}, set())
+  added: dict[tuple[int, int], list[Row]] = {}
+  said: dict[tuple, set[int]] = {}
+  for row in rows:
+    lat, lon, limit, heading, route = row[0] * 1e-6, row[1] * 1e-6, *row[2:5]
+    is_section, long = _SECTION.search(row[7]) is not None, row[6] > row[5]
+    if is_section:
+      around = [other for other in (*sections, *(new for new in found.missing if new[6] > new[5])) if tuple(other) not in found.replaced]
+      if long:
+        for other in around:
+          if other[6] <= other[5]:  # the same one without its length, or a longer one that's several
+            is_it = metres((other[0] * 1e-6, other[1] * 1e-6), (lat, lon)) <= SECTION_M
+          else:
+            is_it = other[4] == route != "" and other[5] - SECTION_ENDS_M <= row[5] and row[6] <= other[6] + SECTION_ENDS_M and \
+              row[6] - row[5] <= SECTION_PART * (other[6] - other[5])
+          if is_it:
+            found.replaced.add(tuple(other))
+        same = [other for other in around if tuple(other) not in found.replaced and other[6] > other[5] and
+                (_same_stretch(other, row) if route else metres((other[0] * 1e-6, other[1] * 1e-6), (lat, lon)) <= SECTION_M)]
+      elif any(metres((other[0] * 1e-6, other[1] * 1e-6), (lat, lon)) <= SECTION_AROUND_M for other in around):
+        continue  # nothing more of it than is known
+      else:
+        same = []
+    else:
+      same = _near(points, lat, lon, SAME_M) + _near(added, lat, lon, SAME_M)
+      if (km := _kilometre(row)) is not None:
+        same += [other for at, other in by_road.get(route, ()) if abs(at - km) <= SAME_KM and not _SECTION.search(other[7])]
+    ways = _ways(heading)
+    seen = [way for way in ways if any(other[3] < 0 or any(_off(way, to) <= SAME_ANGLE for to in _ways(other[3])) for other in same)]
+    if limit and not is_section:
+      for other in same:
+        if other[3] < 0 or not ways or any(_off(way, to) <= SAME_ANGLE for way in ways for to in _ways(other[3])):
+          said.setdefault((*other[:4], other[7]), set()).add(limit)
+    if (ways and len(seen) == len(ways)) or (not ways and same):
+      continue
+    if len(seen) == 1:  # both ways, one of them known
+      row = [*row[:3], next(way for way in ways if way not in seen), *row[4:]]
+    found.missing.append(row)
+    if not is_section:
+      for cell, group in _cells([row]).items():
+        added.setdefault(cell, []).extend(group)
+  for key, limits in said.items():
+    if key[2] not in limits and min(limits) < key[2]:
+      found.lower[key] = min(limits)
+  found.missing = [row for row in found.missing if tuple(row) not in found.replaced]
+  return found
+
+
+def ticket_kinds(address: str, red_light: Collection[str] = ()) -> int:
+  """what a speed camera of 警政署's file looks at besides the speed: 雙向兼闖紅燈, and the ones in 國道5號's tunnel"""
+  return (KINDS["redLight"] if "闖紅燈" in address or address in red_light else 0) | (XUESHAN_KINDS if XUESHAN in address else 0)
+
+
+def names_of(kinds: int) -> list[str]:
+  return [name for name, bit in KINDS.items() if kinds & bit]
+

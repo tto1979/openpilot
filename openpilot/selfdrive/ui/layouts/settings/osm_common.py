@@ -30,7 +30,8 @@ ALL_STATES = (tr_noop("All States (~4.8 GB)"), "All")  # both shown with tr(): t
 TW_LIMITS_UPDATE = "TwLimitsUpdate"
 TW_LIMITS_TITLE = tr_noop("Taiwan Speed Limit Data")
 TW_LIMITS_DESC = tr_noop("Speed limits of freeways, expressways and provincial highways, of fixed speed cameras and of some streets in Taipei, " +
-                         "and the places of mobile speed cameras in New Taipei and Taichung, from the government's open data. " +
+                         "the places of mobile speed cameras in New Taipei and Taichung, and those where cameras fine for running a red light, " +
+                         "tailgating and more, from the government's open data. " +
                          "Updating downloads the newest and uses it, with an internet connection.")
 TW_LIMITS_CONFIRM = tr_noop("This will download the newest speed limits, about 12 MB.")
 TW_LIMITS_SOURCE = "TwLimitsSource"
@@ -40,12 +41,13 @@ TW_LIMITS_SOURCE_DESC = tr_noop("Gov. + OSM: the government's data first, OpenSt
                                 "streets). Gov. Only: no map speed limit on those roads. OSM Only: the government's data isn't used.")
 TW_LIMITS_GROUPS = {"provincial": tr_noop("provincial highways"), "freeway": tr_noop("freeways"), "cameras": tr_noop("speed cameras"),
                     "taipei": tr_noop("Taipei"), "mobile_ntpc": tr_noop("New Taipei's mobile cameras"),
-                    "mobile_taichung": tr_noop("Taichung's mobile cameras")}
+                    "mobile_taichung": tr_noop("Taichung's mobile cameras"), "enforcement": tr_noop("the counties' lists")}
 TW_LIMITS_REASONS = {"offline": tr_noop("No internet connection"), "time": tr_noop("The device's time isn't set yet"),
                      "storage": tr_noop("The data couldn't be saved"), "sources": tr_noop("Update failed")}
 TW_LIMITS_REFUSED = tr_noop("{}: the website doesn't give programs the file now (it asks to show you're a person, for one). Try again later.")
 TW_LIMITS_FAILED = tr_noop("{}: the download failed. Try again later.")
 TW_LIMITS_KEPT = tr_noop("The data of {} stays in use.")
+TW_LIMITS_LISTS = tr_noop("The counties' lists: {} of {} updated. The others stay in use as they were.")
 
 # TOP: the traffic ahead on Taiwan's freeways (top/mapd/freeway_traffic), with Taiwan's maps picked. How it goes with its sources
 # (FreewayTrafficStatus) is shown while it's on
@@ -212,6 +214,9 @@ class OsmState:
         note = tr(TW_LIMITS_REFUSED if g in (status.get("refused") or []) else TW_LIMITS_FAILED).format(tr(TW_LIMITS_GROUPS[g]))
         kept = (status.get("kept") or {}).get(g)
         notes.append(f"{note} {tr(TW_LIMITS_KEPT).format(kept)}" if kept else note)
+    lists = status.get("lists")
+    if isinstance(lists, list) and len(lists) == 2 and 0 < lists[0] < lists[1]:
+      notes.append(tr(TW_LIMITS_LISTS).format(*lists))
     return "\n".join(notes)
 
   def tw_limits_desc(self, tr: Callable[[str], str] = tr) -> str:

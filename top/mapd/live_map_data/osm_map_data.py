@@ -10,8 +10,9 @@ from typing import cast
 
 from openpilot.cereal import log
 from openpilot.top.mapd.live_map_data.base_map_data import BaseMapData
-from openpilot.top.mapd.tw_limits.cameras import KPH, CameraWatch, Found
+from openpilot.top.mapd.tw_limits.cameras import KPH, CameraWatch, Found, ticket_distance
 from openpilot.top.mapd.tw_limits.check import in_taiwan
+from openpilot.top.mapd.tw_limits.enforcement import names_of
 from openpilot.top.mapd.tw_limits.limits import NO_LIMIT, Limit, TwLimits, Way
 from openpilot.top.navd.helpers import Coordinate
 
@@ -39,6 +40,7 @@ SPEED_MAX_DT = 2.5
 # TOP: TwLimitsSource, whose limits in Taiwan: the government's (tw_limits) and OSM's where it has none, only one of them
 TW_LIMITS_GOVERNMENT_FIRST, TW_LIMITS_GOVERNMENT_ONLY, TW_LIMITS_OSM_ONLY = range(3)
 CAMERAS_KNOWN_S = 10.  # s mapd may be without its maps or start again
+UNKNOWN_MAX_M = 300.  # m driven with a position but on no road mapd knows: after them a tunnel isn't the last road's
 TW_LIMITS_CHECK_S = 1.  # s between looking for new data, and at the setting
 
 
@@ -84,6 +86,10 @@ class OsmMapData(BaseMapData):
     self.cameras_known_t = -math.inf
     self.camera_t: float | None = None  # the last update's
     self.mobile_cameras = True  # warned of too: MobileCameraWarning
+    self.ticket_watch = CameraWatch(ticket_distance)  # the same of what else is fined for: EnforcementWarning
+    self.tickets = True
+    self.lost_m = 0.  # m driven since the road and the place on it were known
+    self.unknown_m = 0.  # and of them with a position: the car may be on another road by now
 
   def update_tw_limits(self, now: float, location) -> None:
     """the limit of Taiwan's data on the road mapd has the car on"""
@@ -92,6 +98,7 @@ class OsmMapData(BaseMapData):
       self.tw_limits.refresh()
       self.tw_limits_source = self.params.get("TwLimitsSource", return_default=True)
       self.mobile_cameras = self.params.get_bool("MobileCameraWarning")
+      self.tickets = self.params.get_bool("EnforcementWarning")
     if not self.position_fresh:
       self.heading = None
     velocity = getattr(location, "velocityNED", None)
@@ -100,11 +107,12 @@ class OsmMapData(BaseMapData):
       if north is not None and east is not None:
         self.heading = math.degrees(math.atan2(east, north)) % 360.
     self.tw_limit = NO_LIMIT
-    cameras = None  # not where the car was: without a position now, by the distance driven
+    known = False
+    cameras, tickets = None, None  # not where the car was: without a position now, by the distance driven
     if self.last_position is None or self.heading is None or not self.outputs_current or not self._road_known():
       self.tw_limits_t = None
       if self.localizer_valid:
-        cameras = []  # on no road mapd knows, or none yet
+        cameras, tickets = [], []  # on no road mapd knows, or none yet
     else:
       dt = min(max(now - self.tw_limits_t, 0.), SPEED_MAX_DT) if self.tw_limits_t is not None else 0.
       self.tw_limits_t = now
@@ -115,10 +123,19 @@ class OsmMapData(BaseMapData):
       if self.tw_limits_source != TW_LIMITS_OSM_ONLY:
         self.tw_limit = limit
       if self.localizer_valid:
-        cameras = self.tw_limits.cameras(*place, way, self.mobile_cameras)
-    self.update_cameras(now, cameras)
+        known = True
+        cameras, tickets = self.tw_limits.cameras(*place, way, self.mobile_cameras), self.tw_limits.tickets_near(*place, way)
+    self.update_cameras(now, cameras, tickets, known)
 
-  def update_cameras(self, now: float, found: list[Found] | None) -> None:
+  def camera_speed(self) -> float | None:
+    """m/s: the localizer's, or the car's while it has none, in a tunnel: 區間測速 is in some, and more than one camera in 雪山隧道"""
+    if self.speed is not None and self.localizer_valid:
+      return self.speed
+    speed = finite_number(self.sm['carState'].vEgo) if self.sm.alive['carState'] and self.sm.valid['carState'] else None
+    return speed if speed is not None else self.speed
+
+  def update_cameras(self, now: float, found: list[Found] | None, tickets: list[Found] | None, known: bool) -> None:
+    """known: the road and the place on it are the car's now"""
     dt = min(max(now - self.camera_t, 0.), SPEED_MAX_DT) if self.camera_t is not None else 0.
     self.camera_t = now
     if self.position_fresh and self.last_position is not None:  # without a position, a tunnel: as it was
@@ -126,7 +143,14 @@ class OsmMapData(BaseMapData):
       if here and self.outputs_current and self.sm['mapdOut'].tileLoaded:
         self.cameras_known_t = now
       self.cameras_known = here and now - self.cameras_known_t < CAMERAS_KNOWN_S
-    self.camera_watch.update(dt, self.speed, found)
+    speed = self.camera_speed()
+    moved, lost = (speed or 0.) * dt, found is None
+    self.lost_m = 0. if known else self.lost_m + moved
+    self.unknown_m = 0. if known else self.unknown_m + (0. if lost else moved)
+    if found is None and self.unknown_m <= UNKNOWN_MAX_M and (on_road := self.tw_limits.go_on(self.lost_m)) is not None:
+      found, tickets = [f for f in on_road if not f.spot.kinds and (self.mobile_cameras or not f.spot.mobile)], [f for f in on_road if f.spot.kinds]
+    self.camera_watch.update(dt, speed, found, lost)
+    self.ticket_watch.update(dt, speed, tickets if self.tickets else [], lost)
 
   def fill_speed_camera(self, camera) -> None:
     camera.known = self.cameras_known
@@ -138,6 +162,11 @@ class OsmMapData(BaseMapData):
     if (section := self.camera_watch.section) is not None:
       camera.inStretch, camera.stretchLength = True, section.spot.length
       camera.stretchLimit, camera.stretchLeft, camera.stretchAverage = section.spot.limit * KPH, max(section.left, 0.), section.average
+
+  def fill_enforcement(self, enforcement) -> None:
+    if (ahead := self.ticket_watch.ahead) is not None:
+      enforcement.ahead, enforcement.id = True, ahead.spot.id
+      enforcement.distance, enforcement.kinds = max(ahead.distance, 0.), names_of(self.ticket_watch.kinds)
 
   @property
   def osm_limits(self) -> bool:

@@ -417,7 +417,7 @@ _NUMERALS = "一二三四五六七八九十"
 _ROUTE_IN_ADDRESS = re.compile(rf"台\s*(\d{{1,2}}|[{_NUMERALS}]{{1,3}})\s*([{SUFFIXES}]?)\s*線")
 _EXPRESSWAY_IN_ADDRESS = re.compile(r"中彰快速道路|快速道路(\d{2})線")  # 台74 has a name as well
 _FREEWAY_IN_ADDRESS = re.compile(rf"國道\s*(\d{{1,2}}|[{_NUMERALS}]{{1,3}})\s*(甲?)")
-_OFF_THE_ROAD = re.compile(r"匝道|高架下|下方|橋下|橋墩|平面|側車道")  # under a 快速公路 or on its ramp: not its limit
+OFF_THE_ROAD = re.compile(r"匝道|高架下|下方|橋下|橋墩|平面|側車道")  # under a 快速公路 or on its ramp: not its limit
 # the ends of a stretch, in the ways they're written: 1.6K至5.4K, 21.4K主線至23.2K, 68k+600m至56k+600m, 82.2公里至84.3公里, 177至168.1公里,
 # 429.5-433K, 110k+960m至蘇澳鎮台9線108k+224m
 _STRETCH_KM = r"(\d+(?:\.\d+)?)(?:([Kk]|公里)(?:\+(\d{1,3})[Mm]?)?)?"
@@ -427,7 +427,7 @@ FREEWAY_CAMERA_OFFSET = 150.  # m from 國道's line, of a road with ramps and s
 FREEWAY_CAMERA_ALONG = 1000.  # m between its place and its address' kilometre: the ones on their road have less, but two
 # 區間測速: the limit is for the average speed over a stretch. At the end of its cameras' address
 SECTION_MARK = "(區間測速)"
-CAMERAS_FORM = 4  # what cameras() makes of the file: a newer one goes before an older one's of a newer file (newest_data)
+CAMERAS_FORM = 5  # what cameras() makes of the file: a newer one goes before an older one's of a newer file (newest_data)
 
 
 def camera_heading(text: str) -> int | None:
@@ -518,6 +518,21 @@ def freeway_place(address: str, route: str, heading: int, pos: tuple[float, floa
   return side.place(at)
 
 
+def freeway_heading(address: str, route: str, heading: int, pos: tuple[float, float]) -> int:
+  """the way the cars really go there: 國道一號北向33.2公里 is to the west"""
+  roads = network()
+  up = heading % BOTH_WAYS in (90, 180)
+  name = route.removeprefix("國").replace("甲", "A")
+  side = roads.sides.get((name + "H" if "高架" in address else name, up)) or roads.sides.get((name, up))
+  if side is None:
+    return heading
+  _, off, going_up = side.locate(*pos)
+  if off > FREEWAY_CAMERA_OFFSET:
+    return heading
+  real = round(going_up if up else going_up + 180.) % 360
+  return BOTH_WAYS + real % 180 if heading >= BOTH_WAYS else real
+
+
 def freeway_cameras(group: dict) -> int:
   """國道's of the cameras: all in more, which count isn't of"""
   return sum(camera[4].startswith("國") for camera in group.get("more", []))
@@ -545,8 +560,9 @@ def by_place(found: dict, checked: dict) -> list[str]:
 def cameras(raw: bytes) -> dict:
   """測速執法設置點 (7320): [lat, lon, limit, heading (camera_heading), route ("" a street), from m, to m (0, 0 not a stretch), address].
   more: those that only warn (cameras.py): 國道's, whose limits have a table, a road's that don't say which way they look, and the
-  other stretches of an address with two. by_place: by_place()'s"""
+  other stretches of an address with two. by_place: by_place()'s. red_light: the addresses of those for 闖紅燈 too (雙向兼闖紅燈)"""
   out, more = [], []
+  red_light = set()
   for row in read_csv(raw, ("Address", "Longitude", "Latitude", "direct", "limit")):
     pos, limit = position(row["Latitude"], row["Longitude"]), limit_in(row["limit"])
     direct = re.sub(rf"台\d{{1,2}}[{SUFFIXES}]?線?", "", halfwidth(row["direct"]).replace(" ", ""))  # 台15線南北雙向
@@ -554,13 +570,15 @@ def cameras(raw: bytes) -> dict:
     address = halfwidth(row["Address"]).replace(" ", "")
     if pos is None or not limit:
       continue
+    if "闖紅燈" in direct:
+      red_light.add(address)
     if heading is None:
       heading = address_heading(address)
-    route = "" if _OFF_THE_ROAD.search(address) else road_in(address)
+    route = "" if OFF_THE_ROAD.search(address) else road_in(address)
     if "國道" in address:
       if route and heading is not None:
         lat, lon = freeway_place(address, route, heading, pos)
-        more.append([round(lat * 1e6), round(lon * 1e6), limit, heading, route, 0, 0, address])
+        more.append([round(lat * 1e6), round(lon * 1e6), limit, freeway_heading(address, route, heading, (lat, lon)), route, 0, 0, address])
       continue
     pos, exact = camera_place(address, pos)
     lat_lon = round(pos[0] * 1e6), round(pos[1] * 1e6)
@@ -581,7 +599,7 @@ def cameras(raw: bytes) -> dict:
     for i, (a, b) in enumerate(found or [(0, 0)]):
       way = (up if a < b else up + 180) % 360 if one_way else heading
       (more if i or not exact else out).append([*where, way, route, *sorted((a, b)), address])
-  found = {"list": sorted(out), "more": sorted(more), "count": len(out), "form": CAMERAS_FORM}
+  found = {"list": sorted(out), "more": sorted(more), "count": len(out), "form": CAMERAS_FORM, "red_light": sorted(red_light)}
   found["by_place"] = by_place(found, (read_data(SHIPPED_PATH) or {}).get("cameras", {}))
   check_counts(cameras=len(out), freeway_cameras=freeway_cameras(found))
   return found

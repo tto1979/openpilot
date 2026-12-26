@@ -10,6 +10,7 @@ from openpilot.top.mapd.live_map_data.osm_map_data import OUTPUTS_SETTLE_S, POSI
   TW_LIMITS_OSM_ONLY, OsmMapData
 from openpilot.top.mapd.tw_limits import limits as tw_limits
 from openpilot.top.mapd.tw_limits.cameras import Spot
+from openpilot.top.mapd.tw_limits.enforcement import KINDS, names_of
 
 
 def location(valid: bool, lat: float = 25.03, lon: float = 121.56, gps_ok: bool | None = None, speed: float | None = None,
@@ -31,12 +32,12 @@ def mapd_out(speed_limit: float = 13.9, road_name: str = "Zhongshan Rd", next_li
 
 class FakeSM(dict):
   def __init__(self, llk, alive: bool = True, mapd: bool = True, pid: int = 4321, out=None, out_alive: bool = True,
-               out_valid: bool = True):
+               out_valid: bool = True, v_ego: float | None = None):
     processes = [SimpleNamespace(name="mapd_manager", running=True, pid=1234), SimpleNamespace(name="mapd", running=mapd, pid=pid)]
     super().__init__(liveLocationKalman=llk, managerState=SimpleNamespace(processes=processes),
-                     mapdOut=mapd_out() if out is None else out)
-    self.alive = {'liveLocationKalman': alive, 'managerState': True, 'mapdOut': out_alive}
-    self.valid = {'mapdOut': out_valid}
+                     mapdOut=mapd_out() if out is None else out, carState=SimpleNamespace(vEgo=v_ego or 0.))
+    self.alive = {'liveLocationKalman': alive, 'managerState': True, 'mapdOut': out_alive, 'carState': v_ego is not None}
+    self.valid = {'mapdOut': out_valid, 'carState': True}
 
 
 class TestOsmMapData(OpenpilotTestCase):
@@ -561,7 +562,7 @@ class TestTwLimits(OpenpilotTestCase):
     # a place where there's often one, and the setting
     for on in (True, False):
       data = self._data()
-      data.params.get_bool = lambda key, on=on: {"MobileCameraWarning": on}[key]
+      data.params.get_bool = lambda key, on=on: {"MobileCameraWarning": on, "EnforcementWarning": True}[key]
       data.tw_limits.roads["台3"].spots[True] = [(4000., Spot(9, 60, mobile=True))]
       data.tw_limits.has_cameras = True
       for n in range(11):
@@ -570,6 +571,74 @@ class TestTwLimits(OpenpilotTestCase):
       data.fill_speed_camera(message)
       assert (message.ahead, message.mobile, message.passedId) == (on, on, 0)
       assert not on or (abs(message.distance - 670.) < 1. and round(message.limit * 3.6) == 60)
+
+  def _lost(self, data, seconds: float, speed: float | None = None, v_ego: float | None = None):
+    """what's told after that long without a position"""
+    for _ in range(round(seconds / 0.2)):
+      self.t += 0.2
+      llk = location(False, speed=speed)
+      llk.velocityNED = SimpleNamespace(valid=False, value=[0., 0., 0.])
+      vars(data).update(sm=FakeSM(llk, out=self.out, v_ego=v_ego))
+      with mock.patch.object(osm_map_data.time, "monotonic", return_value=self.t):
+        data.update_location()
+    data.publish()
+    return self.pm.send.call_args[0][1].liveMapDataTOP
+
+  def test_what_else_is_fined_for(self):
+    # with the speed camera, each by itself; the setting
+    for on in (True, False):
+      data, _ = self._camera_drive()
+      data.params.get_bool = lambda key, on=on: {"MobileCameraWarning": True, "EnforcementWarning": on}[key]
+      red, close = KINDS["redLight"], KINDS["distance"]
+      data.tw_limits.roads["台3"].spots[True] += [(1850., Spot(91, 0, kinds=red | close)), (1880., Spot(93, 0, kinds=KINDS["other"]))]
+      live = self._drive_to(data, 1460.)
+      assert not live.enforcement.ahead and live.speedCamera.ahead, on  # 25 s, 375 m
+      live = self._drive_to(data, 1599.)
+      camera, ticket = live.speedCamera, live.enforcement
+      assert camera.ahead and abs(camera.distance - 401.) < 4., on
+      assert (ticket.ahead, [str(kind) for kind in ticket.kinds]) == ((True, ["redLight", "distance", "other"]) if on else (False, [])), on
+      if on:
+        assert ticket.id == 91 and abs(ticket.distance - 251.) < 4.
+        assert not self._drive_to(data, 1890.).enforcement.ahead
+
+  def test_every_kind_has_its_name(self):
+    message = custom.LiveMapDataTOP.new_message().enforcement
+    message.kinds = names_of(sum(KINDS.values()) & ~KINDS["speed"])
+    assert len(message.kinds) == len(KINDS) - 1
+
+  def test_in_a_tunnel(self):
+    # the cameras after the last position too, by the distance driven: 雪山隧道's. The car's speed when the localizer has none
+    def drive():
+      data, _ = self._camera_drive()
+      data.tw_limits.roads["台3"].spots[True] = [(3100., Spot(91, 0, kinds=KINDS["distance"])), (3100., Spot(93, 90)), (5000., Spot(95, 80, mobile=True)),
+                                                (20900., Spot(97, 90))]
+      self._drive_to(data, 1400.)
+      return data
+    nan = float("nan")
+    for speed, v_ego in ((15., None), (99., 15.), (None, 15.), (nan, 15.)):
+      data = drive()
+      live = self._lost(data, 90., speed, v_ego)  # 1350 m
+      camera, ticket = live.speedCamera, live.enforcement
+      assert camera.known and camera.ahead and camera.id == 93 and abs(camera.distance - 350.) < 10., (speed, v_ego, camera.distance)
+      assert ticket.ahead and [str(kind) for kind in ticket.kinds] == ["distance"] and abs(ticket.distance - 350.) < 10., (speed, v_ego)
+      live = self._lost(data, 40., speed, v_ego)
+      assert not live.speedCamera.ahead and live.speedCamera.passedId == 93 and not live.enforcement.ahead, (speed, v_ego)
+      live = self._lost(data, 90., speed, v_ego)
+      assert live.speedCamera.ahead and live.speedCamera.mobile, (speed, v_ego)
+    # not a mobile one's place without the setting, nor for ever, nor stopped with no speed known
+    data = drive()
+    data.params.get_bool = lambda key: key == "EnforcementWarning"
+    assert not self._lost(data, 220., 15.).speedCamera.ahead
+    assert not any(self._lost(data, 100., 15.).speedCamera.ahead for _ in range(9)) and data.lost_m > tw_limits.LOST_MAX
+    data = drive()
+    assert not self._lost(data, 300.).speedCamera.ahead and data.lost_m == 0.
+    # on no road mapd knows before it: for a moment, at a tunnel's mouth, or since long, another road
+    for left, ahead in ((1600., True), (1800., False)):
+      data = drive()
+      self.out.waySelectionType = "fail"
+      self._drive_to(data, left)
+      live = self._lost(data, (2750. - left) / 15., 15.)
+      assert live.speedCamera.ahead == ahead and (not ahead or abs(live.speedCamera.distance - 350.) < 10.), (left, live.speedCamera.distance)
 
   def test_settings_once_a_second(self):
     data = self._data()

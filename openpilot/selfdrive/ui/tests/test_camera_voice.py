@@ -12,11 +12,13 @@ from openpilot.cereal import log
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.ui import camera_voice
-from openpilot.selfdrive.ui.camera_voice import CLIP_RATE, GAP_S, HOLD_S, LIMITS, SOUNDS, TONES, WORDS, CameraAnnouncer, CameraVoice
+from openpilot.selfdrive.ui.camera_voice import CLIP_RATE, GAP_S, HOLD_S, LIMITS, SOUNDS, TICKETS, TONES, WORDS, CameraAnnouncer, CameraVoice, \
+  TicketAnnouncer
 from openpilot.selfdrive.ui.lib import sound_volume
 from openpilot.selfdrive.ui.soundd import SAMPLE_RATE, Soundd
 from openpilot.top.mapd import tw_limits
 from openpilot.top.mapd.tw_limits import cameras
+from openpilot.top.mapd.tw_limits.enforcement import KINDS
 
 AudibleAlert = log.SelfdriveState.AudibleAlert
 KPH = 1 / 3.6
@@ -25,6 +27,10 @@ KPH = 1 / 3.6
 def camera(**kw):
   return SimpleNamespace(**{"known": True, "ahead": False, "id": 0, "average": False, "mobile": False, "limit": 0., "distance": 0., "passedId": 0,
                             "inStretch": False, "stretchLimit": 0., "stretchLeft": 0., "stretchAverage": 0., "stretchLength": 0.} | kw)
+
+
+def ticket(**kw):
+  return SimpleNamespace(**{"ahead": False, "id": 0, "distance": 0., "kinds": []} | kw)
 
 
 class Drive:
@@ -230,6 +236,49 @@ class TestAnnouncer(OpenpilotTestCase):
     assert Drive().to_camera(150., 30., 35.) == [["ahead", "camera"]]
 
 
+class TestTickets(OpenpilotTestCase):
+  """what else is fined for: 闖紅燈, 車距..."""
+  def _say(self, announcer, now=100., speed=50., cam=None, said=True, **kw):
+    place = ticket(**{"ahead": True, "id": 7, "distance": 347., "kinds": ["redLight"]} | kw)
+    names = announcer.update(place, camera(**cam or {}), speed, now)
+    if names and said:
+      announcer.said(place, now)
+    return names
+
+  def test_once(self):
+    announcer = TicketAnnouncer()
+    assert self._say(announcer, said=False) == ["ahead_300", "red_light", "enforcement"]
+    assert self._say(announcer, now=101., distance=290.) == ["ahead_200", "red_light", "enforcement"]  # something else was being said
+    assert self._say(announcer, now=102., distance=200.) == [] == self._say(announcer, now=300., distance=100.)
+    assert self._say(announcer, now=103., id=9, distance=80.) == ["ahead", "red_light", "enforcement"]  # another crossing, soon after
+    assert announcer.update(ticket(), camera(), 50., 104.) == []
+    for distance, first in ((2400., "ahead_2000"), (1200., "ahead_1200"), (199., "ahead"), (200., "ahead_200")):
+      assert self._say(TicketAnnouncer(), distance=distance)[0] == first, distance
+
+  def test_every_kind(self):
+    # each has its words; one this version doesn't know (a newer mapd), or that has no name, is 科技執法. Three at most
+    assert {*TICKETS} == {*KINDS} - {"speed", "other"} and {*TICKETS.values()} < {*WORDS}
+    for kinds, said in ((["other"], []), (["sonic"], []), ([], []), (["distance", "laneChange"], ["too_close", "lane_change"]),
+                        (["redLight", "pedestrian", "turn", "signs", "parking"], ["red_light", "pedestrian", "turn"])):
+      assert self._say(TicketAnnouncer(), kinds=kinds) == ["ahead_300", *said, "enforcement"], kinds
+
+  def test_the_same_after_each_other(self):
+    # 雪山隧道's eight: once in two minutes. Not a crossing's red light, nor one that's for more
+    announcer, tunnel = TicketAnnouncer(), ["distance", "laneChange", "tooSlow"]
+    said = [now for n, now in enumerate(range(0, 500, 60)) if self._say(announcer, now=1000. + now, id=10 + n, kinds=tunnel)]
+    assert said == [0, 120, 240, 360, 480]
+    assert self._say(announcer, now=1490., id=50, kinds=["distance"]) == [] and self._say(announcer, now=1491., id=51, kinds=["distance", "signs"])
+    assert all(self._say(announcer, now=1500. + n, id=60 + n) for n in range(5))
+
+  def test_with_the_speed_camera(self):
+    # the same place: how far it is was said. Not while the end of a stretch is told of
+    ahead = {"ahead": True, "id": 3, "distance": 380.}
+    assert self._say(TicketAnnouncer(), cam=ahead) == ["red_light", "enforcement"]
+    assert self._say(TicketAnnouncer(), cam=ahead | {"distance": 420.}) == ["ahead_300", "red_light", "enforcement"]
+    for left, told in ((3000., True), (360., True), (340., False), (0., False)):  # 25 s at 50 km/h
+      assert bool(self._say(TicketAnnouncer(), cam={"inStretch": True, "stretchLeft": left})) == told, left
+
+
 class TestClips(OpenpilotTestCase):
   def test_as_far_as_warned_of(self):
     assert camera_voice.AHEAD_M[-1] == cameras.ALERT_MAX and camera_voice.AHEAD_M[0] <= cameras.ALERT_MIN
@@ -302,6 +351,27 @@ class TestVoice(OpenpilotTestCase):
     self.voice.stop()
     assert self._played() is None
 
+  def test_what_gives_way(self):
+    # what else is fined for: not over anything, and the speed camera's words over it
+    assert self.voice.say(["ahead_600", "camera"], False)
+    assert not self.voice.say(["red_light", "enforcement"], False, minor=True) and self._played() == "ahead_600"
+    self.voice.stop()
+    assert self.voice.say(["red_light", "enforcement"], False, minor=True) and self._played() == "red_light"
+    assert not self.voice.say(["parking", "enforcement"], False, minor=True) and self._played() == "red_light"
+    assert self.voice.say(["ahead_600", "camera"], False) and self._played() == "ahead_600"
+    assert not self.voice.say(["at_300"], False)  # not over that one
+
+  def test_a_voice_from_before(self):
+    # one that hasn't these words: the whole sentence in TOP's own, the others in it still
+    voice = CameraVoice(SAMPLE_RATE, {name: np.full(SAMPLE_RATE // 2, 111, dtype=np.int16) for name in WORDS if name not in ("red_light", "enforcement")})
+    clips = {name: np.full(SAMPLE_RATE // 2, 222, dtype=np.int16) for name in WORDS}
+    voice.clips |= {name: clips[name] for name in ("red_light", "enforcement")}
+    with mock.patch.object(camera_voice, "read_clip", clips.__getitem__):
+      for names, heard in ((["ahead_300", "red_light", "enforcement"], {222}), (["ahead_300", "camera"], {111})):
+        assert voice.say(names, True)
+        played = [voice.frames(4800, False) for _ in range(11 * len(names))]
+        assert {round(float(abs(f).max()) * 2**15) for f in played if f is not None} - {0} == heard, names
+
   def test_after_an_alert(self):
     # the clip it cut into is said whole after it
     self.voice.say(["ahead_600", "camera"], True)
@@ -319,14 +389,16 @@ class TestVoice(OpenpilotTestCase):
   def test_other_languages(self):
     self.voice.words = False
     for names, played in ((["ahead_600", "camera", "limit_70"], "fast"), (["passed", "stretch"], "passed"), (["stretch_fast"], "fast"), (["at_300"], None),
-                          (["passed", "ahead_600", "average", "limit_70"], "passed"), (["fast"], "fast"), (["ahead_600", "mobile"], "fast")):
+                          (["passed", "ahead_600", "average", "limit_70"], "passed"), (["fast"], "fast"), (["ahead_600", "mobile"], "fast"),
+                          (["ahead_300", "red_light", "enforcement"], "fast")):
       self.voice.stop()
       assert self.voice.say(names, True) == (played is not None) and self._played() == played, names
 
 
 class TestSoundd(OpenpilotTestCase):
-  def _sm(self, speed=20., alive=True, offset=0., **kw):
-    services = {"liveMapDataTOP": SimpleNamespace(speedCamera=camera(**kw)), "carState": SimpleNamespace(vEgo=speed - 1., vEgoCluster=speed),
+  def _sm(self, speed=20., alive=True, offset=0., tickets=None, **kw):
+    services = {"liveMapDataTOP": SimpleNamespace(speedCamera=camera(**kw), enforcement=ticket(**tickets or {})),
+                "carState": SimpleNamespace(vEgo=speed - 1., vEgoCluster=speed),
                 "longitudinalPlanTOP": SimpleNamespace(speedLimit=SimpleNamespace(resolver=SimpleNamespace(speedLimitOffset=offset)))}
 
     class SM(dict):
@@ -381,6 +453,29 @@ class TestSoundd(OpenpilotTestCase):
     assert not s.camera_voice.playing  # no words
     s.update_camera_voice(self._sm(passedId=3), 103.)
     assert s.camera_voice.playing
+
+  def test_what_else_is_fined_for(self):
+    params = Params()
+    params.put("LanguageSetting", "zh-CHT", block=True)
+    params.put_bool("SpeedCameraVoice", True, block=True)
+    s = Soundd()
+    red = {"ahead": True, "id": 7, "distance": 347., "kinds": ["redLight"]}
+    ahead = {"ahead": True, "id": 3, "limit": 70 * KPH, "distance": 560.}
+    # the speed camera's words first; when they're said, it's this one's turn. Once
+    s.update_camera_voice(self._sm(tickets=red, **ahead), 100.)
+    assert s.camera_voice.playing and not s.camera_voice.minor and s.ticket_announcer.id == 0
+    s.camera_voice.stop()
+    s.update_camera_voice(self._sm(tickets=red, **ahead), 104.)
+    assert s.camera_voice.playing and s.camera_voice.minor and s.ticket_announcer.id == 7
+    s.camera_voice.stop()
+    s.update_camera_voice(self._sm(tickets=red, **ahead), 105.)
+    assert not s.camera_voice.playing
+    # turned on on the way: not told of again
+    s.camera_voice_on = False
+    s.update_camera_voice(self._sm(tickets=red | {"id": 9}), 106.)
+    s.camera_voice_on = True
+    s.update_camera_voice(self._sm(tickets=red | {"id": 9}), 107.)
+    assert not s.camera_voice.playing and s.ticket_announcer.id == 9
 
   def test_speed(self):
     # the dash's, with the offset set for limits; none of a service that stopped

@@ -375,6 +375,10 @@ msgstr "連線"
 msgid "CONNECTING..."
 msgstr "連線中..."
 
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "CROSSWALK"
+msgstr "禮讓行人"
+
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 msgid "CUSTOMIZE"
 msgstr "自訂"
@@ -853,6 +857,10 @@ msgstr "動態距離調整"
 #: openpilot/system/ui/widgets/network.py
 msgid "EDIT"
 msgstr "編輯"
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "ENFORCEMENT"
+msgstr "科技執法"
 
 #: openpilot/selfdrive/ui/layouts/sidebar.py
 msgid "ERROR"
@@ -1458,6 +1466,10 @@ msgstr "7 月"
 msgid "Jun"
 msgstr "6 月"
 
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "KEEP CLEAR"
+msgstr "路口淨空"
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/initial_cruise_speed.py
 msgid "KPH"
 msgstr "KPH"
@@ -1481,6 +1493,10 @@ msgid ""
 msgstr ""
 "使用固定的預設轉向延遲，不在行駛中學習車輛的轉向延遲。適用於方向盤較緊的車輛：學到的延遲會偏長，轉向可能晃動。\n"
 "使用 NNFF 扭力控制時固定開啟（NNFF 使用固定延遲）。變更此設定會重新啟動 openpilot。"
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "LANE CHANGE"
+msgstr "變換車道"
 
 #: openpilot/selfdrive/ui/mici/onroad/top_hud.py
 #: openpilot/selfdrive/ui/onroad/top_hud.py
@@ -1709,6 +1725,14 @@ msgstr "NNFF 控制器"
 #: openpilot/selfdrive/ui/layouts/sidebar.py
 msgid "NO"
 msgstr "否"
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "NO ENTRY"
+msgstr "禁行車種"
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "NO PARKING"
+msgstr "違規停車"
 
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "NVMe drive not mounted."
@@ -2094,6 +2118,10 @@ msgstr "QR 碼"
 msgid "Quiet Drive"
 msgstr "安靜模式"
 
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "RED LIGHT"
+msgstr "闖紅燈"
+
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
 msgid "REFRESH"
 msgstr "刷新"
@@ -2110,6 +2138,10 @@ msgstr "重設"
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "REVIEW"
 msgstr "檢視"
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "ROAD SIGNS"
+msgstr "標誌標線"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Radar Temporarily Unavailable"
@@ -2178,6 +2210,10 @@ msgid ""
 msgstr ""
 "行駛時錄製麥克風音訊。\n"
 "音訊會包含在 comma connect 的行車記錄影片中。"
+
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
+msgid "Red Lights and Other Fines"
+msgstr "闖紅燈與科技執法提示"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "Regulatory"
@@ -2282,6 +2318,10 @@ msgstr "執行橫向操作以測試轉向控制。"
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "Run longitudinal maneuvers for testing gas and brake control."
 msgstr "執行縱向操作以測試油門與煞車控制。"
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "SEAT BELT"
+msgstr "安全帶"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
 #: openpilot/selfdrive/ui/layouts/settings/software.py
@@ -2476,8 +2516,8 @@ msgid "Speed Too High"
 msgstr "車速過高"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
-msgid "Speed limits of freeways, expressways and provincial highways, of fixed speed cameras and of some streets in Taipei, and the places of mobile speed cameras in New Taipei and Taichung, from the government's open data. Updating downloads the newest and uses it, with an internet connection."
-msgstr "國道、快速公路、省道、固定式測速照相點，以及臺北市部分道路的速限，加上新北市和臺中市常擺移動測速的地點，來自政府公開資料。有網路時按「更新」，會自動下載最新資料並套用。"
+msgid "Speed limits of freeways, expressways and provincial highways, of fixed speed cameras and of some streets in Taipei, the places of mobile speed cameras in New Taipei and Taichung, and those where cameras fine for running a red light, tailgating and more, from the government's open data. Updating downloads the newest and uses it, with an internet connection."
+msgstr "國道、快速公路、省道、固定測速點和臺北市部分道路的速限，新北市與臺中市常擺移動式測速的地點，以及各縣市和國道會取締闖紅燈、車距等違規的地點，資料來自政府開放資料。更新會下載最新的資料來用，需要網路。"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Speed too low"
@@ -2606,6 +2646,10 @@ msgstr "系統時間還沒設定，無法驗證安全連線"
 msgid "T.O.P"
 msgstr "T.O.P"
 
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "TAILGATING"
+msgstr "車距"
+
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
 msgid "TAKE CONTROL IMMEDIATELY"
 msgstr "請立刻接手控制"
@@ -2613,6 +2657,10 @@ msgstr "請立刻接手控制"
 #: openpilot/selfdrive/ui/layouts/sidebar.py
 msgid "TEMP"
 msgstr "溫度"
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "TOO SLOW"
+msgstr "車速過慢"
 
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "TOP detected a change in the device's mounting position. Ensure the device is fully seated in the mount and the mount is firmly secured to the windshield."
@@ -2639,6 +2687,10 @@ msgid "TSS-P longitudinal tuning"
 msgstr ""
 "TSS-P\n"
 "縱向調校"
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "TURNS"
+msgstr "違規轉彎"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "Taichung's mobile cameras"
@@ -2715,6 +2767,10 @@ msgstr "電信商的 eSIM 伺服器拒絕了這個請求。"
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "The car model forced in TOP's settings isn't the car this one's firmware says it is (%1). openpilot drove with the forced model's tuning and limits. Pick the right model, or [-Not selected-] to let openpilot recognize the car, then reboot."
 msgstr "TOP 設定中強制指定的車型，與這台車韌體顯示的車型（%1）不符。openpilot 是以強制指定車型的調校與限制行駛的。請選擇正確的車型，或選 [-Not selected-] 讓 openpilot 自動辨識，然後重新啟動。"
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "The counties' lists: {} of {} updated. The others stay in use as they were."
+msgstr "各縣市取締公告：{} 份更新了，共 {} 份。沒更新的繼續用原本的資料。"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "The data couldn't be saved"
@@ -3095,6 +3151,10 @@ msgstr "警告：這會讓您 GitHub 設定中的所有公鑰都能透過 SSH �
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
 msgid "Warning: You are on a metered connection!"
 msgstr "警告：您正在使用計量網路連線！"
+
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
+msgid "Warns you of the places where cameras fine for something else than your speed, in a yellow box and with the speed cameras' voice: running a red light, tailgating, changing lanes, not stopping for pedestrians, turns, signs and lane markings, parking and more, from the lists that the police of the counties and the freeways publish. Taiwan Speed Limit Data updates them."
+msgstr "接近會拍其他違規的地點時提醒你：闖紅燈、未保持車距、變換車道、未禮讓行人、違規轉彎、標誌標線、違規停車等，和測速分開，用黃色方框顯示，並用測速語音播報。資料來自各縣市警察局與國道警察公布的地點，會跟「台灣速限資料」一起更新。"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
 msgid "Warns you of the places where the police often put a mobile speed camera too, from the lists that New Taipei and Taichung publish. There may be none when you pass. Taiwan Speed Limit Data updates them."
@@ -4292,6 +4352,10 @@ msgstr ""
 "錄製上傳\n"
 "麥克風音訊"
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "red lights and other fines"
+msgstr "闖紅燈與科技執法提示"
+
 #: openpilot/system/ui/spinner.py
 msgid "registering device"
 msgstr "正在註冊裝置"
@@ -4609,6 +4673,10 @@ msgstr "網路共享"
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/network_layout.py
 msgid "tethering password"
 msgstr "網路共享密碼"
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "the counties' lists"
+msgstr "各縣市取締公告"
 
 #: openpilot/selfdrive/ui/mici/onroad/augmented_road_view.py
 msgid "to use openpilot"

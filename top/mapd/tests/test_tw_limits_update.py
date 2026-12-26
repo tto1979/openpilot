@@ -17,7 +17,7 @@ import requests
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.top.mapd import tw_limits
 from openpilot.top.mapd.tests.tw_limits_data import whole
-from openpilot.top.mapd.tw_limits import build, sources, update
+from openpilot.top.mapd.tw_limits import build, enforcement, sources, update
 from openpilot.top.mapd.tw_limits.sources import SOURCES, DownloadError, Source
 
 
@@ -93,7 +93,8 @@ class TestSources(OpenpilotTestCase):
                 "file:///data/params/d/x", "ftp://data.gov.tw/x", "https://data.gov.tw:x/", "https://[::1]/x", "https:///x", "/x", ""):
       assert not self.allowed(url), url
     for source in SOURCES.values():
-      assert self.allowed(source.url), source.url
+      assert self.allowed(source.url) if source.group != tw_limits.ENFORCEMENT else not source.url and source.dataset, source
+    assert self.allowed(sources.LISTS_COPY + "x.csv")
     assert self.allowed(sources.DATASET_API.format(1).replace(self.root, "https://data.gov.tw")) and self.allowed(str(sources.copy_url("https://github.com/a/b")))
 
   def test_redirects(self):
@@ -193,21 +194,49 @@ class TestSources(OpenpilotTestCase):
 
   def test_known(self):
     for key, source in SOURCES.items():
-      assert source.url.startswith("https://") and source.group in tw_limits.GROUPS, key
-    assert {s.group for s in SOURCES.values()} == set(tw_limits.GROUPS) == set(update.READERS)
+      lists = source.group == tw_limits.ENFORCEMENT  # data.gov.tw says where each is
+      assert (source.url.startswith("https://") or lists) and source.group in tw_limits.GROUPS, key
+      assert lists == key.startswith("enforcement.") and (not lists or key.removeprefix("enforcement.") in enforcement.LISTS), key
+    assert {s.group for s in SOURCES.values()} == set(tw_limits.GROUPS) == {*update.READERS, tw_limits.ENFORCEMENT}
+    # every list there is comes from somewhere: a file, or known_places()
+    asked = {key.removeprefix("enforcement.") for key in SOURCES if key.startswith("enforcement.")}
+    assert asked | set(enforcement.known_places()[1]) == set(enforcement.LISTS) and not asked & set(enforcement.known_places()[1])
+    assert len({s.dataset + s.match for s in SOURCES.values() if s.dataset}) == len([s for s in SOURCES.values() if s.dataset])
+
+  def test_a_list(self):
+    # the newest announcement of the dataset; once; its copy when its site doesn't have it, and no other site's
+    source = Source(tw_limits.ENFORCEMENT, "", "", "7", latest=True, copy="taitung.csv")
+    self._dataset((self.root + "/2", "CSV", "第 2 次公告"), (self.root + "/10", "CSV", "第10次公告"), (self.root + "/9.json", "JSON", "第11次公告"))
+    Site.files |= {"/2": (200, b"second"), "/10": (200, b"tenth"), "/copy/taitung.csv": (200, b"copy")}
+    with mock.patch.object(sources, "LISTS_COPY", self.root + "/copy/"):
+      assert sources.download(self.session, source) == b"tenth"
+      for reply in ((503, b"busy"), (404, b""), (403, b"no"), (200, b""), (200, b"<html>an error")):
+        Site.files["/10"], Site.asked = reply, []
+        assert sources.download(self.session, source) == b"copy", reply
+        assert [path for path, _ in Site.asked] == ["/dataset/7", "/10", "/copy/taitung.csv"], reply
+      self._dataset((self.root + "/2", "CSV", "地點"), (self.root + "/10", "CSV", "地點"))  # none says which: the first
+      assert sources.download(self.session, source) == b"second"
+      with self.assertRaisesRegex(DownloadError, "403"):
+        Site.files["/2"] = (403, b"no")
+        sources.download(self.session, Source(tw_limits.ENFORCEMENT, "", "", "7", latest=True))
+      for reply in ((500, b""), (200, b"{}")):  # data.gov.tw doesn't say where it is
+        Site.files["/dataset/7"] = reply
+        assert sources.download(self.session, source) == b"copy", reply
+        with self.assertRaisesRegex(DownloadError, "no address"):
+          sources.download(self.session, Source(tw_limits.ENFORCEMENT, "", "", "7", latest=True))
 
 
 class TestUpdated(OpenpilotTestCase):
-  def _updated(self, fetch=lambda key: b"", current=None, readers=None):
+  def _updated(self, fetch=lambda key: b"", current=None, readers=None, lists=lambda files, current, today: ({"count": 100, "date": today}, {})):
     readers = {g: (lambda *files, g=g: {"count": 100, "files": len(files), "name": g}) for g in tw_limits.GROUPS} | (readers or {})
     steps = []
-    with mock.patch.object(update, "READERS", readers):
+    with mock.patch.object(update, "READERS", readers), mock.patch.object(enforcement, "lists", lists):
       return *update.updated(fetch, current, "2026-12-23", lambda done, total: steps.append((done, total))), steps
 
   def test_all(self):
     data, failed, offline, steps = self._updated()
     assert not failed and not offline and data["version"] == tw_limits.VERSION and data["built"] == "2026-12-23"
-    assert {g: data[g]["files"] for g in tw_limits.GROUPS} == {"provincial": 2, "freeway": 2, "cameras": 1, "taipei": 1, "mobile_ntpc": 2, "mobile_taichung": 2}
+    assert {g: data[g]["files"] for g in update.READERS} == {"provincial": 2, "freeway": 2, "cameras": 1, "taipei": 1, "mobile_ntpc": 2, "mobile_taichung": 2}
     assert all(data[g]["date"] == "2026-12-23" for g in tw_limits.GROUPS)
     assert steps == [(n, len(SOURCES)) for n in range(len(SOURCES))]
 
@@ -229,7 +258,7 @@ class TestUpdated(OpenpilotTestCase):
     assert set(failed) == {"freeway", "cameras", "taipei"} and not offline
     assert data["provincial"]["date"] == data["built"] == "2026-12-23"
     assert all(data[g] == current[g] for g in failed)
-    assert steps[-1] == (7, 8) and steps == sorted(steps)
+    assert steps[-1] == (len(SOURCES) - 1, len(SOURCES)) and steps == sorted(steps)
     data, failed, *_ = self._updated(fetch)  # none kept: there wasn't any
     assert data["freeway"] == {"count": 0}
 
@@ -271,6 +300,41 @@ class TestUpdated(OpenpilotTestCase):
     self._updated(fetch, None, {"mobile_ntpc": mobile, "mobile_taichung": mobile})
     assert [lines for _, lines in asked] == [{}, {}]
 
+  def test_lists(self):
+    # one that fails is no reason to stop the others: its last data is kept. None at all is
+    lists = [key for key in SOURCES if key.startswith("enforcement.")]
+    asked: list = []
+
+    def fetch(key):
+      if key in failing:
+        raise DownloadError("HTTP 404")
+      return key.encode()
+
+    def read(files, current, today):
+      asked.append((files, current))
+      return {"count": 100, "date": today}, {key: build.BuildError("columns") for key in unread if key in files}
+
+    current = {g: {"count": 100, "date": "2026-11-01"} for g in tw_limits.GROUPS}
+    names = [key.removeprefix("enforcement.") for key in lists]
+    for failing, unread, fails in ((lists[:1], [], False), (lists[1:], [], False), ([], names[1:], False), (lists, [], True), ([], names, True),
+                                   (lists[:3], names[3:], True)):
+      asked.clear()
+      data, failed, offline, steps = self._updated(fetch, current, lists=read)
+      assert set(failed) == ({"enforcement"} if fails else set()) and not offline, (failing, unread)
+      assert data["enforcement"] == (current["enforcement"] if fails else {"count": 100, "date": "2026-12-23"})
+      assert steps == [(n, len(SOURCES)) for n in range(len(SOURCES))]
+      if len(failing) < len(lists):
+        assert asked == [({name: key.encode() for name, key in zip(names, lists, strict=True) if key not in failing}, current["enforcement"])]
+    # not for longer than there's time for, with what has come till then
+    failing, unread, now = [], [], [0.]
+
+    def slow(key):
+      now[0] += 70. if key.startswith("enforcement.") else 0.
+      return key.encode()
+    asked.clear()
+    with mock.patch.object(update.time, "monotonic", lambda: now[0]):
+      assert not self._updated(slow, current, lists=read)[1] and list(asked[0][0]) == names[:6]
+
   def test_nothing(self):
     def fetch(offline):
       def fail(key):
@@ -280,6 +344,7 @@ class TestUpdated(OpenpilotTestCase):
       data, failed, no_connection, _ = self._updated(fetch(offline))
       assert data is None and set(failed) == set(tw_limits.GROUPS) and no_connection == offline
 
+    # all the counties' lists offline after a site that answered: there is a connection
     def one(*keys, offline):
       """these otherwise than offline (True) or not (False)"""
       def fail(key):
@@ -328,18 +393,22 @@ class TestMain(OpenpilotTestCase):
 
   def test_status(self):
     data: dict = {g: {"count": 1} for g in tw_limits.GROUPS} | {"version": tw_limits.VERSION, "built": "2026-12-23"}
-    assert self._main((data, {}, False)) == ({"state": "done", "failed": [], "refused": [], "kept": {}}, data)
+    asked = sum(source.group == "enforcement" for source in SOURCES.values())
+    lists = {"lists": [0, asked]}
+    assert self._main((data, {}, False)) == ({"state": "done", "failed": [], "refused": [], "kept": {}} | lists, data)
+    some = {"lists": {name: {"list": [], "date": day} for name, day in (("keelung", TODAY), ("yilan", "2026-11-20"), ("sections", TODAY))}, "count": 3}
+    assert self._main((data | {"enforcement": some}, {}, False))[0]["lists"] == [1, asked]  # sections isn't one that's asked for
     data["provincial"]["date"] = "2026-11-20"
     for group in ("freeway", "cameras"):
       data[group]["date"] = TODAY
     failed = {"taipei": DownloadError("HTTP 500"), "provincial": DownloadError("a web page", refused=True), "cameras": build.BuildError("columns")}
     status = self._main((data, failed, False))[0]
-    assert status == {"state": "done", "failed": ["cameras", "provincial", "taipei"], "refused": ["provincial"], "kept": {"provincial": "2026-11-20"}}
+    assert status == {"state": "done", "failed": ["cameras", "provincial", "taipei"], "refused": ["provincial"], "kept": {"provincial": "2026-11-20"}} | lists
     # 省道's copy instead: not failed, its day told unless it's today's
     for date, kept in (("2026-12-05", {"provincial": "2026-12-05"}), ("2026-11-01", {"provincial": "2026-11-20"}), (TODAY, {})):
       copy = {"count": 5, "date": date}
       status, written = self._main((data, dict(failed), False), copy=copy)
-      assert status == {"state": "done", "failed": ["cameras", "taipei"], "refused": [], "kept": kept}
+      assert status == {"state": "done", "failed": ["cameras", "taipei"], "refused": [], "kept": kept} | lists
       assert written["provincial"] == (copy if date > "2026-11-20" else data["provincial"])
     # nothing else was new
     status, written = self._main((None, dict(failed), False), copy={"count": 5, "date": "2026-12-05"})
@@ -383,7 +452,7 @@ class TestUsable(OpenpilotTestCase):
     # one that says it has more than it does: every whole update after it was "not whole"
     said = whole() | {"count": 10 ** 6}
     readers: dict[str, Any] = {g: (lambda *files, g=g: whole() if g == "provincial" else {"count": 5}) for g in tw_limits.GROUPS}
-    with mock.patch.object(update, "READERS", readers):
+    with mock.patch.object(update, "READERS", readers), mock.patch.object(enforcement, "lists", lambda *args: ({"count": 5}, {})):
       new, failed, _ = update.updated(lambda key: b"", self._data(said), "2026-12-23", lambda done, total: None)
       assert not failed and new is not None and new["provincial"]["count"] == 9000
       readers["provincial"] = lambda *files: {"count": 9000, "routes": dict(list(whole()["routes"].items())[:40])}

@@ -13,6 +13,8 @@ from urllib.parse import urljoin, urlsplit
 import requests
 
 from openpilot.common.swaglog import cloudlog
+from openpilot.top.mapd.tw_limits import ENFORCEMENT
+from openpilot.top.mapd.tw_limits.enforcement import LISTS
 from openpilot.top.selfdrive.modeld.driving_models import GITHUB_REMOTE_RE
 
 DATASET_API = "https://data.gov.tw/api/v2/rest/dataset/{}"
@@ -28,7 +30,7 @@ INDEX_MAX_BYTES = 2 * 1024 * 1024
 
 # the only sites asked, for every address and every redirect: data.gov.tw's answer names where a file is, and a site where it
 # went, neither is to send the device anywhere else (its own network, a site without TLS)
-HOSTS = re.compile(r"([a-z0-9-]+\.)*gov\.tw|([a-z0-9-]+\.)*gov\.taipei|data\.taipei|raw\.githubusercontent\.com")
+HOSTS = re.compile(r"([a-z0-9-]+\.)*gov\.tw|([a-z0-9-]+\.)*gov\.taipei|data\.taipei|www\.tgos\.tw|raw\.githubusercontent\.com")
 
 # 公路局's site asks who it takes for a robot to show they're a person (hCaptcha), a device at home too (Dec 2026): 省道's data is
 # also kept on this branch of the repo the device was installed from (GitRemote, as the driving models' list). Its README says how
@@ -54,6 +56,13 @@ class Source:
   match: str = ""  # in the description of the one wanted, of a dataset with several, or in its title in the index
   index: str = ""  # what's wanted is a page, and this the one that links to it, the newest first
   max_mb: int = 24
+  latest: bool = False  # of several files that match, the newest announcement (第4次公告), else the first. Else it has to be the only one
+  copy: str = ""  # its name in LISTS_COPY
+
+
+# touror-data (Dec 2026), an open platform that collects the police's lists of the counties, corrects and publishes them, has the
+# files as they came (raw/), renewed weekly: for a list that its own site doesn't give now. These only warn: no limit is from there
+LISTS_COPY = "https://raw.githubusercontent.com/reegggllllaaaaa-cpu/touror-data/main/raw/speedcams/"
 
 
 SOURCES = {
@@ -78,6 +87,58 @@ SOURCES = {
                             "https://newdatacenter.taichung.gov.tw/api/v1/no-auth/resource.download?rid=98a68386-8664-4004-a00b-5318e826646e",
                             "170672", max_mb=4),
 }
+
+# enforcement.LISTS': (data.gov.tw's number, which of its files, its name in LISTS_COPY)
+_LISTS = {
+  "freeway": ("13940", "", "highway_13940.zip"),
+  "freeway_ramps": ("100856", "", "national_redlight_100856.csv"),
+  "freeway_interchanges": ("100855", "", ""),
+  "keelung": ("178159", "", "keelung_tech_178159.csv"),
+  "taipei": ("130111", "", "taipei_130111.csv"),
+  "taipei_tech": ("135957", "", "taipei_tech_135957.csv"),
+  "ntpc": ("123740", "", "newtaipei_123740.csv"),
+  "taoyuan": ("25935", "", "taoyuan_fixed_25935.csv"),
+  "taoyuan_tech": ("178168", "", "taoyuan_tech_178168.csv"),
+  "taoyuan_sections": ("171463", "", "taoyuan_section_171463_2024h2.csv"),
+  "hsinchu": ("67491", "", "hsinchucity_67491.csv"),
+  "hsinchu_tech": ("178144", "", "hsinchucity_tech_178144.csv"),
+  "hsinchu_county": ("173211", "", "hsinchucounty_173211.csv"),
+  "miaoli_tech": ("172178", "", "miaoli_tech_172178.csv"),
+  "miaoli_sections": ("172952", "", "miaoli_section_172952.csv"),
+  "taichung": ("83881", "", ""),
+  "taichung_tech": ("170673", "", "taichung_tech_170673.csv"),
+  "changhua": ("27969", "", "changhua_fixed_27969.csv"),
+  "changhua_tech": ("172905", "", ""),
+  "nantou": ("38357", "", "nantou_38357.csv"),
+  "yunlin": ("178358", "", "yunlin_178358.csv"),
+  "yunlin_tech": ("178357", "", ""),
+  "chiayi": ("52544", "", "chiayicity_52544.csv"),
+  "chiayi_tech": ("161852", "", ""),
+  "chiayi_county": ("178143", "", "chiayicounty_178143.csv"),
+  "chiayi_county_tech": ("178140", "", ""),
+  "tainan_tech": ("139129", "", ""),
+  "kaohsiung": ("176549", "", "kaohsiung_tech_115.csv"),
+  "kaohsiung_sections": ("169081", "", ""),
+  "kaohsiung_junctions": ("176561", "", ""),
+  "kaohsiung_transport": ("176558", "", ""),
+  "kaohsiung_pedestrian": ("176555", "", ""),
+  "kaohsiung_rented": ("177827", "", ""),
+  "kaohsiung_red_light": ("169077", "", ""),
+  "kaohsiung_parking": ("169078", "", ""),
+  "kaohsiung_banned": ("176551", "", ""),
+  "kaohsiung_light_rail": ("176560", "", ""),
+  "pingtung": ("146681", "", "pingtung_fixed_146681.csv"),
+  "pingtung_tech": ("159972", "", ""),
+  "taitung": ("179389", "", ""),
+  "taitung_tech": ("179389", "科技執法", ""),
+  "taitung_sections": ("179389", "區間平均", ""),
+  "yilan": ("128438", "", ""),
+  "penghu": ("156415", "", "penghu_fixed_156415.csv"),
+  "penghu_tech": ("172940", "", "penghu_tech_172940.csv"),
+  "kinmen_tech": ("178121", "", ""),
+}
+SOURCES |= {f"{ENFORCEMENT}.{name}": Source(ENFORCEMENT, LISTS[name].title, "", dataset, match, max_mb=4, latest=True, copy=copy)
+            for name, (dataset, match, copy) in _LISTS.items()}
 
 
 def allowed(url: str) -> bool:
@@ -128,9 +189,9 @@ def _get(session: requests.Session, url: str, max_bytes: int, page: bool = False
     return file
 
 
-def get(session: requests.Session, url: str, max_bytes: int, page: bool = False) -> bytes:
-  """the file (or the page it is), tried again once unless the site refuses it. DownloadError says why not (never the TLS check left out)"""
-  for n in range(TRIES):
+def get(session: requests.Session, url: str, max_bytes: int, page: bool = False, tries: int = TRIES) -> bytes:
+  """the file (or the page it is), tried again unless the site refuses it. DownloadError says why not (never the TLS check left out)"""
+  for n in range(tries):
     try:
       return _get(session, url, max_bytes, page)
     except DownloadError as e:
@@ -143,7 +204,7 @@ def get(session: requests.Session, url: str, max_bytes: int, page: bool = False)
       error = DownloadError(type(e).__name__, offline=True)
     except requests.exceptions.RequestException as e:
       error = DownloadError(type(e).__name__)
-    if n + 1 < TRIES:
+    if n + 1 < tries:
       time.sleep(RETRY_WAIT_S)
   raise error
 
@@ -186,6 +247,9 @@ def indexed(session: requests.Session, source: Source) -> str:
   return url or source.url  # download() asks the known one if this isn't one of HOSTS
 
 
+_ANNOUNCEMENT = re.compile(r"第\s*(\d+)\s*次")
+
+
 def address(session: requests.Session, source: Source) -> str:
   """the file's address now, data.gov.tw's; the last known one if it can't tell"""
   if source.index:
@@ -196,7 +260,9 @@ def address(session: requests.Session, source: Source) -> str:
     reply = json.loads(_get(session, DATASET_API.format(source.dataset), DATASET_MAX_BYTES))
     files = [f for f in reply["result"]["distribution"]
              if str(f.get("resourceFormat", "")).upper() == "CSV" and source.match in str(f.get("resourceDescription", ""))]
-    url = str(files[0]["resourceDownloadUrl"]) if len(files) == 1 else ""
+    if source.latest:
+      files.sort(key=lambda f: -int((_ANNOUNCEMENT.search(str(f.get("resourceDescription", ""))) or [0, 0])[1]))  # the first of the same
+    url = str(files[0]["resourceDownloadUrl"]) if len(files) == 1 or (files and source.latest) else ""
   except (DownloadError, requests.exceptions.RequestException, ValueError, KeyError, TypeError, AttributeError) as e:
     cloudlog.warning(f"tw_limits: data.gov.tw's {source.dataset}: {type(e).__name__}, its last known address")
     return source.url
@@ -206,7 +272,23 @@ def address(session: requests.Session, source: Source) -> str:
   return url
 
 
+def download_list(session: requests.Session, source: Source) -> bytes:
+  """one of enforcement.LISTS, once: there are many. From the platform if its own site doesn't give it"""
+  url = address(session, source)
+  try:
+    if not url:
+      raise DownloadError("no address")
+    return get(session, url, source.max_mb * 1024 * 1024, tries=1)
+  except DownloadError as e:
+    if not source.copy:
+      raise
+    cloudlog.warning(f"tw_limits: {source.title}: {e}, its copy")
+    return get(session, LISTS_COPY + source.copy, source.max_mb * 1024 * 1024, tries=1)
+
+
 def download(session: requests.Session, source: Source) -> bytes:
+  if source.group == ENFORCEMENT:
+    return download_list(session, source)
   url = address(session, source)
   max_bytes = source.max_mb * 1024 * 1024
   page = bool(source.index)

@@ -890,6 +890,14 @@ msgid "Warns you of the places where the police often put a mobile speed camera 
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
+msgid "Red Lights and Other Fines"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
+msgid "Warns you of the places where cameras fine for something else than your speed, in a yellow box and with the speed cameras' voice: running a red light, tailgating, changing lanes, not stopping for pedestrians, turns, signs and lane markings, parking and more, from the lists that the police of the counties and the freeways publish. Taiwan Speed Limit Data updates them."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
 msgid "Off: Disables the Speed Limit functions."
 msgstr ""
 
@@ -1523,7 +1531,7 @@ msgid "Taiwan Speed Limit Data"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
-msgid "Speed limits of freeways, expressways and provincial highways, of fixed speed cameras and of some streets in Taipei, and the places of mobile speed cameras in New Taipei and Taichung, from the government's open data. Updating downloads the newest and uses it, with an internet connection."
+msgid "Speed limits of freeways, expressways and provincial highways, of fixed speed cameras and of some streets in Taipei, the places of mobile speed cameras in New Taipei and Taichung, and those where cameras fine for running a red light, tailgating and more, from the government's open data. Updating downloads the newest and uses it, with an internet connection."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
@@ -1548,6 +1556,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "The data of {} stays in use."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "The counties' lists: {} of {} updated. The others stay in use as they were."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
@@ -1604,6 +1616,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "Taichung's mobile cameras"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "the counties' lists"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
@@ -2451,6 +2467,54 @@ msgid "{minutes} min · {distance}"
 msgstr ""
 
 #: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "RED LIGHT"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "TAILGATING"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "LANE CHANGE"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "CROSSWALK"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "TURNS"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "ROAD SIGNS"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "KEEP CLEAR"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "NO PARKING"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "NO ENTRY"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "SEAT BELT"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "TOO SLOW"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "ENFORCEMENT"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
 msgid "MOBILE CAM"
 msgstr ""
 
@@ -3170,6 +3234,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "mobile speed cameras"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "red lights and other fines"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py

@@ -2,7 +2,7 @@
 isn't coming to it any more; and the average over a stretch"""
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.top.mapd.tw_limits import cameras
-from openpilot.top.mapd.tw_limits.cameras import CameraWatch, Found, Spot, alert_distance, passed_distance
+from openpilot.top.mapd.tw_limits.cameras import CameraWatch, Found, Spot, alert_distance, passed_distance, ticket_distance
 
 CAMERA, SECTION = Spot(3, 60), Spot(5, 70, section=True, length=3000.)
 MOBILE = Spot(9, 60, mobile=True)
@@ -31,6 +31,35 @@ class TestCameraWatch(OpenpilotTestCase):
     # a minute before it, whatever the speed; not nearer than 300 m, nor further than 2 km
     assert [round(alert_distance(kph / 3.6)) for kph in (0, 15, 50, 72, 110, 130)] == [300, 300, 833, 1200, 1833, 2000]
     assert [round(passed_distance(kph / 3.6)) for kph in (0, 20, 72, 110)] == [8, 8, 20, 31]
+
+  def test_what_else_is_fined_for(self):
+    # from later on; what it's for is all that's there, one written a little off too, and not the next one's
+    assert [round(ticket_distance(kph / 3.6)) for kph in (0, 36, 50, 72, 110, 400)] == [250, 250, 347, 500, 764, 2000]
+    drive = Drive((2000., Spot(3, 0, kinds=2)), (2040., Spot(5, 0, kinds=4)), (2200., Spot(7, 0, kinds=8)))
+    drive.watch = CameraWatch(ticket_distance)
+    assert drive.to(1490.).ahead is None and drive.watch.kinds == 0
+    watch = drive.to(1510.)
+    assert watch.ahead is not None and watch.ahead.spot.id == 3 and watch.kinds == 6
+    watch = drive.to(1970.)
+    assert watch.ahead is not None and watch.kinds == 6
+    watch = drive.to(1990.)
+    assert watch.ahead is not None and watch.ahead.spot.id == 7 and watch.kinds == 8 and watch.last_passed == 3
+    assert drive.to(2190.).ahead is None and drive.watch.kinds == 0
+
+  def test_by_the_distance_driven(self):
+    # without a position, on its road: the ones ahead are found by the distance driven, the stretch goes on, and it doesn't end by itself
+    drive = Drive((1000., SECTION), (5000., CAMERA))
+    drive.to(1100.)
+    near = [Found(CAMERA, 5000. - drive.m)]
+    watch = drive.watch
+    for _ in range(4 * 60 * 5):  # four minutes, longer than LOST_RESET_S
+      drive.m += 15. * DT
+      near = [Found(spot, at - drive.m) for at, spot in drive.spots if at - drive.m <= cameras.ALERT_MAX and at - drive.m > -300. - spot.length]
+      watch.update(DT, 15., near if drive.m < 4400. else [], lost=True)
+      if 3500. < drive.m < 3900.:
+        assert watch.section is not None and abs(watch.section.left - (4000. - drive.m)) < 1.
+    assert drive.m > 4600. and watch.ahead is not None and watch.ahead.spot is CAMERA and abs(watch.ahead.distance - (5000. - drive.m)) < 1.
+    assert watch.section is None
 
   def test_until_passed(self):
     for speed in (6., 20., 30.):

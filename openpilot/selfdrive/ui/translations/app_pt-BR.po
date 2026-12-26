@@ -373,6 +373,10 @@ msgstr "CONECTAR"
 msgid "CONNECTING..."
 msgstr "CONECTANDO..."
 
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "CROSSWALK"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 msgid "CUSTOMIZE"
 msgstr ""
@@ -844,6 +848,10 @@ msgstr ""
 #: openpilot/system/ui/widgets/network.py
 msgid "EDIT"
 msgstr "EDITAR"
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "ENFORCEMENT"
+msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/sidebar.py
 msgid "ERROR"
@@ -1429,6 +1437,10 @@ msgstr ""
 msgid "Jun"
 msgstr ""
 
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "KEEP CLEAR"
+msgstr ""
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/initial_cruise_speed.py
 msgid "KPH"
 msgstr ""
@@ -1449,6 +1461,10 @@ msgstr ""
 msgid ""
 "Keep the fixed default steering delay instead of learning the delay of the car while driving. Turn on for cars whose steering wheel sticks: the learned delay comes out too long and the steering can wobble.\n"
 "Always on with NNFF Torque Control, which uses the fixed delay. Changing this setting will restart openpilot."
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "LANE CHANGE"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/onroad/top_hud.py
@@ -1665,6 +1681,14 @@ msgstr ""
 #: openpilot/selfdrive/ui/layouts/sidebar.py
 msgid "NO"
 msgstr "NÃO"
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "NO ENTRY"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "NO PARKING"
+msgstr ""
 
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "NVMe drive not mounted."
@@ -2043,6 +2067,10 @@ msgstr ""
 msgid "Quiet Drive"
 msgstr ""
 
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "RED LIGHT"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
 msgid "REFRESH"
 msgstr ""
@@ -2059,6 +2087,10 @@ msgstr "REDEFINIR"
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "REVIEW"
 msgstr "REVISAR"
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "ROAD SIGNS"
+msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Radar Temporarily Unavailable"
@@ -2124,6 +2156,10 @@ msgstr "Grave e armazene o áudio do microfone enquanto dirige. O áudio será i
 msgid ""
 "Record microphone audio while driving.\n"
 "Audio is included in dashcam videos in comma connect."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
+msgid "Red Lights and Other Fines"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
@@ -2226,6 +2262,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "Run longitudinal maneuvers for testing gas and brake control."
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "SEAT BELT"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
@@ -2419,7 +2459,7 @@ msgid "Speed Too High"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
-msgid "Speed limits of freeways, expressways and provincial highways, of fixed speed cameras and of some streets in Taipei, and the places of mobile speed cameras in New Taipei and Taichung, from the government's open data. Updating downloads the newest and uses it, with an internet connection."
+msgid "Speed limits of freeways, expressways and provincial highways, of fixed speed cameras and of some streets in Taipei, the places of mobile speed cameras in New Taipei and Taichung, and those where cameras fine for running a red light, tailgating and more, from the government's open data. Updating downloads the newest and uses it, with an internet connection."
 msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
@@ -2545,6 +2585,10 @@ msgstr ""
 msgid "T.O.P"
 msgstr ""
 
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "TAILGATING"
+msgstr ""
+
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
 msgid "TAKE CONTROL IMMEDIATELY"
 msgstr "ASSUMA O CONTROLE IMEDIATAMENTE"
@@ -2552,6 +2596,10 @@ msgstr "ASSUMA O CONTROLE IMEDIATAMENTE"
 #: openpilot/selfdrive/ui/layouts/sidebar.py
 msgid "TEMP"
 msgstr "TEMP."
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "TOO SLOW"
+msgstr ""
 
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "TOP detected a change in the device's mounting position. Ensure the device is fully seated in the mount and the mount is firmly secured to the windshield."
@@ -2573,6 +2621,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "TSS-P longitudinal tuning"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/top_state.py
+msgid "TURNS"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
@@ -2649,6 +2701,10 @@ msgstr ""
 
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "The car model forced in TOP's settings isn't the car this one's firmware says it is (%1). openpilot drove with the forced model's tuning and limits. Pick the right model, or [-Not selected-] to let openpilot recognize the car, then reboot."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "The counties' lists: {} of {} updated. The others stay in use as they were."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
@@ -3014,6 +3070,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
 msgid "Warning: You are on a metered connection!"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
+msgid "Warns you of the places where cameras fine for something else than your speed, in a yellow box and with the speed cameras' voice: running a red light, tailgating, changing lanes, not stopping for pedestrians, turns, signs and lane markings, parking and more, from the lists that the police of the counties and the freeways publish. Taiwan Speed Limit Data updates them."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
@@ -4157,6 +4217,10 @@ msgstr ""
 msgid "record & upload mic audio"
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
+msgid "red lights and other fines"
+msgstr ""
+
 #: openpilot/system/ui/spinner.py
 msgid "registering device"
 msgstr ""
@@ -4449,6 +4513,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/network_layout.py
 msgid "tethering password"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "the counties' lists"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/onroad/augmented_road_view.py
