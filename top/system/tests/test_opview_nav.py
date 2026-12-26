@@ -215,12 +215,20 @@ class TestGoogleLinkWithoutCoordinates(OpenpilotTestCase):
                               response(302, location="https://www.google.com/maps/place/x/data=!1s0x3442a8717dc81743:0x32df4bb9bcd0bfc5"),
                               response(200, text='<meta content="https://maps.google.com/maps/api/staticmap?center=25.0366541%2C121.4537324">'))
     api = NavAPI(cast(Params, FakeParams()), api_session)  # no token: Mapbox isn't asked
-    assert api.search({"query": SCHOOL_SHARED}) == {"source": "link", "results": [
+    assert api.search({"query": SCHOOL_SHARED}) == {"source": "link", "same_name": True, "results": [
       {"name": "新北市天主教恆毅高級中學", "address": "242新北市新莊區立人里中正路108號新北市天主教恆毅高級中學",
        "latitude": SCHOOL[0], "longitude": SCHOOL[1]}]}
     assert [url for url, _ in api_session.calls] == ["https://maps.app.goo.gl/Ab12Cd", SCHOOL_LINK,
                                                      "https://www.google.com/maps/place/x/data=!1s0x3442a8717dc81743:0x32df4bb9bcd0bfc5"]
     assert "Mozilla" in api_session.calls[1][1]["headers"]["User-Agent"]
+
+  def test_search_shared_under_another_name(self):
+    # the text can say anything: the phone shows the place that was found first, unless it's the one the text names
+    link = "https://www.google.com/maps/place/Taipei+101/data=!3d25.033976!4d121.5645389"
+    for text, same in ((f"Taipei 101\n{link}", True), (f"101\n{link}", True), (f"Home\n{link}", False), (link, False), (f"\n \n{link}", False),
+                       ("Home\nhttps://maps.google.com/?q=25.1,121.5", False)):
+      found = NavAPI(cast(Params, FakeParams()), FakeSession()).search({"query": text})
+      assert (found["source"], found["same_name"]) == ("link", same), text
 
   def test_search_shared_place_page_unread(self):
     # the page can't be read (offline, refused, a redirect away from Google): placed by the feature id
@@ -254,7 +262,7 @@ class TestNotLogged(OpenpilotTestCase):
     from openpilot.common.basedir import BASEDIR
     with open(os.path.join(BASEDIR, "openpilot", "common", "params_keys.h"), encoding="utf-8") as f:
       keys = f.read()
-    for key in ("NavDestination", "NavPlaces", "NavMapboxToken", "OpviewPairingCode", "NavMapLastPose"):
+    for key in ("NavDestination", "NavPlaces", "NavMapboxToken", "OpviewPairingCode", "OpviewDeviceKey", "NavMapLastPose"):
       flags = re.search(r'\{"' + key + r'", \{([^}]*)\}', keys)
       assert flags is not None and "DONT_LOG" in flags.group(1), key
 
@@ -388,7 +396,7 @@ class TestNavAPI(OpenpilotTestCase):
     assert len(link) > nav.MAX_QUERY
     api, _ = self.api()  # no token, nothing fetched
     result = api.search({"query": link})
-    assert result == {"source": "link", "results": [
+    assert result == {"source": "link", "same_name": False, "results": [  # nothing but a link: what it's for wasn't seen yet
       {"name": "241新北市三重區中山里中正北路17號德儀皮膚專科診所一樓", "address": "", "latitude": 25.0616845, "longitude": 121.492598}]}
     # shared as text: the place's name, then the short link
     session = FakeSession(response(302, location=link))

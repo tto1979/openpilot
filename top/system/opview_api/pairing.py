@@ -1,7 +1,10 @@
 """The opview app's pairing code: shown on the device, typed into the app once (top/system/opview_api/server.py), and
-PairingGuard, which checks what clients send for it."""
+PairingGuard, which checks what clients send for it. The other way round, device_proof: the device shows a paired app that it's
+the one it was paired with, before the app sends it the code."""
+import hashlib
 import hmac
 import math
+import re
 import secrets
 import threading
 import time
@@ -12,6 +15,11 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 
 PAIRING_PARAM = "OpviewPairingCode"
+# TOP: a secret of the device's own, which only the paired apps have (GET /api/device_key). Not the code itself: six digits are found
+# from a single proof made with them, by trying them all
+DEVICE_KEY_PARAM = "OpviewDeviceKey"
+DEVICE_KEY_RE = re.compile(r"[0-9a-f]{64}")
+NONCE_RE = re.compile(r"[0-9a-f]{32,128}")
 STREAM_PAIRING_PARAM = "OpviewStreamPairing"  # TOP: whether /stream (the live view) needs it too from the LAN, on by default
 FLEETMANAGER_PAIRING_PARAM = "FleetManagerPairing"  # TOP: whether the fleet manager's pages (drives, rlogs) need it, on by default
 PAIRING_TOGGLES = (STREAM_PAIRING_PARAM, FLEETMANAGER_PAIRING_PARAM)  # turned off on the device only (settings.py)
@@ -58,7 +66,32 @@ def reset_pairing_code(params: Params) -> str:
     pass
   # over the old one, not removed first: another process asking in between would make one of its own
   params.put(PAIRING_PARAM, code, block=True)
+  # who had the old code may have the key too, and could pass for the device with it. After the code: by now nobody gets the new one
+  # with the old code
+  params.put(DEVICE_KEY_PARAM, _new_device_key(), block=True)
   return code
+
+
+def _new_device_key() -> str:
+  return secrets.token_hex(32)
+
+
+def device_key(params: Params) -> str:
+  """TOP: made on first use, another one with each new pairing code"""
+  key = str(params.get(DEVICE_KEY_PARAM) or "")
+  if DEVICE_KEY_RE.fullmatch(key) is None:
+    key = _new_device_key()
+    params.put(DEVICE_KEY_PARAM, key, block=True)
+  return key
+
+
+def device_proof(params: Params, nonce: str, address: str) -> str | None:
+  """TOP: that this is the device the app was paired with: made with its key from what the app sent, new each time, and from the
+  address the app reached it at. Another device on the network can claim this one's dongle id, and pass the app's question on to it,
+  but the answer is for this address, not for its own. None: not such a question"""
+  if NONCE_RE.fullmatch(nonce) is None:
+    return None
+  return hmac.new(bytes.fromhex(device_key(params)), f"opview {nonce} {address}".encode(), hashlib.sha256).hexdigest()
 
 
 @dataclass(frozen=True)

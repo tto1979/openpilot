@@ -11,7 +11,7 @@ opview App 除了即時畫面，也能看行程、下載影片、直接改設定
 除了 `/api/init` 和 `/nav`（只有網頁，沒有資料），其他路徑都要帶配對碼。`/stream` 看裝置的設定，由 `/api/init` 的 `top.stream_pairing` 回報（見下面的 `POST /stream`）。帶法兩種：
 
 - Header `X-Opview-Token: <配對碼>`，或
-- Query `?token=<配對碼>`（給播放器/下載器這類不能加 header 的用）
+- Query `?token=<配對碼>`（給不能加 header 的播放器用。會留在網址裡，能用 header 就用 header）
 
 配對碼是 6 位數字，存在 `OpviewPairingCode`，第一次用時產生：
 
@@ -19,9 +19,23 @@ opview App 除了即時畫面，也能看行程、下載影片、直接改設定
 - C4：TOP 設定頁「配對碼」卡片（opview 或檔案服務器打開時，在它的右邊）
 - 都有：裝置頁「導航與行車記錄」的 QR code 旁邊
 
-要換一組：C3/C3X 在 TOP 設定頁「重設配對碼」（opview 或檔案服務器打開時，在它的下面），C4 點配對碼卡片。換了以後所有手機都要重新輸入（舊碼回 401 `unpaired`）。
+要換一組：C3/C3X 在 TOP 設定頁「重設配對碼」（opview 或檔案服務器打開時，在它的下面），C4 點配對碼卡片。換了以後所有手機都要重新輸入（舊碼回 401 `unpaired`）。裝置的金鑰（下面「確認是同一台裝置」）也會跟著換。
 
 fleetmanager（port 8082：行程、rlog、錯誤紀錄和導航頁）用的是同一組配對碼，瀏覽器配對一次全部通用，掃裝置上的 QR code 不用輸入。`/api/nav` 的錯誤格式和次數限制跟這裡相同，但是另一個程序，次數分開算。說明在 `openpilot/system/fleetmanager/README.md`。
+
+### 確認是同一台裝置
+
+`dongle_id` 是裝置自己報的，`/api/init` 不用配對碼就讀得到，同一個網路上的別台機器可以照抄來冒充。所以 App 把存著的配對碼送出去之前，要先確認對方是當初配對的那一台：
+
+1. 配對成功後，App 用配對碼讀一次 `GET /api/device_key`，回 `{"key": "<64 個十六進位字>"}`，跟配對碼一起存。這是裝置自己的亂數金鑰（`OpviewDeviceKey`），不會出現在別的地方。
+2. 之後每次連線，App 產生新的亂數，問 `GET /api/init?nonce=<32～128 個小寫十六進位字>`，裝置多回一個 `top.proof`：
+   `HMAC-SHA256(金鑰的 32 bytes, "opview <nonce> <位址>")` 的十六進位字。`<位址>` 是裝置收到這個連線的 IP，也就是 App 連的那個 IP。
+3. App 用自己存的金鑰和實際連的 IP 算一次，相同才送配對碼。不同，或沒有 `proof`，就不要送，請使用者確認並重新輸入。
+
+- 算進 IP，是因為冒充的機器可以把問題轉給真的裝置回答，但真的裝置答的是自己的 IP，不是冒充者的。
+- 會對不起來的正常情況：裝置重設過配對碼（金鑰一起換），或裝回沒有這個功能的舊版 TOP。
+- 還沒有金鑰（舊版 App 配對的）就照舊送，成功後讀一次金鑰存起來。`GET /api/device_key` 回 404 是舊版 TOP。
+- 這不是加密：連線內容還是明文的 HTTP，能在同一個網路上攔截封包、或搶走裝置 IP 的人不在防範範圍內。
 
 ### 配對錯誤
 
@@ -163,7 +177,7 @@ HLS 播放清單，給 `video_player` 之類的播放器：
 - `?route=<route>`（TOP）：整趟行程的 `qcamera.ts` 串成一個清單
 - `?file=<片段>/qcamera.ts`（dashy）：單一片段
 
-清單裡的影片網址會自動帶上 `token`，播放器只要能開清單網址（`...m3u8?route=...&token=...`）就能播。
+用 `?token=` 開清單時，清單裡的影片網址也會帶上 `token`，播放器只要能開清單網址（`...m3u8?route=...&token=...`）就能播。用 header 開清單時不會帶，播放器要在每個影片請求都送同一個 header（Android 的 ExoPlayer 會）。
 
 ### `GET /media/<片段>/<檔案>`、`GET /download/<片段>/<檔案>`
 
@@ -258,7 +272,7 @@ scp taiwan.pmtiles comma@<裝置 IP>:/data/navigation/offline.pmtiles
 | 路徑 | 說明 |
 |---|---|
 | `GET /api/nav` | 狀態：`enabled`、`destination`、`token`（遮住的）、`offline_map`（`present`、`size`：PMTiles 檔；`mapd`：有 mapd 的離線地圖）、`freeway`（`available`：選了台灣地圖、`enabled`、`tdx_key`：有沒有金鑰）、`position`、`recent`、`favorites` |
-| `POST /api/nav/search` | `{"query": "...", "language": "zh-Hant"}` → `{"source": "coordinates" \| "link" \| "mapbox", "results": [...]}` |
+| `POST /api/nav/search` | `{"query": "...", "language": "zh-Hant"}` → `{"source": "coordinates" \| "link" \| "mapbox", "results": [...]}`。`link` 另外有 `same_name`：分享文字的第一行跟連結自己的地名是同一個地方（文字可以亂寫，不同時 App 要先給使用者看找到的地點） |
 | `POST /api/nav/destination` | `{"latitude", "longitude", "name"}`，寫 `NavDestination` |
 | `POST /api/nav/destination/clear` | 清除目的地 |
 | `POST /api/nav/favorite` | `{"action": "add" \| "remove", "latitude", "longitude", "name"}` |
@@ -288,13 +302,14 @@ scp taiwan.pmtiles comma@<裝置 IP>:/data/navigation/offline.pmtiles
   "updates": [{"kind": "release", "branch": "TOP1002", "commit": "1a2b3c4", "version": "1.0.0.2 DEV. - 2026.12.30",
                "model": "Scarab Model", "date": 1798600000, "summary": "Update to T.O.P v1.0.0.2 DEV. - 2026.12.30", "release": true}],
   "checking": false, "checked_ago": 42, "check_failed": false,
-  "state": "", "target": "", "ready": null, "failed": "", "error": ""
+  "state": "", "target": "", "target_commit": "", "ready": null, "failed": "", "error": ""
 }
 ```
 
 - **怎麼算新版**：看車機的 `origin`（ct921 裝的看 ct921，tto1979 裝的看 tto1979）上 `TOP` 加數字的分支，比 commit 標題裡的版本號（`Update to T.O.P v1.0.0.2 …`），不比分支名稱（`TOP010110` 是 0.10.1.10）。只抓這些 commit，不動 `/data/openpilot`。
 - `updates`：`kind` 是 `release`（版本號比較新，換到那個分支）或 `branch`（目前這個分支有新的 commit）。`release` 是 false 的是開發分支，topview 只列在更新頁，不跳提示。
 - `state`：空字串、`starting`、`downloading`、`finalizing`、`restarting`。車機自己在下載時也會是 `downloading`。
+- `target`、`target_commit`：從手機要求的那一版（最後一次）。`ready` 跟它一樣，才是「下次開機會裝上你確認的那一版」。
 - `failed`：`update_changed`（下載期間、或重開機前那 5 秒分支又有新的 commit，下載到的不是駕駛確認的那一版。不會重開機，新的那一版在 `updates`，請駕駛再確認一次。換分支的更新，下載到的那一版也不會在下次開機時裝上；車機原本那個分支的，更新程式本來就會自己下載、下次開機裝上）、`update_failed`（`error` 是 git 的原因）、`update_no_answer`（更新程式沒回應）、`update_onroad`（車子發動了，中斷。如果已經下載好、正要重開機，`ready` 還在，那一版在下次開機時裝上）、`update_disabled`（下載期間裝置關閉了更新，不會重開機）。除了前面說的這一種，失敗時目前的版本不受影響，目標分支會改回來。
 - 不能做時回 409：`onroad`、`update_busy`、`update_gone`（不是查到的版本，請再查一次）、`update_disabled`（`DisableUpdates`）。
 - `installed.topview` 是這版 TOP 搭配的 topview，寫在 `top/TOPVIEW`；`topview_out` 是那一版發佈了沒有。`updates` 不帶搭配的 topview：**TOP 更新完，topview 才提示更新自己**。

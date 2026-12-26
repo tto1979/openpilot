@@ -470,9 +470,11 @@ class NavAPI:
         # shared from Google Maps: its name first, then the link (whose name has the address before it)
         shared = query[:link.start()].strip().splitlines()
         title = shared[0].strip()[:MAX_NAME] if shared else ""
+        # same_name: the text and its link are about the same place. The text can say anything, the phone shows another place first
+        same_name = bool(title) and title in name
         if title and title != name:
-          return {"source": "link", "results": [place(title, name, *coordinates)]}
-        return {"source": "link", "results": [place(name, "", *coordinates)]}
+          return {"source": "link", "same_name": same_name, "results": [place(title, name, *coordinates)]}
+        return {"source": "link", "same_name": same_name, "results": [place(name, "", *coordinates)]}
       if not name:
         raise NavError(400, "link_no_place", "no place in the link")
       query = name  # a link with only the place's name: searched for

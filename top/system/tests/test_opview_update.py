@@ -323,7 +323,7 @@ class TestInstall(unittest.TestCase):
     status = self.start()
     self.assertEqual(self.states, ["starting", "downloading", "finalizing", "restarting"])
     self.assertTrue(self.rebooted())
-    self.assertEqual((status["state"], status["target"], status["failed"]), ("restarting", "TOP1002", ""))
+    self.assertEqual((status["state"], status["target"], status["target_commit"], status["failed"]), ("restarting", "TOP1002", "bbbbbbb", ""))
     self.assertEqual((self.updated.signals, self.params.values["UpdaterTargetBranch"]), (1, "TOP1002"))
 
   def test_downloaded_before(self):
@@ -456,6 +456,7 @@ class TestInstall(unittest.TestCase):
     self.download[664.5] = self.updated.says(IsOffroad=False)
     status = self.start()
     self.assertEqual((status["failed"], status["state"], self.rebooted()), ("update_onroad", "", False))
+    self.assertEqual((status["target"], status["target_commit"]), ("TOP1002", "bbbbbbb"))  # the app compares it with what's ready
     self.assertEqual(status["ready"], {"version": "1.0.0.2 DEV. - 2026.12.30", "branch": "TOP1002", "commit": "bbbbbbb"})
 
   def test_the_car_started_as_another_one_came(self):
@@ -483,7 +484,8 @@ class TestInstall(unittest.TestCase):
     # one the device had downloaded by itself: not restarted for it, and as it was
     self.setUp()
     self.params.values.update(ready())
-    self.api.install({})
+    self.assertEqual((self.api.status()["target"], self.api.status()["target_commit"]), ("", ""))
+    self.assertEqual(self.api.install({})["target_commit"], "bbbbbbb")
     self.updated.every = {2.: self.updated.says(DisableUpdates=True)}
     run, args = self.running.pop()
     run(*args)

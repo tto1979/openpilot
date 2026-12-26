@@ -157,6 +157,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     // TOP
     {"PandaFlashRequest", {CLEAR_ON_MANAGER_START, FLOAT}},  // "Flash Panda" in settings asks pandad.py to reflash, by this time.monotonic()
     {"PandaFlashResult", {CLEAR_ON_MANAGER_START, STRING}},  // pandad.py's answer: "ok" or what failed
+    {"OpviewDeviceKey", {PERSISTENT | DONT_LOG, STRING}},  // what the paired opview apps know this device by (opview_api/pairing.py)
     {"OpviewPairingCode", {PERSISTENT | DONT_LOG, STRING}},  // opview app API (top/system/opview_api)
     {"OpviewWatching", {CLEAR_ON_MANAGER_START | DONT_LOG, BOOL}},  // an opview app has the live view open (webrtcd)
     {"OpviewStreamPairing", {PERSISTENT, BOOL, "1"}},  // the live view (/stream) needs that code from the LAN too

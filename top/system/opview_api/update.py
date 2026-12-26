@@ -182,6 +182,7 @@ class UpdateAPI:
     self._check_failed = False
     self._job = ""  # what an update asked for here is at: starting, downloading, finalizing, restarting. "" for none
     self._job_branch = ""
+    self._job_commit = ""
     self._failed = ""  # the last one's: a code, and what git or AGNOS's flashing said
     self._error = ""
 
@@ -240,6 +241,7 @@ class UpdateAPI:
       "check_failed": self._check_failed,
       "state": state,
       "target": self._job_branch,
+      "target_commit": self._job_commit,
       "ready": self.ready(),
       "failed": self._failed,
       "error": self._error,
@@ -288,14 +290,14 @@ class UpdateAPI:
 
   # *** installing it ***
 
-  def _begin(self, state: str, branch: str) -> None:
+  def _begin(self, state: str, branch: str, commit: str) -> None:
     """one at a time, and only parked"""
     with self._lock:
       if self._job:
         raise ApiError(409, "update_busy", "an update is being installed")
       if not self.offroad:
         raise ApiError(409, "onroad", "not while driving")
-      self._job, self._job_branch, self._failed, self._error = state, branch, "", ""
+      self._job, self._job_branch, self._job_commit, self._failed, self._error = state, branch, commit, "", ""
 
   def _end(self, failed: str = "", error: str = "") -> None:
     if failed:
@@ -309,7 +311,7 @@ class UpdateAPI:
       raise ApiError(409, "update_gone", "not one of the updates found, look again")
     if self.params.get_bool("DisableUpdates"):
       raise ApiError(409, "update_disabled", "updates are turned off on this device")
-    self._begin("starting", asked.branch)
+    self._begin("starting", asked.branch, asked.commit[:7])
     cloudlog.info(f"opview: update to {asked.branch} {asked.commit[:7]} asked for")
     self._start_thread(self._update, asked)
     return self.status()
@@ -323,7 +325,7 @@ class UpdateAPI:
       raise ApiError(409, "update_gone", "another one was downloaded since, look again")
     if self.params.get_bool("DisableUpdates"):
       raise ApiError(409, "update_disabled", "updates are turned off on this device")
-    self._begin("restarting", ready["branch"])
+    self._begin("restarting", ready["branch"], ready["commit"])
     self._start_thread(self._restart, ready["branch"], ready["commit"], False)
     return self.status()
 

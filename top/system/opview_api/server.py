@@ -9,6 +9,8 @@ Pairing: everything here except /api/init needs the device's pairing code (Opvie
 toggle in TOP settings), as the X-Opview-Token header or ?token= (video players can't set headers). Too many other wrong
 codes: 429 (pairing.py). /stream (the live view) needs it too unless OpviewStreamPairing is turned off, which /api/init tells:
 older opview apps don't send it there. It only reads: webrtcd takes no openpilot messages from the LAN.
+A paired app asks for the device's key once (/api/device_key), and /api/init?nonce= proves with it that this is the same device
+(pairing.py's device_proof), before the app sends it the code.
 """
 import json
 import mimetypes
@@ -26,7 +28,7 @@ from openpilot.top.mapd import road_level
 from openpilot.top.system.connection_limit import Turns
 from openpilot.top.system.opview_api import routes
 from openpilot.top.system.opview_api.camera_voice import CameraVoiceAPI
-from openpilot.top.system.opview_api.pairing import TOKEN_HEADER, PairingGuard, pairing_code, stream_pairing
+from openpilot.top.system.opview_api.pairing import TOKEN_HEADER, PairingGuard, device_key, device_proof, pairing_code, stream_pairing
 from openpilot.top.system.opview_api.i18n import Translator, resolve_language
 from openpilot.top.system.opview_api.errors import ApiError
 from openpilot.top.system.opview_api.nav import NavAPI
@@ -125,6 +127,7 @@ class OpviewAPI:
     self.file_turns = Turns(FILE_JOBS)  # TOP (B-58)
     os.makedirs(self.root, exist_ok=True)
     pairing_code(self.params)
+    device_key(self.params)  # here, not by two requests at once
     self.pairing = PairingGuard(self.params)
     self.settings = SettingsAPI(self.params)
     # TOP: a state (GET /api/<name>), and what changes it (POST /api/<name>/<action>)
@@ -183,6 +186,7 @@ class OpviewAPI:
 
     handlers = {
       "/api/init": self.init,
+      "/api/device_key": self.device_key,  # TOP
       "/api/settings": self.settings_schema,
       "/api/files": self.files,
       "/api/routes": self.routes,  # TOP
@@ -195,13 +199,18 @@ class OpviewAPI:
     handlers[path](req)
 
   def init(self, req: Request) -> None:
-    req.json({
-      "isOffroad": self.params.get_bool("IsOffroad"),
-      "top": {"api": API_VERSION, "pairing": True, "stream_pairing": stream_pairing(self.params), "camera_switch": True, "camera_voice": True,
-              "device_type": HARDWARE.get_device_type(),
-              "version": self.params.get("Version") or "", "dongle_id": self.params.get("DongleId") or "",
-              "hud": hud_settings(self.params)},
-    })
+    top = {"api": API_VERSION, "pairing": True, "stream_pairing": stream_pairing(self.params), "camera_switch": True, "camera_voice": True,
+           "device_type": HARDWARE.get_device_type(),
+           "version": self.params.get("Version") or "", "dongle_id": self.params.get("DongleId") or "",
+           "hud": hud_settings(self.params)}
+    proof = device_proof(self.params, req.query.get("nonce", ""), req.handler.connection.getsockname()[0])
+    if proof is not None:
+      top["proof"] = proof
+    req.json({"isOffroad": self.params.get_bool("IsOffroad"), "top": top})
+
+  def device_key(self, req: Request) -> None:
+    """TOP: for the app that has just paired, to know this device by from now on"""
+    req.json({"key": device_key(self.params)}, headers={"Cache-Control": "no-store"})
 
   def nav_page(self, req: Request) -> None:
     with open(NAV_HTML, "rb") as f:
@@ -275,7 +284,9 @@ class OpviewAPI:
     req.json({"routes": routes.list_routes(self.root)})
 
   def manifest(self, req: Request) -> None:
-    token = req.token() or None
+    # TOP: in the addresses of the segments only for a player that had it in this one's (it can't send headers): one that sent it as a
+    # header sends that with each of them too
+    token = req.query.get("token") or None
     if route := req.query.get("route"):
       manifest = routes.route_manifest(route, self.root, token)
       if manifest is None:

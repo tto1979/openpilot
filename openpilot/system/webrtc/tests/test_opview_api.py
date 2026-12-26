@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import tempfile
 import threading
 import time
@@ -24,7 +25,7 @@ from openpilot.system.ui.lib.multilang import multilang
 from openpilot.system.webrtc import webrtcd
 from openpilot.system.webrtc.webrtcd import WebrtcdHandler, WebrtcdHTTPServer, watch_opview_host
 from openpilot.top.system.opview_api import osm, server, update
-from openpilot.top.system.opview_api.pairing import WRONG_LIMIT, WRONG_WINDOW_S, pairing_code
+from openpilot.top.system.opview_api.pairing import WRONG_LIMIT, WRONG_WINDOW_S, device_key, device_proof, pairing_code, reset_pairing_code
 from openpilot.top.system.opview_api.settings import SettingsAPI
 from openpilot.top.selfdrive.controls.lib.curve_speed.learned import CALIBRATION_SAMPLES, CURVATURES, LearnedCurve
 
@@ -334,6 +335,36 @@ class TestOpviewAPI(OpenpilotTestCase):
     assert data["isOffroad"] is True
     assert data["top"]["api"] == server.API_VERSION
     assert data["top"]["camera_switch"] is True  # topview asks for the other camera on the same connection
+
+  def test_same_device(self):
+    # TOP: a paired app sends its code only to the device it was paired with: another one can say it's this one, but not prove it
+    nonce = "0123456789abcdef" * 2
+    assert "proof" not in self.json("GET", "/api/init", auth=False)[1]["top"]  # older apps
+    assert "proof" not in self.json("GET", "/api/init", auth=False, params={"nonce": "../x"})[1]["top"]
+    assert self.json("GET", "/api/device_key", auth=False) == (401, {"error": "pairing code required", "code": "unpaired"})
+    assert self.json("POST", "/api/device_key", json={})[0] == 405
+    resp, body = self.request("GET", "/api/device_key")
+    assert resp.status == 200 and resp.headers["Cache-Control"] == "no-store"
+    key = json.loads(body)["key"]
+    assert key == device_key(self.params) == self.params.get("OpviewDeviceKey")
+
+    # the address is the one the app reached it at
+    proof = self.json("GET", "/api/init", auth=False, params={"nonce": nonce})[1]["top"]["proof"]
+    assert proof == device_proof(self.params, nonce, "127.0.0.1")
+    if sys.platform == "linux":  # all of 127.0.0.0/8 is this computer there: the same server under two addresses, as on two networks
+      both = WebrtcdHTTPServer(("0.0.0.0", 0), WebrtcdHandler)
+      both.opview_api = self.server.opview_api
+      threading.Thread(target=both.serve_forever, daemon=True).start()
+      self.addCleanup(both.server_close)
+      self.addCleanup(both.shutdown)
+      for address in ("127.0.0.1", "127.0.0.2"):
+        top = requests.get(f"http://{address}:{both.server_address[1]}/api/init", params={"nonce": nonce}, timeout=10).json()["top"]
+        assert top["proof"] == device_proof(self.params, nonce, address), address
+    assert key not in self.request("GET", "/api/init", auth=False, params={"nonce": nonce})[1].decode()
+
+    reset_pairing_code(self.params)  # with another code it's another key
+    assert self.json("GET", "/api/init", auth=False, params={"nonce": nonce})[1]["top"]["proof"] != proof
+    assert self.json("GET", "/api/device_key")[0] == 401  # the old code doesn't get it
 
   def test_init_hud_settings(self):
     self.params.put_bool("IsMetric", False, block=True)
@@ -707,18 +738,25 @@ class TestOpviewAPI(OpenpilotTestCase):
     assert routes["00000012--cccccccccc"]["start_time"] is None and routes["00000012--cccccccccc"]["end_time"] is None
 
   def test_route_manifest(self):
-    resp, body = self.request("GET", "/api/manifest.m3u8", params={"route": ROUTE})
+    resp, body = self.request("GET", "/api/manifest.m3u8", auth=False, params={"route": ROUTE, "token": self.code})
     assert resp.status == 200
     text = body.decode()
     assert text.count("#EXTINF") == 3 and text.count("#EXT-X-DISCONTINUITY") == 2 and text.endswith("#EXT-X-ENDLIST\n")
     seg_url = next(line for line in text.splitlines() if line.startswith("/media/"))
     resp, body = self.request("GET", seg_url, auth=False)  # players only have the URL: the token is in it
     assert resp.status == 200 and len(body) == 100
+    # one that sends it as a header does so with each segment too: it's in no address then
+    text = self.request("GET", "/api/manifest.m3u8", params={"route": ROUTE})[1].decode()
+    assert text.count("/media/") == 3 and "token" not in text and self.code not in text
+    seg_url = next(line for line in text.splitlines() if line.startswith("/media/"))
+    assert self.request("GET", seg_url)[0].status == 200 and self.request("GET", seg_url, auth=False)[0].status == 401
     assert self.request("GET", "/api/manifest.m3u8", params={"route": "nope"})[0].status == 404
 
   def test_file_manifest(self):
-    resp, body = self.request("GET", "/api/manifest.m3u8", params={"file": f"{ROUTE}--0/qcamera.ts"})
+    file = {"file": f"{ROUTE}--0/qcamera.ts"}
+    resp, body = self.request("GET", "/api/manifest.m3u8", auth=False, params=file | {"token": self.code})
     assert resp.status == 200 and f"/media/{ROUTE}--0/qcamera.ts?token={self.code}" in body.decode()
+    assert f"\n/media/{ROUTE}--0/qcamera.ts\n" in self.request("GET", "/api/manifest.m3u8", params=file)[1].decode()
     assert self.request("GET", "/api/manifest.m3u8", params={"file": "../x"})[0].status == 400
 
   def test_download(self):

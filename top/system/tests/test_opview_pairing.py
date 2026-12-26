@@ -1,11 +1,15 @@
-"""TOP: how many pairing codes a client may try (opview_api/pairing.py's PairingGuard)"""
+"""TOP: how many pairing codes a client may try (opview_api/pairing.py's PairingGuard), and what the device shows a paired app
+that it's itself with (device_proof)"""
+import hashlib
+import hmac
 from typing import cast
 from unittest import mock
 
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.top.system.opview_api import pairing
-from openpilot.top.system.opview_api.pairing import UNPAIRED, WRONG_LIMIT, WRONG_LIMIT_ALL, WRONG_WINDOW_S, PairingGuard, reset_pairing_code
+from openpilot.top.system.opview_api.pairing import UNPAIRED, WRONG_LIMIT, WRONG_LIMIT_ALL, WRONG_WINDOW_S, PairingGuard, \
+                                                    device_key, device_proof, reset_pairing_code
 
 PHONE, OTHER = "192.168.43.20", "192.168.43.66"
 
@@ -90,10 +94,49 @@ class TestPairingGuard(OpenpilotTestCase):
   def test_reset_never_without_a_code(self):
     # removed first, another process asking in between made one of its own: the device showed one and took the other
     gone = []
-    put = mock.patch.object(self.params, "put", lambda key, value, block: gone.append(self.values.get(key)) or self.values.__setitem__(key, value))
+
+    def put_seen(key, value, block):
+      if key == "OpviewPairingCode":
+        gone.append(self.values.get(key))
+      self.values[key] = value
+    put = mock.patch.object(self.params, "put", put_seen)
     with put, mock.patch.object(pairing.secrets, "randbelow", side_effect=[123456, 42]):
       assert reset_pairing_code(self.params) == "000042" == self.values["OpviewPairingCode"]  # not the old one again
     assert gone == ["123456"]
+
+  # *** the device's own proof ***
+
+  def test_device_key(self):
+    key = device_key(self.params)
+    assert len(bytes.fromhex(key)) == 32 and device_key(self.params) == key == self.values["OpviewDeviceKey"]
+    for bad in ("", "00", "x" * 64, key + "\n"):  # nothing to prove anything with
+      self.values["OpviewDeviceKey"] = bad
+      assert device_key(self.params) not in (bad, key) and len(self.values["OpviewDeviceKey"]) == 64
+
+  def test_device_key_goes_with_the_code(self):
+    # whoever had the old code may have the key as well, and the new one isn't there before the new code is
+    key, order = device_key(self.params), []
+
+    def put(name, value, block):
+      order.append(name)
+      self.values[name] = value
+    with mock.patch.object(self.params, "put", put):
+      reset_pairing_code(self.params)
+    assert order == ["OpviewPairingCode", "OpviewDeviceKey"] and device_key(self.params) != key
+
+  def test_device_proof(self):
+    nonce, address = "0123456789abcdef" * 2, "192.168.43.1"
+    self.values["OpviewDeviceKey"] = "ab" * 32
+    proof = device_proof(self.params, nonce, address)
+    # topview's test has the same (test/device_identity_test.dart): what both make it from
+    assert proof == "af59a8edb91d6917d21df83660f0c21fffe8e820cd6714c856074182ed855557"
+    assert proof == hmac.new(b"\xab" * 32, b"opview 0123456789abcdef0123456789abcdef 192.168.43.1", hashlib.sha256).hexdigest()
+    # for this question, this address and this device only: one passed on by another device is for the wrong address
+    assert device_proof(self.params, nonce, "192.168.43.66") != proof and device_proof(self.params, "f" * 32, address) != proof
+    self.values["OpviewDeviceKey"] = "cd" * 32
+    assert device_proof(self.params, nonce, address) != proof
+    for bad in ("", "abc", "0" * 31, "0" * 129, "A" * 32, "0" * 31 + "g", "0" * 32 + "\n", "0" * 32 + " 10.0.0.1"):
+      assert device_proof(self.params, bad, address) is None, bad
 
   def test_how_long_all_codes_take(self):
     tries_a_day = WRONG_LIMIT_ALL * 86400 / WRONG_WINDOW_S
