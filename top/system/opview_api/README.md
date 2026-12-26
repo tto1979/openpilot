@@ -337,7 +337,7 @@ scp taiwan.pmtiles comma@<裝置 IP>:/data/navigation/offline.pmtiles
  "sentences": [{"name": "ahead_200", "text": "前方兩百公尺，"}, {"name": "camera", "text": "測速照相，"}]}
 ```
 
-- `voice`：現在用的手機語音的名稱，`null` 是內建的。`incomplete`：TOP 更新後句子變多了，要重傳；重傳前用內建的。`missing`：之後才加、那個聲音沒有的句子（「常有移動測速」），照樣用那個聲音，先說別的句子代替（「測速照相」），重傳就有。
+- `voice`：現在用的手機語音的名稱，`null` 是內建的。`incomplete`：TOP 更新後句子變多了，要重傳；重傳前用內建的。`missing`：之後才加、那個聲音沒有的句子（「常有移動測速」），照樣用那個聲音，先說別的句子代替（「測速照相」）；沒有能代替的（「闖紅燈」等 12 句），那句話整句用內建的聲音。重傳就有。
 - `spoken`：`SpeedCameraVoice` 開著而且車機語言是中文。不是的話只有短提示音，換了也聽不到。
 - `wav`：16 bit PCM，單聲道或雙聲道，8～48 kHz，最長 8 秒。車機會剪掉前後空白、調成一樣的音量、轉成 24 kHz。
 - 不能做時的 `code`：409 `onroad`、`voice_missing`（還有句子沒傳）；400 `voice_name`（不是句子的名稱）、`voice_clip`（不是這種 WAV）、`voice_silent`（沒有聲音）。

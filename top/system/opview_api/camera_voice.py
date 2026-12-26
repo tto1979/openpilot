@@ -29,7 +29,7 @@ class CameraVoiceAPI:
 
   def status(self) -> dict:
     """voice: the phone's that's used, as the app named it, None for TOP's own. incomplete: TOP says more than it did as it was sent.
-    missing: the sentences TOP has since, for which that voice says another one. spoken: whether the words are said at all"""
+    missing: the sentences TOP has since, for which that voice says another one, or TOP's own does. spoken: whether the words are said at all"""
     own = camera_voice_own.load()
     return {
       "offroad": self.offroad,
