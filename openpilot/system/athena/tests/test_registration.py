@@ -83,7 +83,7 @@ class TestRegistration(OpenpilotTestCase):
     clock = [0.]
 
     def no_answer(*args, timeout, **kwargs):
-      clock[0] += timeout
+      clock[0] += 1.5 * timeout  # to connect, and to answer
       raise ConnectionError
     mocker.patch.object(registration, "time", mocker.Mock(monotonic=lambda: clock[0], sleep=lambda s: clock.__setitem__(0, clock[0] + s)))
     spinner = mocker.patch("openpilot.system.athena.registration.Spinner")
@@ -95,7 +95,11 @@ class TestRegistration(OpenpilotTestCase):
       for show_spinner, limit in ((True, registration.API_TIMEOUT), (False, registration.RETRY_API_TIMEOUT), (True, registration.RETRY_API_TIMEOUT)):
         clock[0] = 0.
         assert register(show_spinner) == UNREGISTERED_DONGLE_ID
-        assert limit < clock[0] < limit + 20., (device, show_spinner)
+        assert limit <= clock[0] <= limit + 2 * registration.LAST_TRY_TIMEOUT, (device, show_spinner)
+        # refused at once: not slept past it either
+        clock[0], m.side_effect = 0., ConnectionError
+        assert register(show_spinner) == UNREGISTERED_DONGLE_ID and clock[0] == registration.RETRY_API_TIMEOUT
+        m.side_effect = no_answer
         assert self.params.get("DongleId") is None and self.params.get_bool(registration.GAVE_UP)
       assert spinner.return_value.close.called
       # with internet: registered, and what was given up forgotten
@@ -106,7 +110,32 @@ class TestRegistration(OpenpilotTestCase):
 
   def test_a_first_start_without_internet_waits(self, mocker):
     self._generate_keys()
-    mocker.patch.object(registration, "time", mocker.Mock(monotonic=mocker.Mock(side_effect=[0., 5., 30., 59.]), sleep=mocker.Mock()))
+    clock = [0.]
+
+    def connected_later(*args, timeout, **kwargs):
+      if clock[0] < 50.:
+        clock[0] += timeout
+        raise ConnectionError
+      return MockResponse(json.dumps({'dongle_id': "DONGLE_ID_123"}), 200)
+    mocker.patch.object(registration, "time", mocker.Mock(monotonic=lambda: clock[0], sleep=lambda s: clock.__setitem__(0, clock[0] + s)))
+    m = mocker.patch("openpilot.system.athena.registration.api_get", autospec=True, side_effect=connected_later)
+    assert register() == "DONGLE_ID_123" and m.call_count > 5 and 50. <= clock[0] < 60.
+
+  def test_a_modem_later_than_the_wait(self, mocker):
+    # a comma three whose modem always comes up later than a retry waits: with the IMEI kept since (hardwared). It never registered
+    from openpilot.top.system.hardware import tici_modem
+    self._generate_keys()
+    mocker.patch.object(registration, "PC", False)
+    hw = mocker.patch.object(registration, "HARDWARE")
+    hw.get_device_type.return_value, hw.get_imei.return_value, hw.get_serial.return_value = "tici", "", "s"
+    waited = mocker.patch.object(tici_modem, "wait_for_imei", return_value="")
     m = mocker.patch("openpilot.system.athena.registration.api_get", autospec=True)
-    m.side_effect = [ConnectionError, MockResponse(json.dumps({'dongle_id': "DONGLE_ID_123"}), 200)]
-    assert register() == "DONGLE_ID_123" and m.call_count == 2
+    m.return_value = MockResponse(json.dumps({'dongle_id': "DONGLE_ID_123"}), 200)
+    for timeout in (registration.TICI_IMEI_TIMEOUT, registration.TICI_IMEI_RETRY_TIMEOUT):
+      assert register() == UNREGISTERED_DONGLE_ID == self.params.get("DongleId") and not m.called
+      assert waited.call_args.args[1] == timeout
+    waited.return_value = "490154203237518"
+    tici_modem.keep_imei(self.params, hw.get_imei)
+    waited.reset_mock()
+    assert register() == "DONGLE_ID_123" == self.params.get("DongleId") and not waited.called
+    assert m.call_args.kwargs["imei"] == "490154203237518"

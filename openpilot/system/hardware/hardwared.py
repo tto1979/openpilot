@@ -527,6 +527,13 @@ def main():
   for t in threads:
     t.start()
 
+  # TOP: a comma three that couldn't register: its IMEI for the next start, once the modem has it (tici_modem.py)
+  if COMMA_HARDWARE and HARDWARE.get_device_type() == "tici" and not os.getenv("LITE"):
+    from openpilot.system.athena.registration import is_registered_device
+    from openpilot.top.system.hardware.tici_modem import keep_imei
+    if not is_registered_device():
+      threading.Thread(target=keep_imei, args=(Params(), HARDWARE.get_imei), daemon=True).start()
+
   try:
     while True:
       time.sleep(1)

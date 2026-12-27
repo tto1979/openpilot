@@ -4,6 +4,7 @@ from itertools import pairwise
 
 import openpilot.common.esim.lpa as lpa
 import openpilot.common.serial as serial
+from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.top.system.hardware import tici_modem
 from openpilot.top.system.hardware.tici_modem import valid_imei, wait_for_imei
@@ -70,6 +71,52 @@ class TestTiciModem(OpenpilotTestCase):
     def published() -> str:
       raise ValueError("half written")
     assert self._wait(mocker, published, lambda: IMEI) == IMEI
+
+  def test_kept_for_the_next_start(self, mocker):
+    # hardwared's, for a comma three that couldn't register: a modem that takes minutes, asked less often than at boot
+    asks: list[float] = []
+
+    def ask() -> str:
+      asks.append(self.t)
+      return IMEI if self.t >= 200 else ""
+    params = Params()
+    params.remove(tici_modem.IMEI_PARAM)
+    mocker.patch.object(tici_modem.time, "monotonic", side_effect=lambda: self.t)
+    mocker.patch.object(tici_modem.wait_for_imei, "__defaults__", (ask, self._sleep, tici_modem.ASK_INTERVAL))
+    assert tici_modem.kept_imei(params) == ""
+    tici_modem.keep_imei(params, lambda: "")
+    assert tici_modem.kept_imei(params) == IMEI and 200 <= self.t < 240
+    assert all(b - a >= tici_modem.KEEP_ASK_INTERVAL for a, b in pairwise(asks))
+    asks.clear()
+    tici_modem.keep_imei(params, lambda: "")  # there already
+    assert not asks
+    # never answers: it ends
+    params.put(tici_modem.IMEI_PARAM, "not one", block=True)
+    self.t = 1000.
+    mocker.patch.object(tici_modem.wait_for_imei, "__defaults__", (lambda: "", self._sleep, tici_modem.ASK_INTERVAL))
+    tici_modem.keep_imei(params, lambda: "")
+    assert tici_modem.kept_imei(params) == "" and self.t - 1000. <= tici_modem.KEEP_TIMEOUT + 1.
+
+  def test_who_keeps_it(self, mocker):
+    import openpilot.system.athena.registration  # noqa: F401  main's, not with what's patched below
+    from openpilot.system.hardware import hardwared
+    params = Params()
+    for device, dongle, lite, keeps in (("tici", "UnregisteredDevice", "", True), ("tici", None, "", True), ("tici", "0123456789abcdef", "", False),
+                                        ("tici", "UnregisteredDevice", "1", False), ("tizi", "UnregisteredDevice", "", False)):
+      if dongle is None:
+        params.remove("DongleId")
+      else:
+        params.put("DongleId", dongle, block=True)
+      threads = mocker.patch.object(hardwared.threading, "Thread")
+      threads.return_value.is_alive.return_value = False  # main ends
+      mocker.patch.object(hardwared, "COMMA_HARDWARE", True)
+      mocker.patch.object(hardwared.time, "sleep")
+      mocker.patch.object(os, "environ", os.environ | {"LITE": lite})
+      hw = mocker.patch.object(hardwared, "HARDWARE")
+      hw.get_device_type.return_value = device
+      hardwared.main()
+      kept = [call.kwargs for call in threads.call_args_list if call.kwargs["target"] is tici_modem.keep_imei]
+      assert [(k["daemon"], k["args"][1]) for k in kept] == [(True, hw.get_imei)] * keeps, (device, dongle, lite)
 
   def test_ask_raises(self, mocker):
     def ask() -> str:

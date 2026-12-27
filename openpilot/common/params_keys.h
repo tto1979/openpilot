@@ -212,6 +212,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"OsmDbUpdatesCheck", {CLEAR_ON_MANAGER_START, BOOL}},
     {"OsmDownloadedDate", {PERSISTENT, STRING, "0.0"}},
     {"RegistrationGaveUp", {PERSISTENT, BOOL}},  // TOP: the last start got no answer to registering (no internet): the next ones wait less
+    {"TiciImei", {PERSISTENT | DONT_LOG, STRING}},  // TOP: a comma three's, for its next start to register with (tici_modem.py)
     {"OsmDownloadIncomplete", {PERSISTENT, BOOL}},  // TOP (B-29): the last map download asked of mapd didn't finish whole
     {"OSMDownloadLocations", {PERSISTENT, JSON}},
     {"OSMDownloadProgress", {CLEAR_ON_MANAGER_START, JSON}},

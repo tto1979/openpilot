@@ -24,8 +24,11 @@ TICI_IMEI_TIMEOUT = 120.
 TICI_IMEI_RETRY_TIMEOUT = 20.
 # TOP: the server's answer isn't waited for without end (upstream's does). On any device: a start without internet gives up and
 # remembers it (GAVE_UP), the next ones wait less. It wasn't kept: every one without internet waited the first one's time
+# No try starts after it, and it isn't slept past; the last one has at least LAST_TRY_TIMEOUT to connect, and to answer
 API_TIMEOUT = 60.
 RETRY_API_TIMEOUT = 10.
+TRY_TIMEOUT = 5.
+LAST_TRY_TIMEOUT = 2.
 GAVE_UP = "RegistrationGaveUp"
 
 def is_registered_device() -> bool:
@@ -97,9 +100,12 @@ def register(show_spinner=False) -> str | None:
       if time.monotonic() - start_time > 60 and show_spinner:
         spinner.update(f"registering device - serial: {serial}, IMEI: {imei}")
 
-    # TOP: get_imei() is "" until AGNOS 20's modem service has the IMEI and a SIM. never register a comma three without one
+    # TOP: get_imei() is "" until AGNOS 20's modem service has the IMEI and a SIM. never register a comma three without one.
+    # The one an earlier start had, when the modem came up too late for it (tici_modem.py's keep_imei)
     if tici and not imei:
-      from openpilot.top.system.hardware.tici_modem import wait_for_imei
+      from openpilot.top.system.hardware.tici_modem import kept_imei, wait_for_imei
+      imei = kept_imei(params)
+    if tici and not imei:
       if show_spinner:
         spinner.update(f"registering device - serial: {serial}, waiting for the modem")
       imei = wait_for_imei(HARDWARE.get_imei, TICI_IMEI_RETRY_TIMEOUT if retrying else TICI_IMEI_TIMEOUT)
@@ -113,13 +119,13 @@ def register(show_spinner=False) -> str | None:
         return UNREGISTERED_DONGLE_ID
 
     backoff = 0
-    start_time = time.monotonic()
+    deadline = time.monotonic() + (RETRY_API_TIMEOUT if retrying else API_TIMEOUT)
     while True:
       try:
         register_token = jwt.encode({'register': True, 'exp': datetime.now(UTC).replace(tzinfo=None) + timedelta(hours=1)},
                                     cast(str, private_key), algorithm=jwt_algo)
         cloudlog.info("getting pilotauth")
-        resp = api_get("v2/pilotauth/", method='POST', timeout=5,
+        resp = api_get("v2/pilotauth/", method='POST', timeout=min(TRY_TIMEOUT, max(LAST_TRY_TIMEOUT, deadline - time.monotonic())),
                        imei=imei, imei2="", serial=serial, public_key=public_key, register_token=register_token)
 
         if resp.status_code in (402, 403):
@@ -135,9 +141,9 @@ def register(show_spinner=False) -> str | None:
       except Exception:
         cloudlog.exception("failed to authenticate")
         backoff = min(backoff + 1, 15)
-        time.sleep(backoff)
+        time.sleep(max(0., min(backoff, deadline - time.monotonic())))
 
-      if time.monotonic() - start_time > (RETRY_API_TIMEOUT if retrying else API_TIMEOUT):
+      if time.monotonic() >= deadline:
         cloudlog.error("no answer from the server, registering on the next start")
         if show_spinner:
           spinner.close()

@@ -2,16 +2,23 @@
 
 A comma three registers with its IMEI: unlike a comma 3X/four it has no /persist/comma/dongle_id. AGNOS 20's
 modem service publishes the IMEI in /dev/shm/modem only once it also has a SIM's ICCID, and the modem comes up
-a while after boot, so registration waits for it, and without a SIM asks the modem itself.
+a while after boot, so registration waits for it, and without a SIM asks the modem itself. Not for long, the drive waits too:
+one that comes up later than that every time never registered. Its IMEI is kept once it's there (keep_imei, from hardwared), and
+the next start registers with that.
 """
 import fcntl
 import os
 import time
 from collections.abc import Callable
 
+from openpilot.common.params import Params
+
 AT_PORT = "/dev/modem_at0"
 AT_LOCK = "/dev/shm/modem.lock"  # AGNOS's modem service and the LPA share the AT port through this
 ASK_INTERVAL = 5.0
+IMEI_PARAM = "TiciImei"
+KEEP_TIMEOUT = 15 * 60.
+KEEP_ASK_INTERVAL = 30.0  # the modem service needs the AT port as well
 
 
 def valid_imei(s: str) -> bool:
@@ -81,8 +88,21 @@ def _imei_or_nothing(get: Callable[[], str]) -> str:
     return ""
 
 
+def kept_imei(params: Params) -> str:
+  imei = params.get(IMEI_PARAM) or ""
+  return imei if valid_imei(imei) else ""
+
+
+def keep_imei(params: Params, published: Callable[[], str]) -> None:
+  """A comma three that isn't registered: the IMEI for its next start, once the modem has it. In a thread of hardwared's"""
+  if kept_imei(params):
+    return
+  if imei := wait_for_imei(published, KEEP_TIMEOUT, ask_interval=KEEP_ASK_INTERVAL):
+    params.put(IMEI_PARAM, imei, block=True)
+
+
 def wait_for_imei(published: Callable[[], str], timeout: float, ask: Callable[[], str] = imei_from_modem,
-                  sleep: Callable[[float], None] = time.sleep) -> str:
+                  sleep: Callable[[float], None] = time.sleep, ask_interval: float = ASK_INTERVAL) -> str:
   """The IMEI the modem service published, else the modem's own answer, within timeout (an ask still going then takes
   at most 2 x imei_from_modem's). "" if neither came."""
   start = time.monotonic()
@@ -93,7 +113,7 @@ def wait_for_imei(published: Callable[[], str], timeout: float, ask: Callable[[]
     if time.monotonic() >= next_ask:
       if valid_imei(imei := _imei_or_nothing(ask)):
         return imei
-      next_ask = time.monotonic() + ASK_INTERVAL
+      next_ask = time.monotonic() + ask_interval
     if time.monotonic() - start >= timeout:
       return ""
     sleep(1)
