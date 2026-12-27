@@ -42,10 +42,13 @@ class TestLocationdProc(OpenpilotTestCase):
     self.local = LocalCoord.from_ecef([self.x, self.y, self.z])
     self.east0, self.t0, self.speed = 0.0, 0.0, 0.0
     self.gps_hacc, self.gps_vacc, self.vdop = 1.0, 1.0, 1.8
-    self.gps_fix = lambda t: {}  # each fix: None (none sent), or what's off in it (north: m, lat, has_fix, bearing)
+    self.gps_fix = lambda t: {}  # each fix: None (none sent), or what's off in it (north: m, lat, has_fix, bearing...)
     self.gps_way = 1.0  # -1: the GPS has the car going the other way, from where it was at second 0
     self.camodo_ok = True
     self.gear = None  # carState's gearShifter: unknown, as a car that doesn't report it
+    self.car_speed = None  # carState's vEgo: the speed it drives at
+    self.trans_std, self.gps_sacc = 0.01, 1.0  # the camera odometry's velocity's std, the GPS's speedAccuracy
+    self.llks = []  # what was read from locationd
     self.accel_v = self.gravity_sensor()
 
   def start(self, ublox=True):
@@ -75,7 +78,8 @@ class TestLocationdProc(OpenpilotTestCase):
       if fix is None:
         return None
       gps = getattr(msg, name)
-      lat, lon, alt = self.local.ned2geodetic([fix.get('north', 0.0), self.gps_way * self.east(t * 1e-9), 0.0])
+      way = self.gps_way * np.array([math.cos(math.radians(self.BEARING_DEG)), math.sin(math.radians(self.BEARING_DEG)), 0.0])
+      lat, lon, alt = self.local.ned2geodetic(np.array([fix.get('north', 0.0), 0.0, 0.0]) + way * self.east(t * 1e-9))
       gps.flags = 1
       gps.hasFix = fix.get('has_fix', True)
       if name == "gpsLocationExternal":
@@ -83,10 +87,10 @@ class TestLocationdProc(OpenpilotTestCase):
         gps.verticalAccuracy = self.gps_vacc
       else:
         gps.verticalAccuracy = self.vdop  # qcomgpsd: the VDOP, no horizontalAccuracy
-      gps.speedAccuracy = 1.0
-      gps.bearingAccuracyDeg = 1.0
+      gps.speedAccuracy = self.gps_sacc
+      gps.bearingAccuracyDeg = fix.get('bearing_accuracy', 1.0)
       gps.bearingDeg = fix.get('bearing', self.BEARING_DEG if self.gps_way * self.speed >= 0 else (self.BEARING_DEG + 180.0) % 360.0)
-      gps.vNED = [0.0, self.gps_way * self.speed, 0.0]
+      gps.vNED = (way * self.speed).tolist()
       gps.latitude = float(fix.get('lat', lat))
       gps.longitude = float(lon)
       gps.unixTimestampMillis = t * 1e6
@@ -99,10 +103,12 @@ class TestLocationdProc(OpenpilotTestCase):
       msg.cameraOdometry.rot = [0.0, 0.0, 0.0]
       msg.cameraOdometry.rotStd = [0.01, 0.01, 0.01]
       msg.cameraOdometry.trans = [self.speed, 0.0, 0.0]
-      msg.cameraOdometry.transStd = [0.01, 0.01, 0.01]
+      msg.cameraOdometry.transStd = [self.trans_std] * 3
       msg.cameraOdometry.timestampEof = t if self.camodo_ok else 0  # the pose is of 0.1 s before it (B-42)
-    elif name == 'carState' and self.gear is not None:
-      msg.carState.gearShifter = self.gear
+    elif name == 'carState':
+      msg.carState.vEgo = abs(self.speed) if self.car_speed is None else self.car_speed
+      if self.gear is not None:
+        msg.carState.gearShifter = self.gear
     elif name == 'extrinsicsCalibration':
       msg.extrinsicsCalibration.rpyCalib = [0.0, 0.0, 0.0]
       msg.extrinsicsCalibration.calStatus = 'calibrated'
@@ -149,6 +155,7 @@ class TestLocationdProc(OpenpilotTestCase):
     msg = messaging.recv_one_or_none(self.llk)
     if msg is not None:
       self.llk_msg = msg
+      self.llks.append(msg)
 
   def last_llk(self):
     time.sleep(0.5)  # locationd's answer to the last cameraOdometry
@@ -337,12 +344,17 @@ class TestLocationdProc(OpenpilotTestCase):
     # without a fix or the camera's odometry yet, the filter's velocity is its initial one (about 0): not a speed. It was
     # valid, and mapd_manager took the car for stopped
     self.camodo_ok = False
-    self.send(0, 3, [name for name in self.LLD_MSGS if name != 'gpsLocationExternal'])
-    llk = self.last_llk()
-    assert not llk.velocityDevice.valid and llk.velocityDevice.std[0] > 5.0, (llk.velocityDevice.value, llk.velocityDevice.std)
-    assert llk.angularVelocityCalibrated.valid and not llk.velocityCalibrated.valid  # calibrated, but the same unknown speed
-    self.camodo_ok = True
-    self.send(3, 40, self.LLD_MSGS)
+    self.gps_fix = lambda t: {'has_fix': False}  # GPS messages without one: the filter starts once every service has come
+    for t in range(3, 25, 3):  # until it has the calibration: one sent while it starts is lost
+      self.send(t - 3, t, self.LLD_MSGS)
+      llk = self.last_llk()
+      assert not llk.velocityDevice.valid and llk.velocityDevice.std[0] > 5.0, (llk.velocityDevice.value, llk.velocityDevice.std)
+      assert not llk.velocityCalibrated.valid
+      if llk.angularVelocityCalibrated.valid:
+        break
+    assert llk.angularVelocityCalibrated.valid  # calibrated, but the same unknown speed
+    self.camodo_ok, self.gps_fix = True, lambda t: {}
+    self.send(t, 40, self.LLD_MSGS)
     llk = self.last_llk()
     assert llk.gpsOK and llk.status == 'valid' and llk.calibratedOrientationNED.valid, (llk.gpsOK, llk.status)
     assert llk.velocityDevice.valid and abs(llk.velocityDevice.value[0] - 6.0) < 0.5, (llk.velocityDevice.value, llk.velocityDevice.std)
@@ -392,3 +404,33 @@ class TestLocationdProc(OpenpilotTestCase):
     self.send(55, 60, self.LLD_MSGS)
     llk = self.last_llk()
     assert self.off_m(llk, 60.0) < 5.0 and abs(self.yaw_deg(llk) - 90.0) < 5.0, (self.off_m(llk, 60.0), self.yaw_deg(llk))
+
+  def test_a_first_fix_driving(self):
+    """on the road before the first fix, and that one's bearing isn't sure (0000005b's first two: 27 and 21 deg): the filter has the car
+    facing north, the GPS has it going south-southeast. What the filter makes of that and the camera's velocity isn't the car's, and its
+    std doesn't say so (here for about a second)"""
+    self.BEARING_DEG = 150.0
+    self.trans_std, self.gps_sacc = 0.2, 0.3
+    self.start(ublox=False)
+    self.drive(0.0, 12.0)
+    self.gps_fix = lambda t: None if t < 3.0 else {'bearing_accuracy': 25.0} if t < 5.0 else {}
+    self.llks = []
+    self.send(0, 12, self.QCOM_MSGS)
+    llk = self.last_llk()
+    for msg in self.llks:
+      seen = msg.liveLocationKalman
+      for m in (seen.velocityDevice, seen.velocityCalibrated, seen.velocityECEF, seen.velocityNED):
+        assert not m.valid or abs(np.linalg.norm(m.value) - 12.0) < 2.0, (seen.timeSinceReset, m.value, seen.velocityDevice.std)
+    # the bearing was sure: the filter's is the car's
+    for m in (llk.velocityDevice, llk.velocityCalibrated, llk.velocityECEF, llk.velocityNED):
+      assert m.valid and abs(np.linalg.norm(m.value) - 12.0) < 1.5, m.value
+    heading = math.degrees(math.atan2(llk.velocityNED.value[1], llk.velocityNED.value[0]))
+    assert abs(heading - 150.0) < 10.0, heading
+
+    # far off carState's (wheels that lock, or spin): which one's right isn't known. Not asked once carState's gone
+    self.car_speed = 3.0
+    self.send(12, 14, self.QCOM_MSGS)
+    llk = self.last_llk()
+    assert llk.gpsOK and not any(m.valid for m in (llk.velocityDevice, llk.velocityCalibrated, llk.velocityECEF, llk.velocityNED))
+    self.send(14, 17, [name for name in self.QCOM_MSGS if name != 'carState'])
+    assert self.last_llk().velocityDevice.valid

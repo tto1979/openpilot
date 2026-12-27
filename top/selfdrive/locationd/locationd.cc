@@ -72,8 +72,14 @@ const double CAR_STATE_MAX_AGE = 1.0; // s
 const double ORIENTATION_VALID_STD = 0.1; // rad
 // TOP: velocityDevice's std (norm, m/s) under which it's a speed. It was always valid: at a start, and after a reset
 // without GPS, the filter's velocity is its initial one, about 0, whatever the car does (0000005b: 15 m/s off, 19 at
-// most, for the 2 min until the first fix, its std over 5; with one under 2 it was never 1 m/s off carState's)
+// most, for the 2 min until the first fix, its std over 5; tests/velocity_std.py has the numbers, of 7 trips)
 const double VALID_VEL_STD = 2.0;
+// TOP: and how far off the car's own speed (carState, as recent as CAR_STATE_MAX_AGE) it is one: m/s, or that share of it. After a first
+// fix the filter doesn't have which way the car faces yet: until the bearing sets it (~3 s) the GPS's velocity and the camera's pull
+// against each other, and what's left between them is anything with a small std (0000005d: 0.2 m/s at 6.3, std 0.2, and going the other
+// way, 175 deg off)
+const double VALID_VEL_CAR_DIFF = 2.0;
+const double VALID_VEL_CAR_DIFF_SHARE = 0.1;
 const double HEADING_UNKNOWN_STD = 0.5; // rad: a reset leaves 1 rad, the GPS bearing ~0.15
 
 const bool   DEBUG = getenv("DEBUG") != nullptr && std::string(getenv("DEBUG")) != "0";
@@ -200,12 +206,14 @@ void Localizer::build_live_location(cereal::LiveLocationKalman::Builder& fix, bo
   // (B-43) The orientation also needs to be known: the calibrated frame is the device's turned by the extrinsics, so
   // the device's stds stand for it
   bool orientation_ok = gps_ok && orientation_ned_std.allFinite() && orientation_ned_std.maxCoeff() < ORIENTATION_VALID_STD;
-  bool velocity_ok = vel_device_std.allFinite() && vel_device_std.norm() < VALID_VEL_STD;
+  bool as_the_car = !(this->kf->get_filter_time() - this->car_state_time < CAR_STATE_MAX_AGE) ||
+                    std::abs(vel_device.norm() - this->car_speed) < std::max(VALID_VEL_CAR_DIFF, VALID_VEL_CAR_DIFF_SHARE * this->car_speed);
+  bool velocity_ok = vel_device_std.allFinite() && vel_device_std.norm() < VALID_VEL_STD && as_the_car;
   // write measurements to msg
   init_measurement(fix.initPositionGeodetic(), fix_pos_geo_vec, nans, gps_ok);
   init_measurement(fix.initPositionECEF(), fix_ecef, fix_ecef_std, gps_ok);
-  init_measurement(fix.initVelocityECEF(), vel_ecef, vel_ecef_std, gps_ok);
-  init_measurement(fix.initVelocityNED(), ned_vel, nans, gps_ok);
+  init_measurement(fix.initVelocityECEF(), vel_ecef, vel_ecef_std, gps_ok && as_the_car);
+  init_measurement(fix.initVelocityNED(), ned_vel, nans, gps_ok && as_the_car);
   init_measurement(fix.initVelocityDevice(), vel_device, vel_device_std, velocity_ok);
   init_measurement(fix.initAccelerationDevice(), accDevice, accDeviceErr, true);
   init_measurement(fix.initOrientationECEF(), orientation_ecef, orientation_ecef_std, orientation_ok);
