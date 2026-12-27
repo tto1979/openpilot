@@ -347,7 +347,7 @@ class TestFiles(OpenpilotTestCase):
     tw_limits.write_data(shipped, self.shipped)
     found = tw_limits.newest_data()
     assert found == {"version": tw_limits.VERSION, "built": "2026-12-24", "provincial": shipped["provincial"], "freeway": updated["freeway"],
-                     "cameras": updated["cameras"], "taipei": updated["taipei"], "mobile_ntpc": {}, "mobile_taichung": {},
+                     "cameras": updated["cameras"], "taipei": updated["taipei"], "mobile_ntpc": {}, "mobile_taichung": {}, "mobile_hsinchu": {},
                      "enforcement": {"lists": {}, "count": 0, "date": ""}}
     drive = TwLimits()
     drive.refresh()

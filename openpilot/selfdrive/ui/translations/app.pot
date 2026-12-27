@@ -886,7 +886,7 @@ msgid "Mobile Speed Cameras"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
-msgid "Warns you of the places where the police often put a mobile speed camera too, from the lists that New Taipei and Taichung publish. There may be none when you pass. Taiwan Speed Limit Data updates them."
+msgid "Warns you of the places where the police often put a mobile speed camera too, from the lists that Taipei, New Taipei, Taichung and Hsinchu City publish. There may be none when you pass. Where a list names only a stretch of a street, the warning counts down to where that stretch begins. Taiwan Speed Limit Data updates the lists, except Taipei's, which comes with a new version of TOP."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
@@ -1530,7 +1530,7 @@ msgid "Taiwan Speed Limit Data"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
-msgid "Speed limits of freeways, expressways and provincial highways, of fixed speed cameras and of some streets in Taipei, the places of mobile speed cameras in New Taipei and Taichung, and those where cameras fine for running a red light, tailgating and more, from the government's open data. Updating downloads the newest and uses it, with an internet connection."
+msgid "Speed limits of freeways, expressways and provincial highways, of fixed speed cameras and of some streets in Taipei, the places of mobile speed cameras in Taipei, New Taipei, Taichung and Hsinchu City, and those where cameras fine for running a red light, tailgating and more, from the government's open data. Updating downloads the newest and uses it, with an internet connection."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
@@ -1615,6 +1615,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "Taichung's mobile cameras"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "Hsinchu City's mobile cameras"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py

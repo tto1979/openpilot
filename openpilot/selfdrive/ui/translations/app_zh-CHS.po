@@ -1349,6 +1349,10 @@ msgstr "如何解除 openpilot"
 msgid "How to engage and control openpilot"
 msgstr "如何启用与操作 openpilot"
 
+#: openpilot/selfdrive/ui/layouts/settings/osm_common.py
+msgid "Hsinchu City's mobile cameras"
+msgstr "新竹市移动测速"
+
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "I will be ready to take over at any time!"
 msgstr "我会随时准备接管控制！"
@@ -2568,8 +2572,8 @@ msgid "Speed and Following"
 msgstr "加减速与跟车"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
-msgid "Speed limits of freeways, expressways and provincial highways, of fixed speed cameras and of some streets in Taipei, the places of mobile speed cameras in New Taipei and Taichung, and those where cameras fine for running a red light, tailgating and more, from the government's open data. Updating downloads the newest and uses it, with an internet connection."
-msgstr "国道、快速公路、省道、固定测速点和台北市部分道路的限速，新北市与台中市常摆移动式测速的地点，以及各县市和国道会取缔闯红灯、车距等违规的地点，资料来自政府开放资料。更新会下载最新的资料来用，需要网络。"
+msgid "Speed limits of freeways, expressways and provincial highways, of fixed speed cameras and of some streets in Taipei, the places of mobile speed cameras in Taipei, New Taipei, Taichung and Hsinchu City, and those where cameras fine for running a red light, tailgating and more, from the government's open data. Updating downloads the newest and uses it, with an internet connection."
+msgstr "国道、快速公路、省道、固定测速点和台北市部分道路的限速，台北市、新北市、台中市与新竹市常摆移动式测速的地点，以及各县市和国道会取缔闯红灯、车距等违规的地点，资料来自政府开放资料。更新会下载最新的资料来用，需要网络。"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Speed too low"
@@ -3218,8 +3222,8 @@ msgid "Warns you of the places where cameras fine for something else than your s
 msgstr "接近会拍其他违规的地点时提醒你：闯红灯、未保持车距、变换车道、未礼让行人、违规转弯、标志标线、违规停车等，和测速分开，用黄色方框显示，并用测速语音播报。资料来自各县市警察局与国道警察公布的地点，会跟「台湾限速资料」一起更新。"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
-msgid "Warns you of the places where the police often put a mobile speed camera too, from the lists that New Taipei and Taichung publish. There may be none when you pass. Taiwan Speed Limit Data updates them."
-msgstr "警察常放移动式测速照相的地点也会提示，来源是新北市和台中市警察局公布的清单。经过时不一定有人在测。清单会跟着“台湾限速资料”一起更新。"
+msgid "Warns you of the places where the police often put a mobile speed camera too, from the lists that Taipei, New Taipei, Taichung and Hsinchu City publish. There may be none when you pass. Where a list names only a stretch of a street, the warning counts down to where that stretch begins. Taiwan Speed Limit Data updates the lists, except Taipei's, which comes with a new version of TOP."
+msgstr "警察常放移动式测速照相的地点也会提示，来源是台北市、新北市、台中市和新竹市警察局公布的清单。经过时不一定有人在测。清单只写某一段路的，会倒数到那一段的起点。清单会跟着“台湾限速资料”一起更新；台北市的除外，要等 TOP 的新版本。"
 
 #: openpilot/selfdrive/ui/layouts/onboarding.py
 #: openpilot/selfdrive/ui/layouts/training_guide.py

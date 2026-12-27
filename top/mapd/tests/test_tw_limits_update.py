@@ -315,6 +315,16 @@ class TestSources(OpenpilotTestCase):
       sources.download(self.session, source)
     assert e.exception.refused
 
+  def test_a_page_of_its_own(self):
+    # 新竹市's: always at this address, that sends to another. A page is what a file never is
+    source = Source("mobile_hsinchu", "", self.root + "/site/camera", page=True)
+    Site.files |= {"/site/camera": (302, self.root.encode() + b"/site/now"), "/site/now": (200, b"<!DOCTYPE html><html>")}
+    assert sources.download(self.session, source) == b"<!DOCTYPE html><html>"
+    with self.assertRaises(DownloadError) as e:
+      sources.download(self.session, replace(source, page=False))
+    assert e.exception.refused
+    assert SOURCES["mobile_hsinchu"].page and not SOURCES["mobile_taichung"].page and self.allowed(SOURCES["mobile_hsinchu"].url)
+
   def test_old_address(self):
     # data.gov.tw's address that doesn't work: the last known one
     source = Source("cameras", "", self.root + "/old", "7")
@@ -389,7 +399,8 @@ class TestUpdated(OpenpilotTestCase):
   def test_all(self):
     data, failed, offline, steps = self._updated()
     assert not failed and not offline and data["version"] == tw_limits.VERSION and data["built"] == "2026-12-23"
-    assert {g: data[g]["files"] for g in update.READERS} == {"provincial": 2, "freeway": 2, "cameras": 1, "taipei": 1, "mobile_ntpc": 2, "mobile_taichung": 2}
+    assert {g: data[g]["files"] for g in update.READERS} == {"provincial": 2, "freeway": 2, "cameras": 1, "taipei": 1, "mobile_ntpc": 2, "mobile_taichung": 2,
+                                                                "mobile_hsinchu": 2}
     assert all(data[g]["date"] == "2026-12-23" for g in tw_limits.GROUPS)
     assert steps == [(n, len(SOURCES)) for n in range(len(SOURCES))]
 

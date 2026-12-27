@@ -38,7 +38,8 @@ LISTS_TIME_S = 6 * 60.  # for ENFORCEMENT's lists, the same
 READ_S = 60.  # after DOWNLOAD_S, for the last of it to be read, and 省道's copy to come
 
 READERS: dict[str, Callable[..., dict]] = {"provincial": build.provincial, "freeway": build.freeway, "cameras": build.cameras,
-                                           "taipei": build.taipei, "mobile_ntpc": mobile.ntpc, "mobile_taichung": mobile.taichung}
+                                           "taipei": build.taipei, "mobile_ntpc": mobile.ntpc, "mobile_taichung": mobile.taichung,
+                                           "mobile_hsinchu": mobile.hsinchu}
 
 
 def size(name: str, group: dict) -> int:

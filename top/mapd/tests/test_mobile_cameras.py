@@ -3,6 +3,7 @@ them, and warned of on the road it says, the way it says"""
 import csv
 import math
 import os
+import re
 import tempfile
 from unittest import mock
 
@@ -12,8 +13,8 @@ from openpilot.top.mapd.tw_limits import MOBILE, SHIPPED_PATH, build, mobile, re
 from openpilot.top.mapd.tw_limits.build import BOTH_WAYS, BOTH_WAYS_UNKNOWN
 from openpilot.top.mapd.tw_limits.cameras import CameraWatch
 from openpilot.top.mapd.tw_limits.check import M_PER_DEG
-from openpilot.top.mapd.tw_limits.limits import TwLimits, Way
-from openpilot.top.mapd.tw_limits.mobile import DOWN, NTPC_AREA, TAICHUNG_AREA, UP
+from openpilot.top.mapd.tw_limits.limits import TwLimits, Way, in_taipei, street_of
+from openpilot.top.mapd.tw_limits.mobile import DOWN, HSINCHU_AREA, NTPC_AREA, TAICHUNG_AREA, UP
 
 SPEED = 80 / 3.6
 SHIPPED = read_data(SHIPPED_PATH) or {}
@@ -39,6 +40,18 @@ def page(*rows: tuple[str, str]) -> bytes:
                  for n, (district, place) in enumerate(rows))
   return ("<!DOCTYPE html><html><body><table><tr><td><ul><li>關於我們</li></ul></td><td><h2>移動式科學儀器執法設備設置地點1141126</h2>" +
           f"<table><caption>移動式</caption><thead></thead><tbody><tr><th>地區別</th><th>地點</th></tr>{text}</tbody></table></td></tr></table></html>").encode()
+
+
+def hsinchu_page(*rows: tuple[str, str, str, str, str]) -> bytes:
+  """as 新竹市's site has it: a table for each kind, its title a row of its own"""
+  def table(title: str, second: str, found) -> str:
+    return (f"<table><tbody><tr><td colspan='5'><strong>新竹市警察局{title}取締地點一覽表</strong></td></tr>" +
+            f"<tr><td>地 點</td><td>{second}</td><td>經度</td><td>緯度</td><td>備註</td></tr>" +
+            "".join("<tr>\n" + "".join(f"<td><p>{cell}</p></td>\n" for cell in row) + "</tr>" for row in found) + "</tbody></table>")
+  return ("<!DOCTYPE html><html><body><h1>新竹市警察局科學儀器及科技執法取締地點一覽表</h1>" +
+          table("科技執法", "違規取締項目", [("新竹市北區經國路二段、中正路口", "闖紅燈、違規轉彎", "120.964470", "24.811973", "科技執法")]) +
+          table("科學儀器(固定式)", "速限", [("新竹市北區經國路二段、磐石路口", "50", "120.958047", "24.807744", "固定式")]) +
+          table("科學儀器(移動式)", "速限", rows) + "</body></html>").encode()
 
 
 class TestRead(OpenpilotTestCase):
@@ -139,6 +152,65 @@ class TestRead(OpenpilotTestCase):
       with self.assertRaises(build.BuildError):
         mobile.taichung(bad, LINES)
 
+  def test_hsinchu(self):
+    def read(*rows, at=("120.954317", "24.808516")):
+      with mock.patch.dict(build.MIN_COUNTS, hsinchu_mobile=0):
+        return mobile.hsinchu(hsinchu_page(*((place, limit, at[0], at[1], "移動式") for place, limit in rows)), LINES)["list"]
+
+    # as they're written there, and only the rows of these
+    assert read(("新竹市北區竹光路竹光國中（往北）", "50")) == [["", 0, 0, 50, 24808516, 120954317, 0, "竹光路竹光國中", "北區竹光路竹光國中(往北)"]]
+    for place, heading in (("新竹市北區竹光路184巷口(往南)", 180), ("新竹市東區公道五路二段160號往西(快車道)", 270),
+                           ("新竹市北區西濱路1段興濱路口 (南下)", 180), ("新竹市香山區竹香北路往東（延平路一段357巷）", 90),
+                           ("新竹市北區西濱路一段61巷口(北上)", 0),
+                           # not a way: streets' names, and none said
+                           ("新竹市東區食品路53號對面(往東山街方向)", BOTH_WAYS_UNKNOWN), ("新竹市東區中華路一段1巷40號(往東仰德路)", BOTH_WAYS_UNKNOWN),
+                           ("新竹市東區自由路三民國小前", BOTH_WAYS_UNKNOWN), ("新竹市東區寶山路277號(往市區)", BOTH_WAYS_UNKNOWN)):
+      assert [row[6] for row in read((place, "50"))] == [heading], place
+    # a 省道's kilometre is on its line, whatever its position there
+    on_roads = read(("新竹市香山區台1線88.2公里（往南）", "60"), ("新竹市北區台15線75.5K南下", "60"), ("新竹市香山區台61線西濱公路80.4K（北上快車道）", "80"))
+    assert [row[:4] for row in on_roads] == [["台1", 88200, UP, 60], ["台15", 75500, UP, 60], ["台61", 80400, DOWN, 80]]
+    # its side road's: on that street, and not with the side road's limit, that the cars beside it may take for theirs
+    side, = read(("新竹市香山區台61線西濱公路84.3K(南下側車道)", "50"))
+    assert side[:4] == ["", 0, 0, 0] and side[6:8] == [235, "西濱路六段"]
+    assert read(("新竹市香山區台61線西濱公路12.3K(南下側車道)", "50"))[0][3] == 0
+    for lon, lat in (("", ""), ("121.5", "25.05"), ("24.808516", "120.954317")):  # not in the city
+      assert read(("新竹市北區竹光路184巷口(往南)", "50"), at=(lon, lat)) == [], (lon, lat)
+    whole = hsinchu_page(*((f"新竹市北區竹光路{n}號(往南)", "50", f"120.95{n:04}", "24.808516", "移動式") for n in range(build.MIN_COUNTS["hsinchu_mobile"])))
+    assert mobile.hsinchu(whole, LINES)["count"] == build.MIN_COUNTS["hsinchu_mobile"]
+    for bad in (b"", b"<html>", hsinchu_page(), whole[:-900], whole.replace("移動式".encode(), "固定式".encode()), page(("板橋區", "臺64線20.1K(往八里)"))):
+      with self.assertRaises(build.BuildError):
+        mobile.hsinchu(bad, LINES)
+
+  def test_taipei(self):
+    with open(mobile.TAIPEI_PATH, newline="", encoding="utf-8") as f:
+      rows = list(csv.DictReader(f))
+    # the list's, whole: so that the next one can be compared with it. 北投區 has no 8
+    counts = {"大同區": 20, "萬華區": 40, "中山區": 49, "大安區": 21, "中正區(一)": 34, "中正區(二)": 11, "松山區": 26, "信義區": 23,
+              "士林區": 41, "北投區": 42, "文山區(一)": 18, "文山區(二)": 21, "南港區": 23, "內湖區": 54}
+    numbers = {(row["district"], int(row["number"])) for row in rows}
+    assert numbers == {(district, n) for district, count in counts.items() for n in range(1, count + 1)} - {("北投區", 8)}
+    placed = [row for row in rows if row["street"]]
+    for row in rows:
+      assert row["place"] and all(bool(row[column]) == bool(row["street"]) for column in ("lat", "lon", "heading")), row
+    for row in placed:
+      lat, lon, heading, on = float(row["lat"]), float(row["lon"]), int(row["heading"]), row["street"]
+      # the city, or the bridges' other ends: the polygon is a little inside it
+      assert any(in_taipei(lat + dy, lon + dx) for dy in (-0.012, 0., 0.012) for dx in (0., 0.012, 0.024)), row
+      assert -1 <= heading < 360, row
+      words = row["place"]
+      # what it's put on is what it says, and an elevated road never by the name of the one under it
+      name = street_of(on, "", "secondary").name
+      assert name[:2] in words.replace("環快", "環河快"), row
+      assert ("高架" in on or "快速" in on) == any(said in words for said in ("高架", "快速", "環快")), row
+      # the way it says: 往北, 南向北, 東往西. As the street goes there
+      if (way := re.search(r"(?:[東西南北][往向]|往)([東西南北])(?![投安])", words)) is not None:
+        assert heading >= 0 and abs((heading - build.HEADINGS[way[1]] + 180.) % 360. - 180.) < 90., row
+    places = mobile.taipei()
+    # with the groups', and with nothing when there's no data
+    assert set(places) < set(mobile.mobile_places(SHIPPED)) and mobile.mobile_places({}) == []
+    assert len(places) == len({(row["lat"], row["lon"], row["heading"], row["street"]) for row in placed}) >= 230
+    assert all(place.limit == 0 and not place.road for place in places)
+
 
 class TestShipped(OpenpilotTestCase):
   @classmethod
@@ -147,7 +219,7 @@ class TestShipped(OpenpilotTestCase):
     cls.places, cls.tw = mobile.mobile_places(SHIPPED), shipped()
 
   def test_places(self):
-    for group, area in zip(MOBILE, (NTPC_AREA, TAICHUNG_AREA), strict=True):
+    for group, area in zip(MOBILE, (NTPC_AREA, TAICHUNG_AREA, HSINCHU_AREA), strict=True):
       data = SHIPPED[group]
       assert data["count"] == len(data["list"]) >= build.MIN_COUNTS[f"{group.removeprefix('mobile_')}_mobile"]
       (south, west), (north, east) = area
@@ -260,6 +332,39 @@ class TestWarned(OpenpilotTestCase):
     assert not [f for f in self.tw.cameras(*before, heading, on, mobile=False) if f.spot.mobile]
     # and it doesn't correct the street's limit
     assert self.tw.update(1., *before, heading, 5., on).source != "camera"
+
+  def _near(self, place: mobile.MobilePlace, heading: float, name: str, highway: str = "secondary", away: float = 200.) -> list[int]:
+    """[m to it] from away m before it, going heading on a street of this name"""
+    lat = place.lat - away * math.cos(math.radians(heading)) / M_PER_DEG
+    lon = place.lon - away * math.sin(math.radians(heading)) / M_PER_DEG / math.cos(math.radians(place.lat))
+    here = {(round(c.lat, 6), round(c.lon, 6), c.heading, c.address): c.spot.id for cell in self.tw.cells.values() for c in cell if c.spot.mobile}
+    spot = here[round(place.lat, 6), round(place.lon, 6), place.heading, place.street]
+    return [round(f.distance) for f in self.tw.cameras(lat, lon, heading, Way("", highway, name)) if f.spot.id == spot]
+
+  def test_taipei(self):
+    # an elevated road's isn't told of under it, nor the other way there; and the other way round
+    over = next(p for p in mobile.taipei() if p.street == "市民高架道路" and p.heading == 102)
+    for name in ("市民大道高架道路", "市民大道一段", "中山北路一段"):
+      assert self._near(over, 102., name) == ([200] if "高架" in name else []), name
+    assert self._near(over, 282., "市民大道高架道路") == []
+    under = next(p for p in mobile.taipei() if p.street == "市民大道四段" and p.heading < 180)
+    assert self._near(under, float(under.heading), "市民大道四段") == [200] and self._near(under, float(under.heading), "市民大道高架道路") == []
+    # OSM's own name of it
+    fast = next(p for p in mobile.taipei() if p.street == "環河快速道路" and p.heading < 90)
+    assert self._near(fast, float(fast.heading), "環河南路快速道路") == [200] and self._near(fast, float(fast.heading), "環河南路三段") == []
+
+  def test_across(self):
+    # 往北 of a street to the west: as a fixed one's, more than STREET_ANGLE off. Not the other way of it
+    place = next(p for p in mobile.mobile_places(SHIPPED) if p.street.startswith("牛埔東路"))
+    assert place.heading == 0 and self._near(place, 70., "牛埔東路") == [200] and self._near(place, 250., "牛埔東路") == []
+    # of one straight across it may be either
+    place = next(p for p in mobile.mobile_places(SHIPPED) if p.street == "竹香北路竹香吊橋")
+    assert place.heading == 270 and [self._near(place, h, "竹香北路") for h in (178., 358.)] == [[200], [200]]
+
+  def test_side_road(self):
+    # 台61's side road in 新竹: told of there, not on the expressway beside it
+    place = next(p for p in mobile.mobile_places(SHIPPED) if p.street == "西濱路六段" and p.heading == 235)
+    assert self._near(place, 235., "西濱路六段", "primary") == [200] and self._near(place, 235., "西部濱海快速公路", "trunk") == []
 
   def test_ways(self):
     # 往 is one way of the road: the file's up or down is the cars' that go there

@@ -30,8 +30,8 @@ ALL_STATES = (tr_noop("All States (~4.8 GB)"), "All")  # both shown with tr(): t
 TW_LIMITS_UPDATE = "TwLimitsUpdate"
 TW_LIMITS_TITLE = tr_noop("Taiwan Speed Limit Data")
 TW_LIMITS_DESC = tr_noop("Speed limits of freeways, expressways and provincial highways, of fixed speed cameras and of some streets in Taipei, " +
-                         "the places of mobile speed cameras in New Taipei and Taichung, and those where cameras fine for running a red light, " +
-                         "tailgating and more, from the government's open data. " +
+                         "the places of mobile speed cameras in Taipei, New Taipei, Taichung and Hsinchu City, and those where cameras " +
+                         "fine for running a red light, tailgating and more, from the government's open data. " +
                          "Updating downloads the newest and uses it, with an internet connection.")
 TW_LIMITS_CONFIRM = tr_noop("This will download the newest speed limits, about 12 MB.")
 TW_LIMITS_SOURCE = "TwLimitsSource"
@@ -41,7 +41,8 @@ TW_LIMITS_SOURCE_DESC = tr_noop("Gov. + OSM: the government's data first, OpenSt
                                 "streets). Gov. Only: no map speed limit on those roads. OSM Only: the government's data isn't used.")
 TW_LIMITS_GROUPS = {"provincial": tr_noop("provincial highways"), "freeway": tr_noop("freeways"), "cameras": tr_noop("speed cameras"),
                     "taipei": tr_noop("Taipei"), "mobile_ntpc": tr_noop("New Taipei's mobile cameras"),
-                    "mobile_taichung": tr_noop("Taichung's mobile cameras"), "enforcement": tr_noop("the counties' lists")}
+                    "mobile_taichung": tr_noop("Taichung's mobile cameras"), "mobile_hsinchu": tr_noop("Hsinchu City's mobile cameras"),
+                    "enforcement": tr_noop("the counties' lists")}
 TW_LIMITS_REASONS = {"offline": tr_noop("No internet connection"), "time": tr_noop("The device's time isn't set yet"),
                      "storage": tr_noop("The data couldn't be saved"), "sources": tr_noop("Update failed")}
 TW_LIMITS_REFUSED = tr_noop("{}: the website doesn't give programs the file now (it asks to show you're a person, for one). Try again later.")

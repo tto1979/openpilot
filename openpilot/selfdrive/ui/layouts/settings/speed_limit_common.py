@@ -70,7 +70,9 @@ CAMERA_VOICE_DESC = tr_noop("The device tells the speed camera ahead, how far it
 
 MOBILE_CAMERAS_TITLE = tr_noop("Mobile Speed Cameras")
 MOBILE_CAMERAS_DESC = tr_noop("Warns you of the places where the police often put a mobile speed camera too, from the lists that " +
-                              "New Taipei and Taichung publish. There may be none when you pass. Taiwan Speed Limit Data updates them.")
+                              "Taipei, New Taipei, Taichung and Hsinchu City publish. There may be none when you pass. Where a list names only a stretch " +
+                              "of a street, the warning counts down to where that stretch begins. Taiwan Speed Limit Data updates the lists, " +
+                              "except Taipei's, which comes with a new version of TOP.")
 
 
 ENFORCEMENT_TITLE = tr_noop("Red Lights and Other Fines")

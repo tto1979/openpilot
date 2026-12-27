@@ -68,7 +68,8 @@ class Source:
   url: str  # the last known address
   dataset: str = ""  # data.gov.tw's number, "" if the file isn't there
   match: str = ""  # in the description of the one wanted, of a dataset with several, or in its title in the index: a pattern
-  index: str = ""  # what's wanted is a page, and this the one that links to it, the newest first
+  page: bool = False  # what's wanted is a page, not a file
+  index: str = ""  # a page too, and this the one that links to it, the newest first
   max_mb: int = 24
   latest: bool = False  # of several files that match, the newest one (_newest). Else it has to be the only one
   copy: str = ""  # its name in LISTS_COPY
@@ -105,6 +106,8 @@ SOURCES = {
   "mobile_taichung": Source("mobile_taichung", "臺中市政府警察局 移動式測速照相取締地點",
                             "https://newdatacenter.taichung.gov.tw/api/v1/no-auth/resource.download?rid=98a68386-8664-4004-a00b-5318e826646e",
                             "170672", max_mb=4),
+  # it sends to tra6.hccp.gov.tw now (Dec 2026)
+  "mobile_hsinchu": Source("mobile_hsinchu", "新竹市警察局 科學儀器(移動式)取締地點", "https://tra.hccp.gov.tw/pages/camera", page=True, max_mb=4),
 }
 
 # enforcement.LISTS': (data.gov.tw's number, which of its files, its name in LISTS_COPY)
@@ -412,7 +415,7 @@ def download(session: requests.Session, source: Source, until: float = math.inf)
     return download_list(session, source, until)
   url = address(session, source, until)
   max_bytes = source.max_mb * 1024 * 1024
-  page = bool(source.index)
+  page = source.page or bool(source.index)
   try:
     return get(session, url, max_bytes, page, until=until)
   except DownloadError as e:

@@ -14,7 +14,8 @@ The data: JSON, gzipped. Its groups are updated and kept on their own (one sourc
 - freeway: 國道 (高速公路局): the same, from its table of limits and its sections' shapes
 - cameras: the fixed speed cameras (警政署), each with its road's limit, and what's known of the stretches they're of (區間測速)
 - taipei: 臺北市's streets with a limit other than 50
-- mobile_ntpc, mobile_taichung: the places of mobile speed cameras, from 新北市's and 臺中市's police
+- mobile_ntpc, mobile_taichung, mobile_hsinchu: the places of mobile speed cameras, from 新北市's, 臺中市's and 新竹市's police.
+  臺北市's isn't here: mobile_taipei.csv, that comes with the version
 """
 import datetime
 import gzip
@@ -28,7 +29,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.common.time_helpers import system_time_valid
 from openpilot.top.mapd.tw_limits.check import MAX_JSON_BYTES, VERSION, date_problem, shape_problem
 
-MOBILE = ("mobile_ntpc", "mobile_taichung")  # not in data from before there were any
+MOBILE = ("mobile_ntpc", "mobile_taichung", "mobile_hsinchu")  # not in data from before there were any
 ENFORCEMENT = "enforcement"  # nor this one: of many lists, each with a date of its own (enforcement.py)
 GROUPS = ("provincial", "freeway", "cameras", "taipei", *MOBILE, ENFORCEMENT)  # MOBILE's are put on provincial's roads: after it
 

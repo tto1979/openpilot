@@ -579,7 +579,8 @@ class TwLimits:
         if place.road in roads:
           roads[place.road].put_mobile(place, spot)
       else:
-        camera = Camera(place.lat, place.lon, place.limit, place.heading, street(place.street), spot, warn_only=True)
+        # the angle as a fixed one's on an only street: 往南 is said of a road to the west too
+        camera = Camera(place.lat, place.lon, place.limit, place.heading, street(place.street), spot, warn_only=True, angle=ONLY_STREET_ANGLE)
         cells.setdefault((math.floor(camera.lat / CELL), math.floor(camera.lon / CELL)), []).append(camera)
     self.roads, self.cells = roads, cells
     self.tickets = self._load_tickets(data, ids)
