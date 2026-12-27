@@ -47,8 +47,8 @@ function run_tests() {
   run "check_shell" python3 "$DIR/check_shell.py" "${SHELL_FILES[@]}"
   run "check_dependencies" python3 "$DIR/check_dependencies.py"
   run "check_indentation" "$DIR/check_indentation.py" "${PYTHON_FILES[@]}"
-  # TOP: TOP keeps some assets as regular blobs (LFS is comma's, TOP can't push to it): 2500 KB as upstream, the ones
-  # past it by name (LARGE_FILES_ALLOWED), up to 5000 KB
+  # TOP: TOP keeps some assets as regular blobs (LFS is comma's, TOP can't push to it): 2500 KB, not upstream's 120 (the
+  # fonts ~1900, the speed limits ~300, translations ~190), the ones past it by name (LARGE_FILES_ALLOWED), up to 5000 KB
   run "check_added_large_files" "$DIR/check_added_large_files.py" --maxkb=2500 "${SIZED_FILES[@]}"
   run "check_added_large_files_allowed" "$DIR/check_added_large_files.py" --maxkb=5000 "${LARGE_FILES[@]}"
   run "check_shebang_scripts_are_executable" "$DIR/check_shebang_scripts_are_executable.py" "${ALL_FILES[@]}"

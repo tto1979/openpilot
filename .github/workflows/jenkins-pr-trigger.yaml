@@ -6,6 +6,7 @@ on:
 
 jobs:
   cleanup-branches:
+    if: github.repository == 'commaai/openpilot'  # TOP: comma's PRs and branches, not a fork's
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -45,7 +46,7 @@ jobs:
 
   scan-comments:
     runs-on: ubuntu-latest
-    if: ${{ github.event.issue.pull_request }}
+    if: ${{ github.repository == 'commaai/openpilot' && github.event.issue.pull_request }}  # TOP
     permissions:
       contents: write
       issues: write

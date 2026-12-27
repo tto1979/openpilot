@@ -194,6 +194,42 @@ class TestBuildRelease(unittest.TestCase):
     self.assertEqual(update.commit_of("TOP1001", "a", 5, proc.stdout).version, "1.0.0.1 DEV. - 2026.12.24")
     self.assertTrue(update.commit_of("TOP1001", "a", 5, proc.stdout).release)
 
+  def test_what_its_built_from(self):
+    # the step as it is in the script: the source's branch and commit, and what was changed in it without a commit
+    script = read(os.path.join(RELEASE, "build_release.sh"))
+    step = re.search(r"\n(# TOP: what it's built from.*?)\n# in the directory", script, re.S)
+    assert step is not None
+    self.assertLess(step.end(), script.index("git add -f ."))
+    build = os.path.join(self.tmp, "build")
+    os.makedirs(os.path.join(build, "top"))
+
+    def git(*args: str) -> str:
+      return subprocess.run(["git", *args], cwd=self.source, env=self.env, check=True, capture_output=True, text=True).stdout.strip()
+
+    def write(name: str, text: str) -> None:
+      with open(os.path.join(self.source, name), "w") as f:
+        f.write(text)
+    write(".gitattributes", "*.onnx filter=lfs diff=lfs merge=lfs -text\n")
+    for name in ("a.py", "b c.py", "model.onnx"):
+      write(name, "pointer\n")
+    git("checkout", "-q", "-b", "main-1.0.0.1")
+    git("-c", "filter.lfs.clean=cat", "add", ".")
+    git("commit", "-q", "-m", "x")
+    commit = git("rev-parse", "HEAD")
+    write("model.onnx", "the model\n")  # as git lfs pull leaves it, without git-lfs' filter
+    write("untracked.py", "x\n")
+    for key, value in (("process", "git-lfs filter-process"), ("clean", "git-lfs clean -- %f"), ("required", "true")):
+      git("config", f"filter.lfs.{key}", value)  # as AGNOS has it, without git-lfs
+    for changed in ((), ("a.py", "b c.py")):
+      for name in changed:
+        write(name, "work\n")
+      proc = subprocess.run(["bash", "-c", "set -e\n" + step.group(1) + "\necho on"], capture_output=True, text=True, cwd=self.source,
+                            env={**self.env, "BUILD_DIR": build})
+      self.assertEqual(proc.returncode, 0, proc.stderr)
+      self.assertEqual("aren't committed" in proc.stdout, bool(changed))
+      self.assertTrue(proc.stdout.endswith("on\n"))
+      self.assertEqual(read(os.path.join(build, "top", "SOURCE")).splitlines(), [f"main-1.0.0.1 {commit}", *(["changed since:", *changed] if changed else [])])
+
   def test_release_branch_name_checked_before_anything(self):
     # TOP (B-90): a prebuilt force-pushed to gh-pages, models or main-... had nothing in the way
     script = read(os.path.join(RELEASE, "build_release.sh"))

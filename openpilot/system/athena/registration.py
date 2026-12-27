@@ -22,7 +22,11 @@ UNREGISTERED_DONGLE_ID = "UnregisteredDevice"
 # doesn't hold up every drive
 TICI_IMEI_TIMEOUT = 120.
 TICI_IMEI_RETRY_TIMEOUT = 20.
-TICI_RETRY_API_TIMEOUT = 10.
+# TOP: the server's answer isn't waited for without end (upstream's does). On any device: a start without internet gives up and
+# remembers it (GAVE_UP), the next ones wait less. It wasn't kept: every one without internet waited the first one's time
+API_TIMEOUT = 60.
+RETRY_API_TIMEOUT = 10.
+GAVE_UP = "RegistrationGaveUp"
 
 def is_registered_device() -> bool:
   dongle = Params().get("DongleId")
@@ -44,8 +48,9 @@ def register(show_spinner=False) -> str | None:
   dongle_id: str | None = params.get("DongleId")
   # TOP: a comma three that couldn't register (no IMEI yet, e.g. AGNOS 20 before the USB hub fix) tries again every start
   tici = not PC and HARDWARE.get_device_type() == "tici"
-  retrying = tici and dongle_id == UNREGISTERED_DONGLE_ID
-  if retrying:
+  tici_again = tici and dongle_id == UNREGISTERED_DONGLE_ID
+  retrying = tici_again or params.get_bool(GAVE_UP)
+  if tici_again:
     dongle_id = None
   if dongle_id is None and Path(Paths.persist_root()+"/comma/dongle_id").is_file():
     # not all devices will have this; added early in comma 3X production (2/28/24)
@@ -132,13 +137,11 @@ def register(show_spinner=False) -> str | None:
         backoff = min(backoff + 1, 15)
         time.sleep(backoff)
 
-      if time.monotonic() - start_time > 60 and show_spinner:
-        spinner.update(f"registering device - serial: {serial}, IMEI: {imei}")
-        spinner.close()
-        return UNREGISTERED_DONGLE_ID  # TOP: hotfix to prevent an infinite wait for registration
-      if retrying and time.monotonic() - start_time > TICI_RETRY_API_TIMEOUT:
+      if time.monotonic() - start_time > (RETRY_API_TIMEOUT if retrying else API_TIMEOUT):
+        cloudlog.error("no answer from the server, registering on the next start")
         if show_spinner:
           spinner.close()
+        params.put_bool(GAVE_UP, True)
         return UNREGISTERED_DONGLE_ID
 
     if show_spinner:
@@ -146,6 +149,7 @@ def register(show_spinner=False) -> str | None:
 
   if dongle_id:
     params.put("DongleId", dongle_id, block=True)
+    params.remove(GAVE_UP)
     set_offroad_alert("Offroad_UnregisteredHardware", (dongle_id == UNREGISTERED_DONGLE_ID) and not PC)
   return dongle_id
 

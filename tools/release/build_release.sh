@@ -84,6 +84,16 @@ echo "[-] copying files T=$SECONDS"
 cd "$SOURCE_DIR"
 ./tools/release/release_files.py | xargs -0 cp -pR --parents -t "$BUILD_DIR" --
 
+# TOP: what it's built from, in the release: the source's branch and commit, and the files changed since without a commit (LFS
+# files aside: filled in on the device, git takes them for changed; and without git-lfs' filter, which AGNOS doesn't have).
+# Nothing in a release told which source it was
+echo "$(git rev-parse --abbrev-ref HEAD) $(git rev-parse HEAD)" > "$BUILD_DIR/top/SOURCE"
+CHANGED="$(git -c filter.lfs.process= -c filter.lfs.clean= -c filter.lfs.required=false diff --name-only HEAD | git check-attr --stdin filter | sed -n '/: filter: lfs$/!s/: filter: [^:]*$//p')"
+if [ -n "$CHANGED" ]; then
+  echo "[-] the source has changes that aren't committed:"$'\n'"$CHANGED"
+  echo "changed since:"$'\n'"$CHANGED" >> "$BUILD_DIR/top/SOURCE"
+fi
+
 # in the directory
 cd "$BUILD_DIR"
 

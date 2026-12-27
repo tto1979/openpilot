@@ -72,6 +72,15 @@ else
   exit 1
 fi
 
+# TOP: an installer clones its branch from REMOTE. Not checked with -o: the branches go there with it
+if [ -z "$COMMIT_FILE" ]; then
+  for branch in "$@"; do
+    if ! git ls-remote --exit-code --heads "$REMOTE" "refs/heads/$branch" > /dev/null; then
+      echo "warning: $url has no branch $branch: its installer can't install it until it's there" >&2
+    fi
+  done
+fi
+
 python3 "$HERE/make_installer.py" "$GENERIC" "$scratch/site" "$@" --repo "$url"
 
 empty="$(git hash-object -w --stdin < /dev/null)"

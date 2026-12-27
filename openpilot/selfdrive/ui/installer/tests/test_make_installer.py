@@ -389,16 +389,15 @@ class TestMirrorRelease(unittest.TestCase):
       self.git("init", "-q", "--bare", bare)
     self.git("init", "-q", self.repo)
     os.makedirs(os.path.join(self.repo, "tools", "release"))
-    for script in ("mirror_release.sh", "publish_installers.sh", "make_installer.py", "release_names.py"):
+    for script in ("mirror_release.sh", "publish_installers.sh", "make_installer.py", "release_names.py", "check_release.py"):
       shutil.copy(os.path.join(BASEDIR, "tools", "release", script), os.path.join(self.repo, "tools", "release"))
-    os.makedirs(os.path.join(self.repo, "top", "mapd", "tw_limits"))
-    shutil.copy(os.path.join(BASEDIR, "top", "mapd", "tw_limits", "check.py"), os.path.join(self.repo, "top", "mapd", "tw_limits"))
+    for path in (("top", "mapd", "tw_limits", "check.py"), ("top", "selfdrive", "modeld", "model_list.py")):
+      os.makedirs(os.path.join(self.repo, *path[:-1]))
+      shutil.copy(os.path.join(BASEDIR, *path), os.path.join(self.repo, *path))
     # the test repo: two release branches, and gh-pages with the generic installer (pushed by remote_release.sh)
     self.heads = {}
     for branch in ("TOP01130", "TOP01120"):
-      self.git("-C", self.repo, "commit", "-q", "--allow-empty", "-m", f"Update to {branch}")
-      self.heads[branch] = self.git("-C", self.repo, "rev-parse", "HEAD").strip()
-      self.git("-C", self.repo, "push", "-q", self.test_repo, f"HEAD:refs/heads/{branch}")
+      self.heads[branch] = self.push_release(branch)
     generic_path = os.path.join(self.tmp, "installer_openpilot")
     with open(generic_path, "wb") as f:
       f.write(generic())
@@ -406,6 +405,21 @@ class TestMirrorRelease(unittest.TestCase):
 
   def git(self, *args: str) -> str:
     return subprocess.check_output(["git", *args], env=self.env, text=True)
+
+  def push_files(self, branch: str, message: str, files: dict[str, bytes], repo: str | None = None) -> str:
+    """a commit without a parent with these files at its root, as branch of the test repo"""
+    tree = ""
+    for name, data in files.items():
+      blob = subprocess.check_output(["git", "-C", self.repo, "hash-object", "-w", "--stdin"], input=data, env=self.env).decode().strip()
+      tree += f"100644 blob {blob}\t{name}\n"
+    tree = subprocess.check_output(["git", "-C", self.repo, "mktree"], input=tree, env=self.env, text=True).strip()
+    commit = self.git("-C", self.repo, "commit-tree", tree, "-m", message).strip()
+    self.git("-C", self.repo, "push", "-q", "-f", repo or self.test_repo, f"{commit}:refs/heads/{branch}")
+    return commit
+
+  def push_release(self, branch: str, note: str = "") -> str:
+    """as build_release.sh leaves one"""
+    return self.push_files(branch, f"Update to T.O.P v{branch} DEV.{note}", {"prebuilt": b""})
 
   def run_script(self, script: str, *args: str) -> subprocess.CompletedProcess:
     path = os.path.join(self.repo, "tools", "release", script)
@@ -445,9 +459,7 @@ class TestMirrorRelease(unittest.TestCase):
   def test_a_new_build_replaces_the_public_branch(self):
     self.assertEqual(self.publish_generic().returncode, 0)
     self.assertEqual(self.mirror("TOP01120").returncode, 0)
-    self.git("-C", self.repo, "commit", "-q", "--allow-empty", "-m", "Update to TOP01120, again")
-    rebuilt = self.git("-C", self.repo, "rev-parse", "HEAD").strip()
-    self.git("-C", self.repo, "push", "-q", "-f", self.test_repo, "HEAD:refs/heads/TOP01120")
+    rebuilt = self.push_release("TOP01120", ", again")
     proc = self.mirror("TOP01120")
     self.assertEqual(proc.returncode, 0, proc.stderr)
     self.assertEqual(self.public_branches()["TOP01120"], rebuilt)
@@ -455,18 +467,57 @@ class TestMirrorRelease(unittest.TestCase):
 
   def test_a_future_branch_name(self):
     self.assertEqual(self.publish_generic().returncode, 0)
-    self.git("-C", self.repo, "push", "-q", self.test_repo, "HEAD:refs/heads/TOP99999")
+    self.push_release("TOP99999")
     proc = self.mirror("TOP99999")
     self.assertEqual(proc.returncode, 0, proc.stderr)
     self.assertIn("TOP99999", self.public_branches())
     served = subprocess.check_output(["git", "--git-dir", self.public, "show", "gh-pages:TOP99999"], env=self.env)
     self.assertEqual(served, mi.make_installer(generic(), self.public_url, "TOP99999"))
 
-  def push_model_list(self) -> str:
-    tree = subprocess.check_output(["git", "-C", self.repo, "mktree"], input="", env=self.env, text=True).strip()
-    commit = self.git("-C", self.repo, "commit-tree", tree, "-m", "driving model list").strip()
-    self.git("-C", self.repo, "push", "-q", self.test_repo, f"{commit}:refs/heads/models")
-    return commit
+  def test_what_isnt_a_release(self):
+    # FROM's branch overwritten with something else (a development branch pushed under its name): it went out as it was
+    self.assertEqual(self.publish_generic().returncode, 0)
+    for message, files, why in (("work", {"README.md": b"x"}, "no prebuilt file"), ("Update to T.O.P v1", {"README.md": b"x"}, "no prebuilt file"),
+                                ("work", {"prebuilt": b""}, "its title is 'work'")):
+      with self.subTest(message=message, files=files):
+        self.push_files("TOP01120", message, files)
+        proc = self.mirror("TOP01130", "TOP01120")
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn(why, proc.stderr)
+        self.assertIn("TOP01120 isn't a release that can go to", proc.stderr)
+        self.assertEqual(self.public_branches(), {})
+    self.assertEqual(self.git("-C", self.repo, "for-each-ref", "refs/top-mirror/", "refs/top-check/").strip(), "")
+
+  def test_not_over_what_isnt_a_release(self):
+    # a branch of the public repo by that name that isn't a release: not overwritten
+    self.assertEqual(self.publish_generic().returncode, 0)
+    theirs = self.push_files("TOP01130", "someone's work", {"README.md": b"x"}, self.public)
+    proc = self.mirror("TOP01130")
+    self.assertEqual(proc.returncode, 1)
+    self.assertIn("not overwriting it", proc.stderr)
+    self.assertEqual(self.public_branches(), {"TOP01130": theirs})
+
+  def push_model_list(self, data: bytes | None = None, name: str = "driving_models.json") -> str:
+    if data is None:
+      with open(os.path.join(BASEDIR, "top", "selfdrive", "modeld", "driving_models.json"), "rb") as f:
+        data = f.read()
+    return self.push_files("models", "driving model list", {name: data})
+
+  def test_a_model_list_that_cant_be_used(self):
+    # as devices check it: they'd take none of it, or leave an entry out, and nobody would know
+    self.assertEqual(self.publish_generic().returncode, 0)
+    entry = {"id": "a", "name": "A", "generation": 1, "sha256": "0" * 64, "size": 5, "urls": ["https://x/y"]}
+    for how, why in (({"name": "README.md"}, "not JSON"), ({"data": b""}, "not JSON"), ({"data": b"<html>"}, "not JSON"),
+                     ({"data": b"[]"}, "not a model list"),
+                     ({"data": json.dumps({"models": [entry, {**entry, "id": "b", "name": "B", "sha256": "0"}]}).encode()}, "entry 2 isn't a model"),
+                     ({"data": json.dumps({"models": [entry, {**entry, "id": "b"}]}).encode()}, "entry 2's name is another's too: A")):
+      with self.subTest(**how):
+        self.push_model_list(**cast(Any, how))
+        proc = self.mirror("TOP01130")
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("no driving model list that can be used", proc.stderr)
+        self.assertIn(why, proc.stderr)
+        self.assertEqual(self.public_branches(), {})
 
   def test_the_model_list_goes_along(self):
     # devices fetch the driving model list from the repo they were installed from (top/selfdrive/modeld)
@@ -476,6 +527,7 @@ class TestMirrorRelease(unittest.TestCase):
     self.assertEqual(proc.returncode, 0, proc.stderr)
     branches = self.public_branches()
     self.assertEqual(branches["models"], models)
+    self.assertRegex(proc.stdout, r"models: \w+ \(driving model list, \d+ for this modeld")
     self.assertEqual(branches["TOP01130"], self.heads["TOP01130"])
     pages = self.git("--git-dir", self.public, "ls-tree", "--name-only", "gh-pages").split()
     self.assertNotIn("models", pages)  # the list isn't a release: no installer for it
@@ -483,12 +535,7 @@ class TestMirrorRelease(unittest.TestCase):
   def test_a_model_list_that_cant_be_fetched(self):
     # TOP (B-92): taken for no model list, the branches went without it and nothing was said
     self.assertEqual(self.publish_generic().returncode, 0)
-    self.git("-C", self.repo, "checkout", "-q", "--orphan", "models")
-    with open(os.path.join(self.repo, "driving_models.json"), "w") as f:
-      f.write("[]\n")
-    self.git("-C", self.repo, "add", "driving_models.json")
-    self.git("-C", self.repo, "commit", "-q", "-m", "driving model list")
-    self.git("-C", self.repo, "push", "-q", self.test_repo, "HEAD:refs/heads/models")
+    self.push_model_list()
     break_branch(self.test_repo, "models", self.env)
     proc = self.mirror("TOP01130")
     self.assertEqual(proc.returncode, 1)
@@ -506,11 +553,7 @@ class TestMirrorRelease(unittest.TestCase):
     if data is None:
       date = (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
       data = gzip.compress(json.dumps({"version": 1, "provincial": whole(date, count=11524)}).encode())
-    blob = subprocess.check_output(["git", "-C", self.repo, "hash-object", "-w", "--stdin"], input=data, env=self.env).decode().strip()
-    tree = subprocess.check_output(["git", "-C", self.repo, "mktree"], input=f"100644 blob {blob}\t{name}\n", env=self.env, text=True).strip()
-    commit = self.git("-C", self.repo, "commit-tree", tree, "-m", "speed limits").strip()
-    self.git("-C", self.repo, "push", "-q", "-f", self.test_repo, f"{commit}:refs/heads/tw-limits")
-    return commit
+    return self.push_files("tw-limits", "speed limits", {name: data})
 
   def test_the_speed_limits_go_along(self):
     # 省道's speed limits (top/mapd/tw_limits), read by devices from the repo they were installed from too

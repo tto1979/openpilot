@@ -53,7 +53,13 @@ if [ $# -gt 0 ]; then
     exit 1
   fi
   git cat-file blob "$refs/gh-pages:installer_openpilot" > "$scratch/installer_openpilot"
+  # as remote_release.sh push checks its build (check_release.py): a finished prebuilt, and over a prebuilt only. What FROM's
+  # branch held was taken for one: overwritten there with something else (a development branch), users got that
   for branch in "$@"; do
+    if ! python3 "$HERE/check_release.py" --remote "$TO" "$branch" "$refs/$branch"; then
+      echo "$FROM's $branch isn't a release that can go to $TO (above): nothing pushed" >&2
+      exit 1
+    fi
     echo "$branch: $(git rev-parse --short "$refs/$branch") $(git log -1 --format=%s "$refs/$branch")"
     push+=("+$refs/$branch:refs/heads/$branch")
   done
@@ -70,10 +76,15 @@ for data in "${DATA_BRANCHES[@]}"; do
     echo "$FROM has a $data branch that can't be fetched: nothing pushed" >&2
     exit 1
   fi
-  about="driving model list"
+  # checked as devices check them: what they wouldn't take isn't published
+  if [ "$data" = models ]; then
+    if ! about="$(git cat-file blob "$refs/models:driving_models.json" | python3 -I top/selfdrive/modeld/model_list.py)"; then
+      echo "$FROM's models branch has no driving model list that can be used (above): nothing pushed" >&2
+      exit 1
+    fi
+  fi
   if [ "$data" = tw-limits ]; then
-    # checked as devices check it: what they wouldn't take isn't published. And its date, to see whether newer files should
-    # go there first (by hand, every month or two)
+    # and its date, to see whether newer files should go there first (by hand, every month or two)
     if ! about="$(git cat-file blob "$refs/tw-limits:tw_limits.json.gz" | python3 -I top/mapd/tw_limits/check.py)"; then
       echo "$FROM's tw-limits branch has no speed limits that can be used (above): nothing pushed" >&2
       exit 1
