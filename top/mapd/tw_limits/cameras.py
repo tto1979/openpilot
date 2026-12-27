@@ -52,15 +52,16 @@ class Found:
 class Section:
   spot: Spot
   left: float
-  driven: float = 0.
+  start: float  # what was left when it began
   seconds: float = 0.
   unseen: float = 0.
-  timed: bool = True  # the speed was known all the way
+  timed: bool = True  # how far the car is in it was known all the way
 
   @property
   def average(self) -> float:
-    """m/s, 0 if it isn't known"""
-    return self.driven / self.seconds if self.timed and self.seconds >= AVERAGE_MIN_S else 0.
+    """m/s, 0 if it isn't known. As it's fined for: the way along the road over the time, not the car's speed over it, which may be
+    5 % low (a Prius v's vEgo, by the GPS: 34.2 km/h for a stretch it took at 35.4)"""
+    return max(self.start - self.left, 0.) / self.seconds if self.timed and self.seconds >= AVERAGE_MIN_S else 0.
 
 
 def alert_distance(speed: float) -> float:
@@ -151,16 +152,16 @@ class CameraWatch:
       if same_place(f, camera):
         self._passed[f.spot.id] = 0.
     if camera.spot.section and camera.spot.length > 0.:
-      self.section = Section(camera.spot, camera.spot.length + camera.distance)
+      left = camera.spot.length + camera.distance
+      self.section = Section(camera.spot, left, left)
 
   def _update_section(self, dt: float, moved: float, timed: bool, near: dict[int, Found], lost: bool) -> None:
     if self.section is None:
       return
     section = self.section
-    section.driven += moved
     section.seconds += dt
-    section.timed = section.timed and timed
     seen = near.get(section.spot.id)
+    section.timed = section.timed and (timed or seen is not None)
     if seen is not None:
       section.left, section.unseen = section.spot.length + seen.distance, 0.
     else:

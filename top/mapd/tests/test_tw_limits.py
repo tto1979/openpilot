@@ -621,6 +621,18 @@ class TestWarnings(OpenpilotTestCase):
     drive = Drive(data(three, cameras=[camera(5000, 50, 0, "台3", (9000, 11000), "台3線9K至11K(區間測速)")]))
     assert drive.cameras(4800) == [(50, 200, True, 0)] and drive.cameras(8800) == []
 
+  def test_the_one_warned_of(self):
+    # its place in the lists 36 m off its street (中興橋's): seen from far, and not from 90 m on. Warned of already, it stays till it's passed
+    drive = Drive(data(cameras=[camera(5000, 50, 0, address="中正路", aside=36.)]))
+    street = Way("", "secondary", "中正路")
+    def seen(m, warned, way=street, aside=0.):
+      return [round(f.distance) for f in drive.limits.cameras(*at(m, aside), NORTH, way, warned=warned)]
+    (spot,) = [f.spot for f in drive.limits.cameras(*at(4500), NORTH, street)]
+    assert seen(4500, 0) == [500] and seen(4950, 0) == [] and seen(4950, spot.id) == [50] and seen(4980, spot.id) == [20]
+    assert seen(4950, spot.id + 1) == []
+    # not on another street, nor any further off
+    assert seen(4950, spot.id, Way("", "secondary", "民生路")) == [] and seen(4950, spot.id, aside=-60.) == []
+
   def test_two_rows(self):
     # each way's row of a stretch, both saying both ways: one camera each way
     rows = [camera(m, 60, BOTH_WAYS_UNKNOWN, "台3", (6000, 9000), f"台3線{n}(區間測速)") for m, n in ((6000, "6K至9K"), (9000, "9K至6K"))]

@@ -55,6 +55,7 @@ WARN_BEHIND = 300.
 # Their own street, where it's there by its name, may be further
 PLACE_AHEAD, PLACE_OFFSET, PLACE_WIDER, PLACE_ANGLE = 500., 35., 0.06, 80.
 NAMED_OFFSET = 100.
+WARNED_WIDER = 40.  # m more aside for the camera that's warned of already: its place in the lists can be that far off its street
 RAMP_AHEAD, RAMP_OFFSET = 400., 40.  # one of a 國道's ramp, for the cars on one
 # what else is fined for (enforcement.py): at a crossing for the cars on both its streets, and on any other road straight through it,
 # from closer. As far aside as the place may be off
@@ -727,9 +728,11 @@ class TwLimits:
       out.append((camera, x * sin + y * cos, abs(x * cos - y * sin)))
     return out
 
-  def cameras(self, lat: float, lon: float, heading: float, way: Way, mobile: bool = True) -> list[Found]:
+  def cameras(self, lat: float, lon: float, heading: float, way: Way, mobile: bool = True, warned: int = 0) -> list[Found]:
     """the cameras to warn of on the road the car is on, where the last update() had it: a numbered road's by its kilometres, a
-    street's by its name or number in their address. mobile: with the places of mobile ones"""
+    street's by its name or number in their address. mobile: with the places of mobile ones. warned: the id of the one warned of,
+    which stays till it's passed while the car's on its street: WARN_STREET_WIDER has it narrower the closer it is (中興橋's, 36 m
+    aside of the bridge, went 90 m before it)"""
     elevated = road_of(way.ref, way.highway, way.name) == "1H"
     found = []
     if self.here is not None:
@@ -738,7 +741,7 @@ class TwLimits:
       found += [f for f in road.spots_near(s, up) if not f.spot.kinds and (f.spot.limit <= FAST_LIMIT or way.highway in ("motorway", "trunk", "unknown"))]
     on = street_of(way.name, way.ref, way.highway)
     found += [Found(camera.spot, ahead) for camera, ahead, aside in self._cameras_around(lat, lon, heading)
-              if camera.warns(on, way, heading, ahead, aside)]
+              if camera.warns(on, way, heading, ahead, aside - (WARNED_WIDER if camera.spot.id == warned else 0.))]
     return [f for f in found if f.spot.elevated in (None, elevated) and (mobile or not f.spot.mobile)]
 
   def tickets_near(self, lat: float, lon: float, heading: float, way: Way) -> list[Found]:

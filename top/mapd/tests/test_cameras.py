@@ -190,6 +190,21 @@ class TestCameraWatch(OpenpilotTestCase):
     for _ in range(200):
       watch = drive.step(20., moved=4.4)
       assert watch.section is not None and abs(watch.section.left - (4000. - drive.m)) < 1e-6
+    # its average too, as it's fined for: 22 m/s along the road. It was the speed's, which a car's can be 5 % low
+    assert abs(watch.section.average - 22.) < 0.1
+    for _ in range(100):  # the speed isn't known, where the car is is
+      watch = drive.step(None, moved=4.4)
+    assert watch.section is not None and abs(watch.section.average - 22.) < 0.1
+    # without a position, by the speed; right again with one
+    for _ in range(100):
+      watch = drive.step(20., found="lost", moved=4.4)
+    assert watch.section is not None and 21. < watch.section.average < 21.8
+    watch = drive.step(20., moved=4.4)
+    assert watch.section is not None and abs(watch.section.average - 22.) < 0.1
+    # neither: not known any more
+    drive.step(None, found="lost", moved=4.4)
+    watch = drive.step(20., moved=4.4)
+    assert watch.section is not None and watch.section.average == 0.
 
   def test_into_the_middle_of_a_stretch(self):
     # from a ramp: not timed from its start, no average

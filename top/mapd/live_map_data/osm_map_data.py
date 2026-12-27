@@ -38,6 +38,11 @@ HOLD_MAX_DISTANCE = 20.  # m
 # s between ticks counted as driven: mapd_manager ticks 5 times a second, its work once a second can hold one up
 SPEED_MAX_DT = 2.5
 
+# TOP: how much faster the car goes than its wheels say (vEgo), for where there's no GPS: a Prius v's 5.6 % at any speed (3 trips, by the
+# GPS's speed and by its positions), 700 m of 雪山隧道. Learned from the localizer's speed from CAR_RATIO_MIN_SPEED on (slower, that's
+# a few % low itself), over about CAR_RATIO_TC s of it; at most this far off 1
+CAR_RATIO_MIN_SPEED, CAR_RATIO_TC, CAR_RATIO_OFF = 15., 30., 0.1
+
 # TOP: TwLimitsSource, whose limits in Taiwan: the government's (tw_limits) and OSM's where it has none, only one of them
 TW_LIMITS_GOVERNMENT_FIRST, TW_LIMITS_GOVERNMENT_ONLY, TW_LIMITS_OSM_ONLY = range(3)
 CAMERAS_KNOWN_S = 10.  # s mapd may be without its maps or start again
@@ -75,6 +80,8 @@ class OsmMapData(BaseMapData):
     self.held_way = 0  # mapd's road then
     self.slow_distance = 0.  # m crept since the car went under HOLD_BELOW_SPEED
     self.speed_t: float | None = None
+    self.car_ratio = 1.  # the car's speed over vEgo
+    self.car_ratio_t: float | None = None
     # TOP: Taiwan's limits (tw_limits), where the car is now
     self.tw_limits = TwLimits()
     self.tw_limit: Limit = NO_LIMIT
@@ -139,15 +146,31 @@ class OsmMapData(BaseMapData):
         self.tw_limit = limit
       if self.localizer_valid:
         known = True
-        cameras, tickets = self.tw_limits.cameras(*place, way, self.mobile_cameras), self.tw_limits.tickets_near(*place, way)
+        warned = self.camera_watch.ahead.spot.id if self.camera_watch.ahead is not None else 0
+        cameras, tickets = self.tw_limits.cameras(*place, way, self.mobile_cameras, warned), self.tw_limits.tickets_near(*place, way)
     self.update_cameras(now, cameras, tickets, known)
 
   def camera_speed(self) -> float | None:
     """m/s: the localizer's, or the car's while it has none, in a tunnel: 區間測速 is in some, and more than one camera in 雪山隧道"""
     if self.speed is not None and self.localizer_valid:
       return self.speed
-    speed = finite_number(self.sm['carState'].vEgo) if self.sm.alive['carState'] and self.sm.valid['carState'] else None
-    return speed if speed is not None else self.speed
+    speed = self.car_speed()
+    return speed * self.car_ratio if speed is not None else self.speed
+
+  def car_speed(self) -> float | None:
+    """vEgo, None if it isn't known"""
+    return finite_number(self.sm['carState'].vEgo) if self.sm.alive['carState'] and self.sm.valid['carState'] else None
+
+  def learn_car_ratio(self, now: float) -> None:
+    car = self.car_speed()
+    if not self.localizer_valid or self.speed is None or car is None or car < CAR_RATIO_MIN_SPEED:
+      self.car_ratio_t = None
+      return
+    if self.car_ratio_t is not None:
+      dt = min(max(now - self.car_ratio_t, 0.), SPEED_MAX_DT)
+      ratio = min(max(self.speed / car, 1. - CAR_RATIO_OFF), 1. + CAR_RATIO_OFF)
+      self.car_ratio += (ratio - self.car_ratio) * dt / (CAR_RATIO_TC + dt)
+    self.car_ratio_t = now
 
   def update_cameras(self, now: float, found: list[Found] | None, tickets: list[Found] | None, known: bool) -> None:
     """known: the road and the place on it are the car's now"""
@@ -238,6 +261,7 @@ class OsmMapData(BaseMapData):
       elif not self.slow:
         self.slow_distance = 0.
       self.speed_t = now
+    self.learn_car_ratio(now)
     self.try_tw_limits(now, location)
     if not self.position_fresh:
       self.held = None  # another drive, or after a tunnel: not where the car is

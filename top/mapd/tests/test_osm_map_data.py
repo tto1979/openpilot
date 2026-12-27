@@ -530,6 +530,20 @@ class TestTwLimits(OpenpilotTestCase):
     self.out.nextSpeedLimit, self.out.nextSpeedLimitDistance = 30 / 3.6, 200.
     assert self._kph(self._start(data, 100., 990.)) == (50, "camera", (30, 200))  # what's ahead is OSM's still
 
+  def test_a_street_camera_beside_the_street(self):
+    # its place in the lists 36 m off the street (中興橋's): from far on, till it's passed. It went 90 m before it
+    lat, lon = round((24.9 + 2000 / M_PER_DEG) * 1e6), round((121.2 + 36 / (M_PER_DEG * math.cos(math.radians(24.9)))) * 1e6)
+    data = self._data(cameras=[(lat, lon, 50, 0, "", 0, 0, "中豐路100號前")])
+    self.out.wayRef = ""
+    self._start(data, 100., 1500.)
+    self.t, self.m = 100., 1500.
+    left = []
+    while self.m < 2100.:
+      camera = self._drive_to(data, self.m + 3.).speedCamera
+      if camera.ahead:
+        left.append(camera.distance)
+    assert len(left) > 100 and min(left) < 20. and camera.passedId > 0
+
   def test_road_not_known(self):
     # mapd has no road, or not one of this position yet: no limit, not the nearest road's
     data = self._data()
@@ -737,6 +751,34 @@ class TestTwLimits(OpenpilotTestCase):
       self._drive_to(data, left)
       live = self._lost(data, (2750. - left) / 15., 15.)
       assert live.speedCamera.ahead == ahead and (not ahead or abs(live.speedCamera.distance - 350.) < 10.), (left, live.speedCamera.distance)
+
+  def test_the_cars_speed_without_gps(self):
+    # wheels 5 % slow (a Prius v's vEgo): learned with GPS, and the way through a tunnel is the car's, not theirs
+    def drive(v_ego, mps=20., seconds=120):
+      data, _ = self._camera_drive()
+      for n in range(seconds * 5):
+        self._at(data, self.t + 0.2 * n, 1000., north=mps, v_ego=v_ego)
+      return data
+    data = drive(19.)
+    assert abs(data.car_ratio - 20. / 19.) < 0.002
+    sm = FakeSM(location(False), v_ego=19.)
+    vars(data).update(sm=sm, localizer_valid=False, speed=None)
+    speed = data.camera_speed()
+    assert speed is not None and abs(speed - 20.) < 0.05
+    # stopped, or without carState, as ever
+    sm['carState'].vEgo = 0.
+    assert data.camera_speed() == 0.
+    sm.alive['carState'] = False
+    assert data.camera_speed() is None
+    # at most that far off (snow, a wrong tyre size); not learned slowly, where the localizer's is a little low itself, nor without either
+    assert abs(drive(15.5).car_ratio - 1.1) < 0.005 and abs(drive(28.).car_ratio - 0.9) < 0.005
+    assert drive(14., mps=15.).car_ratio == drive(None).car_ratio == drive(19., seconds=0).car_ratio == 1.
+    data = drive(19., seconds=30)
+    ratio = data.car_ratio
+    assert 1. < ratio < 20. / 19.
+    self._at(data, self.t + 40., 1000., north=20., v_ego=19., known=False)  # and not over a time without
+    self._at(data, self.t + 90., 1000., north=20., v_ego=19.)
+    assert data.car_ratio == ratio
 
   def test_settings_once_a_second(self):
     data = self._data()
