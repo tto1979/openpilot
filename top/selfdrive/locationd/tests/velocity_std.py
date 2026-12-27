@@ -4,7 +4,7 @@
   python3 top/selfdrive/locationd/tests/velocity_std.py RLOG_OR_ROUTE...
 
 Each liveLocationKalman against the carState before it: |norm(velocityDevice.value) - vEgo|, in bins of norm(velocityDevice.std).
-7 trips of a Prius v (a comma three and a 3X, around Taipei, 52 segments, 60856 messages, no long tunnel):
+7 trips of a Prius v (a comma three and a 3X, around Taipei, 52 segments, 60856 messages):
 
   std (m/s)   messages   median   95 %    max
   0 - 0.5        55253     0.12   0.77   6.78
@@ -15,6 +15,8 @@ Each liveLocationKalman against the carState before it: |norm(velocityDevice.val
 
 So any limit from 1 to 5 tells a filter that hasn't started from one that has, and none tells the few seconds after a first fix, when
 it's wrong with a small std (the 6.78): those are told by the car's own speed (VALID_VEL_CAR_DIFF).
+3 more (102 segments, 118518 messages, up to 93 km/h) had none over 2 with a std under it, nor in three tunnels of 67, 67 and 16 s
+(1650, 1640 and 390 m): its std up to 1.01 there, 1.1 off at most.
 """
 import sys
 from itertools import pairwise
