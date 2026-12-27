@@ -146,8 +146,7 @@ class CameraWatch:
     if not camera.spot.mobile:
       self.last_passed = camera.spot.id
     self._passed[camera.spot.id] = 0.
-    if camera.spot.place:
-      self._passed[-camera.spot.place] = 0.
+    self._passed[-(camera.spot.place or camera.spot.id)] = 0.  # one alone, too: it may be of a place after the data was read again
     for f in near.values():
       if same_place(f, camera):
         self._passed[f.spot.id] = 0.

@@ -213,7 +213,7 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
     sign_rect = self._sign_rect(rect)
     if self._camera_shown():
       self._speed_limit_assist_frame = 0
-      self._draw_sign(sign_rect, self.camera_limit_text(), RED if self.camera_overspeed() else BLACK)
+      self._draw_sign(sign_rect, self.camera_limit_text(), RED if self.camera_overspeed() else OVERRIDE_GREY if self.camera_limit_stale() else BLACK)
       if self.camera_sign_shown():
         self._draw_sign_box(sign_rect, countdown_text(self.camera_distance), self.camera_text())
       else:
@@ -233,14 +233,15 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
       self._draw_road_sign(sign_rect)
     if self.speed_limit_assist_state == AssistState.preActive:  # what's ahead all the same, and doesn't blink
       if self.camera_sign_shown():
-        self._draw_sign_box(sign_rect, countdown_text(self.camera_distance), self.camera_text_and_limit())
+        over = STRETCH_RED if self.camera_overspeed() else NOTE_GREY
+        self._draw_sign_box(sign_rect, countdown_text(self.camera_distance), self.camera_text_and_limit(), over)
       elif self.stretch_shown():
-        self._draw_stretch(sign_rect)
+        self._draw_stretch(sign_rect, own_sign=False)
       return sign_rect
     if not show:
       return None
     if self.stretch_shown():
-      self._draw_stretch(sign_rect)
+      self._draw_stretch(sign_rect, own_sign=False)
     elif self.show_speed_limit_ahead():
       self._draw_sign_box(sign_rect, str(nearbyint(self.speed_limit_ahead)), self._ahead_distance_text())
     return sign_rect
@@ -304,10 +305,12 @@ class TopHudRendererMici(TopOnroadState, HudRenderer):
     self._text_in_rect(self._font_bold, value, size, rl.Rectangle(box.x, box.y + 2, box.width, 24), rl.WHITE)
     self._text_in_rect(self._font_medium, note, note_size, rl.Rectangle(box.x, box.y + 25, box.width, 16), note_color)
 
-  def _draw_stretch(self, sign_rect: rl.Rectangle) -> None:
-    """區間測速, below the sign as before its start: what's left of it, counted down to its end, and the average speed so far"""
-    self._draw_sign_box(sign_rect, countdown_text(self.stretch_left), tr("AVG {}").format(self.stretch_average_text()),
-                        STRETCH_RED if self.stretch_overspeed() else rl.WHITE)
+  def _draw_stretch(self, sign_rect: rl.Rectangle, own_sign: bool = True) -> None:
+    """區間測速, below the sign as before its start: what's left of it, counted down to its end, and the average speed so far. own_sign:
+    the sign is its own, red when the car is too fast now. Not the road's: then this is"""
+    over = self.stretch_overspeed() or (not own_sign and self.camera_overspeed())
+    self._draw_sign_box(sign_rect, countdown_text(self.stretch_left), tr("AVG {}").format(self.stretch_average_text(own_sign)),
+                        STRETCH_RED if over else rl.WHITE)
 
   def _draw_assist_arrow(self, sign_rect: rl.Rectangle) -> None:
     up = self.assist_arrow_up(self.set_speed * (1.0 if ui_state.is_metric else 0.621371))

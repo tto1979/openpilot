@@ -279,7 +279,9 @@ class TestCameras(OpenpilotTestCase):
     for address, heading in (("金門大橋5K至0.5K(西向)", 270), ("金門大橋0.4K至5.1K(東向)", 90), ("中正路(往北)", 0), ("向上路(東向)(近中興路)", 90),
                              # two ways, no way, or not in brackets
                              ("台21線53.8K至51.1K(北向)/台21線51.1K至53.9K(南向)", None), ("自強路(往南崁方向)", None), ("西向路100號", None),
-                             ("中正路(近東山路)", None), ("中正路", None)):
+                             ("中正路(近東山路)", None), ("中正路", None),
+                             # both, at one place
+                             ("中正路口(往北)(往南)", BOTH_WAYS), ("中正路口(往北)(往東)", BOTH_WAYS_UNKNOWN), ("中正路口(雙向)(往北)", None)):
       assert build.address_heading(address) == heading, address
 
   def test_from_dms(self):

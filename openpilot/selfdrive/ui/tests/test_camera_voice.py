@@ -498,6 +498,35 @@ class TestSoundd(OpenpilotTestCase):
     say.reset_mock()
     return said
 
+  def test_turned_up_from_nothing(self):
+    # at volume 0 nothing is heard, nor counted as told: turned up, told of what's ahead then
+    params = Params()
+    params.put("LanguageSetting", "zh-CHT", block=True)
+    params.put_bool("SpeedCameraVoice", True, block=True)
+    ahead, ticket = {"ahead": True, "id": 3, "limit": 70 * KPH}, {"ahead": True, "id": 7, "kinds": ["redLight"]}
+    for sm, said in ((lambda m: self._sm(**ahead, distance=m), ["ahead_400", "camera", "limit_70"]),
+                     (lambda m: self._sm(tickets=ticket | {"distance": m}), ["ahead_400", "red_light", "enforcement"])):
+      s = Soundd()
+      s.camera_percent = 0
+      with mock.patch.object(s.camera_voice, "say", return_value=True) as say:
+        s.update_camera_voice(self._sm(), 99.)
+        s.update_camera_voice(sm(560.), 100.)
+        assert self._said(say) is None
+        s.camera_percent = 50
+        s.update_camera_voice(sm(430.), 101.)
+        assert self._said(say) == said
+
+  def test_a_stretch_whose_limit_isnt_known(self):
+    # its average isn't too high then
+    stretch = {"inStretch": True, "stretchLength": 3000., "stretchAverage": 80 * KPH}
+    for limit, fast, last in ((70., ["stretch_fast"], ["average_is", "kph_80", "slow"]), (0., None, ["average_is", "kph_80"])):
+      s = Soundd()
+      s.camera_voice_on, s.camera_percent = True, 50
+      with mock.patch.object(s.camera_voice, "say", return_value=True) as say:
+        for left, said in ((1500., fast), (890., last)):
+          s.update_camera_voice(self._sm(**stretch, stretchLimit=limit * KPH, stretchLeft=left), 100. + (1500. - left) / 20.)
+          assert self._said(say) == said, (limit, left)
+
   def test_turned_on_in_a_stretch(self):
     # not told that it starts, but at once that the average is too high. Nor that it ended while it was off, nor what was passed then
     stretch = {"inStretch": True, "stretchLimit": 70 * KPH, "stretchLength": 3000., "stretchLeft": 1500., "passedId": 3}

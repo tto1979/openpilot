@@ -300,6 +300,14 @@ class Road:
     self._add_spot(m, line_heading, heading, stretch, spot)
     return True
 
+  def limit_at(self, lat: float, lon: float, heading: int) -> int:
+    """the signs' there, km/h, the lower one of both ways; 0 if there's none"""
+    m, offset, line_heading = self.locate(lat, lon)
+    if offset > WARN_ROAD_OFFSET:
+      return 0
+    ways = (heading_difference(heading, line_heading) < 90.,) if 0 <= heading < BOTH_WAYS else (True, False)
+    return min((found.limit for up in ways if (found := self.at(m if up else -m, up)[0]) is not None), default=0)
+
   def place(self, m: float) -> tuple[float, float] | None:
     """(lat, lon) of its metre"""
     on_it = np.flatnonzero((self.m0 <= m) & (m <= self.m0 + self.dm))
@@ -444,6 +452,7 @@ class TwLimits:
     self.roads: dict[str, Road] = {}
     self.cells: dict[tuple[int, int], list[Camera]] = {}
     self.tickets: dict[tuple[int, int], list[Ticket]] = {}
+    self.places: dict[int, int] = {}  # the place of each of the tickets, by its id: of one alone it's that
     self.streets: dict[str, int] = {}
     self.has_cameras = False
     self._files: tuple | None = None
@@ -482,6 +491,7 @@ class TwLimits:
     self._files = files
     if self.has_cameras:
       new = TwLimits()
+      new.places = self.places
       self._reading = threading.Thread(target=new.read, daemon=True), new
       self._reading[0].start()
     else:
@@ -489,8 +499,8 @@ class TwLimits:
 
   def _take(self, new: "TwLimits") -> None:
     """another one's data, where the car is as it was"""
-    self.roads, self.cells, self.tickets, self.streets, self.has_cameras, self.built = \
-      new.roads, new.cells, new.tickets, new.streets, new.has_cameras, new.built
+    self.roads, self.cells, self.tickets, self.places, self.streets, self.has_cameras, self.built = \
+      new.roads, new.cells, new.tickets, new.places, new.streets, new.has_cameras, new.built
     if self.road is not None:
       self.road = self.roads.get(self.road.name)
     if self.here is not None:
@@ -536,6 +546,8 @@ class TwLimits:
           continue
         where = lat * 1e-6, lon * 1e-6
         lower = others.lower.get((lat, lon, limit, heading, address), limit)
+        if not lower and route in roads:  # 臺東縣's list doesn't say what 台9戊's 區間測速 is of
+          lower = roads[route].limit_at(*where, heading)
         ramp = "國道" in address and not route
         spot = Spot(ids.of(lat, lon, limit, heading, route, first, last, address), lower, SECTION_MARK[1:-1] in address,
                     0. if route else float(last - first), elevated="高架" in address if route == "國1" else None)
@@ -584,10 +596,20 @@ class TwLimits:
     where = [(lat * 1e-6, lon * 1e-6) if lat else self.roads[route].place(first) if route in self.roads else None
              for lat, lon, _, _, _, route, first, *_ in rows]
     places = crossings([(*(pos or (0., 0.)), row[8] if pos is not None else str(i)) for i, (row, pos) in enumerate(zip(rows, where, strict=True))])
-    first_id: dict[int, int] = {}
-    for (lat, lon, kinds, _, heading, route, first, last, address), place in zip(rows, places, strict=True):
-      n = ids.of(lat, lon, kinds, heading, route, first, last, address)
-      spot = Spot(n, 0, elevated="高架" in address if route == "國1" else None, kinds=kinds & ~SPEED, place=first_id.setdefault(place, n) if place else 0)
+    tickets = [ids.of(lat, lon, kinds, *row) for lat, lon, kinds, _, *row in rows]
+    of_place = [(n, place or -n) for n, place in zip(tickets, places, strict=True)]
+    place_ids: dict[int, int] = {}  # what it had before the data was read again, whichever of its tickets comes first now; or its first one's
+    used: set[int] = set()
+    for n, place in of_place:
+      if place not in place_ids and (before := self.places.get(n, 0)) and before not in used:
+        place_ids[place] = before
+        used.add(before)
+    for n, place in of_place:
+      place_ids.setdefault(place, n if n not in used else n + 1)  # a place that's two now: the other one's (the ids are even)
+    self.places = {n: place_ids[place] for n, place in of_place}
+    for (lat, lon, kinds, _, heading, route, first, last, address), n, (_, place) in zip(rows, tickets, of_place, strict=True):
+      its_place = self.places[n] if place > 0 or self.places[n] != n else 0
+      spot = Spot(n, 0, elevated="高架" in address if route == "國1" else None, kinds=kinds & ~SPEED, place=its_place)
       road = self.roads.get(route)
       crossing = _CROSSING.search(re.sub(r"\([^()]*\)", "", address)) is not None
       if road is not None and not crossing:

@@ -22,7 +22,7 @@ from openpilot.common.time_helpers import system_time_valid
 from openpilot.top.mapd.tw_limits import ENFORCEMENT, GROUPS, MOBILE, SHIPPED_PATH, VERSION, build, enforcement, installed_path, mobile, newest_data, \
   read_data, write_data
 from openpilot.top.mapd.tw_limits.check import COPY_GROUP, copy_problem, date_problem, limit_count, routes_problem, shape_problem
-from openpilot.top.mapd.tw_limits.sources import COPY_MAX_BYTES, SOURCES, DownloadError, branch_of, copy_url, download, get, new_session
+from openpilot.top.mapd.tw_limits.sources import COPY_MAX_BYTES, SOURCES, DownloadError, copy_url, download, get, new_session
 
 if TYPE_CHECKING:
   from openpilot.common.params import Params
@@ -142,14 +142,14 @@ def copied(session: requests.Session, remote: str | None, current: dict | None, 
   if url is None:
     return None
   try:
-    data = read_data(io.BytesIO(get(session, url, COPY_MAX_BYTES, branch=branch_of(url), until=until)))
+    data = read_data(io.BytesIO(get(session, url, COPY_MAX_BYTES, copy=True, until=until)))
   except DownloadError as e:
     cloudlog.warning(f"tw_limits: no copy of {COPY_GROUP}: {e}")
     return None
   if data is None:
     return None
   group = data[COPY_GROUP]
-  problem = copy_problem(group, datetime.date.today())
+  problem = copy_problem(group, datetime.date.today()) or shape_problem(COPY_GROUP, group)  # else it's kept, and not used
   if problem is None and limit_count(group) < MIN_SHARE * (had := limit_count((current or {}).get(COPY_GROUP))):
     problem = f"{limit_count(group)} of {had}"
   if problem is not None:

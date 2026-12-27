@@ -74,6 +74,8 @@ def sound(data: dict) -> dict:
   the dates that can't be"""
   today = datetime.date.today() if system_time_valid() else NO_CLOCK
   out = dict(data)
+  if date_problem(data.get("built"), today) is not None:
+    out["built"] = ""  # only shown
   for name in GROUPS:
     if name == ENFORCEMENT:
       lists = data[name].get("lists")

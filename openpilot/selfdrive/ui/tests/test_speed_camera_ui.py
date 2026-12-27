@@ -101,14 +101,22 @@ class TestState(OpenpilotTestCase):
     # a mobile one's place whose limit isn't known: the road's. Nor that: nobody is too fast there
     hud = HUD(speed=71.).update(ui, **AHEAD | {"mobile": True, "limit": 0.})
     with mock.patch.object(top_state, "ui_state", ui):
-      assert hud.camera_overspeed() and hud.camera_limit_text() == "70"
+      assert hud.camera_overspeed() and hud.camera_limit_text() == "70" and not hud.camera_limit_stale()
       hud.speed_limit_valid, hud.speed_limit_last_valid = False, True
-      assert hud.camera_overspeed() and hud.camera_limit_text() == "70"
+      assert hud.camera_overspeed() and hud.camera_limit_text() == "70" and hud.camera_limit_stale()  # grey, as the road's sign is then
+      hud.camera_limit = 60.
+      assert not hud.camera_limit_stale()  # its own
+      hud.camera_limit = 0.
       hud.speed_limit_valid = hud.speed_limit_last_valid = False
       assert not hud.camera_overspeed() and hud.camera_limit_text() == "---"
     for average, over, text in ((0., False, "--"), (70., False, "70"), (71., True, "71")):
       hud = HUD().update(ui, **STRETCH | {"stretchAverage": average * KPH})
       assert (hud.stretch_overspeed(), hud.stretch_average_text()) == (over, text)
+    # one whose limit isn't known: the road's, or none is too fast
+    hud = HUD().update(ui, **STRETCH | {"stretchLimit": 0., "stretchAverage": 71 * KPH})
+    assert hud.stretch_overspeed() and hud.stretch_average_text(own_sign=False) == "71"
+    hud.speed_limit_valid = hud.speed_limit_last_valid = False
+    assert not hud.stretch_overspeed()
     # the stretch's limit on the sign, by the speed now
     for speed, offset, over in ((70., 0., False), (71., 0., True), (75., 5., False)):
       hud = HUD(speed=speed).update(ui, **STRETCH)
@@ -145,7 +153,11 @@ class TestCountdown(OpenpilotTestCase):
 
 
 class TestDrawn(OpenpilotTestCase):
-  def _comma_three(self, ui, cruise=True, assist=None, speed=65., set_speed=120., cruise_set=True, pulse=True, **cam):
+  def setUp(self):
+    super().setUp()
+    self.colors: dict[str, rl.Color] = {}  # of the texts in a rect: the signs'
+
+  def _comma_three(self, ui, cruise=True, assist=None, speed=65., set_speed=120., cruise_set=True, pulse=True, stale=False, **cam):
     """[what's drawn]: the sign's number, the box's title and number, the average's, and the set speed's box"""
     hud = cast(Any, top_hud.TopHudRenderer.__new__(top_hud.TopHudRenderer))
     drawn: list = []
@@ -155,8 +167,10 @@ class TestDrawn(OpenpilotTestCase):
                         _draw_scc_badges=mock.Mock(), _draw_current_speed=mock.Mock(), _exp_button=mock.Mock(), hide_bottom_icons=False,
                         _draw_freeway=mock.Mock(), _pulse=lambda frame: pulse, _draw_pre_active_arrow=mock.Mock(),
                         _text_centered=lambda font, text, size, cx, top, color: drawn.append((text, color is top_hud.STRETCH_RED)),
-                        _text_in_rect=lambda font, text, size, r, color: drawn.append((text, color is top_hud.RED)))
+                        _text_in_rect=lambda font, text, size, r, color: (drawn.append((text, color is top_hud.RED)), self.colors.update({text: color})))
     HUD.update(hud, ui, active=assist is None, **cam)
+    if stale:
+      hud.speed_limit_valid, hud.speed_limit_last_valid = False, True
     hud.freeway = []
     if assist is not None:
       hud.speed_limit_assist_state = assist
@@ -197,10 +211,16 @@ class TestDrawn(OpenpilotTestCase):
     for pulse, road in ((True, [("70", False)]), (False, [])):
       asked = {"assist": AssistState.preActive, "pulse": pulse}
       assert self._comma_three(state(), **asked) == [*set_speed, *road]
-      assert self._comma_three(state(), **asked, **AHEAD) == [*set_speed, *road, ("CAMERA 60", False), ("480m", False)]
+      assert self._comma_three(state(), **asked, **AHEAD) == [*set_speed, *road, ("CAMERA 60", True), ("480m", False)]
+      assert self._comma_three(state(), **asked, speed=59., **AHEAD) == [*set_speed, *road, ("CAMERA 60", False), ("480m", False)]
       assert self._comma_three(state(), **asked, **AHEAD | {"limit": 70 * KPH}) == [*set_speed, *road, ("CAMERA", False), ("480m", False)]
       assert self._comma_three(state(), **asked, **AHEAD | {"limit": 0., "mobile": True}) == [*set_speed, *road, ("MOBILE CAM", False), ("480m", False)]
       assert self._comma_three(state(), **asked, **STRETCH) == [*set_speed, *road, *average]
+    # another limit than the road's, on the sign above it: with the average. Its title is red for the speed now, no sign is
+    for kw, road in (({"assist": AssistState.preActive, "pulse": False}, []), ({}, [("90", False)])):
+      ui, own = state(always=True), [("66/70", False), ("1.8km left", False)]
+      assert self._comma_three(ui, road=90., **kw, **STRETCH) == [*set_speed, *road, ("AVG SPEED", False), *own], kw
+      assert self._comma_three(ui, road=90., speed=71., **kw, **STRETCH) == [*set_speed, *road, ("AVG SPEED", True), *own], kw
     assert self._comma_three(state(), assist=AssistState.disabled) == set_speed
     # a car whose cruise control is off: the camera all the same, no road's sign
     assert self._comma_three(state(), cruise=False, **AHEAD) == camera_ahead and \
@@ -233,14 +253,17 @@ class TestDrawn(OpenpilotTestCase):
     hud, ui = HUD(), state()
     assert hud.update(ui, ticket=TICKET).ticket_ahead and not hud.update(ui, sm=FakeSM(map_alive=False), ticket=TICKET).ticket_ahead
 
-  def _comma_four(self, ui, cruise=True, assist=None, new_limit=False, speed=65., pulse=True, width=536, **cam):
+  def _comma_four(self, ui, cruise=True, assist=None, new_limit=False, speed=65., pulse=True, width=536, stale=False, **cam):
     hud = cast(Any, mici_hud.TopHudRendererMici.__new__(mici_hud.TopHudRendererMici))
     drawn: list = []
     hud._init_top_state()
     hud.__dict__.update(dict.fromkeys(("_font_bold", "_font_semi_bold", "_font_medium")), speed=speed, set_speed=120., is_cruise_available=cruise,
                         _pulse=lambda frame: pulse, _draw_assist_arrow=mock.Mock(),
-                        _text_in_rect=lambda font, text, size, r, color: drawn.append((text, color in (mici_hud.RED, mici_hud.STRETCH_RED))))
+                        _text_in_rect=lambda font, text, size, r, color: (drawn.append((text, color in (mici_hud.RED, mici_hud.STRETCH_RED))),
+                                                                          self.colors.update({text: color})))
     HUD.update(hud, ui, active=assist is None, **cam)
+    if stale:
+      hud.speed_limit_valid, hud.speed_limit_last_valid = False, True
     hud._assist_limit_t = top_state.time.monotonic() if new_limit else -100.
     if assist is not None:
       hud.speed_limit_assist_state = assist
@@ -267,14 +290,28 @@ class TestDrawn(OpenpilotTestCase):
     for pulse, road in ((True, [("70", False)]), (False, [])):
       asked = {"assist": AssistState.preActive, "pulse": pulse}
       assert self._comma_four(state(), **asked) == road
-      assert self._comma_four(state(), **asked, **AHEAD) == [*road, ("480m", False), ("CAMERA 60", False)]
+      assert self._comma_four(state(), **asked, **AHEAD) == [*road, ("480m", False), ("CAMERA 60", True)]
+      assert self._comma_four(state(), **asked, speed=59., **AHEAD) == [*road, ("480m", False), ("CAMERA 60", False)]
       assert self._comma_four(state(), **asked, **AHEAD | {"limit": 70 * KPH}) == [*road, ("480m", False), ("CAMERA", False)]
       assert self._comma_four(state(), **asked, **STRETCH) == [*road, *average[1:]]
+    for kw, road in (({"assist": AssistState.preActive, "pulse": False}, []), ({}, [("90", False)])):
+      for speed, over in ((65., False), (71., True)):  # as comma 3/3X: its limit with the average, red for the speed now too
+        assert self._comma_four(state(always=True), road=90., speed=speed, **kw, **STRETCH) == [*road, ("1.8km", False), ("AVG 66/70", over)], (kw, speed)
     assert self._comma_four(state(), **AHEAD | {"mobile": True, "limit": 0.}) == [("70", False), ("480m", False), ("MOBILE CAM", False)]
     for ui in (state(), state(always=True)):  # cruise control off: the stretch's limit, whatever the road's
       assert self._comma_four(ui, cruise=False, road=90., **STRETCH) == average, ui
     assert self._comma_four(state(), cruise=False, **AHEAD) == camera_ahead and self._comma_four(state(always=True), cruise=False) == []
     assert self._comma_four(state(mode=0), **AHEAD) == []
+
+  def test_only_the_last_known_limit(self):
+    # the road's in place of the one that isn't known is grey while it's only the last one, as the road's sign is then. The camera's own isn't
+    for drawn, hud in ((self._comma_three, top_hud), (self._comma_four, mici_hud)):
+      for cam, stale, color in ((AHEAD | {"mobile": True, "limit": 0.}, False, hud.BLACK), (AHEAD | {"mobile": True, "limit": 0.}, True, hud.OVERRIDE_GREY),
+                                (AHEAD | {"limit": 70 * KPH}, True, hud.BLACK), (STRETCH, True, hud.BLACK),
+                                (STRETCH | {"stretchLimit": 0.}, True, hud.OVERRIDE_GREY)):
+        self.colors.clear()
+        drawn(state(), stale=stale, **cam)
+        assert self.colors["70"] is color, (hud.__name__, cam, stale)
 
 
 class TestSettings(OpenpilotTestCase):

@@ -445,6 +445,7 @@ class TestFiles(OpenpilotTestCase):
         found = tw_limits.newest_data() or {}
       assert found["taipei"] == (updated if kept else shipped)["taipei"], (clock, date)
       assert found["enforcement"]["lists"]["keelung"]["list"][0][4] == (2 if kept else 1), (clock, date)
+      assert found["built"] == (date if kept else "2026-12-01"), (clock, date)
 
   def test_too_much(self):
     # what the car can't look through several times a second isn't used, whatever file it's from
@@ -483,8 +484,9 @@ class TestFiles(OpenpilotTestCase):
     here = found.here[1:] if found.here is not None else None
 
     more = [camera(100 * n, 60, 0, "台3", address=f"台3線{n / 10}K") for n in range(5, 9)]
-    another = [*street[:4], 90, *street[5:-1], "他路口"]
+    another = [*street[:4], 90, *street[5:-1], "中山路與中正路口"]
     others = {"enforcement": {"lists": {"keelung": {"list": [another, street], "date": "2026-12-20", "form": 1}}, "count": 2}}
+    place = found.places[found.tickets_near(*at(5000), NORTH, Way("3", "primary", "中正路"))[0].spot.id]
     tw_limits.write_data(data(lines | {"台1": road()}, cameras=[*more, stretch, passed, ahead], built="2026-12-20") | mobile | others, self.installed)
     go, read = threading.Event(), limits.newest_data
 
@@ -501,6 +503,8 @@ class TestFiles(OpenpilotTestCase):
       found.refresh()
     assert found.built == "2026-12-20" and set(found.roads) == {"台1", "台3"} and found.here is not None and found.here[1:] == here
     assert found.here[0] is found.road is found.roads["台3"] and before <= seen()
+    # the crossing is the one it was, whose tickets were told of, whichever of them comes first now
+    assert {f.spot.place for f in found.tickets_near(*at(5000), NORTH, Way("3", "primary", "中正路"))} == {place}
     found.refresh()
     assert found._reading is None
     # a road that isn't in it any more
@@ -511,6 +515,42 @@ class TestFiles(OpenpilotTestCase):
     found._reading[0].join(10.)
     found.refresh()
     assert found.built == "2026-12-22" and found.road is None and found.here is None and found.go_on(1.) is None
+
+  def test_a_crossing_that_is_two_now(self):
+    # each has a place of its own: what's told of the one doesn't keep the other one quiet. And one alone is the place's it was of
+    lat, lon = (round(value * 1e6) for value in at(5200))
+    a, a_too, b = ([lat + d, lon, 2, 0, -1, "", 0, 0, name] for d, name in ((0, "中正路與中山路口"), (90, "中山路與中正路口"), (3000, "中正路與民生路口")))
+
+    def places(found, *rows):
+      found.load(data() | {"enforcement": {"lists": {"keelung": {"list": [list(row) for row in rows], "date": "2026-12-20", "form": 1}}, "count": 1}})
+      return {ticket.address: ticket.spot.place or ticket.spot.id for tickets in found.tickets.values() for ticket in tickets}
+    for order in itertools.permutations((a, a_too, b)):
+      found = TwLimits()
+      first = places(found, a, a_too, b)
+      assert len(set(first.values())) == 2 and places(found, *order) == first, order
+      found.places = dict.fromkeys(found.places, 8)  # as if all had been of one place
+      both = places(found, *order)
+      assert sorted(set(both.values()))[0] == 8 and len(set(both.values())) == 2 and both[a[8]] == both[a_too[8]] != both[b[8]], order
+    found = TwLimits()
+    # the one read first keeps the place's: that's the other one's own id, who can't have it then
+    found = TwLimits()
+    ids = places(found, a, b)
+    found.places = dict.fromkeys(ids.values(), ids[a[8]])
+    split = places(found, b, a)
+    assert split[b[8]] == ids[a[8]] != split[a[8]], split
+    found = TwLimits()
+    alone = places(found, a)[a[8]]
+    assert places(found, a_too, a) == {a[8]: alone, a_too[8]: alone} and places(found, a_too) == {a_too[8]: alone}
+
+  def test_a_stretch_whose_limit_isnt_said(self):
+    # the road's there: the average was told to be too high whatever it was
+    for limits_, said in (([(0, 60, 0)], 60), ([(0, 60, 0), (2000, 40, 0)], 40), ([], 0)):
+      row = [*camera(3000, 60, 0, "台3", (3000, 9000), "台3線3K至9K(區間測速)")]
+      ticket = [row[0], row[1], 1, 0, -1, "台3", 3000, 9000, "台3線3K至9K(區間測速)"]
+      found = TwLimits()
+      found.load(data({"台3": road(limits_)}, cameras=[]) | {"enforcement": {"lists": {"keelung": {"list": [ticket], "date": "2026-12-20", "form": 1}}}})
+      spots = {(up, spot.limit, spot.length) for up in (True, False) for _, spot in found.roads["台3"].spots[up]}
+      assert {limit for up, limit, _ in spots if up} == {said} and {length for *_, length in spots} == {6000.}, spots
 
   def test_only_when_changed(self):
     tw_limits.write_data(data(), self.shipped)

@@ -286,11 +286,13 @@ class TopOnroadState:
   def assist_limit_new(self) -> bool:
     return self.assist_limit() is not None and time.monotonic() - self._assist_limit_t < ASSIST_LIMIT_S
 
-  def _camera_limit_shown(self) -> float:
-    """the limit of the camera ahead, or the stretch's. One that isn't known (a mobile one's place): the road's, for as long as it's
-    ahead, up to a minute"""
-    limit = self.camera_limit if self.camera_sign_shown() else self.stretch_limit
+  def _or_road_limit(self, limit: float) -> float:
+    """a camera's limit. One that isn't known (a mobile one's place): the road's, for as long as it's ahead, up to a minute"""
     return limit if limit > 0 or not self.has_speed_limit() else self.speed_limit_last
+
+  def _camera_limit_shown(self) -> float:
+    """the limit of the camera ahead, or the stretch's"""
+    return self._or_road_limit(self.camera_limit if self.camera_sign_shown() else self.stretch_limit)
 
   def camera_overspeed(self) -> bool:
     """faster than the limit of the camera ahead, or the stretch's, with the offset set for limits"""
@@ -301,6 +303,10 @@ class TopOnroadState:
     """on the sign: the limit of the camera ahead, or the stretch's"""
     limit = nearbyint(self._camera_limit_shown())
     return str(limit) if limit > 0 else "---"
+
+  def camera_limit_stale(self) -> bool:
+    """the road's limit in its place, and only the last one known: as the road's sign, grey"""
+    return self.speed_limit_stale() and (self.camera_limit if self.camera_sign_shown() else self.stretch_limit) <= 0
 
   def camera_text(self) -> str:
     """what's ahead. A place where the police often put a mobile one: there may be none"""
@@ -318,10 +324,13 @@ class TopOnroadState:
 
   def stretch_overspeed(self) -> bool:
     """on average"""
-    return nearbyint(self.stretch_average) > nearbyint(self.stretch_limit)
+    limit = nearbyint(self._or_road_limit(self.stretch_limit))
+    return 0 < limit < nearbyint(self.stretch_average)
 
-  def stretch_average_text(self) -> str:
-    return str(nearbyint(self.stretch_average)) if self.stretch_average > 0 else "--"
+  def stretch_average_text(self, own_sign: bool = True) -> str:
+    """own_sign: the sign above it has the stretch's limit. The road's otherwise: with its limit when that's another, 66/70"""
+    average, limit = str(nearbyint(self.stretch_average)) if self.stretch_average > 0 else "--", nearbyint(self.stretch_limit)
+    return average if own_sign or limit <= 0 or str(limit) == self.speed_limit_text() else f"{average}/{limit}"
 
   def has_speed_limit(self) -> bool:
     return bool(self.speed_limit_valid or self.speed_limit_last_valid)

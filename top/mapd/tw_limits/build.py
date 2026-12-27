@@ -451,9 +451,10 @@ def camera_heading(text: str) -> int | None:
     return BOTH_WAYS_UNKNOWN
   if len(ways := {HEADINGS[way] for way in re.findall(r"[東西南北][往向至]([東西南北])", text)}) > 1:  # 北向南、南向北: each of them
     return together(ways)
-  text = re.sub(rf"往({_COMPASS})[及與和、]({_COMPASS}){_WHOLE}", r"往\1、往\2", text)
-  for pattern in (rf"(?:{_COMPASS})(?:往|向|至)({_COMPASS}){_WHOLE}", rf"往({_COMPASS}){_WHOLE}", rf"({_COMPASS})(?:向|下|上|行{_WHOLE})"):
-    if said := {HEADINGS[way] for way in re.findall(pattern, text)}:
+  text = re.sub(rf"(?<![東西南北])往({_COMPASS})[及與和、往]往?({_COMPASS}){_WHOLE}", r"往\1、往\2", text)
+  # 東行、往西 is both: all that's said in either of these
+  for pattern in (rf"(?:{_COMPASS})(?:往|向|至)({_COMPASS}){_WHOLE}", rf"往({_COMPASS}){_WHOLE}|({_COMPASS})(?:向|下|上|行{_WHOLE})"):
+    if said := {HEADINGS["".join(way)] for way in re.findall(pattern, text)}:
       return together(said)
   return None
 
@@ -467,9 +468,13 @@ def limits_by_heading(text: str) -> list[tuple[int, int]]:
 
 
 def address_heading(address: str) -> int | None:
-  """the one way an address (halfwidth, without spaces) says in brackets: 金門大橋5K至0.5K(西向)"""
+  """the one way an address (halfwidth, without spaces) says in brackets, 金門大橋5K至0.5K(西向), or two at one place: (往北)(往南)"""
   found = {camera_heading(part) for part in re.findall(r"\(([^()]*)\)", address)} - {None}
-  return found.pop() if len(found) == 1 else None
+  if len(found) == 1:
+    return found.pop()
+  each = [camera_heading(part) for pair in re.findall(r"\(([^()]*)\)\(([^()]*)\)", address) for part in pair]
+  ways = {way for way in each if way is not None and 0 <= way < BOTH_WAYS}
+  return together(ways) if ways == found and ways else None
 
 
 def road_number(text: str) -> int:

@@ -58,6 +58,13 @@ class TestCameraWatch(OpenpilotTestCase):
         if m > 2000 and watch.ahead is not None:
           after.append(m)
       assert bool(after) == told, (place, seen_from)
+    # one alone that has another corner after the data was read again: that's of the same place, with the first one's id
+    for place, told in ((3, False), (0, True)):
+      drive = Drive((2000., Spot(3, 0, kinds=2)))
+      drive.watch = CameraWatch(ticket_distance)
+      assert drive.to(2004.).last_passed == 3
+      drive.spots = ((2110., Spot(5, 0, kinds=4, place=place)),)
+      assert (drive.to(2050.).ahead is not None) == told, place
 
   def test_by_the_distance_driven(self):
     # without a position, on its road: the ones ahead are found by the distance driven, the stretch goes on, and it doesn't end by itself

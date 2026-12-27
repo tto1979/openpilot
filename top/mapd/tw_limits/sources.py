@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from html.parser import HTMLParser
-from urllib.parse import unquote, urljoin, urlsplit
+from urllib.parse import urljoin, urlsplit
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -43,7 +43,7 @@ INDEX_MAX_BYTES = 2 * 1024 * 1024
 # the only sites asked, for every address and every redirect: data.gov.tw's answer names where a file is, and a site where it
 # went, neither is to send the device anywhere else (its own network, a site without TLS)
 HOSTS = re.compile(r"([a-z0-9-]+\.)*gov\.tw|([a-z0-9-]+\.)*gov\.taipei|data\.taipei|www\.tgos\.tw")
-# where everybody's repos are: a copy is only asked for within its own one's branch (_within), wherever a redirect points
+# where everybody's repos are: a copy is only asked for by its own address there, no redirect followed
 COPY_HOST = "raw.githubusercontent.com"
 
 # 公路局's site asks who it takes for a robot to show they're a person (hCaptcha), a device at home too (Dec 2026): 省道's data is
@@ -170,20 +170,6 @@ def allowed(url: str) -> bool:
     return False
 
 
-def _within(branch: str) -> Callable[[str], bool]:
-  """whether an address is of a file in this branch of this repo on COPY_HOST (https://.../owner/repo/branch/): the host has everybody's,
-  and a redirect may name any of them"""
-  def is_in(url: str) -> bool:
-    path = unquote(url.removeprefix(branch))
-    return url.startswith(branch) and ".." not in path and "%" not in path
-  return is_in
-
-
-def branch_of(url: str) -> str:
-  """https://raw.githubusercontent.com/owner/repo/branch/ of a file in it"""
-  return "/".join(url.split("/")[:6]) + "/"
-
-
 class _NoDhe(HTTPAdapter):
   """to a site whose Diffie-Hellman key is too small for OpenSSL to take: with the other key exchanges it has. Its certificate is checked
   as any other's"""
@@ -214,19 +200,20 @@ def _open(session: requests.Session, url: str, may_ask: Callable[[str], bool]) -
   raise DownloadError(f"more than {MAX_REDIRECTS} redirects")
 
 
-def _get(session: requests.Session, url: str, max_bytes: int, page: bool = False, branch: str = "", until: float = math.inf) -> bytes:
+def _get(session: requests.Session, url: str, max_bytes: int, page: bool = False, copy: bool = False, until: float = math.inf) -> bytes:
   """the file, or an error by FILE_TIMEOUT_S and until, whatever the site does: a read waits READ_TIMEOUT_S for each few bytes, and one
-  that sends those now and then would hold up the whole update, to where it's stopped with nothing of it kept. In a thread, then, that's
-  left behind"""
+  that sends those now and then would hold up the whole update, to where it's stopped with nothing of it kept. In a thread, then, whose
+  connection is shut at the end"""
   now = time.monotonic()
   if now >= until:
     raise DownloadError("no time left")
   deadline = min(now + FILE_TIMEOUT_S, until)
   found: list[bytes | Exception] = []
+  answers: list[requests.Response] = []
 
   def fetch() -> None:
     try:
-      found.append(_fetch(session, url, max_bytes, page, _within(branch) if branch else allowed, deadline))
+      found.append(_fetch(session, url, max_bytes, page, (lambda to: to == url) if copy else allowed, deadline, answers))
     except Exception as e:
       found.append(e)
 
@@ -234,14 +221,21 @@ def _get(session: requests.Session, url: str, max_bytes: int, page: bool = False
   thread.start()
   thread.join(deadline - now)
   if not found:
+    for answer in answers:  # else it goes on reading, for as long as the site sends a byte now and then
+      try:
+        answer.raw.shutdown()  # close() would wait for that read
+      except Exception as e:  # an older urllib3 hasn't it, or it ended just now: the thread doesn't keep the process
+        cloudlog.warning(f"tw_limits: {url[:100]} left reading: {type(e).__name__}")
     raise DownloadError(f"not whole in {deadline - now:.0f} s")
   if isinstance(found[0], Exception):
     raise found[0]
   return found[0]
 
 
-def _fetch(session: requests.Session, url: str, max_bytes: int, page: bool, may_ask: Callable[[str], bool], deadline: float) -> bytes:
+def _fetch(session: requests.Session, url: str, max_bytes: int, page: bool, may_ask: Callable[[str], bool], deadline: float,
+           answers: list[requests.Response]) -> bytes:
   with _open(session, url, may_ask) as response:
+    answers.append(response)
     if response.status_code != 200:
       raise DownloadError(f"HTTP {response.status_code}", refused=response.status_code in (401, 403, 429))
     chunks, size = [], 0
@@ -261,13 +255,13 @@ def _fetch(session: requests.Session, url: str, max_bytes: int, page: bool, may_
     return file
 
 
-def get(session: requests.Session, url: str, max_bytes: int, page: bool = False, tries: int = TRIES, branch: str = "",
+def get(session: requests.Session, url: str, max_bytes: int, page: bool = False, tries: int = TRIES, copy: bool = False,
         until: float = math.inf) -> bytes:
   """the file (or the page it is), tried again unless the site refuses it or it's until (time.monotonic()). DownloadError says why not
-  (never the TLS check left out). branch: of a copy, where alone it's asked for (branch_of)"""
+  (never the TLS check left out). copy: on COPY_HOST, asked for at this address alone"""
   for n in range(tries):
     try:
-      return _get(session, url, max_bytes, page, branch, until)
+      return _get(session, url, max_bytes, page, copy, until)
     except DownloadError as e:
       if e.refused:
         raise
@@ -278,7 +272,7 @@ def get(session: requests.Session, url: str, max_bytes: int, page: bool = False,
       error = DownloadError(type(e).__name__, offline=True)
     except requests.exceptions.RequestException as e:
       error = DownloadError(type(e).__name__)
-    if n + 1 == tries or time.monotonic() >= until:
+    if n + 1 == tries or time.monotonic() + RETRY_WAIT_S >= until:
       break
     time.sleep(RETRY_WAIT_S)
   raise error
@@ -341,19 +335,23 @@ def _said_when(text: str) -> tuple[int, int, int, int]:
   return int(year) + (1911 if int(year) < 1911 else 0), int(month or {"上": 6, "下": 12}.get(half, 0)), int(day or 0), number
 
 
+# what a file is of, by the words of its description: 固定式測速照相設置地點 and 測速照相地點一覽表 are the same, 科技執法設置地點 isn't
+_WHAT = re.compile(r"區間|平均|科技|非固定|移動|流動|闖紅燈|測速|停車|行人|匝道|交流道|件數|數量|統計|舉發")
+
+
 def _newest(files: list[dict]) -> dict:
-  """the first one with the highest announcement, or the newest of those that are the same but for when they're of: 桃園市's 2024上半年 comes
-  before its 2024下半年. Not a newer one that's something else"""
+  """the first one with the highest announcement, or the newest of those that are of the same: 桃園市's 2024上半年 comes before its
+  2024下半年. Not a newer one that's something else. One that doesn't say when it's of is the one that's kept up to date"""
   def text(file: dict) -> str:
     return str(file.get("resourceDescription", ""))
 
-  def same_but_when(file: dict) -> str:
-    return re.sub(r"[\d\s年月日度第次季上下半./-]", "", text(file))
+  def what(file: dict) -> frozenset[str]:
+    return frozenset(_WHAT.findall(text(file)))
 
   first = max(files, key=lambda file: _said_when(text(file))[3])  # max(): the first of the same
   if not any(_said_when(text(first))):
     return first
-  return max([first, *(file for file in files if same_but_when(file) == same_but_when(first))], key=lambda file: _said_when(text(file)))
+  return max([first, *(file for file in files if what(file) == what(first))], key=lambda file: _said_when(text(file)))
 
 
 def address(session: requests.Session, source: Source, until: float = math.inf) -> str:
@@ -381,7 +379,7 @@ def copies_date(session: requests.Session) -> str:
   """the day the platform last took the files, "" if it doesn't say, or one that can't be: a list of a day to come would keep every
   newer one out. Asked once"""
   try:
-    manifest = json.loads(get(session, LISTS_COPY_MANIFEST, DATASET_MAX_BYTES, tries=1, branch=branch_of(LISTS_COPY_MANIFEST),
+    manifest = json.loads(get(session, LISTS_COPY_MANIFEST, DATASET_MAX_BYTES, tries=1, copy=True,
                               until=time.monotonic() + COPIES_DAY_S))
     date = datetime.date.fromisoformat(manifest["generated"][:10]).isoformat()
     if (problem := date_problem(date, datetime.date.today())) is not None:
@@ -404,7 +402,7 @@ def download_list(session: requests.Session, source: Source, until: float = math
     if not source.copy or time.monotonic() >= until or not (date := copies_date(session)):
       raise
     cloudlog.warning(f"tw_limits: {source.title}: {e}, its copy")
-    return Copy(get(session, LISTS_COPY + source.copy, source.max_mb * 1024 * 1024, tries=1, branch=branch_of(LISTS_COPY), until=until), date)
+    return Copy(get(session, LISTS_COPY + source.copy, source.max_mb * 1024 * 1024, tries=1, copy=True, until=until), date)
 
 
 def download(session: requests.Session, source: Source, until: float = math.inf) -> bytes:

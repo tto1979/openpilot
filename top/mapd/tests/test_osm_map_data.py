@@ -367,11 +367,11 @@ class TestTwLimits(OpenpilotTestCase):
     vars(self.out).update(wayRef="3", highwayClass="primary", wayName="中豐路")
     return data
 
-  def _at(self, data, t: float, m: float, north: float = 15., known: bool = True):
+  def _at(self, data, t: float, m: float, north: float = 15., known: bool = True, **sm):
     """on the road, m along it, north m/s (south below 0). known: the localizer has a speed"""
     llk = location(True, 24.9 + m / M_PER_DEG, 121.2, speed=abs(north), speed_valid=known)
     llk.velocityNED = SimpleNamespace(valid=known, value=[north, 0.1, 0.])
-    vars(data).update(sm=FakeSM(llk, out=self.out))
+    vars(data).update(sm=FakeSM(llk, out=self.out, **sm))
     with mock.patch.object(osm_map_data.time, "monotonic", return_value=t):
       data.update_location()
     data.publish()
@@ -608,6 +608,19 @@ class TestTwLimits(OpenpilotTestCase):
     message = custom.LiveMapDataTOP.new_message().enforcement
     message.kinds = names_of(sum(KINDS.values()) & ~KINDS["speed"])
     assert len(message.kinds) == len(KINDS) - 1
+
+  def test_mapd_stopped(self):
+    # the message is invalid then, as in a tunnel, but what's in it isn't what it was: with a position and no road, the camera goes after
+    # 60 m, and that they're known after CAMERAS_KNOWN_S
+    data, _ = self._camera_drive()
+    live = self._drive_to(data, 1600.)
+    assert live.speedCamera.ahead and live.speedCamera.known
+    drive = []
+    for _ in range(60):
+      live = self._drive_to(data, self.m + 1., mapd=False, out_alive=False)
+      assert not self.pm.send.call_args[0][1].valid
+      drive.append((self.m - 1600., live.speedCamera))
+    assert max(m for m, camera in drive if camera.ahead) <= 63. and max(m for m, camera in drive if camera.known) <= 15. * osm_map_data.CAMERAS_KNOWN_S + 3.
 
   def test_in_a_tunnel(self):
     # the cameras after the last position too, by the distance driven: 雪山隧道's. The car's speed when the localizer has none

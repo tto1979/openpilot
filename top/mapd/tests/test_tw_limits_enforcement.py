@@ -54,7 +54,11 @@ class TestWords(OpenpilotTestCase):
                         ("南下50、北上60", [(180, 50), (0, 60)]), ("90/80", [(None, 90)]), ("60/40", [(None, 60)]), ("40/60", []),
                         # what a heavy one may, in a note on a car's limit: not the note of a heavy one's
                         ("50(大型車40)", [(None, 50)]), ("50(大型車除外)", [(None, 50)]), ("50公里(大貨車40公里)", [(None, 50)]), ("40(大型車)", []),
-                        ("40(20噸以上大貨車)", [])):
+                        ("40(20噸以上大貨車)", []),
+                        # nor a scooter's or a bus's; one that names a car too is a car's
+                        ("40(機車)", []), ("60(公車)", []), ("60(聯結車)", []), ("60(汽車)40(機車)", [(None, 60)]), ("機車40汽車60", [(None, 60)]),
+                        ("70(小客車)60(聯結車)", [(None, 70)]), ("汽機車50", [(None, 50)]), ("50(機車、汽車)", [(None, 50)]), ("大型汽車40", []),
+                        ("40(大型汽車)60(小型汽車)", [(None, 60)]), ("60(機車禁行)", [(None, 60)]), ("大車80/小車90", [(None, 90)])):
       assert limits_in(text) == found, (text, limits_in(text))
 
   def test_ways(self):
@@ -64,6 +68,7 @@ class TestWords(OpenpilotTestCase):
                       ("北向南、東向北", -1), ("北向南、南向北", BOTH_WAYS), ("東往西、西往東", BOTH_WAYS + 90),
                       ("東行", 90), ("西行", 270), ("南下", 180), ("北上", 0), ("東行、西行", BOTH_WAYS + 90), ("南下及北上", BOTH_WAYS),
                       ("往北、往南", BOTH_WAYS), ("往北及往東", -1), ("往北、南", BOTH_WAYS), ("往東與西", BOTH_WAYS + 90), ("往南和路", None),
+                      ("往北往南", BOTH_WAYS), ("往北往東", -1), ("(往東)(往西)", BOTH_WAYS + 90), ("東行、往西", BOTH_WAYS + 90), ("南下、往北", BOTH_WAYS),
                       ("東行路", None), ("北上、東行", -1)):
       assert way_in(text) == way, (text, way_in(text))
 
@@ -175,6 +180,11 @@ class TestRead(OpenpilotTestCase):
                                 ("121.143973,22.757187至121.146473,22.756804", "測速(區間平均速率)", {(22757187, 121143973)})):
       rows = self._one("taitung_tech", header, [address, text, items])
       assert len(rows) == len(places) and {tuple(row[:2]) for row in rows} == places, (text, rows)
+    # one of them in another county, a slip: the other one is there all the same
+    with mock.patch.object(enforcement, "AREAS", AREAS):
+      for text, places in (("25.034,121.564至22.756804,121.146473", [[22756804, 121146473]]), ("22.757187,121.143973至25.034,121.564", [[22757187, 121143973]]),
+                           ("25.034,121.564至25.035,121.565", [])):
+        assert [row[:2] for row in self._one("taitung_tech", header, [address, text, "闖紅燈"])] == places, text
 
   def test_freeway(self):
     # at its kilometre, whatever its position says, going the way the cars go there: 國道一號北向 is to the east at 林口
@@ -195,6 +205,10 @@ class TestRead(OpenpilotTestCase):
       archive.writestr("manifest.csv", "name,encoding\na.csv,UTF-8\n")
       archive.writestr("a.csv", csv_of(["地點", "取締項目", "緯度", "經度"], *[["中正路口", "闖紅燈", LAT, LON]] * 9))
     assert read(out.getvalue(), "keelung") == [[*HERE, KINDS["redLight"], 0, -1, "", 0, 0, "中正路口"]]
+    with zipfile.ZipFile(out := io.BytesIO(), "w") as archive:  # the largest one isn't the list
+      archive.writestr("schema.csv", csv_of(["name", "says"], *[["地點", "哪裡"]] * 99))
+      archive.writestr("a.csv", csv_of(["地點", "取締項目", "緯度", "經度"], ["中正路口", "闖紅燈", LAT, LON]))
+    assert len(read(out.getvalue(), "keelung")) == 1
     with zipfile.ZipFile(out := io.BytesIO(), "w") as archive:
       archive.writestr("a.txt", "x")
     for raw in (out.getvalue(), b"PK", b"", b"<html>", csv_of(["a", "b"], ["1", "2"])):
@@ -264,7 +278,8 @@ class TestRead(OpenpilotTestCase):
     # all that it says, not the first alone
     for address, heading in (("中正路口往北", 0), ("中正路口往北及往南", BOTH_WAYS), ("中正路口(往北、往南)", BOTH_WAYS),
                              ("中正路口北往南、南往北", BOTH_WAYS),
-                             ("中正路口往東與往西", BOTH_WAYS + 90), ("中正路口往北及往東", -1), ("往南投市中正路口", -1), ("中正路口", -1)):
+                             ("中正路口往東與往西", BOTH_WAYS + 90), ("中正路口往北及往東", -1), ("往南投市中正路口", -1),
+                             ("中正路口(往北)(往南)", BOTH_WAYS), ("中正路口(往北)(往東)", -1), ("中正路口(雙向)(往北)", 0), ("中正路口", -1)):
       assert self._one("kaohsiung", ["設置地點", "取締項目", "緯度", "經度"], [address, "闖紅燈", str(LAT), str(LON)])[0][4] == heading, address
 
   def test_said_to_be_a_section(self):
@@ -273,9 +288,24 @@ class TestRead(OpenpilotTestCase):
     for address, items, note, section in (
       ("中正路", "超速", "", False), ("中正路", "超速", "區間測速", True), ("中正路", "超速", "平均速率", True), ("中正路", "超速(平均速率)", "", True),
       ("中正路", "超速", "區間車速執法", True), ("中正路", "超速", "平均車速", True), ("中正路區間", "超速", "", True),
-      ("中正路", "超速", "非區間測速", False), ("中正路", "超速(非區間)", "", False), ("中正路", "超速", "平均每日三件", False)):
+      ("中正路", "超速", "區間執法", True), ("中正路", "超速", "非區間測速", False), ("中正路", "超速(非區間)", "", False),
+      ("中正路", "超速", "平均每日三件", False)):
       row = self._one("kaohsiung", header, [address, items, str(LAT), str(LON), note])[0]
       assert row[8].endswith(build.SECTION_MARK) == section and row[2] == ["speed"], (address, items, note, row)
+
+  def test_from_one_place_to_another(self):
+    # along a road: 區間測速 if it's for the speed, and doesn't say that it isn't. Not where the distance between the cars is looked at
+    header = ["設置地點", "取締項目", "緯度", "經度", "速限", "備註"]
+    for address, items, limit, note, section, metres_ in (
+      ("台3線389.5公里至392.5公里", "超速", "60", "", True, (389500, 392500)),
+      ("台3線389公里500公尺處至392公里500公尺處", "超速", "60", "", True, (389500, 392500)),
+      ("台3線389公里500公尺至392公里500公尺", "超速", "60", "", True, (389500, 392500)), ("台3線389公里500公尺處", "超速", "60", "", False, (389500, 389500)),
+      ("台3線389.5公里至392.5公里", "超速", "60", "非區間測速", False, (389500, 389500)), ("台3線389.5公里至392.5公里", "未保持安全車距", "", "", False, None),
+      ("台3線389.5公里至392.5公里", "", "", "", True, (389500, 392500)), ("台3線389.5公里至392.5公里", "未保持安全車距", "70", "", True, (389500, 392500)),
+      ("市道182線28公里至30公里", "超速", "50", "", True, (0, 2000)), ("市道182線28公里至30公里", "違規停車", "", "", False, None)):
+      row = self._one("kaohsiung", header, [address, items, str(LAT), str(LON), limit, note])[0]
+      assert row[8].endswith(build.SECTION_MARK) == section and ("speed" in row[2]) == (section or items == "超速"), (address, items, note, row)
+      assert metres_ is None or tuple(row[6:8]) == metres_, (address, row)
 
   def test_sections(self):
     # 區間測速 lists whose rows don't say so, or in words of their own
@@ -341,8 +371,15 @@ class TestLists(OpenpilotTestCase):
       group, failed = enforcement.lists({"keelung": self.FILE}, had, "2027-01-05")
       assert (not failed) == taken and (group["lists"]["keelung"]["date"] == "2027-01-05") == taken, few
       assert taken or "distance" in str(failed["keelung"])
+    # all the others are still there: it's the same list, that doesn't fine for this one any more
+    had = [[n, n, KINDS["redLight"], 0, -1, "", 0, 0, f"{n}路口"] for n in range(10)] + [[n, 0, KINDS["distance"], 0, -1, "", 0, 0, f"{n}K"] for n in range(5)]
+    both = [[*had[0][:2], KINDS["redLight"] | KINDS["distance"], *had[0][3:]], *had[1:]]
+    for rows, old, gone in ((had[:10], had, []), (had[:8], had, []), (had[:7], had, ["distance"]), (had[:10], both, []), (had[:0], had[10:], ["distance"]),
+                            ([[*row[:8], f"他{row[8]}"] for row in had[:10]], had, ["distance"])):
+      assert enforcement.kinds_gone(rows, old) == gone, (len(rows), gone)
     # a kind that isn't known here may be known by its name later
-    assert enforcement.kinds_gone([[0, 0, SPEED]], [[0, 0, KINDS["other"]]] * 9) == [] and enforcement.kinds_gone([], [[0, 0, SPEED]] * 4) == ["speed"]
+    speed, other = ([0, 0, kind, 0, -1, "", 0, 0, "中正路口"] for kind in (SPEED, KINDS["other"]))
+    assert enforcement.kinds_gone([speed], [other] * 9) == [] and enforcement.kinds_gone([], [speed] * 4) == ["speed"]
 
   def test_one_never_had(self):
     # a part of it is more than none, and doesn't keep the whole one out

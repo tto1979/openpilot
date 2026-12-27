@@ -22,7 +22,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.top.mapd.tw_limits import ENFORCEMENT, SHIPPED_PATH, camera_places, read_data
 from openpilot.top.mapd.tw_limits.build import BOTH_WAYS, BOTH_WAYS_UNKNOWN, HEADINGS, OFF_THE_ROAD, SECTION_MARK, BuildError, address_heading, \
   camera_heading, decode, freeway_heading, freeway_place, halfwidth, limit_in, metres, position, road_in, stretches, together
-from openpilot.top.mapd.tw_limits.check import SUFFIXES, shape_problem
+from openpilot.top.mapd.tw_limits.check import MAX_ROWS, SUFFIXES, shape_problem
 
 ENFORCEMENT_FORM = 4  # what's made of the lists: to be raised when it has more of the same ones (newest_data)
 MIN_SHARE = 0.7  # of a list's last count: fewer isn't all of it
@@ -33,7 +33,7 @@ WRITTEN_M = 20.  # from where a place was written when it was put right: as long
 FREEWAY_LOWEST = 60  # km/h, on any 國道 but its ramps
 PLACES_DATE = "2026-12-26"  # when the lists in the next one were read
 PLACES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "enforcement_places.csv")
-ZIP_MAX_BYTES = 4 * 1024 * 1024
+ZIP_MAX_BYTES, ZIP_FILES = 4 * 1024 * 1024, 5
 
 # what's fined, in the order it's told: (its name in the messages, how the lists write it). The name is in custom.capnp too
 _KINDS = (
@@ -160,8 +160,9 @@ def kinds_in(text: str) -> int:
 _RAMP = re.compile(r"匝道|環道|交會處")
 _ROAD_ALONE = re.compile(rf"^台(\d{{1,2}}[{SUFFIXES}]?)(?=[\u4e00-\u9fff]{{2}}段|快速道路)")  # 台61桃園段41.5K, 台66快速道路3K
 _AT_A_CROSSING = re.compile(r"(?<=[Kk])[\u4e00-\u9fff]{1,6}路口")  # 51.7K健康路口至50.5K新龍路口
-_HEAVY = re.compile(r"噸|大貨|大客|大型|大車|貨車|機慢|慢車道")
-_BUT_HEAVY = re.compile(r"\d(?!\d|噸)|除外|以外|不含")  # 50(大型車40), 50(大型車除外): a car's all the same
+_HEAVY = re.compile(r"噸|大貨|大客|大型|大車|貨車|機慢|慢車道|機車|聯結|曳引|拖車|公車|巴士")  # and a scooter's
+_A_CAR = re.compile(r"(?<!大型)(?<!聯結)汽車|汽機車|小型|小客|小車")  # 50(機車、汽車), 汽機車50: a car's too
+_BUT_HEAVY = re.compile(r"\d(?!\d|噸)|除外|以外|不含|禁行|禁止")  # 50(大型車40), 50(大型車除外): a car's all the same
 
 
 _WAY_ALONE = re.compile(r"[、,]?(?:南下|北上|東行|西行|往?[東西南北]向?)")
@@ -174,7 +175,8 @@ def limits_in(text: str) -> list[tuple[int | None, int]]:
     text = two[1]
   found = []
   for before, value, note in re.findall(r"([^\d()/\n]*)(?<!\d)(\d{2,3})(?!\d|噸)(?:公里)?(\([^()]*\))?", text):
-    if (limit := limit_in(value)) and not _HEAVY.search(before + ("" if _BUT_HEAVY.search(note) else note)):
+    whose = before + ("" if _BUT_HEAVY.search(note) else note)
+    if (limit := limit_in(value)) and (_A_CAR.search(whose) or not _HEAVY.search(whose)):
       way = note.strip("()") or (before.strip("、,") if _WAY_ALONE.fullmatch(before) else "")  # 南下50、北上60
       found.append((camera_heading(way) if way else None, limit))
   if len(found) > 1 and any(heading is None for heading, _ in found):
@@ -217,6 +219,10 @@ class Columns:
   district: int | None = None
   length: int | None = None
 
+  def says_more(self) -> bool:
+    """than where it is"""
+    return any(i is not None for i in (self.items, self.lat, self.both, self.way, self.limit, self.km, self.road, self.length))
+
   @staticmethod
   def of(row: list[str]) -> "Columns | None":
     """None if this row isn't the columns' names: some files have a title above them"""
@@ -246,8 +252,9 @@ def place_in(lat: str, lon: str, county: str = "") -> tuple[float, float] | None
 
 _FROM = "東北|東南|西北|西南|東|西|南|北"
 # 區間測速, in whichever column. Not one that it says it isn't
-_SECTION_SAID = re.compile(r"(?<!非)(?:區間(?:測速|平均|速率|車速|超速|科技)|平均(?:車速|速率|速度|時速))")
-_METRES_TOO = re.compile(r"(?<![\d.])(\d{1,3})公里(\d{1,3})公尺(?!處)")  # 389公里500公尺至392公里500公尺
+_SECTION_SAID = re.compile(r"(?<!非)(?:區間(?:測速|平均|速率|車速|超速|科技|執法)|平均(?:車速|速率|速度|時速))")
+_NO_SECTION = re.compile(r"非區間")
+_METRES_TOO = re.compile(r"(?<![\d.])(\d{1,3})公里(\d{1,3})公尺")  # 389公里500公尺至392公里500公尺, 389公里500公尺處至
 _EACH_WAY = re.compile(r"-?(?:[東西南北]往[東西南北](?:為|偵測)[^往]*){2,}$")
 # 往東內門市區方向, not 往東港鎮方向
 _TO_A_TOWN = re.compile(r"往([東西南北])(?![港勢石山區河投門斗埔屯螺湖州化澳崁寮竿庄嶼引莒光里平橋田園海口])[\u4e00-\u9fff]{2,}方向$")
@@ -290,10 +297,10 @@ def rows_of(cells: list[str], columns: Columns, listing: Listing, name: str = ""
   if columns.both is not None:
     both = halfwidth(cell(columns.both))  # 22.586728120.405140 too
     lats, lons = re.findall(r"(?<![\d.])2\d\.\d+?(?=1[12]\d\.|\D|$)", both), re.findall(r"1[12]\d\.\d+", both)
-    pos = place_in(lats[0], lons[0], listing.county) if lats and lons else None
-    for lat, lon in zip(lats[1:], lons[1:], strict=False):  # 121.143973,22.757187至121.146473,22.756804, or each the other way round
-      if pos is not None and (other := place_in(lat, lon, listing.county)) is not None and metres(pos, other) > SAME_CROSSING_M:
-        others.append(other)
+    # 121.143973,22.757187至121.146473,22.756804, or each the other way round. One that's written in another county isn't meant, the others are
+    there = [place for lat, lon in zip(lats, lons, strict=False) if (place := place_in(lat, lon, listing.county)) is not None]
+    pos = there[0] if there else None
+    others = [other for other in there[1:] if metres(there[0], other) > SAME_CROSSING_M]
   else:
     at_lat, at_lon = cell(columns.lat), cell(columns.lon)
     pos = place_in(at_lat, at_lon, listing.county) or place_in(at_lat, at_lon.removesuffix(at_lat), listing.county)  # 121.6219225.03584
@@ -302,8 +309,12 @@ def rows_of(cells: list[str], columns: Columns, listing: Listing, name: str = ""
   kinds = 0 if items == raw else kinds_in(items)
   if listing.kinds:
     kinds = listing.kinds | (kinds & ~OTHER)
-  section = listing.section or re.search(r"(?<!非)區間", f"{address} {items}") is not None or _SECTION_SAID.search(halfwidth("".join(cells))) is not None or \
-    (bool(route) and any(a != b for a, b in stretches(address)))
+  whole_row = halfwidth("".join(cells))
+  # and one with both its ends, for the speed (or, on 省道, what isn't said): along a road the distance between the cars is looked at too
+  for_speed = bool(kinds & SPEED) or bool(limits_in(cell(columns.limit))) or (bool(route) and not kinds)
+  along = for_speed and any(a != b for a, b in stretches(address))
+  section = listing.section or (_NO_SECTION.search(whole_row) is None and
+                                ("區間" in f"{address} {items}" or _SECTION_SAID.search(whole_row) is not None or along))
   if section:
     kinds = kinds & ~OTHER | SPEED
   kinds = kinds or OTHER
@@ -363,22 +374,29 @@ def rows_of(cells: list[str], columns: Columns, listing: Listing, name: str = ""
   return out
 
 
+def _table(raw: bytes) -> tuple[list[list[str]], Columns] | None:
+  """(the rows below the columns' names, the columns) of a CSV, None if it isn't a list of places: a table of what the columns mean has
+  地點 in a row of its own"""
+  table = list(csv.reader(io.StringIO(decode(raw))))
+  return next(((table[i:], found) for i, names in enumerate(table[:5], 1) if (found := Columns.of(names)) is not None and found.says_more()), None)
+
+
 def read(raw: bytes, name: str) -> list[Row]:
-  """a list's file: a CSV, or one in a ZIP"""
+  """a list's file: a CSV, or the largest one in a ZIP that's a list of places (there's one about it too: manifest.csv)"""
+  raws = [raw]
   if raw[:2] == b"PK":
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-      found = [info for info in archive.infolist() if info.filename.lower().endswith(".csv") and info.file_size <= ZIP_MAX_BYTES]
-      if not found:
-        raise BuildError("no CSV file in it")
-      raw = archive.read(max(found, key=lambda info: info.file_size))  # the other one is about it: manifest.csv
+      inside = [info for info in archive.infolist() if info.filename.lower().endswith(".csv") and info.file_size <= ZIP_MAX_BYTES]
+      raws = [archive.read(info) for info in sorted(inside, key=lambda info: -info.file_size)[:ZIP_FILES]]
   listing = LISTS[name]
-  table = list(csv.reader(io.StringIO(decode(raw))))
-  first, columns = next(((i, found) for i, names in enumerate(table[:5], 1) if (found := Columns.of(names)) is not None), (0, None))
+  table, columns = next((found for one in raws if (found := _table(one)) is not None), ([], None))
   if columns is None:
-    raise BuildError(f"columns {table[0][:12] if table else None}")
+    raise BuildError(f"no list of places: {bytes(raws[0][:60]) if raws else 'no CSV file in it'!r}")
+  if len(table) > 2 * MAX_ROWS[ENFORCEMENT]:  # none of them is read: it would take the time of all the others
+    raise BuildError(f"too much: {len(table)} rows")
   out: dict[tuple, Row] = {}
   left = 0
-  for cells in table[first:]:
+  for cells in table:
     if not any(i is not None and i < len(cells) and cells[i].strip() for i in (columns.address, columns.street)):
       continue  # 臺南市's ends with a hundred of them
     rows = rows_of(cells, columns, listing, name)
@@ -447,7 +465,12 @@ def kinds_gone(rows: list[Row], had: list[Row]) -> list[str]:
   """what a list no longer has any for, and had several: 宜蘭縣's file has as many as what its police published together, and not one of
   蘇花改's tunnels (車距)"""
   now = functools.reduce(lambda kinds, row: kinds | row[2], rows, OTHER)
-  return [name for name, bit in KINDS.items() if not now & bit and sum(bool(row[2] & bit) for row in had) >= KIND_GONE]
+  gone = [name for name, bit in KINDS.items() if not now & bit and sum(bool(row[2] & bit) for row in had) >= KIND_GONE]
+  bits = sum(KINDS[name] for name in gone)
+  # the same list all the same, if the places of its other kinds are still there: they stopped fining for that one
+  rest = {(lat, lon, address) for lat, lon, kinds, *_, address in had if kinds & ~bits}
+  kept = rest.intersection((lat, lon, address) for lat, lon, *_, address in rows)
+  return [] if rest and len(kept) >= COPY_SAME * len(rest) else gone
 
 
 def of_copy(rows: list[Row], date: str, known: dict) -> dict:

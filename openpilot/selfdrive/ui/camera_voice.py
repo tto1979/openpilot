@@ -68,6 +68,11 @@ GAP_S = 0.1  # between clips
 HOLD_S = 3.  # an alert's sound goes before the words: not said any more when it took longer
 
 
+def average_over(camera, allowed: float) -> bool:
+  """faster than the stretch's limit on average; not over one that isn't known"""
+  return camera.stretchLimit > 0. and camera.stretchAverage * 3.6 > camera.stretchLimit * 3.6 + allowed
+
+
 class CameraAnnouncer:
   """what to say of the camera, and when. No sound here"""
   def __init__(self):
@@ -152,7 +157,7 @@ class CameraAnnouncer:
         name = "fast" if self.told_slow else "slow"
         self.told_slow, self.told_over_t = True, now
         return [name], False
-    elif camera.inStretch and now >= self.average_t and camera.stretchAverage * 3.6 > camera.stretchLimit * 3.6 + allowed and \
+    elif camera.inStretch and now >= self.average_t and average_over(camera, allowed) and \
          camera.stretchLeft > speed / 3.6 * (COUNT + STRETCH_LAST_S):  # not into the countdown
       self.average_t = now + AVERAGE_AGAIN_S
       return ["stretch_fast"], False
@@ -173,7 +178,7 @@ class CameraAnnouncer:
        camera.stretchLeft > max(camera.stretchLength * STRETCH_LAST, speed / 3.6 * (COUNT + STRETCH_LAST_S)):
       return [], False
     self.told_average, self.average_t = True, now + AVERAGE_AGAIN_S
-    average, over = round(camera.stretchAverage * 3.6), camera.stretchAverage * 3.6 > camera.stretchLimit * 3.6 + allowed
+    average, over = round(camera.stretchAverage * 3.6), average_over(camera, allowed)
     if average not in AVERAGES:
       return (["stretch_fast"] if over else []), False
     return ["average_is", f"kph_{average}", *(["slow"] if over else [])], False

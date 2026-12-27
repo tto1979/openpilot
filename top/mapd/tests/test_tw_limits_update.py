@@ -20,7 +20,7 @@ import requests
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.top.mapd import tw_limits
 from openpilot.top.mapd.tests.tw_limits_data import whole
-from openpilot.top.mapd.tw_limits import build, enforcement, sources, update
+from openpilot.top.mapd.tw_limits import build, check, enforcement, sources, update
 from openpilot.top.mapd.tw_limits.sources import SOURCES, DownloadError, Source
 
 
@@ -102,31 +102,21 @@ class TestSources(OpenpilotTestCase):
     assert self.allowed(sources.DATASET_API.format(1).replace(self.root, "https://data.gov.tw"))
 
   def test_copies_only_from_where_they_are(self):
-    # GitHub has whatever anybody puts there: not asked for an address that data.gov.tw or a site names, nor a site for a copy, nor
-    # another repo, or another branch of the same, that a redirect names
+    # GitHub has whatever anybody puts there: not asked for an address that data.gov.tw or a site names, nor for any but the copy's own
     raw, site = "https://raw.githubusercontent.com/a/b/c", "https://www.thb.gov.tw/a"
     copy = sources.copy_url("https://github.com/tto1979/openpilot") or ""
-    branch = sources.branch_of(copy)
-    assert branch == "https://raw.githubusercontent.com/tto1979/openpilot/tw-limits/"
-    assert sources.branch_of(sources.LISTS_COPY) == sources.branch_of(sources.LISTS_COPY_MANIFEST) != branch
+    assert copy == "https://raw.githubusercontent.com/tto1979/openpilot/tw-limits/tw_limits.json.gz"
     session = mock.MagicMock()
     session.get_redirect_target.side_effect = lambda response: to.pop(0)
-    within = sources._within(branch)
     with mock.patch.object(sources, "allowed", self.allowed):
-      for first, then, may_ask, asked in ((raw, None, sources.allowed, 0), (site, raw, sources.allowed, 1), (site, None, within, 0), (copy, site, within, 1),
-                                          (copy, "https://raw.githubusercontent.com/evil/openpilot/tw-limits/tw_limits.json.gz", within, 1),
-                                          (copy, copy.replace("/tw-limits/", "/tw-limits2/"), within, 1), (copy, branch + "../main/x", within, 1),
-                                          (copy, branch + "%2e%2e/main/x", within, 1), (copy, branch + "%252e%252e/main/x", within, 1)):
+      for first, then, is_copy, asked in ((raw, None, False, 0), (site, raw, False, 1), (copy, site, True, 1), (copy, raw, True, 1),
+                                          (copy, copy.replace("tw_limits.json.gz", "README.md"), True, 1),  # another file of the same branch
+                                          (copy, copy.replace("tto1979", "evil"), True, 1), (copy, copy.replace("/tw-limits/", "/main/"), True, 1)):
         to: list = [then, None]
         session.get.reset_mock()
         with self.assertRaisesRegex(DownloadError, "not asked"):
-          sources._open(session, first, may_ask)
+          sources.get(session, first, 100, tries=1, copy=is_copy)
         assert session.get.call_count == asked, (first, then)
-        to[:] = [then, None]
-        with self.assertRaisesRegex(DownloadError, "not asked"):
-          sources.get(session, first, 100, tries=1, branch=branch if may_ask is within else "")
-      to = [branch + "new.gz", None]
-      sources._open(session, copy, within)
       self._dataset((raw, "CSV", "清單"))
       with mock.patch.object(sources, "_get", return_value=Site.files["/dataset/7"][1]):
         assert sources.address(self.session, Source("cameras", "", "https://old", "7")) == "https://old"
@@ -150,22 +140,42 @@ class TestSources(OpenpilotTestCase):
         thread = threading.Thread(target=trickle, daemon=True)
         thread.start()
         url = f"http://127.0.0.1:{server.getsockname()[1]}/"
-        started = time.monotonic()
+        started, before = time.monotonic(), set(threading.enumerate())
         with mock.patch.object(sources, "allowed", lambda _: True), self.assertRaisesRegex(DownloadError, "not whole in 0 s"):
           sources.get(requests.Session(), url, 1 << 20, tries=1, until=time.monotonic() + 0.4)
         assert time.monotonic() - started < 2., slow
+        if slow == "body":  # nor left reading: the site still sends
+          for left in set(threading.enumerate()) - before:
+            left.join(2.)
+            assert not left.is_alive()
+          assert thread.is_alive() or time.monotonic() - started < 3.
         stop.set()
         thread.join()
 
+  def test_no_time_to_try_again(self):
+    # the wait before the next try doesn't go over the end, nor hide what was wrong with the first
+    session = mock.MagicMock()
+    session.get.side_effect = requests.exceptions.ReadTimeout
+    started = time.monotonic()
+    for until, asked in ((started + 2.5, 1), (started + 60., 2)):
+      session.get.reset_mock()
+      with mock.patch.object(sources, "RETRY_WAIT_S", 3.), mock.patch.object(sources.time, "sleep") as sleep, \
+           self.assertRaisesRegex(DownloadError, "ReadTimeout"):
+        sources.get(session, "https://new/a", 100, until=until)
+      assert session.get.call_count == asked and sleep.call_count == asked - 1
+
   def test_the_newest_file(self):
-    # by when the descriptions say they're of, of those that are the same but for that
+    # by when the descriptions say they're of, of those that are of the same
     source = Source("cameras", "", "", "7", latest=True)
     for titles, newest in ((("桃園市區間測速地點及舉發數量(2024上半年)", "桃園市區間測速地點及舉發數量(2024下半年)"), 1),
                            (("第1次公告", "第4次公告", "第3次公告"), 1),
                            (("114年第4次公告", "115年第1次公告"), 1), (("115年第2次公告", "115年第1次公告", "114年第4次公告"), 0),
                            (("2024年", "114年"), 1), (("設置地點", "設置地點 113年"), 0),
                            (("設置地點(自114.12.1更新)", "設置地點(自115.1.15更新)", "舉發件數(自115.12.1更新)"), 1),
-                           (("", "科技執法(自115.12.1更新)"), 0), (("甲", "乙"), 0)):
+                           (("", "科技執法(自115.12.1更新)"), 0), (("甲", "乙"), 0),
+                           # in other words, and what isn't the same
+                           (("固定式測速照相設置地點(113年)", "115年測速照相設備地點一覽表"), 1), (("測速照相(113年)", "非固定式測速照相(115年)"), 0),
+                           (("測速照相(113年)", "闖紅燈照相(115年)", "測速照相件數(115年)", "測速照相(114年)"), 3)):
       self._dataset(*((f"https://new/{i}", "CSV", title) for i, title in enumerate(titles)))
       assert sources.address(self.session, source) == f"https://new/{newest}", titles
     # 臺東縣's three in one, 臺北市's two
@@ -674,13 +684,16 @@ class TestCopy(OpenpilotTestCase):
       Site.files["/o/r/tw-limits/copy"] = reply
       with mock.patch.object(sources, "RETRY_WAIT_S", 0.):
         assert update.copied(self.session, "x", current) is None, reply[0]
-    # moved within its branch, and to another's, the same data there
-    for to, there in (("/o/r/tw-limits/new", True), ("/o/r/other/copy", False), ("/evil/r/tw-limits/copy", False)):
-      self._copy(good)
-      Site.files[to] = Site.files["/o/r/tw-limits/copy"]
-      Site.files["/o/r/tw-limits/copy"] = (302, to.encode())
-      with mock.patch.object(sources, "RETRY_WAIT_S", 0.), mock.patch.object(sources, "branch_of", lambda url: self.root + "/o/r/tw-limits/"):
-        assert update.copied(self.session, "x", current) == (good if there else None), to
+    # moved, whatever is there
+    self._copy(good)
+    Site.files["/o/r/tw-limits/new"] = Site.files["/o/r/tw-limits/copy"]
+    Site.files["/o/r/tw-limits/copy"] = (302, b"/o/r/tw-limits/new")
+    with mock.patch.object(sources, "RETRY_WAIT_S", 0.):
+      assert update.copied(self.session, "x", current) is None
+    # more than the car could use: it would be kept, and the shipped one used for good
+    self._copy(good)
+    with mock.patch.object(check, "MAX_ROAD_LIMITS", check.limit_count(good) - 1):
+      assert update.copied(self.session, "x", current) is None
 
   def test_with_copy(self):
     def day(provincial, built="2026-12-20"):

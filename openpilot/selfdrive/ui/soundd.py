@@ -140,7 +140,7 @@ class Soundd:
     """TOP: what there is to say of the speed camera ahead"""
     if not sm.updated['liveMapDataTOP']:
       return
-    if not self.camera_voice_on:  # turned on on the way to a camera: told of it then
+    if not self.camera_voice_on or self.camera_percent == 0:  # turned on, or up from nothing, on the way to a camera: told of it then
       self.camera_announcer, self.ticket_announcer = CameraAnnouncer(), TicketAnnouncer()
       return
     if (lost := self.camera_voice.lost) is not None:  # an alert sounded instead: again, by where the car is now
