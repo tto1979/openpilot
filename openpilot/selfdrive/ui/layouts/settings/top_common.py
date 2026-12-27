@@ -107,7 +107,8 @@ TOP_TOGGLES: list[tuple[str, str, str, str]] = [
   ("fleetmanager", tr_noop("Enable Local File Server"),
    tr_noop("This will allow you to play or download openpilot driving record files through your browser.\n" +
            "Use web interface to control it: http://[device_ip]:8082\n" +
-           "Internet access from mobile phone (tethering) is required."),
+           "Internet access from mobile phone (tethering) is required.\n" +
+           "Whole drives, full resolution videos and rlogs only with the car off."),
    "road.png"),
   ("FleetManagerPairing", tr_noop("Pairing Code for the Local File Server"),
    tr_noop("Ask for the pairing code before showing drives, rlogs and error logs in a browser, once for each phone or computer. " +
@@ -120,7 +121,8 @@ TOP_TOGGLES: list[tuple[str, str, str, str]] = [
    "road.png"),
   ("OpviewStreamPairing", tr_noop("Pairing Code for the opview Live View"),
    tr_noop("The opview live view needs the pairing code too. " +
-           "An older app doesn't send it and shows no live view. Update the app, or turn this off."),
+           "An older app doesn't send it and shows no live view. Update the app, or turn this off. " +
+           "Turned off, anyone on the same Wi-Fi network can see the road, what the car is doing and the route's next turn."),
    "road.png"),
   ("toyota_stock_long", tr_noop("Use Toyota Stock Longitudinal Control"),
    tr_noop("Enable to use Toyota's stock longitudinal control."),

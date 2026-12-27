@@ -24,7 +24,8 @@ from openpilot.system.webrtc.schema import generate_field
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.cereal import messaging, log
-from openpilot.top.system.opview_api.stream import CAMERA_SWITCHED, Watching, bind_host, lan_answer_builder, lan_client, opview_enabled
+from openpilot.top.system.opview_api.stream import CAMERA_SWITCHED, LAN_CAMERAS, Watching, bind_host, lan_answer_builder, lan_client, lan_services, \
+                                                   opview_enabled
 from openpilot.top.system.opview_api.pairing import STREAM_UNPAIRED, TOKEN_HEADER, PairingGuard, Refusal, pairing_code, stream_pairing
 from openpilot.top.system.connection_limit import ConnectionLimit
 from openpilot.top.system.local_host import request_allowed
@@ -66,6 +67,9 @@ class StreamSession:
     if len(bridge_services_in) != len(body.bridge_services_in):
       cloudlog.warning(f"webrtcd: bridge_services_in from the LAN ignored: {[str(s)[:40] for s in body.bridge_services_in[:10]]}")
     self.is_body = "testJoystick" in bridge_services_in
+    # TOP: and only what the app draws goes out, from the road cameras (opview_api/stream.py)
+    bridge_services_out = lan_services(body.bridge_services_out) if self.lan else body.bridge_services_out
+    cameras = [c if c in LAN_CAMERAS else "road" for c in body.cameras] if self.lan else body.cameras
 
     if lan_address is not None:
       # TOP: the opview app on the LAN: ICE on the address it reached us on, without STUN
@@ -77,7 +81,7 @@ class StreamSession:
     from openpilot.system.webrtc.device.video import LiveStreamVideoStreamTrack
     self.video_enabled = body.enabled
     self.video_tracks = []
-    for camera in body.cameras:
+    for camera in cameras:
       track = LiveStreamVideoStreamTrack(camera, self.video_enabled)
       self.video_tracks.append(track)
       builder.add_video_stream(camera, track)
@@ -91,8 +95,8 @@ class StreamSession:
     self.outgoing_bridge: CerealOutgoingMessageProxy | None = None
     if len(bridge_services_in) > 0:
       self.incoming_bridge = CerealIncomingMessageProxy(self.shared_pub_master)
-    if len(body.bridge_services_out) > 0:
-      self.outgoing_bridge = CerealOutgoingMessageProxy(body.bridge_services_out, self.video_enabled, self.raw, display=self.lan)
+    if len(bridge_services_out) > 0:
+      self.outgoing_bridge = CerealOutgoingMessageProxy(bridge_services_out, self.video_enabled, self.raw, display=self.lan)
 
     # async tasks helpers
     self.run_task: asyncio.Task | None = None
@@ -104,7 +108,7 @@ class StreamSession:
     self.logger = logging.getLogger("webrtcd")
     cloudlog.warning(
       "New stream session (%s), video cameras %s, video enabled %s, incoming services %s, outgoing services %s, raw %s",
-      self.identifier, [t.id for t in self.video_tracks], body.enabled, bridge_services_in, body.bridge_services_out, body.raw,
+      self.identifier, [t.id for t in self.video_tracks], body.enabled, bridge_services_in, bridge_services_out, body.raw,
     )
 
   def start(self):
@@ -138,6 +142,8 @@ class StreamSession:
             # only needed for 1 track stream
             if len(self.video_tracks) == 1:
               camera = payload["data"]["camera"]
+              if self.lan and camera not in LAN_CAMERAS:  # TOP
+                return
               # TOP: the opview app is told when the other camera's pictures start
               self.video_tracks[0].switch_camera(camera, (lambda: self.camera_switched(camera)) if self.lan else None)
           case "livestreamSettings":

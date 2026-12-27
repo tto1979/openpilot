@@ -105,18 +105,28 @@ class TestSoundd(OpenpilotTestCase):
     self.s.update_volumes(standing=True)
     assert self.s.current_alert == AudibleAlert.none and not self.s.camera_voice.playing  # nothing without one
     self.params.put(ALERTS, 80, block=True)
-    self.s.update_volumes(standing=False)
+    self.s.update_volumes(standing=True)
     assert self.s.current_alert == AudibleAlert.prompt and self.s.alert_percent == 80
     self.s.update_alert(AudibleAlert.none)  # selfdrived has no alert: played to its end all the same
     assert self.s.current_alert == AudibleAlert.prompt
     self.s.current_alert = AudibleAlert.none
-    for percent, standing, said in ((90, True, "camera"), (30, False, "passed")):  # the words not on the road
+    for percent, words, said in ((90, True, "camera"), (30, False, "passed")):
       self.params.put(CAMERA, percent, block=True)
       self.s.camera_voice.stop()
+      self.s.camera_voice.words = words
       with mock.patch.object(self.s.camera_voice, "say") as say:
-        self.s.update_volumes(standing)
+        self.s.update_volumes(standing=True)
       say.assert_called_once_with([said], True)
       assert self.s.camera_percent == percent
+
+  def test_a_change_on_the_road(self):
+    # set from the phone while driving: as set, and no sound that is an alert's, then or once the car stops
+    for param, percent in ((ALERTS, 80), (CAMERA, 90)):
+      self.params.put(param, percent, block=True)
+      for standing in (False, True):
+        self.s.update_volumes(standing)
+        assert self.s.current_alert == AudibleAlert.none and not self.s.camera_voice.playing, (param, standing)
+    assert (self.s.alert_percent, self.s.camera_percent) == (80, 90)
 
   def test_not_over_an_alert(self):
     self.s.update_alert(AudibleAlert.warningImmediateUser)

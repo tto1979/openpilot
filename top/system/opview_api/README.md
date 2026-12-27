@@ -231,9 +231,11 @@ HLS 播放清單，給 `video_player` 之類的播放器：
 
 **同時只有一支手機**：另一支連上時，前一支的 data channel 會收到 `{"type": "disconnect", "data": "Another device has connected, closing this session."}`，然後連線關閉。App 收到後要停下來等使用者自己接回去，不要自動重連，不然兩支會一直互搶。
 
-**只送 App 會畫的欄位**：從區網來的 `/stream`，各服務只送 `stream.py` 的 `DISPLAY_FIELDS`（和 `model_for_display`）列出的欄位，JSON 不加空格，`controlsState` 不送；資料量從約 2.5 Mbps 降到 1.2 Mbps（實車紀錄）。表裡沒有的服務（`selfdriveState`、`liveMapDataTOP`、`navInstruction`、`liveCalibration`）整筆送。**App 要用新的欄位時，先加進 `DISPLAY_FIELDS`**。comma connect 和 `raw: true` 不變。
+**只送 App 會畫的欄位**：從區網來的 `/stream`，各服務只送 `stream.py` 的 `DISPLAY_FIELDS`（和 `model_for_display`）列出的欄位，JSON 不加空格，`controlsState` 不送；資料量從約 2.5 Mbps 降到 1.2 Mbps（實車紀錄）。表裡沒有的服務（`selfdriveState`、`liveMapDataTOP`、`navInstruction`、`liveCalibration`、`freewayTrafficTOP`）整筆送。**App 要用新的欄位時，先加進 `DISPLAY_FIELDS`**。comma connect 不變。
 
-**沒人看就不編碼**：`stream_encoderd` 只在有 App 開著即時畫面時執行（`OpviewWatching`，webrtcd 每秒更新），最後一支離開 2 分鐘後停止。所以停一段時間後第一次連線，影像會比資料晚一點出現。車內鏡頭只給 comma connect 用，從區網要 `driver` 收不到影像。
+**只給得到 App 會畫的服務**：從區網來的 `/stream`（有沒有配對碼、`raw: true` 都一樣），`bridge_services_out` 裡只有 `stream.py` 的 `LAN_SERVICES`（App 現在要的那 15 種）會送，其他的略過、不報錯；鏡頭只有 `road` 和 `wideRoad`。關掉「即時畫面需要配對碼」時，同一個網路上的任何人都連得到，所以不給 GPS 位置、原始 CAN、車內鏡頭這些。**App 要用新的服務時，先加進 `LAN_SERVICES`**。
+
+**沒人看就不編碼**：`stream_encoderd` 只在有 App 開著即時畫面時執行（`OpviewWatching`，webrtcd 每秒更新），最後一支離開 2 分鐘後停止。所以停一段時間後第一次連線，影像會比資料晚一點出現。車內鏡頭只給 comma connect 用：從區網連線時要 `driver` 給的是 `road`，換鏡頭成 `driver` 則略過。
 
 `POST /notify`（把訊息轉給所有正在看的畫面）只接受裝置自己的程序，區網來的回 403。
 
@@ -314,7 +316,7 @@ scp taiwan.pmtiles comma@<裝置 IP>:/data/navigation/offline.pmtiles
 - `updates`：`kind` 是 `release`（版本號比較新，換到那個分支）或 `branch`（目前這個分支有新的 commit）。`release` 是 false 的是開發分支，topview 只列在更新頁，不跳提示。
 - `state`：空字串、`starting`、`downloading`、`finalizing`、`restarting`。車機自己在下載時也會是 `downloading`。
 - `target`、`target_commit`：從手機要求的那一版（最後一次）。`ready` 跟它一樣，才是「下次開機會裝上你確認的那一版」。
-- `failed`：`update_changed`（下載期間、或重開機前那 5 秒分支又有新的 commit，下載到的不是駕駛確認的那一版。不會重開機，新的那一版在 `updates`，請駕駛再確認一次。換分支的更新，下載到的那一版也不會在下次開機時裝上；車機原本那個分支的，更新程式本來就會自己下載、下次開機裝上）、`update_failed`（`error` 是 git 的原因）、`update_no_answer`（更新程式沒回應）、`update_onroad`（車子發動了，中斷。如果已經下載好、正要重開機，`ready` 還在，那一版在下次開機時裝上）、`update_disabled`（下載期間裝置關閉了更新，不會重開機）。除了前面說的這一種，失敗時目前的版本不受影響，目標分支會改回來。
+- `failed`：`update_changed`（下載期間、或重開機前那 5 秒分支又有新的 commit，下載到的不是駕駛確認的那一版。不會重開機，新的那一版在 `updates`，請駕駛再確認一次。換分支的更新，下載到的那一版也不會在下次開機時裝上；車機原本那個分支的，更新程式本來就會自己下載、下次開機裝上）、`update_failed`（`error` 是 git 的原因）、`update_no_answer`（更新程式沒回應、中途當掉，或 3 小時還沒完成）、`update_onroad`（車子發動了，中斷。如果已經下載好、正要重開機，`ready` 還在，那一版在下次開機時裝上）、`update_disabled`（下載期間裝置關閉了更新，不會重開機）。除了前面說的這一種，失敗時目前的版本不受影響，目標分支會改回來。
 - 不能做時回 409：`onroad`、`update_busy`、`update_gone`（不是查到的版本，請再查一次）、`update_disabled`（`DisableUpdates`）。
 - `installed.topview` 是這版 TOP 搭配的 topview，寫在 `top/TOPVIEW`；`topview_out` 是那一版發佈了沒有。`updates` 不帶搭配的 topview：**TOP 更新完，topview 才提示更新自己**。
 

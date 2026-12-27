@@ -10,7 +10,7 @@ import threading
 import time
 import unittest
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 from unittest import mock
 
 from openpilot.common.basedir import BASEDIR
@@ -247,7 +247,7 @@ class Updated:
   """updated.py's side: its params, second by second. script: (seconds from the signal it takes, what it does)"""
   def __init__(self, params: FakeParams, script: dict[float, Callable[[], None]] | None = None, takes: int = 1):
     self.params, self.script, self.takes = params, script or {}, takes
-    self.now, self.asked_t, self.signals = 100., None, 0
+    self.now, self.asked_t, self.signals, self.there = 100., None, 0, True
     self.every: dict[float, Callable[[], None]] = {}
 
   def send(self, sig) -> bool:
@@ -292,7 +292,8 @@ class TestInstall(unittest.TestCase):
     self.updated.script = self.download
     self.states: list[str] = []
     self.drop = mock.Mock()
-    self.api = UpdateAPI(self.params, "/nowhere", self.updated.send, lambda: self.updated.now, self.sleep, self.drop)  # ty: ignore[invalid-argument-type]
+    self.api = UpdateAPI(cast(Any, self.params), "/nowhere", self.updated.send, lambda: self.updated.now, self.sleep, self.drop,
+                         lambda: self.updated.there)
     self.api._found = [NEW]
     self.api._asked_t = 1e9  # not looked for here
     self.api._start_thread = lambda run, *args: self.run_now(run, *args)
@@ -446,6 +447,36 @@ class TestInstall(unittest.TestCase):
     self.assertEqual(self.updated.signals, 1 + update.SIGNALS)
     self.assertLess(self.updated.now, 100. + (1 + update.SIGNALS) * update.ANSWER_S + 10.)  # a minute and a half
 
+  def test_updated_gone(self):
+    # it crashed, or was killed, in the middle: what it was doing stays in UpdaterState. Waited for forever, and no other update
+    # could be begun until the device was restarted
+    for at, state in ((3., "checking..."), (300., "downloading"), (620., "finalizing")):
+      self.updated.there, self.updated.asked_t, self.updated.now = True, None, 100.
+      self.updated.script = {t: do for t, do in self.download.items() if t < at} | {at: lambda: vars(self.updated).update(there=False)}
+      status = self.start()
+      self.assert_as_it_was(status, "update_no_answer")
+      self.assertLess(self.updated.now, 100. + at + update.ANSWER_S + 5., state)
+      self.assertEqual(self.params.values["UpdaterState"], {3.: "checking...", 300.: "downloading...", 620.: "finalizing update..."}[at])
+    # once it's there again (the next time the car is parked), the next one goes on
+    self.updated.there, self.updated.asked_t, self.updated.now, self.updated.script = True, None, 100., self.download
+    self.params.values["UpdaterState"] = "idle"
+    self.start()
+    self.assertTrue(self.rebooted())
+
+  def test_started_again_in_time(self):
+    self.updated.script = {**self.download, 300.: lambda: vars(self.updated).update(there=False),
+                           310.: lambda: vars(self.updated).update(there=True)}
+    self.start()
+    self.assertTrue(self.rebooted())
+
+  def test_stuck(self):
+    # there, but it never ends
+    self.updated.script = {2.: self.updated.says(UpdaterState="downloading...")}
+    status = self.start()
+    self.assertEqual((status["failed"], self.rebooted(), self.params.values["UpdaterTargetBranch"]), ("update_no_answer", False, "TOP1001"))
+    self.assertEqual(status["state"], "downloading")  # as updated says
+    self.assertLess(self.updated.now, 100. + update.DOWNLOAD_LIMIT_S + 5.)
+
   def test_the_car_started(self):
     self.download[300.] = self.updated.says(IsOffroad=False)
     status = self.start()
@@ -547,6 +578,9 @@ class TestInstall(unittest.TestCase):
     for state, told in (("idle", ""), ("checking...", ""), ("downloading...", "downloading"), ("finalizing update...", "finalizing")):
       self.params.values["UpdaterState"] = state
       self.assertEqual(self.api.status()["state"], told)
+      self.updated.there = False  # it crashed: its last word stays
+      self.assertEqual(self.api.status()["state"], "")
+      self.updated.there = True
     self.params.values["IsOffroad"] = False  # stopped with the car, its last word stays
     self.assertEqual(self.api.status()["state"], "")
 
@@ -575,9 +609,11 @@ class TestSignal(unittest.TestCase):
 
   def test_only_once_it_takes_it(self):
     with mock.patch.object(update, "UPDATER", update.UPDATER + ".test"):
-      self.assertFalse(update.updater_signal(signal.SIGHUP))
-      early = self.updated("import os, time\nos.setpgrp()")
+      self.assertFalse(update.updater_signal(signal.SIGHUP) or update.updater_running())
       child = self.updated("import signal, time\nsignal.signal(signal.SIGHUP, print)")  # of its own group's leader
+      self.assertFalse(update.updater_running())
+      early = self.updated("import os, time\nos.setpgrp()")
+      self.assertTrue(update.updater_running())
       self.assertFalse(update.updater_signal(signal.SIGHUP))
       process = self.updated("import os, signal, time\nos.setpgrp()\nsignal.signal(signal.SIGHUP, lambda *_: os._exit(3))")  # it may still be printing
       self.assertTrue(update.updater_signal(signal.SIGHUP))

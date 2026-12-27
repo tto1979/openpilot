@@ -21,7 +21,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 from openpilot.common.basedir import BASEDIR
@@ -46,6 +46,7 @@ CHECK_AT_ONCE_S = 5.  # asked to look again sooner than this after the last time
 STEP_S = 1.
 ANSWER_S = 20.  # for updated to do what it was asked
 SETTLED_S = 10.  # idle for as long, what it says it has is what it has: it says so some seconds after it's idle
+DOWNLOAD_LIMIT_S = 3 * 3600.  # for all of it, a new AGNOS with it (GBs): updated still there, but stuck
 FAILED_S = 5.  # it failed, and didn't begin again: it does at once if it was busy with something else as it was asked
 SIGNALS = 3
 STATES = {"downloading...": "downloading", "finalizing update...": "finalizing"}  # updated's UpdaterState, here
@@ -140,17 +141,29 @@ def look(branch: str, installed: str, basedir: str = BASEDIR) -> list[Commit]:
   return found
 
 
-def updater_signal(sig: signal.Signals) -> bool:
-  """sent to updated, once it takes it: just started, it would end by it. False without one"""
+def updaters() -> Iterator[int]:
+  """updated's pid. Not a child of its own that is about to be git"""
   for pid in filter(str.isdigit, os.listdir("/proc")):
     try:
       with open(f"/proc/{pid}/cmdline", "rb") as f:
-        if UPDATER.encode() not in f.read():
-          continue
+        if UPDATER.encode() in f.read() and os.getpgid(int(pid)) == int(pid):
+          yield int(pid)
+    except (OSError, ValueError):
+      continue
+
+
+def updater_running() -> bool:
+  return any(True for _ in updaters())
+
+
+def updater_signal(sig: signal.Signals) -> bool:
+  """sent to updated, once it takes it: just started, it would end by it. False without one"""
+  for pid in updaters():
+    try:
       with open(f"/proc/{pid}/status") as f:
         caught = int(next(line for line in f if line.startswith("SigCgt:")).split()[1], 16)
-      if caught >> (sig - 1) & 1 and os.getpgid(int(pid)) == int(pid):  # not a child of its own that is about to be git
-        os.kill(int(pid), sig)
+      if caught >> (sig - 1) & 1:
+        os.kill(pid, sig)
         return True
     except (OSError, StopIteration, ValueError):
       continue
@@ -166,13 +179,14 @@ def not_with_the_next_boot() -> None:
 class UpdateAPI:
   def __init__(self, params: Params, basedir: str = BASEDIR, send: Callable[[signal.Signals], bool] = updater_signal,
                now: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep,
-               drop: Callable[[], None] = not_with_the_next_boot):
+               drop: Callable[[], None] = not_with_the_next_boot, running: Callable[[], bool] = updater_running):
     self.params = params
     self.basedir = basedir
     self._send = send
     self._now = now
     self._sleep = sleep
     self._drop = drop
+    self._running = running
     self._lock = threading.Lock()
     self._found: list[Commit] = []
     self._topviews: set[str] = set()  # the versions that are out
@@ -229,6 +243,8 @@ class UpdateAPI:
     state = self._job
     if not state and self.offroad:  # what it's doing by itself, or asked on the device. Onroad it isn't running, whatever it said last
       state = STATES.get(self.params.get("UpdaterState") or "", "")
+      if state and not self._running():  # nor once it's gone
+        state = ""
     return {
       "offroad": self.offroad,
       "disabled": self.params.get_bool("DisableUpdates"),
@@ -369,12 +385,21 @@ class UpdateAPI:
 
     self.params.remove("LastUpdateException")
     signals, busy, idle_t = int(ask()), False, self._now()
+    asked_t = running_t = self._now()
     while True:
       self._sleep(STEP_S)
       if not self.offroad:
         return "update_onroad", ""
+      if self._now() - asked_t > DOWNLOAD_LIMIT_S:
+        return "update_no_answer", ""
+      if self._running():
+        running_t = self._now()
       state = self.params.get("UpdaterState") or "idle"
       if state != "idle":
+        # updated gone while it was busy (it crashed, or was killed: nothing starts it again before the next drive) leaves this for
+        # good: it was waited for as long, and every update after it refused, one going on
+        if self._now() - running_t > ANSWER_S:
+          return "update_no_answer", ""
         idle_t = self._now()
         busy = busy or state == "downloading..."
         self._job = STATES.get(state) or self._job

@@ -15,6 +15,12 @@ by default): without it, anyone on the same network could watch and download eve
 - Too many wrong ones: 429, as on the opview server (`top/system/opview_api/pairing.py`), counted on its own
 - A new page needs nothing more: `paired()` asks for every route but `PAIRING_OWN`'s
 
+## TOP: while driving
+
+Whole drives (`/footage/full/...`), the full resolution videos and rlogs answer 409 while driving, and no new thumbnail is made:
+ffmpeg and big reads next to loggerd and the models, as the opview server doesn't either. The pages, the low resolution video
+(qcamera) and the thumbnails that are there stay (`parked()`, `ONROAD_BLOCKED`).
+
 ## TOP: navigation
 
 `/nav` is TOP's navigation page (`top/system/opview_api/nav.html`: the destination from a Google / Apple Maps link,

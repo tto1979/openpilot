@@ -323,9 +323,9 @@ class TopOnroadState:
     return tr(names[int(time.monotonic() / TICKET_TURN_S) % len(names)])
 
   def stretch_overspeed(self) -> bool:
-    """on average"""
-    limit = nearbyint(self._or_road_limit(self.stretch_limit))
-    return 0 < limit < nearbyint(self.stretch_average)
+    """on average, with the offset set for limits, as camera_overspeed and the voice (camera_voice.py)"""
+    limit = self._or_road_limit(self.stretch_limit)
+    return limit > 0 and nearbyint(limit + max(self.speed_limit_offset, 0.0)) < nearbyint(self.stretch_average)
 
   def stretch_average_text(self, own_sign: bool = True) -> str:
     """own_sign: the sign above it has the stretch's limit. The road's otherwise: with its limit when that's another, 66/70"""

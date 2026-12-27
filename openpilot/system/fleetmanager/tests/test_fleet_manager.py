@@ -25,12 +25,16 @@ FLASK_DIR = os.path.join(BASEDIR, "third_party", "flask")
 PACKAGES = ("flask", "werkzeug", "jinja2", "markupsafe", "itsdangerous", "click", "blinker")
 
 
+ONROAD = fm.onroad  # as it is, TestFleetManager replaces it
+
+
 class TestFleetManager(unittest.TestCase):
   def setUp(self):
     self.client = fm.app.test_client()
-    patch = mock.patch.object(fm, "pairing_required", return_value=False)  # TestPairing has it on
-    patch.start()
-    self.addCleanup(patch.stop)
+    for name in ("pairing_required", "onroad"):  # TestPairing has it on; parked
+      patch = mock.patch.object(fm, name, return_value=False)
+      patch.start()
+      self.addCleanup(patch.stop)
 
   def test_bundled_flask(self):
     assert fm.FLASK_DIR == FLASK_DIR
@@ -434,6 +438,33 @@ class TestFleetManager(unittest.TestCase):
           assert turn is not None
           turn.release()
 
+  def test_not_while_driving(self):
+    # loggerd writes to the same disk, and ffmpeg takes the CPU: as on the opview server. The pages, the low resolution video of a
+    # minute and the thumbnails that are there stay
+    route = "00000001--0123456789"
+    big = [f"/footage/full/{camera}/{route}" for camera in fm.CAMERAS] + [f"/rlog/{route}--0", f"/rlog/full/{route}"] + \
+          [f"/footage/{camera}/{route}--0" for camera in fm.CAMERAS if camera != "qcamera"]
+    small = ["/", "/footage", f"/footage/{route}", f"/footage/qcamera/{route}--0", f"/thumbnail/{route}", "/error_logs", "/about"]
+    for onroad in (True, False):
+      with mock.patch.object(fm, "onroad", return_value=onroad), mock.patch.object(fm, "take_ffmpeg_turn", return_value=False) as ffmpeg, \
+           mock.patch.object(fm.fleet, "route_thumbnail", return_value=None) as thumbnail, \
+           mock.patch.object(fm.fleet, "rlog_path", return_value=None) as rlog, mock.patch.object(fm.fleet, "rlogs_in_route", return_value=[]) as rlogs, \
+           mock.patch.object(fm.fleet, "routes_by_time", return_value=[]), mock.patch.object(fm.fleet, "segments_in_route", return_value=[]):
+        for page in big:
+          answer = self.client.get(page, headers={"Accept-Language": "zh-TW"})
+          assert (answer.status_code == 409) == onroad, page
+          assert not onroad or Translator("zh-CHT")("Not available while driving.") in answer.get_data(as_text=True), page
+        assert ffmpeg.called == rlog.called == rlogs.called == (not onroad)
+        for page in small:
+          assert self.client.get(page).status_code != 409, page
+        thumbnail.assert_called_once_with(route, make=not onroad)
+
+  def test_onroad(self):
+    from openpilot.top.system.tests.test_opview_nav import FakeParams
+    for offroad in (True, False):
+      with mock.patch.object(fm, "device_params", return_value=FakeParams(IsOffroad=offroad)):
+        assert ONROAD() == (not offroad)
+
   def test_thumbnail_busy(self):
     # TOP (B-58): thumbnails waiting for a turn are limited: past it, 503 and the page asks again
     with mock.patch.object(fm.fleet, "route_thumbnail", side_effect=fm.fleet.ThumbnailBusy("r")):
@@ -447,7 +478,7 @@ class TestPairing(unittest.TestCase):
 
   def setUp(self):
     from openpilot.top.system.tests.test_opview_nav import FakeParams
-    self.params = FakeParams(OpviewPairingCode=self.CODE)
+    self.params = FakeParams(OpviewPairingCode=self.CODE, IsOffroad=True)
     for name, value in (("device_params", lambda: self.params), ("_pairing", None)):
       patch = mock.patch.object(fm, name, value)
       patch.start()
@@ -726,6 +757,18 @@ class TestFleetHelpers(unittest.TestCase):
     if recording:
       open(os.path.join(d, "rlog.lock"), "w").close()
     return f"{route}--{n}"
+
+  def test_thumbnail_while_driving(self):
+    # the one that's there, none made
+    route = "00000001--0123456789"
+    os.makedirs(os.path.join(self.root, route + "--0"))
+    open(os.path.join(self.root, route + "--0", "qcamera.ts"), "w").close()
+    with mock.patch.object(fm.fleet.subprocess, "run") as ffmpeg:
+      assert fm.fleet.route_thumbnail(route, make=False) is None
+    ffmpeg.assert_not_called()
+    with open(os.path.join(self.root, route + "--0", "preview.jpg"), "w") as f:
+      f.write("jpg")
+    assert fm.fleet.route_thumbnail(route, make=False).endswith("preview.jpg")
 
   def test_thumbnail_waiting_limited(self):
     seg = self._segment("00000001--0123456789", 0)

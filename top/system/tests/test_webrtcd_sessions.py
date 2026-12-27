@@ -8,6 +8,7 @@ import threading
 import time
 import uuid
 from types import SimpleNamespace
+from typing import Any
 from unittest import mock
 
 import requests
@@ -18,6 +19,7 @@ from openpilot.system.webrtc import webrtcd
 from openpilot.system.webrtc.webrtcd import ServerState, StreamSession, WebrtcdHandler, WebrtcdHTTPServer, client_gone, handle_get_stream
 from openpilot.top.system.opview_api.pairing import WRONG_LIMIT, pairing_code, reset_pairing_code
 from openpilot.top.system.opview_api.server import OpviewAPI
+from openpilot.top.system.opview_api.stream import LAN_SERVICES, lan_services
 
 BODY = json.dumps({"sdp": "v=0", "cameras": ["driver"]}).encode()
 
@@ -271,8 +273,38 @@ class TestLanOnlyWatches(OpenpilotTestCase):
     session.message_handler(joystick)
     assert not sent.send.called and not raw_sent.send.called
     # what's only the live view's goes on: another camera
+    session.message_handler(json.dumps({"type": "livestreamCameraSwitch", "data": {"camera": "wideRoad"}}))
+    session.video_tracks[0].switch_camera.assert_called_once_with("wideRoad", mock.ANY)
+
+  def test_only_what_the_app_draws_goes_out(self):
+    # with OpviewStreamPairing off that's anyone on the network: they got any service, whole, and the cabin's camera
+    from openpilot.cereal.services import SERVICE_LIST
+    from openpilot.system.webrtc.helpers import StreamRequestBody
+    # as topview asks for them (lib/system/webrtc/webrtcd_api.dart, lib/top/onroad/top_live.dart)
+    app = ["carState", "selfdriveState", "controlsState", "modelV2", "liveCalibration", "radarState", "longitudinalPlan", "deviceState", "roadCameraState",
+           "longitudinalPlanTOP", "liveMapDataTOP", "topControlsState", "carControl", "navInstruction", "freewayTrafficTOP"]
+    others: Any = ["gpsLocationExternal", "liveLocationKalman", "can", "cabinEncodeData", "driverCameraState", "logMessage", "navRoute", "notAService", 5, None]
+    assert LAN_SERVICES <= set(SERVICE_LIST) and lan_services(app) == app and lan_services(others) == []
+    for lan_address, raw in (("192.168.43.1", False), ("192.168.43.1", True), (None, False)):
+      builder = mock.Mock(stream=mock.MagicMock)
+      with mock.patch.object(webrtcd, "lan_answer_builder", return_value=builder), mock.patch("teleoprtc.builder.WebRTCAnswerBuilder", return_value=builder), \
+           mock.patch("openpilot.system.webrtc.device.video.LiveStreamVideoStreamTrack", side_effect=lambda camera, _: mock.Mock(id=camera)), \
+           mock.patch.object(webrtcd, "CerealOutgoingMessageProxy") as proxy, mock.patch.object(webrtcd, "LivestreamBitrateController"), \
+           mock.patch.object(webrtcd, "cloudlog"):
+        for services, camera in ((app + others, "driver"), (others, "wideRoad")):
+          proxy.reset_mock()
+          session = StreamSession(StreamRequestBody("v=0", [camera], True, [], services, raw), lan_address)
+          asked, seen = proxy.call_args.args[0] if proxy.called else [], [track.id for track in session.video_tracks]
+          if lan_address is None:
+            assert (asked, seen) == (services, [camera])
+          else:
+            assert (asked, seen) == ([s for s in services if s in app], ["road" if camera == "driver" else camera])
+    session, _ = self._session("192.168.43.1")
     session.message_handler(json.dumps({"type": "livestreamCameraSwitch", "data": {"camera": "driver"}}))
-    session.video_tracks[0].switch_camera.assert_called_once_with("driver", mock.ANY)
+    assert not session.video_tracks[0].switch_camera.called
+    session, _ = self._session(None)  # comma connect
+    session.message_handler(json.dumps({"type": "livestreamCameraSwitch", "data": {"camera": "driver"}}))
+    session.video_tracks[0].switch_camera.assert_called_once_with("driver", None)
 
   def test_comma_connect_as_before(self):
     from openpilot.cereal import messaging

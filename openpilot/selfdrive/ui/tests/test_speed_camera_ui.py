@@ -112,6 +112,11 @@ class TestState(OpenpilotTestCase):
     for average, over, text in ((0., False, "--"), (70., False, "70"), (71., True, "71")):
       hud = HUD().update(ui, **STRETCH | {"stretchAverage": average * KPH})
       assert (hud.stretch_overspeed(), hud.stretch_average_text()) == (over, text)
+    # with the offset set for limits, as the speed now and the voice are
+    for offset, average, over in ((5., 75., False), (5., 76., True), (-5., 70., False), (-5., 71., True)):
+      hud = HUD().update(ui, **STRETCH | {"stretchAverage": average * KPH})
+      hud.speed_limit_offset = offset
+      assert hud.stretch_overspeed() == over, (offset, average)
     # one whose limit isn't known: the road's, or none is too fast
     hud = HUD().update(ui, **STRETCH | {"stretchLimit": 0., "stretchAverage": 71 * KPH})
     assert hud.stretch_overspeed() and hud.stretch_average_text(own_sign=False) == "71"

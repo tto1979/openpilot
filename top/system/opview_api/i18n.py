@@ -27,14 +27,26 @@ def _translations(lang: str) -> dict[str, str]:
     return {}
 
 
+def _by_preference(header: str) -> list[str]:
+  """its tags, the most wanted first: by their q (1 without one, 0 is not wanted), else as they come"""
+  tags = []
+  for part in header.split(","):
+    tag, *params = (p.strip().lower() for p in part.split(";"))
+    q = next((p[2:].strip() for p in params if p.startswith("q=")), "1")
+    try:
+      weight = min(max(float(q), 0.), 1.)
+    except ValueError:
+      weight = 0.
+    if tag and weight > 0.:
+      tags.append((-weight, tag))
+  return [tag for _, tag in sorted(tags, key=lambda t: t[0])]
+
+
 def resolve_language(query_lang: str | None, accept_language: str | None) -> str:
   codes = set(multilang.languages.values())
   if query_lang in codes:
     return str(query_lang)
-  for part in (accept_language or "")[:MAX_HEADER].split(","):
-    tag = part.split(";")[0].strip().lower()
-    if not tag:
-      continue
+  for tag in _by_preference((accept_language or "")[:MAX_HEADER]):
     # the longest prefix first: zh-Hans-CN is zh-hans (Simplified), not zh (Traditional)
     subtags = tag.split("-")
     for prefix in ("-".join(subtags[:n]) for n in range(len(subtags), 0, -1)):

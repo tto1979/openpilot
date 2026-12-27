@@ -17,10 +17,10 @@ ALERTS_DESC = tr_noop("How loud the device's alert sounds are: 50% as openpilot 
                       "Below 100% they still get louder with the noise in the car. " +
                       "Orange and red warnings, and the reminder to watch the road, are never quieter than at 50%. " +
                       "The other sounds follow this: engaged, disengaged, can't engage. " +
-                      "With the car on, a change is heard at once.")
+                      "With the car on and standing still, a change is heard at once.")
 CAMERA_TITLE = tr_noop("Speed Camera Volume")
 CAMERA_DESC = tr_noop("How loud the speed camera voice is, apart from the alerts: 0% silent, 100% full volume. " +
-                      "Below 100% it still gets louder with the noise in the car. With the car on, a change is heard at once.")
+                      "Below 100% it still gets louder with the noise in the car. With the car on and standing still, a change is heard at once.")
 
 
 def percent(params: Params, param: str) -> int:

@@ -1322,12 +1322,12 @@ msgid "Home"
 msgstr "首頁"
 
 #: openpilot/selfdrive/ui/lib/sound_volume.py
-msgid "How loud the device's alert sounds are: 50% as openpilot has them, 0% silent, 100% full volume. Below 100% they still get louder with the noise in the car. Orange and red warnings, and the reminder to watch the road, are never quieter than at 50%. The other sounds follow this: engaged, disengaged, can't engage. With the car on, a change is heard at once."
-msgstr "裝置警示音的大小：50% 是 openpilot 原本的音量，0% 靜音，100% 全開。100% 以下，車內越吵還是會越大聲。畫面上橘色和紅色的警告，以及提醒你注意路況的聲音，不會比 50% 小聲。其他聲音照這個設定：啟用、解除、無法啟用。車輛發動時調整，會立刻播一聲讓你試聽。"
+msgid "How loud the device's alert sounds are: 50% as openpilot has them, 0% silent, 100% full volume. Below 100% they still get louder with the noise in the car. Orange and red warnings, and the reminder to watch the road, are never quieter than at 50%. The other sounds follow this: engaged, disengaged, can't engage. With the car on and standing still, a change is heard at once."
+msgstr "裝置警示音的大小：50% 是 openpilot 原本的音量，0% 靜音，100% 全開。100% 以下，車內越吵還是會越大聲。畫面上橘色和紅色的警告，以及提醒你注意路況的聲音，不會比 50% 小聲。其他聲音照這個設定：啟用、解除、無法啟用。車輛發動並靜止時調整，會立刻播一聲讓你試聽。"
 
 #: openpilot/selfdrive/ui/lib/sound_volume.py
-msgid "How loud the speed camera voice is, apart from the alerts: 0% silent, 100% full volume. Below 100% it still gets louder with the noise in the car. With the car on, a change is heard at once."
-msgstr "測速點語音的大小，和警示音分開調整：0% 靜音，100% 全開。100% 以下，車內越吵還是會越大聲。車輛發動時調整，會立刻播一聲讓你試聽。"
+msgid "How loud the speed camera voice is, apart from the alerts: 0% silent, 100% full volume. Below 100% it still gets louder with the noise in the car. With the car on and standing still, a change is heard at once."
+msgstr "測速點語音的大小，和警示音分開調整：0% 靜音，100% 全開。100% 以下，車內越吵還是會越大聲。車輛發動並靜止時調整，會立刻播一聲讓你試聽。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "How much Learn Turn Speeds has learned. Reset forgets it: curves at 2.0 m/s² again until it learns. Only with the car off."
@@ -1853,6 +1853,7 @@ msgstr "普通"
 msgid "Normal is recommended. In sport mode, TOP will provide aggressive acceleration for a dynamic driving experience. In eco mode, TOP will apply smoother and more relaxed acceleration. On supported cars, you can cycle through these acceleration personality within Onroad Settings on the driving screen."
 msgstr "建議使用普通模式。運動模式下 TOP 會提供積極的加速，帶來動感的駕駛體驗；節能模式下 TOP 會以更平順、更從容的方式加速。支援的車款可在駕駛畫面的行駛中設定切換加速模式。"
 
+#: openpilot/system/fleetmanager/fleet_manager.py
 #: top/system/opview_api/osm.py
 #: top/system/opview_api/server.py
 msgid "Not available while driving."
@@ -2844,8 +2845,8 @@ msgid "The lead car indicator is displayed as a triangle under the lead car."
 msgstr "前車指示會以三角形顯示在前車下方。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "The opview live view needs the pairing code too. An older app doesn't send it and shows no live view. Update the app, or turn this off."
-msgstr "opview App 的即時畫面也要輸入配對碼，不只設定和行程。舊版 App 不會送出配對碼，會看不到即時畫面。請更新 App，或關閉此項。"
+msgid "The opview live view needs the pairing code too. An older app doesn't send it and shows no live view. Update the app, or turn this off. Turned off, anyone on the same Wi-Fi network can see the road, what the car is doing and the route's next turn."
+msgstr "opview App 的即時畫面也要輸入配對碼，不只設定和行程。舊版 App 不會送出配對碼，會看不到即時畫面。請更新 App，或關閉此項。關閉後，同一個 Wi-Fi 上的人都看得到路面、車輛狀態和導航的下個轉彎。"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "The sequence of turn signal and wheel nudge will prompt openpilot to change lanes."
@@ -2891,11 +2892,13 @@ msgstr "也就是說，openpilot 是設計來與您一起駕駛，而不是取�
 msgid ""
 "This will allow you to play or download openpilot driving record files through your browser.\n"
 "Use web interface to control it: http://[device_ip]:8082\n"
-"Internet access from mobile phone (tethering) is required."
+"Internet access from mobile phone (tethering) is required.\n"
+"Whole drives, full resolution videos and rlogs only with the car off."
 msgstr ""
 "可透過瀏覽器播放或下載 openpilot 行車紀錄檔案。\n"
 "使用網頁介面操作：http://[device_ip]:8082\n"
-"手機需提供網路（熱點分享）。"
+"手機需提供網路（熱點分享）。\n"
+"整趟行程、高畫質影片和 rlog 要熄火後才能看或下載。"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
 #: top/system/opview_api/settings.py

@@ -318,8 +318,9 @@ class ThumbnailBusy(Exception):
   pass
 
 
-def route_thumbnail(route):
-  """Path to the route's thumbnail, made from its first segment's qcamera on first request; None if impossible."""
+def route_thumbnail(route, make=True):
+  """Path to the route's thumbnail, made from its first segment's qcamera on first request; None if impossible. TOP: make False,
+  while driving: only one that's there"""
   segments = segments_in_route(route)
   if not segments:
     return None
@@ -335,6 +336,8 @@ def route_thumbnail(route):
 
   if (fn := existing()) is not None:
     return fn
+  if not make:
+    return None
   src = os.path.join(seg_dir, "qcamera.ts")
   if not os.path.isfile(src):
     return None

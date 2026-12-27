@@ -23,6 +23,12 @@ class TestResolveLanguage(OpenpilotTestCase):
     assert self.resolve("ja-JP") == "ja"
     assert self.resolve("en-US,en;q=0.9") == "en"
 
+  def test_by_preference(self):
+    for accept, lang in (("en;q=0.5,zh-TW;q=0.9", "zh-CHT"), ("en;q=0,ja", "ja"), ("ko;q=0.8,ja;q=0.8", "ko"), ("de; q=0.7, fr", "fr"),
+                         ("ja;q=x,ko;q=0.1", "ko"), ("ja;q=nan,ko;q=0.1", "ko"), ("th;v=1,ja", "th"), (";q=1,,ja", "ja")):
+      assert self.resolve(accept) == lang, accept
+    assert self.resolve("ja;q=0", device="ko") == "ko"
+
   def test_a_header_made_to_be_slow(self):
     # webrtcd's limit for a header is 64 kB: every start of a tag of 30,000 parts was made and looked up
     tag = "-".join(["x"] * 30_000)

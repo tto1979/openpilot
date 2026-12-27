@@ -1293,11 +1293,11 @@ msgid "Home"
 msgstr ""
 
 #: openpilot/selfdrive/ui/lib/sound_volume.py
-msgid "How loud the device's alert sounds are: 50% as openpilot has them, 0% silent, 100% full volume. Below 100% they still get louder with the noise in the car. Orange and red warnings, and the reminder to watch the road, are never quieter than at 50%. The other sounds follow this: engaged, disengaged, can't engage. With the car on, a change is heard at once."
+msgid "How loud the device's alert sounds are: 50% as openpilot has them, 0% silent, 100% full volume. Below 100% they still get louder with the noise in the car. Orange and red warnings, and the reminder to watch the road, are never quieter than at 50%. The other sounds follow this: engaged, disengaged, can't engage. With the car on and standing still, a change is heard at once."
 msgstr ""
 
 #: openpilot/selfdrive/ui/lib/sound_volume.py
-msgid "How loud the speed camera voice is, apart from the alerts: 0% silent, 100% full volume. Below 100% it still gets louder with the noise in the car. With the car on, a change is heard at once."
+msgid "How loud the speed camera voice is, apart from the alerts: 0% silent, 100% full volume. Below 100% it still gets louder with the noise in the car. With the car on and standing still, a change is heard at once."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
@@ -1807,6 +1807,7 @@ msgstr ""
 msgid "Normal is recommended. In sport mode, TOP will provide aggressive acceleration for a dynamic driving experience. In eco mode, TOP will apply smoother and more relaxed acceleration. On supported cars, you can cycle through these acceleration personality within Onroad Settings on the driving screen."
 msgstr ""
 
+#: openpilot/system/fleetmanager/fleet_manager.py
 #: top/system/opview_api/osm.py
 #: top/system/opview_api/server.py
 msgid "Not available while driving."
@@ -2779,7 +2780,7 @@ msgid "The lead car indicator is displayed as a triangle under the lead car."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "The opview live view needs the pairing code too. An older app doesn't send it and shows no live view. Update the app, or turn this off."
+msgid "The opview live view needs the pairing code too. An older app doesn't send it and shows no live view. Update the app, or turn this off. Turned off, anyone on the same Wi-Fi network can see the road, what the car is doing and the route's next turn."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
@@ -2826,7 +2827,8 @@ msgstr ""
 msgid ""
 "This will allow you to play or download openpilot driving record files through your browser.\n"
 "Use web interface to control it: http://[device_ip]:8082\n"
-"Internet access from mobile phone (tethering) is required."
+"Internet access from mobile phone (tethering) is required.\n"
+"Whole drives, full resolution videos and rlogs only with the car off."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm.py

@@ -83,6 +83,9 @@ PAIRING_MAX_BODY = 4096
 PAIRING_OWN = {None, "static", "pair", "nav_page", "nav_status", "nav_action", "settings_status", "settings_change"}
 # asked for whatever FleetManagerPairing says: the device's settings
 PAIRING_ALWAYS = {"settings_page"}
+# TOP: not while driving, as on the opview server (server.py's ONROAD_BLOCKED_*): whole routes, the full resolution videos, rlogs,
+# and making thumbnails, by ffmpeg or from the disk loggerd is writing to. Parked again, they're there
+ONROAD_BLOCKED = {"full", "rlog_segment", "rlog_route"}
 _pairing: PairingGuard | None = None  # its own count of wrong codes: webrtcd is another process
 _pairing_lock = threading.Lock()
 # TOP: navigation from the phone, the opview /nav page and its API (top/system/opview_api/nav.py), with opview's pairing
@@ -215,6 +218,18 @@ def paired():
     return None
   back = request.path if linked or not request.query_string else request.full_path
   return ask_for_code(refusal, back, request_codes() != [""])
+
+
+def onroad() -> bool:
+  return not device_params().get_bool("IsOffroad")
+
+
+@app.before_request
+def parked():
+  big = request.endpoint == "fcamera" and (request.view_args or {}).get("cameratype") != "qcamera"
+  if (big or request.endpoint in ONROAD_BLOCKED) and onroad():
+    return render_template("error.html", error=tr("Not available while driving.")), 409
+  return None
 
 
 @app.after_request
@@ -385,7 +400,7 @@ def footage():
 @app.route("/thumbnail/<route>")
 def thumbnail(route):
   try:
-    fn = fleet.route_thumbnail(route)
+    fn = fleet.route_thumbnail(route, make=not onroad())
   except fleet.ThumbnailBusy:  # TOP (B-58): the page asks again
     return Response(status=503, headers={"Retry-After": "2"})
   if fn is None:

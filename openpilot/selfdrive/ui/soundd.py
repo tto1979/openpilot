@@ -119,17 +119,17 @@ class Soundd:
     self.camera_percent = sound_volume.percent(self.params, sound_volume.CAMERA)
 
   def update_volumes(self, standing: bool):
-    """TOP: read again while running. A change is heard, where nothing else sounds"""
+    """TOP: read again while running. A change is heard, where nothing else sounds and the car stands still: on the road
+    it's the sound of an alert, or of a camera passed, that isn't there (set from the phone, by a passenger)"""
     alert_percent, camera_percent = (sound_volume.percent(self.params, param) for param in (sound_volume.ALERTS, sound_volume.CAMERA))
     alerts, camera = alert_percent != self.alert_percent, camera_percent != self.camera_percent
     self.alert_percent, self.camera_percent = alert_percent, camera_percent
-    if self.current_alert != AudibleAlert.none or self.camera_voice.playing:
+    if not standing or self.current_alert != AudibleAlert.none or self.camera_voice.playing:
       return
     if alerts:
       self.update_alert(AudibleAlert.prompt)
     elif camera:
-      # words only standing: on the road they'd be taken for a camera
-      self.camera_voice.say(["camera"] if standing and self.camera_voice.words else ["passed"], True)
+      self.camera_voice.say(["camera"] if self.camera_voice.words else ["passed"], True)
 
   def update_camera_voice_settings(self):
     # TOP: read again while running, as QuietDrive

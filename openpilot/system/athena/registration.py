@@ -141,7 +141,7 @@ def register(show_spinner=False) -> str | None:
         cloudlog.error("no answer from the server, registering on the next start")
         if show_spinner:
           spinner.close()
-        params.put_bool(GAVE_UP, True)
+        params.put_bool(GAVE_UP, True, block=True)
         return UNREGISTERED_DONGLE_ID
 
     if show_spinner:

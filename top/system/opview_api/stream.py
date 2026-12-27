@@ -249,6 +249,18 @@ DISPLAY_FIELDS: dict[str, dict] = {
     "smartCruiseControl": {"vision": _CONTROLLER, "map": _CONTROLLER, "nav": _CONTROLLER},
   },
 }
+# TOP: all a live view from the LAN can ask for, the pairing code or not (OpviewStreamPairing off: anyone on the network): what the
+# app draws, from the road cameras. It got any service there is, whole, where the car is and the raw CAN too, and the cabin's camera
+# while comma connect had that one on. The app needs another one: here, too (README)
+LAN_SERVICES = frozenset((*DISPLAY_FIELDS, "modelV2", "selfdriveState", "extrinsicsCalibration", "liveMapDataTOP", "navInstruction", "freewayTrafficTOP"))
+LAN_CAMERAS = ("road", "wideRoad")
+
+
+def lan_services(services: list[str]) -> list[str]:
+  kept = [s for s in services if isinstance(s, str) and RENAMED_SERVICES.get(s, s) in LAN_SERVICES]
+  if len(kept) != len(services):
+    cloudlog.warning(f"webrtcd: services not for the LAN left out: {[str(s)[:40] for s in services if s not in kept][:10]}")
+  return kept
 
 
 def _pick(struct, fields: dict) -> dict:
