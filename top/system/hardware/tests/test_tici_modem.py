@@ -1,6 +1,8 @@
 import os
 import tempfile
 from itertools import pairwise
+from types import SimpleNamespace
+from typing import cast
 
 import openpilot.common.esim.lpa as lpa
 import openpilot.common.serial as serial
@@ -83,19 +85,24 @@ class TestTiciModem(OpenpilotTestCase):
     params.remove(tici_modem.IMEI_PARAM)
     mocker.patch.object(tici_modem.time, "monotonic", side_effect=lambda: self.t)
     mocker.patch.object(tici_modem.wait_for_imei, "__defaults__", (ask, self._sleep, tici_modem.ASK_INTERVAL))
-    assert tici_modem.kept_imei(params) == ""
-    tici_modem.keep_imei(params, lambda: "")
-    assert tici_modem.kept_imei(params) == IMEI and 200 <= self.t < 240
+    assert tici_modem.kept_imei(params, "s") == ""
+    tici_modem.keep_imei(params, lambda: "", "s")
+    assert tici_modem.kept_imei(params, "s") == IMEI and 200 <= self.t < 240
     assert all(b - a >= tici_modem.KEEP_ASK_INTERVAL for a, b in pairwise(asks))
     # another modem since: its
-    tici_modem.keep_imei(params, lambda: "490154203237518")
-    assert tici_modem.kept_imei(params) == "490154203237518"
+    tici_modem.keep_imei(params, lambda: "490154203237518", "s")
+    assert tici_modem.kept_imei(params, "s") == "490154203237518"
+    # another device's, or no serial number to tell by
+    assert tici_modem.kept_imei(params, "t") == tici_modem.kept_imei(params, "") == ""
+    # what isn't one
+    for kept in ({"serial": "s", "imei": "not one"}, {"serial": "s"}, {"imei": IMEI}, [IMEI], int(IMEI), None):
+      assert tici_modem.kept_imei(cast(Params, SimpleNamespace(get=lambda key, kept=kept: kept)), "s") == "", kept
+    params.remove(tici_modem.IMEI_PARAM)
     # never answers: it ends
-    params.put(tici_modem.IMEI_PARAM, "not one", block=True)
     self.t = 1000.
     mocker.patch.object(tici_modem.wait_for_imei, "__defaults__", (lambda: "", self._sleep, tici_modem.ASK_INTERVAL))
-    tici_modem.keep_imei(params, lambda: "")
-    assert tici_modem.kept_imei(params) == "" and self.t - 1000. <= tici_modem.KEEP_TIMEOUT + 1.
+    tici_modem.keep_imei(params, lambda: "", "s")
+    assert tici_modem.kept_imei(params, "s") == "" and self.t - 1000. <= tici_modem.KEEP_TIMEOUT + 1.
 
   def test_who_keeps_it(self, mocker):
     import openpilot.system.athena.registration  # noqa: F401  main's, not with what's patched below
@@ -116,7 +123,7 @@ class TestTiciModem(OpenpilotTestCase):
       hw.get_device_type.return_value = device
       hardwared.main()
       kept = [call.kwargs for call in threads.call_args_list if call.kwargs["target"] is tici_modem.keep_imei]
-      assert [(k["daemon"], k["args"][1]) for k in kept] == [(True, hw.get_imei)] * keeps, (device, dongle, lite)
+      assert [(k["daemon"], k["args"][1:]) for k in kept] == [(True, (hw.get_imei, hw.get_serial.return_value))] * keeps, (device, dongle, lite)
 
   def test_ask_raises(self, mocker):
     def ask() -> str:

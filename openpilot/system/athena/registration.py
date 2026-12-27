@@ -104,7 +104,7 @@ def register(show_spinner=False) -> str | None:
     # The one an earlier start had, when the modem came up too late for it (tici_modem.py's keep_imei)
     if tici and not imei:
       from openpilot.top.system.hardware.tici_modem import kept_imei, wait_for_imei
-      imei = kept_imei(params)
+      imei = kept_imei(params, serial)
     if tici and not imei:
       if show_spinner:
         spinner.update(f"registering device - serial: {serial}, waiting for the modem")

@@ -532,7 +532,7 @@ def main():
     from openpilot.system.athena.registration import is_registered_device
     from openpilot.top.system.hardware.tici_modem import keep_imei
     if not is_registered_device():
-      threading.Thread(target=keep_imei, args=(Params(), HARDWARE.get_imei), daemon=True).start()
+      threading.Thread(target=keep_imei, args=(Params(), HARDWARE.get_imei, HARDWARE.get_serial()), daemon=True).start()
 
   try:
     while True:

@@ -88,17 +88,21 @@ def _imei_or_nothing(get: Callable[[], str]) -> str:
     return ""
 
 
-def kept_imei(params: Params) -> str:
-  imei = params.get(IMEI_PARAM) or ""
+def kept_imei(params: Params, serial: str) -> str:
+  """kept on the device with this serial number: not another's, whose params were copied here"""
+  kept = params.get(IMEI_PARAM)
+  if not isinstance(kept, dict) or not serial or kept.get("serial") != serial:
+    return ""
+  imei = str(kept.get("imei"))
   return imei if valid_imei(imei) else ""
 
 
-def keep_imei(params: Params, published: Callable[[], str]) -> None:
+def keep_imei(params: Params, published: Callable[[], str], serial: str) -> None:
   """A comma three that isn't registered: the IMEI for its next start, once the modem has it. In a thread of hardwared's.
   Asked at every start until it registers, which drops it: another modem's isn't kept"""
   imei = wait_for_imei(published, KEEP_TIMEOUT, ask_interval=KEEP_ASK_INTERVAL)
-  if imei and imei != kept_imei(params):
-    params.put(IMEI_PARAM, imei, block=True)
+  if imei and imei != kept_imei(params, serial):
+    params.put(IMEI_PARAM, {"serial": serial, "imei": imei}, block=True)
 
 
 def wait_for_imei(published: Callable[[], str], timeout: float, ask: Callable[[], str] = imei_from_modem,
