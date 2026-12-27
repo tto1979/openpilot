@@ -177,6 +177,7 @@ class DeviceLayoutMici(NavScroller):
       params.remove("LiveTorqueParameters")
       params.remove("LiveParametersV2")
       params.remove("LiveDelay")
+      params.remove("PitchOffset")  # TOP: learned from the calibrated pitch
       params.put_bool("OnroadCycleRequested", True, block=True)
 
     reset_calibration_btn = EngagedConfirmationButton(tr("reset calibration"), tr("reset"), gui_app.texture("icons_mici/settings/device/lkas.png", 122, 64),

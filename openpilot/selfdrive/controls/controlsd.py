@@ -69,7 +69,7 @@ class Controls:
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
-    self.pitch_offset = PitchOffset()  # TOP: the pitch TOP's downhill features read
+    self.pitch_offset = PitchOffset(self.params, self.CP.carFingerprint)  # TOP: the pitch TOP's downhill features read
 
     self.LoC = LongControl(self.CP, self.CP_TOP)
     self.VM = VehicleModel(self.CP)
@@ -164,12 +164,14 @@ class Controls:
 
     # Steering PID loop and lateral MPC
     # Reset desired curvature to current to avoid violating the limits on engage
-    if maneuver_plan_active(self.sm):
+    maneuver = maneuver_plan_active(self.sm)
+    if maneuver:
       new_desired_curvature = self.sm['lateralManeuverPlan'].desiredCurvature if CC.latActive else self.curvature
     else:
       new_desired_curvature = model_v2.action.desiredCurvature if CC.latActive else self.curvature
     lat_delay = self.sm["lateralDelay"].lateralDelay + LAT_SMOOTH_SECONDS
-    lane_centering = self.lane_centering.update(self.lane_centering_enabled and CC.latActive, model_v2, self.sm.updated['modelV2'],
+    # TOP: not on top of the lateral maneuver tool's plan, which it measures the car's answer to
+    lane_centering = self.lane_centering.update(self.lane_centering_enabled and CC.latActive and not maneuver, model_v2, self.sm.updated['modelV2'],
                                                 CS.vEgo, CS.steeringPressed, self.curvature, model_v2.action.desiredCurvature, lat_delay)
     # TOP (B-01): one NaN or inf curvature from a picked model or the maneuver plan, or in the lane centering correction,
     # kept the desired curvature and the controller's integral NaN for the rest of the drive (clip_curvature's limits

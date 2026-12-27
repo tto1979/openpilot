@@ -90,6 +90,33 @@ class TestOsmMapData(OpenpilotTestCase):
     # back: mapd still has the old road until it read the GPS again, current again after OUTPUTS_SETTLE_S
     assert self._ready(data, 203.).liveMapDataTOP.speedLimitValid
 
+  def test_taiwans_data_fails(self):
+    # it raises on every tick: mapd's road and OSM's limit go on, no camera, and they say they aren't known
+    data = self._data()
+    self._ready(data, 100., speed=10.)
+    data.cameras_known = True
+    data.camera_watch.last_passed = 7
+    with mock.patch.object(data.tw_limits, "update", side_effect=ValueError("bad")), mock.patch.object(osm_map_data, "cloudlog") as log:
+      data.heading = 0.
+      for i in range(1, 6):
+        llk = location(True, speed=10.)
+        llk.velocityNED = SimpleNamespace(valid=True, value=[10., 0., 0.])
+        vars(data).update(sm=FakeSM(llk, out=self.out))
+        with mock.patch.object(osm_map_data.time, "monotonic", return_value=100. + 0.2 * i):
+          data.update_location()
+        data.publish()
+        lmd = self.pm.send.call_args[0][1].liveMapDataTOP
+        assert lmd.speedLimitValid and abs(lmd.speedLimit - 13.9) < 1e-6 and str(lmd.speedLimitSource) == "osm" and lmd.roadName == "Zhongshan Rd"
+        assert not lmd.speedCamera.known and not lmd.speedCamera.ahead and lmd.speedCamera.passedId == 0 and not lmd.enforcement.ahead
+    assert log.exception.call_count == 1
+
+  def test_speed_only_from_a_localizer_sending(self):
+    data = self._data()
+    self._ready(data, 100., speed=10.)
+    assert data.speed == 10.
+    self._tick(data, 100.2, True, alive=False, speed=0.)  # its last message, not the car's speed now
+    assert data.speed is None
+
   def test_only_while_mapd_runs(self):
     # TOP (F-06, F-08): SubMaster keeps mapd's last message when it stops or crashes: not valid then
     data = self._data()

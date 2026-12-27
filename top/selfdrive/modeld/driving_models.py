@@ -6,8 +6,8 @@ at an ONNX file: model_manager.py downloads the picked one and compiles it with 
 loads it the next time it starts.
 
 Only the list needs maintaining. A model made for the same modeld inputs and outputs as the stock one (the same
-GENERATION) works as is. When a merge of upstream changes them, bump GENERATION here and in the list's entries
-that fit the new modeld.
+GENERATION) works as is. When a merge of upstream changes them, bump GENERATION (model_list.py) and in the list's
+entries that fit the new modeld.
 """
 import functools
 import hashlib
@@ -15,13 +15,13 @@ import json
 import os
 import platform
 import re
-from dataclasses import dataclass, asdict
 from pathlib import Path
-from typing import Any
 
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.hardware import AGNOS, PC
 from openpilot.common.hardware.hw import Paths
+from openpilot.top.selfdrive.modeld.model_list import ACTIVE_STOCK, GENERATION, MAX_MANIFEST_BYTES, DrivingModel, parse_manifest, \
+  parse_model  # noqa: F401
 
 # the list is on the models branch of the repo the device was installed from (GitRemote), so devices installed from the
 # public repo fetch its list and test devices the test repo's, and no repo is written in the code
@@ -30,15 +30,11 @@ MANIFEST_FILE = "driving_models.json"
 GITHUB_REMOTE_RE = re.compile(r"^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?$")
 BUNDLED_MANIFEST = Path(__file__).with_name("driving_models.json")
 
-# the inputs and outputs of this branch's modeld: upstream's combined driving model (supercombo) with action_t
-GENERATION = 1
-
 # params
 SELECTED_PARAM = "DrivingModel"         # the picked entry (JSON), removed for the stock model
 ACTIVE_PARAM = "DrivingModelActive"     # what modeld loaded this drive: an entry id or ACTIVE_STOCK
 STATUS_PARAM = "DrivingModelStatus"     # model_manager's progress for the settings panel
 LIST_PARAM = "DrivingModelList"         # the last list fetched from manifest_url()
-ACTIVE_STOCK = "stock"
 
 TINYGRAD_DIR = Path(BASEDIR) / "tinygrad_repo"
 COMPILE_SCRIPT = TINYGRAD_DIR / "examples" / "openpilot" / "compile_onnx.py"
@@ -52,72 +48,11 @@ else:
   COMPILE_FLAGS = 'DEV=CPU:LLVM'
 COMPILE_ENV = {key: value for key, _, value in (flag.partition("=") for flag in COMPILE_FLAGS.split())}
 
-ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
-SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-# TOP (B-68): limits on what the list can put in params and the settings panel (it comes from the repo, a mistake there
-# included): a longer description is cut, more or longer URLs make the entry malformed, a bigger list isn't read
-MAX_DESCRIPTION = 500
-MAX_URLS = 8
-MAX_URL_LENGTH = 2048
-MAX_MANIFEST_BYTES = 1 << 20
-
-
-@dataclass(frozen=True)
-class DrivingModel:
-  id: str
-  name: str
-  generation: int
-  sha256: str
-  size: int
-  urls: tuple[str, ...]
-  description: str = ""
-
-  def to_dict(self) -> dict[str, Any]:
-    return asdict(self) | {"urls": list(self.urls)}
-
 
 def manifest_url(remote: str | None) -> str | None:
   """The list on the models branch of the GitHub repo at remote (GitRemote), None if it isn't one."""
   m = GITHUB_REMOTE_RE.match(remote or "")
   return f"https://raw.githubusercontent.com/{m[1]}/{m[2]}/{MANIFEST_BRANCH}/{MANIFEST_FILE}" if m else None
-
-
-def parse_model(entry: Any) -> DrivingModel | None:
-  """One list entry, None if it's malformed."""
-  if not isinstance(entry, dict):
-    return None
-  try:
-    urls = entry["urls"]
-    description = entry.get("description", "")
-    if isinstance(description, str) and len(description) > MAX_DESCRIPTION:
-      description = description[:MAX_DESCRIPTION - 1].rstrip() + "…"
-    model = DrivingModel(id=entry["id"], name=entry["name"], generation=entry["generation"], sha256=entry["sha256"],
-                         size=entry["size"], urls=tuple(urls) if isinstance(urls, list) else (), description=description)
-  except (KeyError, TypeError):
-    return None
-  ok = (isinstance(model.id, str) and ID_RE.match(model.id) is not None and model.id != ACTIVE_STOCK and
-        isinstance(model.name, str) and 0 < len(model.name.strip()) <= 80 and
-        isinstance(model.generation, int) and not isinstance(model.generation, bool) and
-        isinstance(model.sha256, str) and SHA256_RE.match(model.sha256) is not None and
-        isinstance(model.size, int) and not isinstance(model.size, bool) and 0 < model.size <= 1 << 30 and
-        0 < len(model.urls) <= MAX_URLS and
-        all(isinstance(u, str) and u.startswith("https://") and len(u) <= MAX_URL_LENGTH for u in model.urls) and
-        isinstance(model.description, str))
-  return model if ok else None
-
-
-def parse_manifest(data: Any) -> list[DrivingModel] | None:
-  """The entries for this branch's GENERATION, in list order. None if it isn't a model list at all."""
-  if not isinstance(data, dict) or not isinstance(data.get("models"), list):
-    return None
-  models: list[DrivingModel] = []
-  for entry in data["models"]:
-    model = parse_model(entry)
-    # the settings dialog picks by name: the first of a repeated id or name wins
-    if model is None or model.generation != GENERATION or any(m.id == model.id or m.name == model.name for m in models):
-      continue
-    models.append(model)
-  return models
 
 
 def load_manifest(params) -> list[DrivingModel]:

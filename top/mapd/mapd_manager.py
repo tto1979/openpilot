@@ -459,6 +459,33 @@ def mapd_settings_text(sm: messaging.SubMaster) -> str | None:
 LIVE_MAP_HZ = round(SERVICE_LIST['liveMapDataTOP'].frequency)
 
 
+# s between logging that a part of the loop fails (Guard)
+GUARD_LOG_S = 60.
+
+
+class Guard:
+  """TOP: a part of the loop that raises is logged, and tried again its next time; the rest goes on. Raising ended
+  mapd_manager: started again, it did the same work and ended the same way, and no road, limit or speed camera came"""
+  def __init__(self) -> None:
+    self.logged: dict[str, float] = {}
+
+  def __call__(self, name: str, part: Callable, *args):
+    """what part returns, None if it raised"""
+    try:
+      return part(*args)
+    except Exception:
+      now = time.monotonic()
+      if now - self.logged.get(name, -GUARD_LOG_S) >= GUARD_LOG_S:
+        self.logged[name] = now
+        cloudlog.exception(f"mapd_manager: {name} failed")
+      return None
+
+
+def update_osm_alert() -> None:
+  show_alert = osm_update_required() and params.get_bool("OsmLocal")
+  set_offroad_alert("Offroad_OSMUpdateRequired", show_alert, "This alert will be cleared when new maps are downloaded.")
+
+
 def main_thread():
   update_installed_version(VERSION, params)
   config_realtime_process([0, 1, 2, 3], 5)
@@ -473,21 +500,23 @@ def main_thread():
   make_mapd_root()
   write_mapd_settings()
 
+  guard = Guard()
+
   while True:
-    live_map_top.tick()
-    if (level := road_level.poll(time.monotonic(), live_map_top.road_level)) is not None:  # at once, not once a second
+    guard("tick", live_map_top.tick)
+    level = guard("road level", lambda: road_level.poll(time.monotonic(), live_map_top.road_level))
+    if level is not None:  # at once, not once a second
       pm.send('mapdIn', road_level_msg(level))
     if rk.frame % LIVE_MAP_HZ == 0:
-      show_alert = osm_update_required() and params.get_bool("OsmLocal")
-      set_offroad_alert("Offroad_OSMUpdateRequired", show_alert, "This alert will be cleared when new maps are downloaded.")
-
-      update_osm_db()
+      guard("alert", update_osm_alert)
+      guard("maps", update_osm_db)
       sm.update(0)
       now = time.monotonic()
-      download.update(live_map_top.mapd_pid(), now, mapd_progress(sm),  # TOP (B-29)
-                      lambda paths: pm.send('mapdIn', download_msg(paths)))
-      settings_sync.update(live_map_top.mapd_pid(), now, mapd_settings_text(sm), lambda: pm.send('mapdIn', reload_settings_msg()))
-      tw_limits_update.update(now, live_map_top.tw_limits.built)
+      guard("download", lambda now: download.update(live_map_top.mapd_pid(), now, mapd_progress(sm),  # TOP (B-29)
+                                                    lambda paths: pm.send('mapdIn', download_msg(paths))), now)
+      guard("settings", lambda now: settings_sync.update(live_map_top.mapd_pid(), now, mapd_settings_text(sm),
+                                                         lambda: pm.send('mapdIn', reload_settings_msg())), now)
+      guard("speed limit data", lambda now: tw_limits_update.update(now, live_map_top.tw_limits.built), now)
     rk.keep_time()
 
 

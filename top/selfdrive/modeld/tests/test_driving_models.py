@@ -8,7 +8,7 @@ from unittest import mock
 
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.top.selfdrive.modeld import driving_models as dm
+from openpilot.top.selfdrive.modeld import driving_models as dm, model_list
 
 SHA = "ab" * 32
 
@@ -69,13 +69,13 @@ class TestDrivingModels(OpenpilotTestCase):
   def test_limits(self):
     # TOP (B-68): what the list puts in params and the settings panel is bounded
     m = make_model(description="x" * 5000)
-    assert len(m.description) == dm.MAX_DESCRIPTION and m.description.endswith("…")
+    assert len(m.description) == model_list.MAX_DESCRIPTION and m.description.endswith("…")
     assert dm.parse_model(m.to_dict()) == m  # stored and read back the same
     assert make_model(description="short").description == "short"
-    urls = [f"https://example.com/{i}.onnx" for i in range(dm.MAX_URLS)]
+    urls = [f"https://example.com/{i}.onnx" for i in range(model_list.MAX_URLS)]
     assert make_model(urls=urls).urls == tuple(urls)
     assert dm.parse_model(entry(urls=urls + ["https://example.com/one-more.onnx"])) is None
-    assert dm.parse_model(entry(urls=["https://example.com/" + "a" * dm.MAX_URL_LENGTH])) is None
+    assert dm.parse_model(entry(urls=["https://example.com/" + "a" * model_list.MAX_URL_LENGTH])) is None
 
   def test_generation_and_duplicates(self):
     models = dm.parse_manifest({"models": [entry(), entry(id="m2", generation=dm.GENERATION + 1), entry(name="Other"),

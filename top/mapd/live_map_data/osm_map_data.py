@@ -9,6 +9,7 @@ import time
 from typing import cast
 
 from openpilot.cereal import log
+from openpilot.common.swaglog import cloudlog
 from openpilot.top.mapd.live_map_data.base_map_data import BaseMapData
 from openpilot.top.mapd.tw_limits.cameras import KPH, CameraWatch, Found, ticket_distance
 from openpilot.top.mapd.tw_limits.check import in_taiwan
@@ -42,6 +43,7 @@ TW_LIMITS_GOVERNMENT_FIRST, TW_LIMITS_GOVERNMENT_ONLY, TW_LIMITS_OSM_ONLY = rang
 CAMERAS_KNOWN_S = 10.  # s mapd may be without its maps or start again
 UNKNOWN_MAX_M = 300.  # m driven with a position but on no road mapd knows: after them a tunnel isn't the last road's
 TW_LIMITS_CHECK_S = 1.  # s between looking for new data, and at the setting
+TW_LIMITS_LOG_S = 60.  # s between logging that they fail
 
 
 def valid_position(lat: float, lon: float) -> bool:
@@ -88,8 +90,21 @@ class OsmMapData(BaseMapData):
     self.mobile_cameras = True  # warned of too: MobileCameraWarning
     self.ticket_watch = CameraWatch(ticket_distance)  # the same of what else is fined for: EnforcementWarning
     self.tickets = True
+    self.tw_limits_failed: float | None = None  # when it was logged that they fail
     self.lost_m = 0.  # m driven since the road and the place on it were known
     self.unknown_m = 0.  # and of them with a position: the car may be on another road by now
+
+  def try_tw_limits(self, now: float, location) -> None:
+    """Taiwan's limits and cameras: when they fail, none, and the cameras not known; mapd's road and OSM's limits go on"""
+    try:
+      self.update_tw_limits(now, location)
+    except Exception:
+      if self.tw_limits_failed is None or now - self.tw_limits_failed >= TW_LIMITS_LOG_S:
+        self.tw_limits_failed = now
+        cloudlog.exception("tw_limits: failed")
+      self.tw_limit, self.tw_limits_t, self.cameras_known = NO_LIMIT, None, False
+      self.camera_watch.reset()
+      self.ticket_watch.reset()
 
   def update_tw_limits(self, now: float, location) -> None:
     """the limit of Taiwan's data on the road mapd has the car on"""
@@ -210,9 +225,11 @@ class OsmMapData(BaseMapData):
     self.position_fresh = self.last_valid_t is not None and now - self.last_valid_t < POSITION_STALE_S
     self.update_outputs_current(now, self.position_fresh and not was_fresh)
 
-    # the localizer's speed, None without a valid one: then mapd's outputs as they come, and what's held kept as it is
+    # the localizer's speed, None without a valid one (locationd: at a start and after a reset it's about 0, whatever the
+    # car does) or once it stopped sending: then mapd's outputs as they come, and what's held kept as it is
     velocity = getattr(location, "velocityDevice", None)
-    value = [finite_number(v) for v in (list(velocity.value) if velocity is not None and velocity.valid else [])]
+    usable = velocity is not None and velocity.valid and self.sm.alive['liveLocationKalman']
+    value = [finite_number(v) for v in (list(velocity.value) if usable else [])]
     self.speed = math.hypot(*cast(list[float], value[:3])) if len(value) >= 3 and None not in value[:3] else None
     if self.speed is not None:
       # TOP: late ticks, a second and more, are counted (0 < dt < 1 skipped them: never released crept)
@@ -221,7 +238,7 @@ class OsmMapData(BaseMapData):
       elif not self.slow:
         self.slow_distance = 0.
       self.speed_t = now
-    self.update_tw_limits(now, location)
+    self.try_tw_limits(now, location)
     if not self.position_fresh:
       self.held = None  # another drive, or after a tunnel: not where the car is
     elif self.speed is not None and self.outputs_current and (not self.slow or self.other_road_chosen):

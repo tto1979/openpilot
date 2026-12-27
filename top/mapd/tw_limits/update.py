@@ -252,10 +252,9 @@ class UpdateRunner:
       self.params.put(DATE_PARAM, date)
     if self.process is not None:
       if self.process.poll() is None:
-        if now - self.started < TIMEOUT_S:
-          return
-        self.process.kill()
-        self.process.wait()
+        if now - self.started >= TIMEOUT_S:
+          self.process.kill()  # its end is seen the next time: waiting for it here held up the cameras' warnings
+        return
       if self.process.returncode != 0:
         cloudlog.error(f"tw_limits: the update ended with {self.process.returncode}")
         self.params.put(STATUS_PARAM, {"state": "failed", "reason": "sources"})

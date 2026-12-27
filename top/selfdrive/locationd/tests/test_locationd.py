@@ -334,9 +334,17 @@ class TestLocationdProc(OpenpilotTestCase):
     report it): the heading from the GPS bearing"""
     self.start()
     self.drive(0.0, 6.0)
-    self.send(0, 40, self.LLD_MSGS)
+    # without a fix or the camera's odometry yet, the filter's velocity is its initial one (about 0): not a speed. It was
+    # valid, and mapd_manager took the car for stopped
+    self.camodo_ok = False
+    self.send(0, 3, [name for name in self.LLD_MSGS if name != 'gpsLocationExternal'])
+    llk = self.last_llk()
+    assert not llk.velocityDevice.valid and llk.velocityDevice.std[0] > 5.0, (llk.velocityDevice.value, llk.velocityDevice.std)
+    self.camodo_ok = True
+    self.send(3, 40, self.LLD_MSGS)
     llk = self.last_llk()
     assert llk.gpsOK and llk.status == 'valid' and llk.calibratedOrientationNED.valid, (llk.gpsOK, llk.status)
+    assert llk.velocityDevice.valid and abs(llk.velocityDevice.value[0] - 6.0) < 0.5, (llk.velocityDevice.value, llk.velocityDevice.std)
     assert self.off_m(llk, 40.0) < 5.0 and abs(self.yaw_deg(llk) - 90.0) < 5.0, (self.off_m(llk, 40.0), self.yaw_deg(llk))
 
     # (residual 1) three fixes in a row with the bearing wrong (west), the third also 150 m north: the jump is left out

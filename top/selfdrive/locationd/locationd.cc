@@ -70,6 +70,10 @@ const double CAR_STATE_MAX_AGE = 1.0; // s
 // TOP (B-43): an orientation (and its calibrated one, mapd's bearing) is valid with GPS and this certain (roll, pitch,
 // yaw): a reset puts 1 rad on it, and the yaw stays that unknown until the car moves
 const double ORIENTATION_VALID_STD = 0.1; // rad
+// TOP: velocityDevice's std (norm, m/s) under which it's a speed. It was always valid: at a start, and after a reset
+// without GPS, the filter's velocity is its initial one, about 0, whatever the car does (0000005b: 15 m/s off, 19 at
+// most, for the 2 min until the first fix, its std over 5; with one under 2 it was never 1 m/s off carState's)
+const double VALID_VEL_STD = 2.0;
 const double HEADING_UNKNOWN_STD = 0.5; // rad: a reset leaves 1 rad, the GPS bearing ~0.15
 
 const bool   DEBUG = getenv("DEBUG") != nullptr && std::string(getenv("DEBUG")) != "0";
@@ -196,12 +200,13 @@ void Localizer::build_live_location(cereal::LiveLocationKalman::Builder& fix, bo
   // (B-43) The orientation also needs to be known: the calibrated frame is the device's turned by the extrinsics, so
   // the device's stds stand for it
   bool orientation_ok = gps_ok && orientation_ned_std.allFinite() && orientation_ned_std.maxCoeff() < ORIENTATION_VALID_STD;
+  bool velocity_ok = vel_device_std.allFinite() && vel_device_std.norm() < VALID_VEL_STD;
   // write measurements to msg
   init_measurement(fix.initPositionGeodetic(), fix_pos_geo_vec, nans, gps_ok);
   init_measurement(fix.initPositionECEF(), fix_ecef, fix_ecef_std, gps_ok);
   init_measurement(fix.initVelocityECEF(), vel_ecef, vel_ecef_std, gps_ok);
   init_measurement(fix.initVelocityNED(), ned_vel, nans, gps_ok);
-  init_measurement(fix.initVelocityDevice(), vel_device, vel_device_std, true);
+  init_measurement(fix.initVelocityDevice(), vel_device, vel_device_std, velocity_ok);
   init_measurement(fix.initAccelerationDevice(), accDevice, accDeviceErr, true);
   init_measurement(fix.initOrientationECEF(), orientation_ecef, orientation_ecef_std, orientation_ok);
   init_measurement(fix.initCalibratedOrientationECEF(), calibrated_orientation_ecef, orientation_ecef_std, this->calibrated && orientation_ok);

@@ -1,21 +1,31 @@
 """TOP: the pitch TOP's downhill features read, without upstream locationd's offset (pitch_offset.py)"""
 import math
+import os
 from types import SimpleNamespace
 
+from opendbc.car.structs import car
 from openpilot.cereal import log
+from openpilot.common.basedir import BASEDIR
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.top.selfdrive.controls.lib import pitch_offset as PO
 from openpilot.top.selfdrive.controls.lib.pitch_offset import PitchOffset, learn_now, top_pitch
 
 
 class FakeParams:
-  def __init__(self, kept: float | None = None):
+  def __init__(self, kept: float | None = None, last_car: bytes | None = None):
     self.kept = kept
+    self.last_car = last_car
     self.puts: list[float] = []
 
   def get(self, key):
+    if key == "CarParamsPrevRoute":
+      return self.last_car
     assert key == PO.PARAM
     return self.kept
+
+  def remove(self, key):
+    assert key == PO.PARAM
+    self.kept = None
 
   def put(self, key, value):
     assert key == PO.PARAM
@@ -82,6 +92,20 @@ class TestPitchOffset(OpenpilotTestCase):
     params = FakeParams(kept=0.03)
     learn(PitchOffset(params), 0.03, 0.0, 3 * PO.SAVE_INTERVAL, t0=1000.)
     assert params.puts == []
+
+  def test_another_car(self):
+    # kept from a drive in another car, taken for as long as there was no GPS
+    prius, corolla = (car.CarParams(carFingerprint=name).to_bytes() for name in ("TOYOTA_PRIUS_V", "TOYOTA_COROLLA"))
+    for last, kept in ((prius, True), (corolla, False), (None, True), (b"not one", True)):
+      params = FakeParams(kept=0.03, last_car=last)
+      lo = PitchOffset(params, "TOYOTA_PRIUS_V")
+      assert (lo.offset == 0.03, lo.cold, params.kept is not None) == (kept, not kept, kept), last
+    assert PitchOffset(FakeParams(last_car=corolla), "TOYOTA_PRIUS_V").cold  # none kept
+    # controlsd says which car, and the settings' calibration reset drops it too
+    assert "PitchOffset(self.params, self.CP.carFingerprint)" in open(os.path.join(BASEDIR, "openpilot/selfdrive/controls/controlsd.py")).read()
+    for path in ("layouts/settings/device.py", "mici/layouts/settings/device/device_layout.py"):
+      source = open(os.path.join(BASEDIR, "openpilot/selfdrive/ui", path)).read()
+      assert source.count('remove("CalibrationParams")') == source.count('remove("PitchOffset")') == 1, path
 
   def test_corrected(self):
     lo = PitchOffset(FakeParams(kept=0.03))

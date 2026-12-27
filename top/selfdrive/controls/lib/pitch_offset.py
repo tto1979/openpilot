@@ -8,7 +8,8 @@ follow/stop adds (they start at 2-3%), and the stops on the 3X's drive read +1.5
 
 The offset is learned here against locationd_llk while it has GPS (gpsOK, valid), as a mean over OFFSET_TAU, and
 kept in the PitchOffset param for the next drive; only from a pitch with the extrinsics calibrated and a deviceMotion
-of the llk's moment (learn_now). Without llk (no GPS, not running) the last offset stays. Upstream's
+of the llk's moment (learn_now). Without llk (no GPS, not running) the last offset stays; not in another car
+(drop_another_cars) nor once the calibration is reset (the settings remove the param), it's learned again. Upstream's
 own uses of the pitch (carControl.orientationNED, the planner's coast accel) are left as they are.
 """
 import math
@@ -16,8 +17,10 @@ from typing import Any, Protocol
 
 import numpy as np
 
+from opendbc.car.structs import car
 from openpilot.cereal import log
 from openpilot.common.params import Params
+from openpilot.common.swaglog import cloudlog
 
 PARAM = "PitchOffset"
 OFFSET_TAU = 20.0       # s of usable llk samples the offset averages over
@@ -65,6 +68,7 @@ def top_pitch(sm, fallback: float) -> float:
 class ParamsLike(Protocol):
   def get(self, key: str, /) -> Any: ...
   def put(self, key: str, dat: Any, /) -> Any: ...
+  def remove(self, key: str, /) -> Any: ...
 
 
 def kept_offset(params: ParamsLike) -> float | None:
@@ -77,9 +81,29 @@ def kept_offset(params: ParamsLike) -> float | None:
   return float(np.clip(kept, -OFFSET_LIMIT, OFFSET_LIMIT))
 
 
+def drop_another_cars(params: ParamsLike, fingerprint: str) -> None:
+  """the offset kept from a drive in another car model isn't this one's: without GPS it was taken for as long as there
+  was none. As paramsd and torqued do with theirs, by the last drive's CarParams (card writes them before CarParams)"""
+  last = params.get("CarParamsPrevRoute")
+  if last is None or params.get(PARAM) is None:
+    return
+  try:
+    with car.CarParams.from_bytes(last) as last_CP:
+      same = last_CP.carFingerprint == fingerprint
+  except Exception:
+    cloudlog.exception("pitch offset: the last drive's CarParams can't be read")
+    return
+  if not same:
+    cloudlog.warning("pitch offset: another car, learned again")
+    params.remove(PARAM)
+
+
 class PitchOffset:
-  def __init__(self, params: ParamsLike | None = None):
+  def __init__(self, params: ParamsLike | None = None, fingerprint: str | None = None):
+    """fingerprint: the car's, to drop another car's offset"""
     self.params: ParamsLike = params if params is not None else Params()
+    if fingerprint is not None:
+      drop_another_cars(self.params, fingerprint)
     kept = kept_offset(self.params)
     self.cold = kept is None  # nothing kept from a drive before: learned faster at first
     self.offset = 0.0 if kept is None else kept

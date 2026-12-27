@@ -755,8 +755,11 @@ class TestRunner(OpenpilotTestCase):
     runner.update(10., "")
     assert runner.process is first and params["TwLimitsUpdate"]
     params["TwLimitsUpdate"] = False
-    # stuck: stopped, and the settings say so
-    runner.update(update.TIMEOUT_S + 1., "")
+    # stuck: stopped without waiting for its end (the cameras' warnings come from the same loop), and the settings say so then
+    with mock.patch.object(first, "wait", side_effect=AssertionError("waited")):
+      runner.update(update.TIMEOUT_S + 1., "")
+    self._wait(runner)
+    runner.update(update.TIMEOUT_S + 2., "")
     assert runner.process is None and first.returncode not in (None, 0) and params["TwLimitsStatus"]["state"] == "failed"
 
   def test_crashed(self):
