@@ -219,9 +219,12 @@ class SmartCruiseControlMap:
     self.v_cruise = v_cruise
 
     self.update_params()
-    # TOP: nothing to read or work out while it's off
+    # TOP: nothing to read or work out while it's off, nor the curve from before kept: on again, a curve long gone held the
+    # speed down for RISE_HOLD_S
     if self.enabled:
       self.update_calculations(sm)
+    else:
+      self.v_target, self.rise_since = 0., None
 
     self.is_enabled, self.is_active = self._update_state_machine()
 

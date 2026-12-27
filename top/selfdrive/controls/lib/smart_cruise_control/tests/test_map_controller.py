@@ -268,6 +268,21 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
     self._run(10)
     self.sm.__getitem__.assert_not_called()
 
+  def test_on_again(self):
+    # turned off in a curve, on again on a straight: it braked to the old curve's speed for a second
+    self.out.mapCurveSpeed = 12.
+    self._run(v_cruise=25.)
+    assert self.scc_m.output_v_target == 12.
+    self.params.put_bool("SmartCruiseControlMap", False, block=True)
+    self.scc_m.enabled, self.scc_m.frame = False, 1  # not a params update frame
+    self._run(5, v_cruise=25.)
+    assert self.scc_m.state == MapState.disabled and self.scc_m.output_v_target == V_CRUISE_UNSET
+    self.out.mapCurveSpeed = 0.
+    self.scc_m.enabled, self.scc_m.frame = True, 1
+    for _ in range(5):
+      self._run(1, v_cruise=25.)
+      assert self.scc_m.output_v_target == V_CRUISE_UNSET and self.scc_m.state != MapState.turning
+
   def test_maneuver_tests_dict(self):
     # the longitudinal maneuver tests hand the planner a dict of messages: no map there, or theirs
     msgs: Any = {'gpsLocation': self.gps, 'gpsLocationExternal': self.gps}

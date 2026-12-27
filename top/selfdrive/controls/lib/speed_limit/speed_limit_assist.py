@@ -441,8 +441,10 @@ class SpeedLimitAssist:
 
     # TOP (F-07): the limit preActive waits to confirm changed: presses held for the last one don't confirm this one (a +
     # meant for the last limit confirmed the next). Before the state machine, which takes them this same frame
+    # And the driver has as long to confirm it as the one before: it was what was left of that one's time
     if self.state == SpeedLimitAssistState.preActive and self.speed_limit_changed:
       self._plus_hold = self._minus_hold = 0.
+      self.pre_active_timer = int(PRE_ACTIVE_GUARD_PERIOD / DT_MDL)
 
     self._state_prev = self.state
     if self.pcm_op_long:

@@ -410,6 +410,22 @@ class TestButtonStateTrackerSLAIntegration(OpenpilotTestCase):
       self.sla.update(True, False, 20., 0., 30., 25., 25., True, 0., Events())
     assert self.sla._plus_hold == 0. and not self.sla._get_button_release(req_plus=True, req_minus=False)
 
+  def test_as_long_to_confirm_the_next_limit(self) -> None:
+    # another limit while the last one waits to be confirmed: what was left of that one's 15 s, a second here, was all it had
+    for make in (lambda: self.sla, non_pcm_sla):
+      sla = make()
+      sla.state, sla.long_enabled_prev, sla.enabled = SpeedLimitAssistState.preActive, True, True
+      sla.pre_active_timer, sla.speed_limit_prev = int(1. / DT_MDL), SPEED_LIMITS['city']
+      cluster = SPEED_LIMITS['highway']
+      sla.update_calculations(cluster)
+      sla.prev_v_cruise_cluster_conv = sla.v_cruise_cluster_conv
+      limit = SPEED_LIMITS['residential']
+      frames = 0
+      while sla.state == SpeedLimitAssistState.preActive and frames < 1000:
+        sla.update(True, False, cluster, 0., cluster, limit, limit, True, 0., Events())
+        frames += 1
+      assert abs(frames * DT_MDL - PRE_ACTIVE_GUARD_PERIOD) < 0.2 and sla.state == SpeedLimitAssistState.inactive, frames
+
   def test_limit_change_with_the_state_machine(self) -> None:
     # TOP (F-07): as it runs, nothing mocked, without PCM cruise (openpilot sets the speed, the presses confirm): a +
     # held for the 20 limit confirmed the 25 one that came while preActive. Clearing after the state machine was too late
@@ -523,6 +539,25 @@ class TestSpeedLimitAssistReview(OpenpilotTestCase):
       helper.prev_sla_state, helper.speed_limit_final_last_kph = SpeedLimitAssistState.preActive, 50.
       set_speed(helper)
       assert helper.v_cruise_kph == 50.
+
+  def test_set_speed_without_plannerd(self):
+    # without PCM cruise: plannerd's last message stayed once it stopped, active with its limit or asking to confirm one
+    # (a press then only confirms, the set speed stays): none of it then
+    plan = custom.LongitudinalPlanTOP.new_message()
+    plan.speedLimit.resolver.speedLimitValid = True
+    plan.speedLimit.resolver.speedLimitFinalLast = 50. * CV.KPH_TO_MS
+    helper = VCruiseHelper(car.CarParams())
+    helper.v_cruise_kph = helper.v_cruise_cluster_kph = 100.
+    for state, alive in ((SpeedLimitAssistState.preActive, True), (SpeedLimitAssistState.preActive, False), (SpeedLimitAssistState.active, False)):
+      plan.speedLimit.assist.state = state
+      helper.update_speed_limit_assist(True, plan.as_reader(), alive)
+      helper.prev_sla_state = helper.sla_state
+      assert helper.update_speed_limit_assist_pre_active_confirmed(ButtonType.decelCruise) == alive, state
+      helper.update_speed_limit_assist_v_cruise_non_pcm()
+      assert helper.v_cruise_kph == 100. and helper.has_speed_limit == alive, state
+    helper.update_speed_limit_assist(True, plan.as_reader(), True)  # it's back, active: its limit
+    helper.update_speed_limit_assist_v_cruise_non_pcm()
+    assert abs(helper.v_cruise_kph - 50.) < 0.1
 
   def test_pcm_set_speed_is_the_cars(self):
     # B-50: on a PCM car SLA wrote the limit to v_cruise, and update_v_cruise put the car's set speed back the same frame:

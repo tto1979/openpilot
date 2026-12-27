@@ -183,6 +183,17 @@ class TestLatControl(OpenpilotTestCase):
     assert lac_log.active
     assert np.all(np.isfinite(outputs)) and np.max(np.abs(outputs)) <= controller.steer_max
 
+    # TOP: one of the model's arrays short or empty: the official controller this frame. It raised, controlsd with it
+    for field, axis in (("orientation", "x"), ("orientation", "y"), ("acceleration", "y")):
+      for length in (0, 17, n - 1):
+        short = log.ModelDataV2.new_message()
+        short.orientation.x, short.orientation.y, short.acceleration.y = [0.] * n, [0.] * n, [desired_curvature * CS.vEgo ** 2] * n
+        setattr(getattr(short, field), axis, [0.] * length)
+        output, _, _ = controller.update(True, CS, VM, params, False, desired_curvature, pose, False, 0.2, short)
+        assert np.isfinite(output) and controller.pid is controller.pid_official, (field, axis, length)
+    controller.update(True, CS, VM, params, False, desired_curvature, pose, False, 0.2, model)
+    assert controller.pid is controller.pid_nnff
+
     # TOP (F-22): something from the NN that isn't a number: its PID started over, the official controller steers (this
     # frame too) until disengaged, then the NN again. It stayed in the NN PID's integral: NaN torque from then on
     nn = controller.torque_from_nn

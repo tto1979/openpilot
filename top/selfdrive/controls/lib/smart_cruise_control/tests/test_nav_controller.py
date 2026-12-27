@@ -72,6 +72,37 @@ class TestSmartCruiseControlNav(unittest.TestCase):
       nav.update(FakeSM(modifier='uturn', distance=5.), True, False, 5., 0., 20.)
     assert abs(nav.output_v_target - 8 * CV.KPH_TO_MS) < 1e-6
 
+  def test_at_the_turns_speed_by_the_turn(self):
+    # closed loop: the planner's cruise law (its jerk limits, the speed it predicts) and a car that takes lag s to brake. At the
+    # turn it's no faster than the turn's speed, given the distance TARGET_ACCEL needs for it; the settle distances take up the rest
+    from openpilot.common.filter_simple import FirstOrderFilter
+    from openpilot.selfdrive.controls.lib.longitudinal_planner import get_cruise_accel
+    CP = SimpleNamespace(steerRatio=17., wheelbase=2.78)
+
+    def at_the_turn(modifier: str, v: float, distance: float, lag: float) -> float:
+      nav, sm, v_cruise = SmartCruiseControlNav(cast(Any, FakeParams())), FakeSM(modifier=modifier, distance=distance), v
+      predicted, now, sent, a, a_cruise, output = FirstOrderFilter(v, 2., DT_MDL), 0., 0., 0., 0., 0.
+      while distance > 0. and now < 120.:
+        if now - sent >= 1.:  # navd's, once a second
+          sm['navInstruction'].maneuverDistance, sent = distance, now
+        predicted.update(v)
+        sm.recv_time['navInstruction'] = sm.recv_time['gpsLocationExternal'] = time.monotonic() - (now - sent)
+        nav.update(sm, True, False, predicted.x, a, v_cruise)
+        last = output
+        output = a_cruise = get_cruise_accel(False, min(v_cruise, nav.output_v_target), v, a_cruise, 0., CP, DT_MDL, 2., True,
+                                             min_accel_cruise=min(-0.5, nav.output_a_target), a_target_prev=last, v_pred=predicted.x)
+        predicted.x += DT_MDL * (output + last) / 2.
+        a += (output - a) * DT_MDL / (lag + DT_MDL)
+        v = max(v + a * DT_MDL, 0.)
+        distance, now = distance - v * DT_MDL, now + DT_MDL
+      return v * CV.MS_TO_KPH
+
+    for modifier, kph in (('uturn', 8.), ('sharp left', 16.), ('right', 23.)):
+      for v_kph, distance in ((40., 200.), (60., 200.), (80., 400.)):
+        for lag in (0.3, 0.6):
+          v = at_the_turn(modifier, v_kph * CV.KPH_TO_MS, distance, lag)
+          assert kph - 2.5 < v < kph + 0.5, (modifier, v_kph, distance, lag, v)
+
   def test_off(self):
     params = FakeParams(on=False)
     nav = SmartCruiseControlNav(cast(Any, params))

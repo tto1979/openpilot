@@ -254,7 +254,7 @@ class Car:
 
     # TOP (B-50): on a PCM car the set speed stays the car's (cluster): SLA's limit reaches the planner as its own target
     # (vCruiseCluster's SLA candidate). The limit written to v_cruise here was overwritten by update_v_cruise right after
-    self.v_cruise_helper.update_speed_limit_assist(self.is_metric, self.sm['longitudinalPlanTOP'])
+    self.v_cruise_helper.update_speed_limit_assist(self.is_metric, self.sm['longitudinalPlanTOP'], self.sm.alive['longitudinalPlanTOP'])
 
     self.v_cruise_helper.update_v_cruise(CS, self.sm['carControl'].enabled, self.is_metric, self.reverse_acc_change)
     if self.sm['carControl'].enabled and not self.CC_prev.enabled:

@@ -35,7 +35,7 @@ class DesireHelper:
     # TOP (B-12): ALKA's speed where the car has it (alka_enabled, as controlsd): the dp_atl param was it on every car, those
     # without ALKA too, engaged
     self.atl_enabled = CP is not None and alka_enabled(CP)
-    self.blinker_below_speed = False  # this blinker has been on below the lane change speed
+    self.blinker_below_speed = False  # this blinker has been on below the lane change speed, or came on while braking
 
   @staticmethod
   def get_lane_change_direction(CS):
@@ -51,7 +51,9 @@ class DesireHelper:
     # TOP (B-12): a blinker held from below the lane change speed past it starts a lane change too, for a nudge only. It
     # took the blinker coming on above it: one put on before, held, never did (the speed checked at the blinker's start)
     from_below = one_blinker and self.blinker_below_speed
-    self.blinker_below_speed = one_blinker and (self.blinker_below_speed or below_lane_change_speed)
+    # TOP: and one that came on with the brake pressed (ALKA steers on), once it's let go: it never started one either
+    braked = lateral_active and self.lane_change_state == LaneChangeState.off and carstate.brakePressed
+    self.blinker_below_speed = one_blinker and (self.blinker_below_speed or below_lane_change_speed or braked)
 
     # only count steering presses that start after engaging
     self.steering_pressed = lateral_active and carstate.steeringPressed and (self.steering_pressed or not self.prev_steering_pressed)

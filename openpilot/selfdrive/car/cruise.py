@@ -8,6 +8,7 @@ from openpilot.top.selfdrive.controls.lib.speed_limit.speed_limit_assist import 
 from openpilot.top.selfdrive.controls.lib.speed_limit.helpers import compare_cluster_target
 
 SpeedLimitAssistState = custom.LongitudinalPlanTOP.SpeedLimit.AssistState
+NO_PLAN_TOP = custom.LongitudinalPlanTOP.new_message().as_reader()
 
 # WARNING: this value was determined based on the model's training distribution,
 #          model predictions above this speed can be unpredictable
@@ -161,7 +162,10 @@ class VCruiseHelper:
     self.v_cruise_cluster_kph = self.v_cruise_kph
 
 
-  def update_speed_limit_assist(self, is_metric, LP_TOP: custom.LongitudinalPlanTOP) -> None:
+  def update_speed_limit_assist(self, is_metric, LP_TOP: custom.LongitudinalPlanTOP, alive: bool = True) -> None:
+    """TOP: alive: plannerd still sends it. Its last one stayed when it stopped: no SLA and no limit then, as at a start"""
+    if not alive:
+      LP_TOP = NO_PLAN_TOP
     resolver = LP_TOP.speedLimit.resolver
     self.has_speed_limit = resolver.speedLimitValid or resolver.speedLimitLastValid
     self.speed_limit_final_last = LP_TOP.speedLimit.resolver.speedLimitFinalLast

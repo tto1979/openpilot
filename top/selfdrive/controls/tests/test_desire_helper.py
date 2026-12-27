@@ -95,6 +95,20 @@ def alka_car(alka: bool = True, passive: bool = False):
 class TestLaneChangeSpeed(DesireHelperCase):
   """TOP (B-12)"""
 
+  def test_blinker_on_while_braking(self):
+    # above the speed, the brake pressed as the blinker comes on (ALKA steers on): it never started, however long the blinker was
+    # on after it. Now it waits for the nudge, as one held from below the speed
+    self.dh = DesireHelper(None)
+    assert set(self.drive(0.5, left=True, brake=True)) == {LaneChangeState.off}
+    assert set(self.drive(2., left=True)) == {LaneChangeState.preLaneChange}
+    assert self.started_after(self.drive(0.2, left=True, torque=1.)) == 0.
+    # the next blinker is one of its own
+    self.drive(0.1)
+    self.dh = DesireHelper(None)
+    self.drive(0.5, left=True, brake=True)
+    self.drive(0.1)
+    assert 0.45 <= self.started_after(self.drive(1., left=True)) <= 0.55
+
   def test_alka_speed_where_the_car_has_it(self):
     # the dp_atl param was it on every car: 40 mph on one without ALKA, engaged
     Params().put_bool("dp_atl", True, block=True)
