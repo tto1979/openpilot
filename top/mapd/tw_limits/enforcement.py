@@ -14,6 +14,7 @@ import io
 import math
 import os
 import re
+import time
 import zipfile
 from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
@@ -24,7 +25,9 @@ from openpilot.top.mapd.tw_limits.build import BOTH_WAYS, BOTH_WAYS_UNKNOWN, HEA
   camera_heading, decode, freeway_heading, freeway_place, halfwidth, limit_in, metres, position, road_in, stretches, together
 from openpilot.top.mapd.tw_limits.check import MAX_ROWS, SUFFIXES, shape_problem
 
-ENFORCEMENT_FORM = 4  # what's made of the lists: to be raised when it has more of the same ones (newest_data)
+# what's made of the lists: to be raised when it has more of the same ones (newest_data). Those shipped that are read as before may keep
+# the last one: a device's own newer ones of them aren't put aside then
+ENFORCEMENT_FORM = 5
 MIN_SHARE = 0.7  # of a list's last count: fewer isn't all of it
 LEAST_SHARE = 0.5  # nor of the one that comes with this branch: not less and less of it with every update
 KIND_GONE = 4  # of what's fined for, that a list had and has none of now: it isn't the same list
@@ -160,7 +163,7 @@ def kinds_in(text: str) -> int:
 _RAMP = re.compile(r"匝道|環道|交會處")
 _ROAD_ALONE = re.compile(rf"^台(\d{{1,2}}[{SUFFIXES}]?)(?=[\u4e00-\u9fff]{{2}}段|快速道路)")  # 台61桃園段41.5K, 台66快速道路3K
 _AT_A_CROSSING = re.compile(r"(?<=[Kk])[\u4e00-\u9fff]{1,6}路口")  # 51.7K健康路口至50.5K新龍路口
-_HEAVY = re.compile(r"噸|大貨|大客|大型|大車|貨車|機慢|慢車道|機車|聯結|曳引|拖車|公車|巴士")  # and a scooter's
+_HEAVY = re.compile(r"噸|大貨|大客|大型|重型|大車|重車|貨車|貨櫃|砂石|槽車|機慢|慢車道|機車|聯結|曳引|拖車|公車|巴士|客運|遊覽")  # and a scooter's
 _A_CAR = re.compile(r"(?<!大型)(?<!聯結)汽車|汽機車|小型|小客|小車")  # 50(機車、汽車), 汽機車50: a car's too
 _BUT_HEAVY = re.compile(r"\d(?!\d|噸)|除外|以外|不含|禁行|禁止")  # 50(大型車40), 50(大型車除外): a car's all the same
 
@@ -252,8 +255,9 @@ def place_in(lat: str, lon: str, county: str = "") -> tuple[float, float] | None
 
 _FROM = "東北|東南|西北|西南|東|西|南|北"
 # 區間測速, in whichever column. Not one that it says it isn't
-_SECTION_SAID = re.compile(r"(?<!非)(?:區間(?:測速|平均|速率|車速|超速|科技|執法)|平均(?:車速|速率|速度|時速))")
-_NO_SECTION = re.compile(r"非區間")
+_SECTION_SAID = re.compile(r"區[間段](?:測速|平均|速率|車速|超速)|平均(?:車速|速率|速度|時速)")
+_SECTION_OF = re.compile(r"區間(?:科技|執法)")  # of what, the row says: 車距 is looked at along a stretch too
+_NO_SECTION = re.compile(r"非區[間段]")
 _METRES_TOO = re.compile(r"(?<![\d.])(\d{1,3})公里(\d{1,3})公尺")  # 389公里500公尺至392公里500公尺, 389公里500公尺處至
 _EACH_WAY = re.compile(r"-?(?:[東西南北]往[東西南北](?:為|偵測)[^往]*){2,}$")
 # 往東內門市區方向, not 往東港鎮方向
@@ -309,12 +313,13 @@ def rows_of(cells: list[str], columns: Columns, listing: Listing, name: str = ""
   kinds = 0 if items == raw else kinds_in(items)
   if listing.kinds:
     kinds = listing.kinds | (kinds & ~OTHER)
-  whole_row = halfwidth("".join(cells))
-  # and one with both its ends, for the speed (or, on 省道, what isn't said): along a road the distance between the cars is looked at too
-  for_speed = bool(kinds & SPEED) or bool(limits_in(cell(columns.limit))) or (bool(route) and not kinds)
-  along = for_speed and any(a != b for a, b in stretches(address))
-  section = listing.section or (_NO_SECTION.search(whole_row) is None and
-                                ("區間" in f"{address} {items}" or _SECTION_SAID.search(whole_row) is not None or along))
+  whole_row = "|".join(re.sub(r"\s", "", halfwidth(text)) for text in cells)
+  # and a stretch that's for the speed, or doesn't say what for: the distance between the cars is looked at along one too, and the limit
+  # is said there all the same. One that's only written with both its ends and doesn't say either is on 省道 alone
+  for_speed = bool(kinds & SPEED) or (not kinds & ~OTHER and bool(limits_in(cell(columns.limit))))
+  stretch = (for_speed or not kinds) and ("區間" in f"{address} {items}" or _SECTION_OF.search(whole_row) is not None)
+  along = (for_speed or (bool(route) and not kinds)) and any(a != b for a, b in stretches(address))
+  section = listing.section or (_NO_SECTION.search(whole_row) is None and (_SECTION_SAID.search(whole_row) is not None or stretch or along))
   if section:
     kinds = kinds & ~OTHER | SPEED
   kinds = kinds or OTHER
@@ -461,16 +466,30 @@ def copy_problem(rows: list[Row], date: str, known: dict) -> str | None:
   return f"{before} others with the copies before it, {most - same} more" if same - before < COPY_SAME * most else None
 
 
-def kinds_gone(rows: list[Row], had: list[Row]) -> list[str]:
-  """what a list no longer has any for, and had several: 宜蘭縣's file has as many as what its police published together, and not one of
-  蘇花改's tunnels (車距)"""
+def with_kinds_gone(rows: list[Row], had: list[Row]) -> tuple[list[Row], list[str]]:
+  """(a list with the places it had for what it no longer has any for, and had several; what that is). It may be a file that's only for a
+  part of it: 宜蘭縣's has as many as what its police published together, and not one of 蘇花改's tunnels (車距). They're only told of, and
+  whether they're really gone is seen when the data shipped is made. BuildError if the places for the others aren't there either: another
+  list"""
   now = functools.reduce(lambda kinds, row: kinds | row[2], rows, OTHER)
   gone = [name for name, bit in KINDS.items() if not now & bit and sum(bool(row[2] & bit) for row in had) >= KIND_GONE]
+  if not gone:
+    return rows, []
   bits = sum(KINDS[name] for name in gone)
-  # the same list all the same, if the places of its other kinds are still there: they stopped fining for that one
   rest = {(lat, lon, address) for lat, lon, kinds, *_, address in had if kinds & ~bits}
   kept = rest.intersection((lat, lon, address) for lat, lon, *_, address in rows)
-  return [] if rest and len(kept) >= COPY_SAME * len(rest) else gone
+  if not rest or len(kept) < COPY_SAME * len(rest):
+    raise BuildError(f"none for {', '.join(gone)}: another list?")
+  lost: dict[tuple, Row] = {}
+  for lat, lon, kinds, limit, *where in had:
+    if of_them := kinds & bits:
+      before = lost.get(key := (lat, lon, *where), [lat, lon, 0, 0, *where])
+      lost[key] = [lat, lon, before[2] | of_them, before[3] or (limit if of_them & SPEED else 0), *where]
+  out: list[Row] = []
+  for row in rows:
+    old = lost.pop((*row[:2], *row[4:]), None)
+    out.append(row if old is None else [*row[:2], row[2] | old[2], row[3] or old[3], *row[4:]])
+  return out + list(lost.values()), gone
 
 
 def of_copy(rows: list[Row], date: str, known: dict) -> dict:
@@ -479,8 +498,9 @@ def of_copy(rows: list[Row], date: str, known: dict) -> dict:
   return {"list": rows, "date": date, "form": ENFORCEMENT_FORM, "copied": known.get("copied", 0) + others}
 
 
-def lists(files: dict[str, bytes], current: dict, today: str) -> tuple[dict, dict[str, Exception]]:
-  """(the group: the files' lists that came, and current's others; why each that can't be read can't)"""
+def lists(files: dict[str, bytes], current: dict, today: str, until: float = math.inf) -> tuple[dict, dict[str, Exception]]:
+  """(the group: the files' lists that came, and current's others; why each that can't be read can't). until (time.monotonic()): the ones
+  that aren't read by then stay as they are"""
   shipped = ((read_data(SHIPPED_PATH) or {}).get(ENFORCEMENT) or {}).get("lists") or {}
   out = {key: found for key, found in (current.get("lists") or {}).items() if key in LISTS}
   for key, rows in known_places()[1].items():
@@ -488,15 +508,17 @@ def lists(files: dict[str, bytes], current: dict, today: str) -> tuple[dict, dic
   failed: dict[str, Exception] = {}
   for key, raw in files.items():
     try:
-      rows = read(raw, key)
+      if time.monotonic() >= until:
+        raise BuildError("no time left to read it")
+      rows, gone = with_kinds_gone(read(raw, key), out.get(key, {}).get("list", []))
+      if gone:
+        cloudlog.warning(f"tw_limits: {key}: none for {', '.join(gone)} any more, the last ones are kept")
       # of one that neither has, any: a part of it warns of what it has, and the whole one is taken the next time. None would do neither
       had, least = len(out.get(key, {}).get("list", [])), len(shipped.get(key, {}).get("list", []))
       if not rows or len(rows) < max(MIN_SHARE * had, LEAST_SHARE * least):
         raise BuildError(f"{len(rows)} of {max(had, least)}")
       if (problem := shape_problem(ENFORCEMENT, {"list": rows})) is not None:
         raise BuildError(problem)
-      if gone := kinds_gone(rows, out.get(key, {}).get("list", [])):
-        raise BuildError(f"none for {', '.join(gone)}: another list?")
       if not isinstance(raw, Copy):
         out[key] = {"list": rows, "date": today, "form": ENFORCEMENT_FORM}
       elif (problem := copy_problem(rows, raw.date, out.get(key, {}))) is None:

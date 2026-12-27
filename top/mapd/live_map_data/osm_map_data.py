@@ -136,6 +136,10 @@ class OsmMapData(BaseMapData):
 
   def update_cameras(self, now: float, found: list[Found] | None, tickets: list[Found] | None, known: bool) -> None:
     """known: the road and the place on it are the car's now"""
+    if self.camera_t is not None and now - self.camera_t >= POSITION_STALE_S:  # this process was held up: the car isn't where it was
+      self.camera_watch.reset()
+      self.ticket_watch.reset()
+      self.unknown_m = math.inf
     dt = min(max(now - self.camera_t, 0.), SPEED_MAX_DT) if self.camera_t is not None else 0.
     self.camera_t = now
     if self.position_fresh and self.last_position is not None:  # without a position, a tunnel: as it was
@@ -194,12 +198,15 @@ class OsmMapData(BaseMapData):
                                 and valid_position(*position[:2]))
 
     now = time.monotonic()
+    # by now, not by the last time: this process may have been held up
+    was_fresh = self.last_valid_t is not None and now - self.last_valid_t < POSITION_STALE_S
+    if not was_fresh:
+      self.held = self.heading = None
     if self.localizer_valid:
       self.last_position = Coordinate(position[0], position[1])
       self.last_valid_t = now
 
     # TOP: the position saved from an earlier drive, or the last one before the localizer lost it, isn't where the car is
-    was_fresh = self.position_fresh
     self.position_fresh = self.last_valid_t is not None and now - self.last_valid_t < POSITION_STALE_S
     self.update_outputs_current(now, self.position_fresh and not was_fresh)
 

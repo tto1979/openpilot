@@ -468,11 +468,11 @@ def limits_by_heading(text: str) -> list[tuple[int, int]]:
 
 
 def address_heading(address: str) -> int | None:
-  """the one way an address (halfwidth, without spaces) says in brackets, 金門大橋5K至0.5K(西向), or two at one place: (往北)(往南)"""
+  """the one way an address (halfwidth, without spaces) says in brackets, 金門大橋5K至0.5K(西向), or two at one place: (往北)(往南), (往北)、(往南)"""
   found = {camera_heading(part) for part in re.findall(r"\(([^()]*)\)", address)} - {None}
   if len(found) == 1:
     return found.pop()
-  each = [camera_heading(part) for pair in re.findall(r"\(([^()]*)\)\(([^()]*)\)", address) for part in pair]
+  each = [camera_heading(part) for pair in re.findall(r"\(([^()]*)\)[、,及與和]?\(([^()]*)\)", address) for part in pair]
   ways = {way for way in each if way is not None and 0 <= way < BOTH_WAYS}
   return together(ways) if ways == found and ways else None
 

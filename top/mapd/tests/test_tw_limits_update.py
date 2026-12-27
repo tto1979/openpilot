@@ -175,6 +175,11 @@ class TestSources(OpenpilotTestCase):
                            (("", "科技執法(自115.12.1更新)"), 0), (("甲", "乙"), 0),
                            # in other words, and what isn't the same
                            (("固定式測速照相設置地點(113年)", "115年測速照相設備地點一覽表"), 1), (("測速照相(113年)", "非固定式測速照相(115年)"), 0),
+                           (("固定式測速照相(113年)", "固定式超速照相設備(115年)"), 1),
+                           (("流動式測速(113年)", "移動式測速(115年)", "固定式測速(115年)"), 1),
+                           (("違停科技執法(113年)", "違規停車科技執法(115年)", "闖紅燈科技執法(115年)"), 1),
+                           (("區間測速(113年)", "平均速率執法(超速)(115年)"), 1),
+                           (("固定式測速(113年)", "區間測速(115年)"), 0), (("固定式測速(113年)", "平均速率超速執法(115年)"), 0),
                            (("測速照相(113年)", "闖紅燈照相(115年)", "測速照相件數(115年)", "測速照相(114年)"), 3)):
       self._dataset(*((f"https://new/{i}", "CSV", title) for i, title in enumerate(titles)))
       assert sources.address(self.session, source) == f"https://new/{newest}", titles
@@ -374,11 +379,11 @@ class TestSources(OpenpilotTestCase):
 
 
 class TestUpdated(OpenpilotTestCase):
-  def _updated(self, fetch=lambda key: b"", current=None, readers=None, lists=lambda files, current, today: ({"count": 100, "date": today}, {})):
+  def _updated(self, fetch=lambda key: b"", current=None, readers=None, lists=lambda files, current, today, until: ({"count": 100, "date": today}, {})):
     readers = {g: (lambda *files, g=g: {"count": 100, "files": len(files), "name": g}) for g in tw_limits.GROUPS} | (readers or {})
     steps = []
     with mock.patch.object(update, "READERS", readers), mock.patch.object(enforcement, "lists", lists):
-      return *update.updated(fetch, current, "2026-12-23", lambda done, total: steps.append((done, total))), steps
+      return *update.updated(fetch, current, "2026-12-23", lambda done, total: steps.append((done, total)), 77.), steps
 
   def test_all(self):
     data, failed, offline, steps = self._updated()
@@ -466,7 +471,8 @@ class TestUpdated(OpenpilotTestCase):
         raise DownloadError("HTTP 404") if failing.index(key) % 2 else RecursionError("whatever else is wrong with it")
       return key.encode()
 
-    def read(files, current, today):
+    def read(files, current, today, until):
+      assert until == 77.
       asked.append((files, current))
       return {"count": 100, "date": today}, {key: build.BuildError("columns") for key in unread if key in files}
 
@@ -545,6 +551,7 @@ class TestMain(OpenpilotTestCase):
 
     def updated(fetch, *args):
       fetch("signs")
+      until.append(args[-1])
       return None, {"provincial": DownloadError("")}, False
     with mock.patch.object(update, "updated", updated), mock.patch.object(update, "newest_data", dict), \
          mock.patch.object(update, "download", lambda session, source, t: until.append(t)), \
@@ -552,7 +559,7 @@ class TestMain(OpenpilotTestCase):
          mock.patch.object(update, "system_time_valid", lambda: True), mock.patch("openpilot.common.params.Params", FakeParams), \
          mock.patch.object(update.time, "monotonic", lambda: 1000.):
       update.main()
-    assert until == [1000. + update.DOWNLOAD_S, 1060. + update.DOWNLOAD_S]
+    assert until == [1000. + update.DOWNLOAD_S, 1060. + update.DOWNLOAD_S, 1060. + update.DOWNLOAD_S] and update.READ_S == 60.
     stall = sources.CONNECT_TIMEOUT_S + sources.READ_TIMEOUT_S  # of the last one asked, more than its time
     assert update.LISTS_TIME_S < update.DOWNLOAD_S and update.DOWNLOAD_S + 60. + stall < update.TIMEOUT_S - 60.
 

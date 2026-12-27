@@ -609,6 +609,42 @@ class TestTwLimits(OpenpilotTestCase):
     message.kinds = names_of(sum(KINDS.values()) & ~KINDS["speed"])
     assert len(message.kinds) == len(KINDS) - 1
 
+  def _without_a_position(self, data, after: float):
+    self.t += after
+    llk = location(False, speed=15.)
+    llk.velocityNED = SimpleNamespace(valid=False, value=[0., 0., 0.])
+    vars(data).update(sm=FakeSM(llk, out=self.out))
+    with mock.patch.object(osm_map_data.time, "monotonic", return_value=self.t):
+      data.update_location()
+    data.publish()
+    return self.pm.send.call_args[0][1].liveMapDataTOP.speedCamera
+
+  def test_not_running_for_a_while(self):
+    # this process held up: nothing is sent while it is, and nothing it sends after is of where the car was before
+    for held, m, north in ((4., 1660., 15.), (6., 1690., 15.), (30., 1900., 15.), (30., 2050., 15.), (120., 6000., 15.), (120., 6000., 0.)):
+      data, _ = self._camera_drive()
+      data.tw_limits.roads["台3"].spots[True].append((1900., Spot(91, 0, kinds=KINDS["redLight"])))
+      live = self._drive_to(data, 1600.)
+      assert live.speedCamera.ahead and live.enforcement.ahead
+      sent = self.pm.send.call_count
+      self.t, self.m = self.t + held, m
+      for n in range(10):
+        live = self._at(data, self.t, self.m, north=north)
+        camera = live.speedCamera
+        assert self.pm.send.call_count == sent + n + 1 and not camera.inStretch, (held, m, n)
+        assert not camera.ahead or (self.m < 2000. and abs(camera.distance - (2000. - self.m)) < 4.), (held, m, n, camera)
+        assert not live.enforcement.ahead or abs(live.enforcement.distance - (1900. - self.m)) < 4., (held, m, n)
+        self.t, self.m = self.t + 0.2, self.m + north * 0.2
+      assert camera.ahead == (m < 2000.) and (held > POSITION_STALE_S or camera.passedId == 0)
+      # and the limits: as those of one that started here
+      other = self._start(self._data(TW_LIMITS_GOVERNMENT_FIRST), 500., self.m, north=north)
+      assert (live.speedLimit, live.roadName, live.speedLimitValid) == (other.speedLimit, other.roadName, other.speedLimitValid), (held, m)
+    # without a position, in a tunnel: not by where it was
+    data, _ = self._camera_drive()
+    self._drive_to(data, 1690.)
+    camera = self._without_a_position(data, 30.)
+    assert not camera.ahead and not camera.inStretch and not self._without_a_position(data, 0.2).ahead
+
   def test_mapd_stopped(self):
     # the message is invalid then, as in a tunnel, but what's in it isn't what it was: with a position and no road, the camera goes after
     # 60 m, and that they're known after CAMERAS_KNOWN_S

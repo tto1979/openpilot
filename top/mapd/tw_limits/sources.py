@@ -336,7 +336,8 @@ def _said_when(text: str) -> tuple[int, int, int, int]:
 
 
 # what a file is of, by the words of its description: 固定式測速照相設置地點 and 測速照相地點一覽表 are the same, 科技執法設置地點 isn't
-_WHAT = re.compile(r"區間|平均|科技|非固定|移動|流動|闖紅燈|測速|停車|行人|匝道|交流道|件數|數量|統計|舉發")
+_WHAT = tuple(re.compile(words) for words in ("區[間段]|平均", "科技", "非固定|移動|流動", "闖紅|紅燈", "測速|超速", "停車|違停",
+                                               "行人|斑馬線", "匝道|交流道", "件數|數量|統計|舉發"))
 
 
 def _newest(files: list[dict]) -> dict:
@@ -345,8 +346,8 @@ def _newest(files: list[dict]) -> dict:
   def text(file: dict) -> str:
     return str(file.get("resourceDescription", ""))
 
-  def what(file: dict) -> frozenset[str]:
-    return frozenset(_WHAT.findall(text(file)))
+  def what(file: dict) -> list[bool]:
+    return [words.search(text(file)) is not None for words in _WHAT]
 
   first = max(files, key=lambda file: _said_when(text(file))[3])  # max(): the first of the same
   if not any(_said_when(text(first))):

@@ -35,6 +35,7 @@ TIMEOUT_S = 15 * 60.  # the whole update
 MIN_SHARE = 0.7
 DOWNLOAD_S = 12 * 60.  # of it for the files: what hasn't come by then keeps its last data, and the rest is written
 LISTS_TIME_S = 6 * 60.  # for ENFORCEMENT's lists, the same
+READ_S = 60.  # after DOWNLOAD_S, for the last of it to be read, and 省道's copy to come
 
 READERS: dict[str, Callable[..., dict]] = {"provincial": build.provincial, "freeway": build.freeway, "cameras": build.cameras,
                                            "taipei": build.taipei, "mobile_ntpc": mobile.ntpc, "mobile_taichung": mobile.taichung}
@@ -60,8 +61,8 @@ def usable(data: dict | None, today: datetime.date) -> dict | None:
   return out
 
 
-def updated_lists(fetch: Callable[[str], bytes], keys: list[str], current: dict, today: str, step: Callable[[int], None]) -> dict:
-  """ENFORCEMENT's: each of its lists that came, the last ones of the others. An error only if none did"""
+def updated_lists(fetch: Callable[[str], bytes], keys: list[str], current: dict, today: str, step: Callable[[int], None], until: float) -> dict:
+  """ENFORCEMENT's: each of its lists that came and was read by until, the last ones of the others. An error only if none was"""
   files: dict[str, bytes] = {}
   error: Exception = build.BuildError("no list")
   offline, started = True, time.monotonic()
@@ -79,15 +80,18 @@ def updated_lists(fetch: Callable[[str], bytes], keys: list[str], current: dict,
       offline, error = False, e
   if not files:
     raise DownloadError(str(error), offline=offline)
-  group, failed = enforcement.lists(files, current, today)
+  started = time.monotonic()
+  group, failed = enforcement.lists(files, current, today, until)
+  cloudlog.warning(f"tw_limits: {len(files) - len(failed)} of {len(files)} lists read in {time.monotonic() - started:.1f} s")
   if len(failed) == len(files):
     raise build.BuildError("none of its lists can be read")
   return group
 
 
 def updated(fetch: Callable[[str], bytes], current: dict | None, today: str,
-            step: Callable[[int, int], None]) -> tuple[dict | None, dict[str, Exception], bool]:
-  """(the data, why each group that has no new one hasn't, whether there was no connection at all). None if nothing is new"""
+            step: Callable[[int, int], None], until: float = math.inf) -> tuple[dict | None, dict[str, Exception], bool]:
+  """(the data, why each group that has no new one hasn't, whether there was no connection at all). None if nothing is new. until
+  (time.monotonic()): for the lists to be read"""
   groups: dict[str, dict] = {}
   failed: dict[str, Exception] = {}
   offline = True
@@ -96,7 +100,7 @@ def updated(fetch: Callable[[str], bytes], current: dict | None, today: str,
     keys = [key for key, source in SOURCES.items() if source.group == group]
     try:
       if group == ENFORCEMENT:
-        groups[group] = updated_lists(fetch, keys, (current or {}).get(group, {}), today, lambda n, before=done: step(before + n, len(SOURCES)))
+        groups[group] = updated_lists(fetch, keys, (current or {}).get(group, {}), today, lambda n, before=done: step(before + n, len(SOURCES)), until)
         offline = False
         done += len(keys)
         continue
@@ -192,8 +196,8 @@ def main() -> None:
   current = usable(newest_data(), datetime.date.today())
   with new_session() as session:
     data, failed, offline = updated(lambda key: download(session, SOURCES[key], until), current, today,
-                                    lambda done, total: status("running", done=done, total=total))
-    copy = copied(session, params.get("GitRemote"), current, until + 60.) if COPY_GROUP in failed and not offline else None
+                                    lambda done, total: status("running", done=done, total=total), until + READ_S)
+    copy = copied(session, params.get("GitRemote"), current, until + READ_S) if COPY_GROUP in failed and not offline else None
   if copy is not None:
     data = with_copy(data, current, copy)
     if data is not None:

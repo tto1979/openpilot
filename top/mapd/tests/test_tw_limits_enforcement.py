@@ -3,6 +3,7 @@ police publish, each in columns and words of its own, as they were in Dec 2026; 
 import csv
 import io
 import math
+import time
 import zipfile
 from unittest import mock
 
@@ -56,7 +57,9 @@ class TestWords(OpenpilotTestCase):
                         ("50(大型車40)", [(None, 50)]), ("50(大型車除外)", [(None, 50)]), ("50公里(大貨車40公里)", [(None, 50)]), ("40(大型車)", []),
                         ("40(20噸以上大貨車)", []),
                         # nor a scooter's or a bus's; one that names a car too is a car's
-                        ("40(機車)", []), ("60(公車)", []), ("60(聯結車)", []), ("60(汽車)40(機車)", [(None, 60)]), ("機車40汽車60", [(None, 60)]),
+                        ("40(機車)", []), ("60(公車)", []),
+                        ("50(重車)", []), ("50(砂石車)", []), ("遊覽車、客運40", []), ("60(小客車)50(貨櫃車)", [(None, 60)]),
+                        ("60(聯結車)", []), ("60(汽車)40(機車)", [(None, 60)]), ("機車40汽車60", [(None, 60)]),
                         ("70(小客車)60(聯結車)", [(None, 70)]), ("汽機車50", [(None, 50)]), ("50(機車、汽車)", [(None, 50)]), ("大型汽車40", []),
                         ("40(大型汽車)60(小型汽車)", [(None, 60)]), ("60(機車禁行)", [(None, 60)]), ("大車80/小車90", [(None, 90)])):
       assert limits_in(text) == found, (text, limits_in(text))
@@ -279,7 +282,8 @@ class TestRead(OpenpilotTestCase):
     for address, heading in (("中正路口往北", 0), ("中正路口往北及往南", BOTH_WAYS), ("中正路口(往北、往南)", BOTH_WAYS),
                              ("中正路口北往南、南往北", BOTH_WAYS),
                              ("中正路口往東與往西", BOTH_WAYS + 90), ("中正路口往北及往東", -1), ("往南投市中正路口", -1),
-                             ("中正路口(往北)(往南)", BOTH_WAYS), ("中正路口(往北)(往東)", -1), ("中正路口(雙向)(往北)", 0), ("中正路口", -1)):
+                             ("中正路口(往北)(往南)", BOTH_WAYS), ("中正路口(往北)、(往南)", BOTH_WAYS),
+                             ("中正路口(往北)(往東)", -1), ("台21線10K(北向)、12K(南向)", -1), ("中正路口(雙向)(往北)", 0), ("中正路口", -1)):
       assert self._one("kaohsiung", ["設置地點", "取締項目", "緯度", "經度"], [address, "闖紅燈", str(LAT), str(LON)])[0][4] == heading, address
 
   def test_said_to_be_a_section(self):
@@ -288,10 +292,13 @@ class TestRead(OpenpilotTestCase):
     for address, items, note, section in (
       ("中正路", "超速", "", False), ("中正路", "超速", "區間測速", True), ("中正路", "超速", "平均速率", True), ("中正路", "超速(平均速率)", "", True),
       ("中正路", "超速", "區間車速執法", True), ("中正路", "超速", "平均車速", True), ("中正路區間", "超速", "", True),
-      ("中正路", "超速", "區間執法", True), ("中正路", "超速", "非區間測速", False), ("中正路", "超速(非區間)", "", False),
+      ("中正路", "超速", "區間執法", True), ("中正路", "未保持安全車距", "區間執法", False), ("中正路", "", "區間科技執法", True),
+      ("雪山隧道區間", "未保持安全車距", "", False), ("雪山隧道區間", "未保持安全車距", "平均速率", True), ("雪山隧道區間", "", "", True),
+      ("中正路", "超速", "區段測速", True), ("中正路區段", "超速", "", False), ("中正路", "超速", "非區段測速", False),
+      ("中正路", "超速", "非區間測速", False), ("中正路", "超速(非區間)", "", False),
       ("中正路", "超速", "平均每日三件", False)):
       row = self._one("kaohsiung", header, [address, items, str(LAT), str(LON), note])[0]
-      assert row[8].endswith(build.SECTION_MARK) == section and row[2] == ["speed"], (address, items, note, row)
+      assert row[8].endswith(build.SECTION_MARK) == section and ("speed" in row[2]) == (section or items != "未保持安全車距"), (address, items, note, row)
 
   def test_from_one_place_to_another(self):
     # along a road: 區間測速 if it's for the speed, and doesn't say that it isn't. Not where the distance between the cars is looked at
@@ -301,7 +308,9 @@ class TestRead(OpenpilotTestCase):
       ("台3線389公里500公尺處至392公里500公尺處", "超速", "60", "", True, (389500, 392500)),
       ("台3線389公里500公尺至392公里500公尺", "超速", "60", "", True, (389500, 392500)), ("台3線389公里500公尺處", "超速", "60", "", False, (389500, 389500)),
       ("台3線389.5公里至392.5公里", "超速", "60", "非區間測速", False, (389500, 389500)), ("台3線389.5公里至392.5公里", "未保持安全車距", "", "", False, None),
-      ("台3線389.5公里至392.5公里", "", "", "", True, (389500, 392500)), ("台3線389.5公里至392.5公里", "未保持安全車距", "70", "", True, (389500, 392500)),
+      ("台3線389.5公里至392.5公里", "", "", "", True, (389500, 392500)), ("台3線389.5公里至392.5公里", "未保持安全車距", "70", "", False, None),
+      ("台3線389.5公里至392.5公里", "未保持安全車距", "70", "區間測速", True, (389500, 392500)),
+      ("市道182線28公里至30公里", "", "50", "", True, (0, 2000)), ("市道182線28公里至30公里", "", "", "", False, None),
       ("市道182線28公里至30公里", "超速", "50", "", True, (0, 2000)), ("市道182線28公里至30公里", "違規停車", "", "", False, None)):
       row = self._one("kaohsiung", header, [address, items, str(LAT), str(LON), limit, note])[0]
       assert row[8].endswith(build.SECTION_MARK) == section and ("speed" in row[2]) == (section or items == "超速"), (address, items, note, row)
@@ -371,15 +380,49 @@ class TestLists(OpenpilotTestCase):
       group, failed = enforcement.lists({"keelung": self.FILE}, had, "2027-01-05")
       assert (not failed) == taken and (group["lists"]["keelung"]["date"] == "2027-01-05") == taken, few
       assert taken or "distance" in str(failed["keelung"])
-    # all the others are still there: it's the same list, that doesn't fine for this one any more
+    with_gone = enforcement.with_kinds_gone
     had = [[n, n, KINDS["redLight"], 0, -1, "", 0, 0, f"{n}路口"] for n in range(10)] + [[n, 0, KINDS["distance"], 0, -1, "", 0, 0, f"{n}K"] for n in range(5)]
-    both = [[*had[0][:2], KINDS["redLight"] | KINDS["distance"], *had[0][3:]], *had[1:]]
-    for rows, old, gone in ((had[:10], had, []), (had[:8], had, []), (had[:7], had, ["distance"]), (had[:10], both, []), (had[:0], had[10:], ["distance"]),
-                            ([[*row[:8], f"他{row[8]}"] for row in had[:10]], had, ["distance"])):
-      assert enforcement.kinds_gone(rows, old) == gone, (len(rows), gone)
-    # a kind that isn't known here may be known by its name later
+    for rows, old in ((had[:7], had), (had[:0], had[10:]), ([[*row[:8], f"他{row[8]}"] for row in had[:10]], had)):
+      with self.assertRaisesRegex(build.BuildError, "none for distance: another list"):
+        with_gone(rows, old)
+    # a kind that isn't known here may be known by its name later; and few of them may be gone
     speed, other = ([0, 0, kind, 0, -1, "", 0, 0, "中正路口"] for kind in (SPEED, KINDS["other"]))
-    assert enforcement.kinds_gone([speed], [other] * 9) == [] and enforcement.kinds_gone([], [speed] * 4) == ["speed"]
+    assert with_gone([speed], [other] * 9) == ([speed], []) and with_gone(had[:10], had[:13]) == (had[:10], []) and with_gone(had, []) == (had, [])
+    with self.assertRaises(build.BuildError):
+      with_gone([], [speed] * 4)
+
+  def test_a_kind_that_is_gone(self):
+    # all the others are still there: the list is taken, and what it no longer has any for is told of all the same, each time
+    red, close = KINDS["redLight"], KINDS["distance"]
+    had = [[n, n, red, 0, -1, "", 0, 0, f"{n}路口"] for n in range(10)] + [[n, 0, close, 0, -1, "", 0, 0, f"{n}K"] for n in range(5)]
+    had[0][2] = had[9][2] = red | close
+    new = [[*row[:2], red, *row[3:]] for row in had[:9]] + [[70, 70, SPEED, 50, 0, "", 0, 0, "新的"]]  # 9路口 is gone, for red lights
+    rows, gone = enforcement.with_kinds_gone(new, had)
+    assert gone == ["distance"] and rows == [had[0], *new[1:], [*had[9][:2], close, *had[9][3:]], *had[10:]]
+    assert enforcement.with_kinds_gone(new, rows) == (rows, gone) and new[0][2] == red
+    assert enforcement.with_kinds_gone([*new, had[10]], rows) == ([*new, had[10]], [])  # till it has one again
+    # the limit goes with the speed
+    fast = [[n, n, SPEED | red, 50, 90, "台3", n, n, f"{n}K"] for n in range(5)]
+    slow = [[*row[:2], red, 0, *row[4:]] for row in fast]
+    assert enforcement.with_kinds_gone(slow, fast) == (fast, ["speed"])
+    only = [[*row[:2], SPEED, *row[3:]] for row in fast]
+    assert enforcement.with_kinds_gone(only[:4], fast) == ([*fast[:4], [*slow[4]]], ["redLight"])
+    # in the data: 基隆市's red lights stay, whatever file its site gives
+    known = enforcement.lists({"keelung": self.FILE}, {}, "2026-12-10")[0]
+    rows = known["lists"]["keelung"]["list"]
+    extra = [[*HERE, KINDS["distance"], 0, -1, "", 0, 0, f"{n}號前"] for n in range(6)]
+    current = known | {"lists": known["lists"] | {"keelung": known["lists"]["keelung"] | {"list": rows + extra}}}
+    for day in ("2027-01-05", "2027-02-05"):  # 10 of 16 are fewer than MIN_SHARE: but none of them is gone
+      current, failed = enforcement.lists({"keelung": self.FILE}, current, day)
+      assert not failed and current["lists"]["keelung"] == {"list": rows + extra, "date": day, "form": enforcement.ENFORCEMENT_FORM}
+
+  def test_until(self):
+    # what isn't read by then stays as it is, and what is read is taken
+    known = enforcement.lists({"keelung": self.FILE}, {}, "2026-12-10")[0]
+    for left, taken in ((-1., False), (60., True)):
+      group, failed = enforcement.lists({"keelung": self.FILE}, known, "2027-01-05", time.monotonic() + left)
+      assert group["lists"]["keelung"]["date"] == ("2027-01-05" if taken else "2026-12-10")
+      assert ("no time left" in str(failed)) != taken
 
   def test_one_never_had(self):
     # a part of it is more than none, and doesn't keep the whole one out
