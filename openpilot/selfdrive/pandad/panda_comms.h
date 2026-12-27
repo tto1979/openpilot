@@ -57,7 +57,7 @@ private:
   usb_retry::Link link;  // TOP (B-51): failed tries in a row and the last good transfer, across calls and threads
   void handle_usb_issue(int err, const char func[]);
   // TOP (B-51): try_once under hw_lock as usb_retry::transfer has it, logging a lost device
-  usb_retry::Try run(int max_tries, const char func[], const std::function<usb_retry::Try()> &try_once);
+  usb_retry::Try run(usb_retry::Kind kind, int max_tries, const char func[], const std::function<usb_retry::Try()> &try_once);
 };
 
 class PandaSpiHandle : public PandaCommsHandle {

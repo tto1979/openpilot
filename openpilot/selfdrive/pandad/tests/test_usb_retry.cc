@@ -1,11 +1,13 @@
 // TOP (B-51): how pandad's USB transfers are tried again (usb_retry.h), on a simulated clock
 #include <algorithm>
 #include <atomic>
+#include <functional>
 #include <vector>
 
 #include "common/tests/native_test.h"
 #include "selfdrive/pandad/usb_retry.h"
 
+using usb_retry::Kind;
 using usb_retry::Try;
 
 struct FakeLock {
@@ -33,20 +35,30 @@ struct Sim {
   }
 
   template <typename TryOnce>
-  Try call(int max_tries, TryOnce try_once) {
-    return usb_retry::transfer(lock, link, connected, max_tries, try_once, [this]() { return t; }, [this](int ms) {
+  Try call(int max_tries, TryOnce try_once, Kind kind = Kind::control) {
+    return usb_retry::transfer(lock, link, connected, kind, max_tries, try_once, [this]() { return t; }, [this](int ms) {
       CHECK(!lock.held);  // the other thread's transfers go on meanwhile
       pauses += 1;
       t += ms;
+      if (between) {
+        auto other = between;
+        between = nullptr;  // not between its own tries
+        other();
+        between = other;
+      }
     });
   }
+  std::function<void()> between;  // the other thread, while a call pauses
 
   // a hung device: every try waits its whole timeout
   Try hung(unsigned int timeout, int max_tries) {
     return call(max_tries, [&]() { return attempt(timeout, Try::failed); });
   }
   Try hung_quick() { return hung(usb_retry::QUICK_TIMEOUT_MS, usb_retry::QUICK_TRIES); }
-  Try hung_read() { return call(usb_retry::QUICK_TRIES, [&]() { return attempt(usb_retry::BULK_READ_TIMEOUT_MS, Try::missed); }); }
+  Try hung_read() { return call(usb_retry::QUICK_TRIES, [&]() { return attempt(usb_retry::BULK_READ_TIMEOUT_MS, Try::missed); }, Kind::bulk); }
+  // CAN read or sent
+  Try can(Try result = Try::ok) { return call(usb_retry::QUICK_TRIES, [&]() { return attempt(1, result); }, Kind::bulk); }
+  Try quick() { return call(usb_retry::QUICK_TRIES, [&]() { return attempt(1, Try::ok); }); }
 };
 
 void test_requests() {
@@ -98,6 +110,51 @@ void test_setup_request_on_a_hung_device() {
   CHECK(sim.tries == 3 && sim.t == 3 * 1000 + 1 + 2 && !sim.connected);
 }
 
+void test_control_requests_hung_with_can_going_through() {
+  // the panda's control endpoint hangs, its CAN goes on: every CAN read started the count again, and it was never lost
+  Sim sim;
+  sim.quick();
+  const double start = sim.t;
+  while (sim.connected && sim.t < start + 10000.) {
+    CHECK(sim.can() == Try::ok);
+    sim.hung_quick();
+  }
+  CHECK(!sim.connected);
+  CHECK(sim.t - start >= usb_retry::LOST_AFTER_MS && sim.t - start < usb_retry::LOST_AFTER_MS + 200.);
+}
+
+void test_setup_request_hung_with_the_rest_going_through() {
+  // the safety mode's request hangs, the other thread's CAN and health go through between its tries: lost at its 3rd
+  // try too, not after 10 tries of 1 s with the lock
+  for (bool control : {false, true}) {
+    Sim sim;
+    sim.between = [&]() {
+      CHECK(sim.can() == Try::ok);
+      if (control) CHECK(sim.quick() == Try::ok);
+    };
+    CHECK(sim.hung(usb_retry::SETUP_TIMEOUT_MS, usb_retry::TRIES) == Try::lost);
+    CHECK(!sim.connected && sim.t > 3 * 1000 && sim.t < 3 * 1000 + 20);
+  }
+}
+
+void test_can_errors_with_control_requests_going_through() {
+  // the other way: CAN errors at once, the control requests fine. As before, not lost by it (a bus error, the panda's own)
+  Sim sim;
+  while (sim.t < 10 * usb_retry::LOST_AFTER_MS) {
+    sim.call(usb_retry::TRIES, [&]() { return sim.attempt(0.1, Try::failed); }, Kind::bulk);
+    CHECK(sim.quick() == Try::ok);
+  }
+  CHECK(sim.connected);
+}
+
+void test_a_slow_start_is_no_loss() {
+  // a request that fails twice and then goes through, over a second: the device stays
+  Sim sim;
+  int i = 0;
+  CHECK(sim.call(usb_retry::TRIES, [&]() { return sim.attempt(1000, ++i < 3 ? Try::failed : Try::ok); }) == Try::ok);
+  CHECK(sim.connected && sim.tries == 3);
+}
+
 void test_errors_between_good_transfers() {
   // a burst of errors with good transfers between doesn't end pandad
   Sim sim;
@@ -140,6 +197,15 @@ void test_short_writes() {
   size_t i = 0;
   CHECK(sim.call(usb_retry::TRIES, [&]() { return sim.attempt(1, results[i++]); }) == Try::ok);
   CHECK(sim.tries == 3 && sim.pauses == 0);
+  // one that takes over a second, with a burst of errors at its end: counted from its last part that went through
+  Sim slow;
+  results = {Try::more, Try::more, Try::failed, Try::failed, Try::failed, Try::ok};
+  i = 0;
+  CHECK(slow.call(usb_retry::TRIES, [&]() {
+    const Try result = results[i++];
+    return slow.attempt(result == Try::more ? 600 : 1, result);
+  }, Kind::bulk) == Try::ok);
+  CHECK(slow.connected);
 }
 
 void test_device_gone() {
@@ -157,6 +223,10 @@ int main() {
     test_quick_request_on_a_hung_device();
     test_hung_device_lost_within_a_second();
     test_setup_request_on_a_hung_device();
+    test_control_requests_hung_with_can_going_through();
+    test_setup_request_hung_with_the_rest_going_through();
+    test_can_errors_with_control_requests_going_through();
+    test_a_slow_start_is_no_loss();
     test_errors_between_good_transfers();
     test_a_few_errors_quickly();
     test_full_can_tx_buffer();

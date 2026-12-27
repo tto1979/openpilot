@@ -14,8 +14,9 @@ from openpilot.top.system import flash_panda as flash_button
 
 
 class FakePanda:
-  def __init__(self, serial, bootstub=False, up_to_date=False, boots_after_flash=True, recovers=True):
+  def __init__(self, serial, bootstub=False, up_to_date=False, boots_after_flash=True, recovers=True, internal=True):
     self.serial = serial
+    self.internal = internal
     self.bootstub = bootstub
     self._up_to_date = up_to_date
     self._boots_after_flash = boots_after_flash
@@ -28,6 +29,9 @@ class FakePanda:
 
   def __exit__(self, *args):
     pass
+
+  def is_internal(self):
+    return self.internal
 
   def get_version(self):
     return "bootstub" if self.bootstub else "DEV-0e1eb455-DEBUG"
@@ -53,19 +57,19 @@ class TestFlashPanda(unittest.TestCase):
 
   def _flash(self, device_type, pandas, force=False):
     by_serial = {p.serial: p for p in pandas}
-    dfu_panda = FakePanda(None)
+    dfu_panda = FakePanda("dfu")
 
-    def make_panda(serial=None, cli=True):
+    def make_panda(serial, cli=True):
       assert cli is False
-      return by_serial[serial] if serial is not None else dfu_panda
+      return by_serial[serial] if serial in by_serial else dfu_panda
 
     with mock.patch.object(pandad, "HARDWARE") as hw, mock.patch.object(pandad, "Panda") as panda_cls, \
          mock.patch.object(pandad, "PandaDFU") as dfu_cls:
       hw.get_device_type.return_value = device_type
       panda_cls.side_effect = make_panda
-      panda_cls.usb_list.return_value = list(by_serial)
+      panda_cls.usb_list.side_effect = lambda: list(by_serial)
+      panda_cls.spi_list.side_effect = lambda: ["dfu"]  # as DFU leaves it, in its bootstub
       panda_cls.wait_for_dfu.return_value = True
-      panda_cls.wait_for_panda.return_value = True
       try:
         pandad.flash_panda(force)
       finally:
@@ -121,12 +125,15 @@ class TestFlashPanda(unittest.TestCase):
     self.assertEqual((p.flashed, p.recovered), (1, 0))
     self.assert_no_dfu()
 
-  def test_each_out_of_date_usb_panda_flashed(self):
-    # an aux panda on the USB-C port next to the internal one
-    internal, aux = FakePanda("dos"), FakePanda("aux", up_to_date=True)
-    self._flash("tici", [internal, aux])
-    self.assertEqual((internal.flashed, aux.flashed), (1, 0))
-    self.assert_no_dfu()
+  def test_only_its_own_usb_panda_flashed(self):
+    # TOP: another panda on the USB-C port next to the internal one: "Flash Panda" flashed that one too
+    for force in (False, True):
+      for own_first in (False, True):
+        with self.subTest(force=force, own_first=own_first):
+          internal, aux = FakePanda("dos"), FakePanda("aux", internal=False)
+          self._flash("tici", [internal, aux] if own_first else [aux, internal], force=force)
+          self.assertEqual((internal.flashed, aux.flashed), (1, 0))
+          self.assert_no_dfu()
 
   def test_no_usb_panda_goes_through_dfu(self):
     # e.g. a panda that doesn't come up on USB at all
@@ -141,6 +148,56 @@ class TestFlashPanda(unittest.TestCase):
         self.assertEqual(p.flashed, 0)
         self.panda_cls.usb_list.assert_not_called()
         self.assert_dfu()
+
+
+class TestOwnPanda(unittest.TestCase):
+  """TOP: the comma 3X's and four's own panda is on SPI, the comma three's on USB; another one on the USB port isn't it"""
+
+  def _run(self, device_type, usb, spi, func, timeout=0.):
+    """usb, spi: {serial: is it a comma device's own type}"""
+    opened = []
+
+    def make_panda(serial, cli=True):
+      opened.append(serial)
+      return FakePanda(serial, up_to_date=True, internal={**usb, **spi}[serial])
+
+    with mock.patch.object(pandad, "HARDWARE") as hw, mock.patch.object(pandad, "Panda", side_effect=make_panda) as panda_cls, \
+         mock.patch.object(pandad, "PANDA_WAIT_TIMEOUT", timeout):
+      hw.get_device_type.return_value = device_type
+      panda_cls.usb_list.side_effect = lambda: list(usb)
+      panda_cls.spi_list.side_effect = lambda: list(spi)
+      result = func()
+    return result, opened, panda_cls
+
+  def wait(self, device_type, usb, spi, **kw):
+    return self._run(device_type, usb, spi, lambda: pandad.wait_for_own_panda(0.), **kw)[0]
+
+  def test_on_spi(self):
+    for device_type in ("tizi", "mici"):
+      self.assertEqual(self.wait(device_type, {"aux": False}, {"own": True}), "own")
+      self.assertEqual(self.wait(device_type, {"own type too": True}, {"own": True}), "own")  # another comma three's, on a cable
+      self.assertIsNone(self.wait(device_type, {"aux": False}, {}))  # not up yet: not the other one meanwhile
+
+  def test_on_usb(self):
+    self.assertEqual(self.wait("tici", {"own": True}, {}), "own")
+    self.assertEqual(self.wait("tici", {"aux": False, "own": True}, {}), "own")
+    self.assertEqual(self.wait("tici", {"aux": False, "aux2": False}, {}), "aux")
+    self.assertIsNone(self.wait("tici", {}, {}))
+    self.assertEqual(self.wait("pc", {"red": False}, {}), "red")
+
+  def test_waits(self):
+    start = time.monotonic()
+    self.assertIsNone(self._run("tizi", {"aux": False}, {}, lambda: pandad.wait_for_own_panda(0.3))[0])
+    self.assertGreaterEqual(time.monotonic() - start, 0.3)
+
+  def test_the_one_checked(self):
+    # panda_ready and panda_ignition ask the device's own, by its serial
+    ready, opened, _ = self._run("tizi", {"aux": False}, {"own": True}, pandad.panda_ready)
+    self.assertEqual((ready, opened), (True, ["own"]))
+    _, opened, _ = self._run("mici", {"aux": False}, {"own": True}, pandad.panda_ignition)
+    self.assertEqual(opened, ["own"])
+    ready, opened, _ = self._run("tizi", {"aux": False}, {}, pandad.panda_ready)
+    self.assertEqual((ready, opened), (False, []))
 
 
 class FakeParams:
@@ -313,14 +370,14 @@ class TestFlashPandaButton(unittest.TestCase):
       p.__enter__.return_value = p
       p.health.return_value = {"ignition_line": line, "ignition_can": can}
       return p
-    with mock.patch.object(pandad, "Panda") as panda_cls:
-      panda_cls.wait_for_panda.return_value = True
+    with mock.patch.object(pandad, "Panda") as panda_cls, mock.patch.object(pandad, "wait_for_own_panda") as wait:
+      wait.return_value = "own"
       for kw, ignition in (({}, False), ({"line": True}, True), ({"can": True}, True), ({"bootstub": True}, None)):
         panda_cls.return_value = panda(**kw)
         self.assertEqual(pandad.panda_ignition(), ignition, kw)
-      panda_cls.wait_for_panda.return_value = False
+      wait.return_value = None
       self.assertIsNone(pandad.panda_ignition())
-      panda_cls.wait_for_panda.side_effect = RuntimeError("usb")
+      wait.side_effect = RuntimeError("usb")
       self.assertIsNone(pandad.panda_ignition())
 
   def test_stale_request_dropped_at_start(self):

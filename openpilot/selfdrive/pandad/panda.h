@@ -42,6 +42,18 @@ struct can_frame {
   long src;
 };
 
+// TOP: the comma 3X's and four's own panda is on SPI, as upstream has it. A panda on their USB port (another car's, on a
+// cable) isn't theirs: looked for first, it was taken in place of the one with the car's CAN and the safety model
+inline bool panda_on_spi(cereal::InitData::DeviceType device) {
+  return device == cereal::InitData::DeviceType::TIZI || device == cereal::InitData::DeviceType::MICI;
+}
+
+// TOP: the types of panda a comma device has inside (panda/python's INTERNAL_DEVICES)
+inline bool device_panda(cereal::PandaState::PandaType type) {
+  using PandaType = cereal::PandaState::PandaType;
+  return type == PandaType::DOS || type == PandaType::TRES || type == PandaType::CUATRO;
+}
+
 
 class Panda {
 private:
@@ -58,6 +70,7 @@ public:
 
   // Static functions
   static std::vector<std::string> list();
+  static std::string own(const std::vector<std::string> &serials);  // TOP: this device's one, with others on its USB port
 
   // Panda functionality
   cereal::PandaState::PandaType get_hw_type();

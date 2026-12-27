@@ -15,15 +15,45 @@ from openpilot.common.swaglog import cloudlog
 PANDA_WAIT_TIMEOUT = 5 if HARDWARE.get_device_type() == "tici" else 1
 
 
+def device_panda(serial: str) -> bool:
+  """TOP: one of the types a comma device has inside, not a panda on a cable"""
+  try:
+    with Panda(serial, cli=False) as p:
+      return bool(p.is_internal())
+  except Exception:
+    cloudlog.exception(f"pandad: couldn't ask panda {serial} for its type")
+    return False
+
+
+def own_panda(serials: list[str]) -> str | None:
+  """TOP: this device's panda of those there, the same one ./pandad takes (Panda::own)"""
+  if len(serials) > 1:
+    return next((s for s in serials if device_panda(s)), serials[0])
+  return serials[0] if serials else None
+
+
+def wait_for_own_panda(timeout: float) -> str | None:
+  """TOP: the serial of this device's panda, None without it in timeout s. The comma 3X's and four's is on SPI, as
+  upstream has it: Panda() takes one on USB first, and one plugged into their USB port was checked and flashed instead"""
+  end = time.monotonic() + timeout
+  while True:
+    on_spi = HARDWARE.get_device_type() in ("tizi", "mici")
+    serials = ([] if on_spi else Panda.usb_list()) or Panda.spi_list()
+    if serials or time.monotonic() >= end:
+      return own_panda(serials)
+    time.sleep(0.1)
+
+
 def panda_ready() -> bool:
   """Is the panda up and running the firmware we ship?"""
   try:
     # a healthy panda answers on SPI within ~200ms of reset
     # TOP: the comma three's internal panda is on USB, which takes longer to enumerate after a reset
-    if not Panda.wait_for_panda(None, timeout=PANDA_WAIT_TIMEOUT):
+    serial = wait_for_own_panda(PANDA_WAIT_TIMEOUT)
+    if serial is None:
       cloudlog.warning("no panda found")
       return False
-    with Panda(cli=False) as p:
+    with Panda(serial, cli=False) as p:
       if p.bootstub:
         cloudlog.warning(f"panda stuck in bootstub, version {p.get_version()}")
         return False
@@ -45,15 +75,14 @@ def flash_usb_pandas(force: bool = False) -> bool:
   at each reset), with the car off the same panda entered DFU. Its app jumps to the bootstub on request instead, which
   worked in READY, and the bootstub writes the new app. A bootstub that can't start the new app switches to
   the ST bootloader itself to rewrite both, which may hit the same problem with the car on. False when there's
-  no USB panda, e.g. it doesn't come up at all. force: flash up-to-date pandas too ("Flash Panda" in settings).
+  no USB panda, e.g. it doesn't come up at all. force: flash an up-to-date panda too ("Flash Panda" in settings).
+  Only this device's own: with another one on the USB-C port, that one was flashed too.
   """
-  serials = Panda.usb_list()
-  if not serials:
+  serial = own_panda(Panda.usb_list())
+  if serial is None:
     return False
-  for serial in serials:
-    with Panda(serial, cli=False) as p:
-      if not force and not p.bootstub and p.up_to_date():
-        continue
+  with Panda(serial, cli=False) as p:
+    if force or p.bootstub or not p.up_to_date():
       cloudlog.warning(f"flashing panda {serial} over USB, version {p.get_version()}")
       p.flash()
       if p.bootstub:
@@ -74,8 +103,9 @@ def flash_panda(force: bool = False) -> None:
   with PandaDFU(None) as dfu:
     dfu.recover()
 
-  assert Panda.wait_for_panda(None, timeout=5), "panda didn't boot into bootstub"
-  with Panda(cli=False) as p:
+  serial = wait_for_own_panda(5)
+  assert serial is not None, "panda didn't boot into bootstub"
+  with Panda(serial, cli=False) as p:
     p.flash()
   cloudlog.warning("done flashing panda")
 
@@ -91,9 +121,10 @@ def panda_ignition() -> bool | None:
   """TOP (F-11): the car's ignition as the panda sees it (its line or CAN), None when it can't tell (no panda, or one
   in bootstub)"""
   try:
-    if not Panda.wait_for_panda(None, timeout=PANDA_WAIT_TIMEOUT):
+    serial = wait_for_own_panda(PANDA_WAIT_TIMEOUT)
+    if serial is None:
       return None
-    with Panda(cli=False) as p:
+    with Panda(serial, cli=False) as p:
       if p.bootstub:
         return None
       health = p.health()

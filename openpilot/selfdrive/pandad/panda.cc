@@ -2,23 +2,27 @@
 
 #include <unistd.h>
 
-#include <algorithm>
 #include <cassert>
 #include <stdexcept>
 #include <vector>
 
 #include "openpilot/cereal/messaging/messaging.h"
+#include "common/hardware/hw.h"
 #include "common/swaglog.h"
 #include "common/util.h"
 
 const bool PANDAD_MAXOUT = getenv("PANDAD_MAXOUT") != nullptr;
 
 Panda::Panda(std::string serial) {
-  // TOP: USB first (comma three "dos" panda), then SPI (comma 3X / four)
-  try {
-    handle = std::make_unique<PandaUsbHandle>(serial);
-    LOGW("connected to %s over USB", serial.c_str());
-  } catch (std::exception &e) {
+  // TOP: USB first (comma three "dos" panda), then SPI. Only SPI on the comma 3X and four (panda_on_spi)
+  if (!panda_on_spi(Hardware::get_device_type())) {
+    try {
+      handle = std::make_unique<PandaUsbHandle>(serial);
+      LOGW("connected to %s over USB", serial.c_str());
+    } catch (std::exception &e) {
+    }
+  }
+  if (!handle) {
     handle = std::make_unique<PandaSpiHandle>(serial);
     LOGW("connected to %s over SPI", serial.c_str());
   }
@@ -40,14 +44,22 @@ std::string Panda::hw_serial() {
 }
 
 std::vector<std::string> Panda::list() {
-  // TOP: USB pandas (comma three) plus SPI pandas
-  std::vector<std::string> serials = PandaUsbHandle::list();
-  for (const auto &s : PandaSpiHandle::list()) {
-    if (std::find(serials.begin(), serials.end(), s) == serials.end()) {
-      serials.push_back(s);
+  // TOP: the comma three's USB pandas, SPI's when there's none. Only SPI on the comma 3X and four (panda_on_spi)
+  if (!panda_on_spi(Hardware::get_device_type())) {
+    if (auto serials = PandaUsbHandle::list(); !serials.empty()) return serials;
+  }
+  return PandaSpiHandle::list();
+}
+
+std::string Panda::own(const std::vector<std::string> &serials) {
+  // the only one isn't opened twice
+  for (size_t i = 0; serials.size() > 1 && i < serials.size(); i++) {
+    try {
+      if (device_panda(Panda(serials[i]).hw_type)) return serials[i];
+    } catch (std::exception &e) {
     }
   }
-  return serials;
+  return serials.empty() ? "" : serials[0];
 }
 
 void Panda::set_safety_model(cereal::CarParams::SafetyModel safety_model, uint16_t safety_param) {

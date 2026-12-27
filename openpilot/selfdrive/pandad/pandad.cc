@@ -429,7 +429,7 @@ void pandad_main_thread(std::string serial) {
       LOGW("no pandas found, exiting");
       return;
     }
-    serial = serials[0];
+    serial = Panda::own(serials);
   }
 
   LOGW("connecting to panda: %s", serial.c_str());

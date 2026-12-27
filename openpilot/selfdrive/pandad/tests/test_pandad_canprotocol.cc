@@ -110,6 +110,20 @@ void test_can_protocol() {
   }
 }
 
+// TOP: the comma 3X's and four's own panda is on SPI, whatever's on their USB port; the comma three's on USB
+void test_which_panda() {
+  using DeviceType = cereal::InitData::DeviceType;
+  using PandaType = cereal::PandaState::PandaType;
+  CHECK(panda_on_spi(DeviceType::TIZI) && panda_on_spi(DeviceType::MICI));
+  CHECK(!panda_on_spi(DeviceType::TICI) && !panda_on_spi(DeviceType::PC) && !panda_on_spi(DeviceType::UNKNOWN));
+  CHECK(device_panda(PandaType::DOS) && device_panda(PandaType::TRES) && device_panda(PandaType::CUATRO));
+  CHECK(!device_panda(PandaType::RED_PANDA) && !device_panda(PandaType::BLACK_PANDA) && !device_panda(PandaType::UNKNOWN));
+  CHECK(Panda::own({}) == "" && Panda::own({"only"}) == "only");
+}
+
 int main() {
-  return run_native_test(test_can_protocol);
+  return run_native_test([] {
+    test_can_protocol();
+    test_which_panda();
+  });
 }

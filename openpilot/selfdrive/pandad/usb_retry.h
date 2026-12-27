@@ -47,23 +47,40 @@ inline int pause_ms(int failed_tries) {
 constexpr int LOST_AFTER_FAILURES = 3;
 constexpr double LOST_AFTER_MS = 1000.;
 
+// TOP: also when the control requests alone fail that long: health, the heartbeat and the safety mode go by them. CAN
+// (bulk) going through started the count again every cycle, so a panda whose control endpoint hung was never lost: the
+// main loop went on without a heartbeat, and a setup request's 10 tries of 1 s held it up for about 10 s
+enum class Kind { control, bulk };
+
 class Link {
 public:
-  explicit Link(double now_ms) : last_ok_ms(now_ms) {}
+  explicit Link(double now_ms) : any(now_ms), control(now_ms) {}
 
-  void ok(double now_ms) {
-    failures = 0;
-    last_ok_ms = now_ms;
+  void ok(double now_ms, Kind kind) {
+    any.ok(now_ms);
+    if (kind == Kind::control) control.ok(now_ms);
   }
 
   // a failed try: true once the device counts as lost
-  bool failed(double now_ms) {
-    return ++failures >= LOST_AFTER_FAILURES && now_ms - last_ok_ms >= LOST_AFTER_MS;
+  bool failed(double now_ms, Kind kind) {
+    const bool lost = any.failed(now_ms);
+    return (kind == Kind::control && control.failed(now_ms)) || lost;
   }
 
 private:
-  std::atomic<int> failures = 0;
-  std::atomic<double> last_ok_ms;
+  struct Count {
+    explicit Count(double now_ms) : last_ok_ms(now_ms) {}
+    void ok(double now_ms) {
+      failures = 0;
+      last_ok_ms = now_ms;
+    }
+    bool failed(double now_ms) {
+      return ++failures >= LOST_AFTER_FAILURES && now_ms - last_ok_ms >= LOST_AFTER_MS;
+    }
+    std::atomic<int> failures = 0;
+    std::atomic<double> last_ok_ms;
+  };
+  Count any, control;
 };
 
 enum class Try {
@@ -76,11 +93,13 @@ enum class Try {
 };
 
 // runs try_once() under the lock until the call is done, its tries are used up or the device is lost (or gone:
-// try_once clears connected on LIBUSB_ERROR_NO_DEVICE), pausing between failed tries without the lock
+// try_once clears connected on LIBUSB_ERROR_NO_DEVICE), pausing between failed tries without the lock. TOP: one call
+// that fails as long by itself is lost too: a setup request, with the other thread's requests going through between its tries
 template <typename Mutex, typename TryOnce, typename Now, typename Sleep>
-Try transfer(Mutex &lock, Link &link, std::atomic<bool> &connected, int max_tries, TryOnce try_once, Now now_ms, Sleep sleep_ms) {
+Try transfer(Mutex &lock, Link &link, std::atomic<bool> &connected, Kind kind, int max_tries, TryOnce try_once, Now now_ms, Sleep sleep_ms) {
   Try result = Try::failed;
   int failed_tries = 0;
+  double last_ok_ms = now_ms();
   while (connected) {
     {
       std::lock_guard<Mutex> lk(lock);
@@ -88,14 +107,17 @@ Try transfer(Mutex &lock, Link &link, std::atomic<bool> &connected, int max_trie
     }
 
     if (result == Try::ok || result == Try::more) {
-      link.ok(now_ms());
+      last_ok_ms = now_ms();
+      link.ok(last_ok_ms, kind);
       if (result == Try::ok) break;
       continue;
     }
     if (result == Try::busy) break;
 
     failed_tries += 1;
-    if (link.failed(now_ms())) {
+    const double now = now_ms();
+    const bool lost = link.failed(now, kind);
+    if (lost || (failed_tries >= LOST_AFTER_FAILURES && now - last_ok_ms >= LOST_AFTER_MS)) {
       connected = false;
       return Try::lost;
     }

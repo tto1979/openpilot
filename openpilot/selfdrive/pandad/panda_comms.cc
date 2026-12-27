@@ -157,10 +157,10 @@ void PandaUsbHandle::handle_usb_issue(int err, const char func[]) {
   }
 }
 
-Try PandaUsbHandle::run(int max_tries, const char func[], const std::function<Try()> &try_once) {
-  Try result = usb_retry::transfer(hw_lock, link, connected, max_tries, try_once, now_ms, sleep_for_ms);
+Try PandaUsbHandle::run(usb_retry::Kind kind, int max_tries, const char func[], const std::function<Try()> &try_once) {
+  Try result = usb_retry::transfer(hw_lock, link, connected, kind, max_tries, try_once, now_ms, sleep_for_ms);
   if (result == Try::lost) {
-    LOGE("usb: nothing through for %.0f ms, %s failing, reconnecting", usb_retry::LOST_AFTER_MS, func);
+    LOGE("usb: %s failing for over %.0f ms, reconnecting", func, usb_retry::LOST_AFTER_MS);
   }
   return result;
 }
@@ -175,7 +175,7 @@ int PandaUsbHandle::control_write(uint8_t bRequest, uint16_t wValue, uint16_t wI
 
   const bool quick = usb_retry::quick_request(bRequest);
   const unsigned int try_timeout = usb_retry::try_timeout(timeout, quick ? usb_retry::QUICK_TIMEOUT_MS : usb_retry::SETUP_TIMEOUT_MS);
-  run(quick ? usb_retry::QUICK_TRIES : usb_retry::TRIES, __func__, [&]() {
+  run(usb_retry::Kind::control, quick ? usb_retry::QUICK_TRIES : usb_retry::TRIES, __func__, [&]() {
     err = libusb_control_transfer(dev_handle, bmRequestType, bRequest, wValue, wIndex, NULL, 0, try_timeout);
     if (err < 0) {
       handle_usb_issue(err, "control_write");
@@ -197,7 +197,7 @@ int PandaUsbHandle::control_read(uint8_t bRequest, uint16_t wValue, uint16_t wIn
 
   const bool quick = usb_retry::quick_request(bRequest);
   const unsigned int try_timeout = usb_retry::try_timeout(timeout, quick ? usb_retry::QUICK_TIMEOUT_MS : usb_retry::SETUP_TIMEOUT_MS);
-  run(quick ? usb_retry::QUICK_TRIES : usb_retry::TRIES, __func__, [&]() {
+  run(usb_retry::Kind::control, quick ? usb_retry::QUICK_TRIES : usb_retry::TRIES, __func__, [&]() {
     err = libusb_control_transfer(dev_handle, bmRequestType, bRequest, wValue, wIndex, data, wLength, try_timeout);
     if (err < 0) {
       handle_usb_issue(err, "control_read");
@@ -217,7 +217,7 @@ int PandaUsbHandle::bulk_write(unsigned char endpoint, unsigned char* data, int 
   }
 
   const unsigned int try_timeout = usb_retry::try_timeout(timeout, usb_retry::MAX_TIMEOUT_MS);
-  run(usb_retry::TRIES, __func__, [&]() {
+  run(usb_retry::Kind::bulk, usb_retry::TRIES, __func__, [&]() {
     // Try sending can messages. If the receive buffer on the panda is full it will NAK
     // and libusb will try again. After 5ms, it will time out. We will drop the messages.
     int transferred = 0;
@@ -248,7 +248,7 @@ int PandaUsbHandle::bulk_read(unsigned char endpoint, unsigned char* data, int l
   }
 
   const unsigned int try_timeout = usb_retry::try_timeout(timeout, usb_retry::BULK_READ_TIMEOUT_MS);
-  run(usb_retry::QUICK_TRIES, __func__, [&]() {
+  run(usb_retry::Kind::bulk, usb_retry::QUICK_TRIES, __func__, [&]() {
     transferred = 0;
     int err = libusb_bulk_transfer(dev_handle, endpoint, data, length, &transferred, try_timeout);
 
