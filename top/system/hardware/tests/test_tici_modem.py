@@ -87,9 +87,9 @@ class TestTiciModem(OpenpilotTestCase):
     tici_modem.keep_imei(params, lambda: "")
     assert tici_modem.kept_imei(params) == IMEI and 200 <= self.t < 240
     assert all(b - a >= tici_modem.KEEP_ASK_INTERVAL for a, b in pairwise(asks))
-    asks.clear()
-    tici_modem.keep_imei(params, lambda: "")  # there already
-    assert not asks
+    # another modem since: its
+    tici_modem.keep_imei(params, lambda: "490154203237518")
+    assert tici_modem.kept_imei(params) == "490154203237518"
     # never answers: it ends
     params.put(tici_modem.IMEI_PARAM, "not one", block=True)
     self.t = 1000.

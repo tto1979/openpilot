@@ -156,6 +156,9 @@ def register(show_spinner=False) -> str | None:
   if dongle_id:
     params.put("DongleId", dongle_id, block=True)
     params.remove(GAVE_UP)
+    if tici and dongle_id != UNREGISTERED_DONGLE_ID:
+      from openpilot.top.system.hardware.tici_modem import IMEI_PARAM
+      params.remove(IMEI_PARAM)
     set_offroad_alert("Offroad_UnregisteredHardware", (dongle_id == UNREGISTERED_DONGLE_ID) and not PC)
   return dongle_id
 

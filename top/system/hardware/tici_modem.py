@@ -94,10 +94,10 @@ def kept_imei(params: Params) -> str:
 
 
 def keep_imei(params: Params, published: Callable[[], str]) -> None:
-  """A comma three that isn't registered: the IMEI for its next start, once the modem has it. In a thread of hardwared's"""
-  if kept_imei(params):
-    return
-  if imei := wait_for_imei(published, KEEP_TIMEOUT, ask_interval=KEEP_ASK_INTERVAL):
+  """A comma three that isn't registered: the IMEI for its next start, once the modem has it. In a thread of hardwared's.
+  Asked at every start until it registers, which drops it: another modem's isn't kept"""
+  imei = wait_for_imei(published, KEEP_TIMEOUT, ask_interval=KEEP_ASK_INTERVAL)
+  if imei and imei != kept_imei(params):
     params.put(IMEI_PARAM, imei, block=True)
 
 

@@ -16,6 +16,7 @@ from typing import Any, cast
 
 from openpilot.common.basedir import BASEDIR
 from openpilot.top.mapd.tests.tw_limits_data import whole
+from openpilot.top.selfdrive.modeld.model_list import GENERATION
 
 INSTALLER_DIR = os.path.join(BASEDIR, "openpilot", "selfdrive", "ui", "installer")
 SCRIPT = os.path.join(BASEDIR, "tools", "release", "make_installer.py")
@@ -546,6 +547,30 @@ class TestMirrorRelease(unittest.TestCase):
         self.assertIn("no driving model list that can be used", proc.stderr)
         self.assertIn(why, proc.stderr)
         self.assertEqual(self.public_branches(), {})
+
+  def test_a_model_list_that_takes_them_all_away(self):
+    # one with other generations' only: this version's devices would have no model left to pick
+    self.assertEqual(self.publish_generic().returncode, 0)
+    entry = {"id": "a", "name": "A", "generation": GENERATION, "sha256": "0" * 64, "size": 5, "urls": ["https://x/y"]}
+    ours, others = (json.dumps({"models": [e]}).encode() for e in (entry, {**entry, "generation": GENERATION + 1}))
+    theirs = self.push_files("models", "driving model list", {"driving_models.json": ours}, self.public)
+    self.push_model_list(others)
+    proc = self.mirror("TOP01130")
+    self.assertEqual(proc.returncode, 1)
+    self.assertIn(f"none for this modeld (generation {GENERATION}), the list it replaces has 1", proc.stderr)
+    self.assertEqual(self.public_branches(), {"models": theirs})
+    # with none to lose it goes: a new generation's first release, no list there, or nothing a device can read
+    for there in (None, {"driving_models.json": others}, {"driving_models.json": b"<html>"}, {"README.md": b"x"}):
+      with self.subTest(there=there):
+        self.git("--git-dir", self.public, "update-ref", "-d", "refs/heads/models")
+        if there is not None:
+          self.push_files("models", "driving model list", there, self.public)
+        models = self.push_model_list(others)
+        proc = self.mirror()
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("0 for this modeld", proc.stdout)
+        self.assertEqual(self.public_branches(), {"models": models})
+    self.assertEqual(self.git("-C", self.repo, "for-each-ref", "refs/top-mirror/").strip(), "")
 
   def test_the_model_list_goes_along(self):
     # devices fetch the driving model list from the repo they were installed from (top/selfdrive/modeld)

@@ -139,3 +139,18 @@ class TestRegistration(OpenpilotTestCase):
     waited.reset_mock()
     assert register() == "DONGLE_ID_123" == self.params.get("DongleId") and not waited.called
     assert m.call_args.kwargs["imei"] == "490154203237518"
+    assert tici_modem.kept_imei(self.params) == ""  # not needed any more
+
+  def test_a_kept_imei_thats_refused(self, mocker):
+    # it's another modem's: asked again since (hardwared, while it isn't registered), the next start has this one's
+    from openpilot.top.system.hardware import tici_modem
+    self._generate_keys()
+    mocker.patch.object(registration, "PC", False)
+    hw = mocker.patch.object(registration, "HARDWARE")
+    hw.get_device_type.return_value, hw.get_imei.return_value, hw.get_serial.return_value = "tici", "", "s"
+    m = mocker.patch("openpilot.system.athena.registration.api_get", autospec=True)
+    m.side_effect = lambda *args, imei, **kwargs: MockResponse(json.dumps({'dongle_id': "DONGLE_ID_123"}), 200 if imei == "861536030196001" else 403)
+    self.params.put(tici_modem.IMEI_PARAM, "490154203237518", block=True)
+    assert register() == UNREGISTERED_DONGLE_ID
+    tici_modem.keep_imei(self.params, lambda: "861536030196001")
+    assert register() == "DONGLE_ID_123" and m.call_count == 2

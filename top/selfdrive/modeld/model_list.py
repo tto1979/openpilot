@@ -2,7 +2,9 @@
 TOP: the driving model list (driving_models.py), what an entry has to be. Nothing of openpilot's here: the release scripts
 check the list with it, as devices will, before it's published (tools/release/mirror_release.sh)
 
-  python3 -I top/selfdrive/modeld/model_list.py < driving_models.json
+  python3 -I top/selfdrive/modeld/model_list.py [REPLACED] < driving_models.json
+
+REPLACED: a file with the list it's to replace, if there is one
 """
 import json
 import re
@@ -102,15 +104,25 @@ def problems(raw: bytes) -> list[str]:
   return found
 
 
-def main() -> int:
+def main(argv: list[str]) -> int:
   raw = sys.stdin.buffer.read(MAX_MANIFEST_BYTES + 1)
   if found := problems(raw):
     print("\n".join(found), file=sys.stderr)
     return 1
   models = parse_manifest(json.loads(raw)) or []
+  if not models and argv:
+    # a new modeld may have none yet, but not one whose devices have some to pick from now
+    try:
+      with open(argv[0], "rb") as f:
+        had = parse_manifest(json.load(f))
+    except (ValueError, RecursionError):  # not a list: none to lose
+      had = None
+    if had:
+      print(f"none for this modeld (generation {GENERATION}), the list it replaces has {len(had)}", file=sys.stderr)
+      return 1
   print(f"driving model list, {len(models)} for this modeld (generation {GENERATION})")
   return 0
 
 
 if __name__ == "__main__":
-  sys.exit(main())
+  sys.exit(main(sys.argv[1:]))

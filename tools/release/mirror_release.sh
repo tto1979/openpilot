@@ -92,7 +92,17 @@ for data in "${DATA_BRANCHES[@]}"; do
   fi
   # checked as devices check them: what they wouldn't take isn't published
   if [ "$data" = models ]; then
-    if ! about="$(git cat-file blob "$refs/models:driving_models.json" | python3 -I top/selfdrive/modeld/model_list.py)"; then
+    # and TO's list now: one that takes all of its models from this modeld's devices isn't either. (No branch is named _there)
+    replaced="$scratch/driving_models.json"
+    : > "$replaced"
+    if grep -q "[[:space:]]refs/heads/models$" <<< "$theirs"; then
+      if ! git fetch -q "$TO" "+refs/heads/models:$refs/_there/models"; then
+        echo "can't fetch $TO's models branch: nothing pushed" >&2
+        exit 1
+      fi
+      git cat-file blob "$refs/_there/models:driving_models.json" > "$replaced" 2>/dev/null || true  # nothing usable there: nothing lost
+    fi
+    if ! about="$(git cat-file blob "$refs/models:driving_models.json" | python3 -I top/selfdrive/modeld/model_list.py "$replaced")"; then
       echo "$FROM's models branch has no driving model list that can be used (above): nothing pushed" >&2
       exit 1
     fi
