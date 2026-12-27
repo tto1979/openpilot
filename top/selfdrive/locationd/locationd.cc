@@ -213,7 +213,7 @@ void Localizer::build_live_location(cereal::LiveLocationKalman::Builder& fix, bo
   init_measurement(fix.initOrientationNED(), orientation_ned, orientation_ned_std, orientation_ok);
   init_measurement(fix.initCalibratedOrientationNED(), calibrated_orientation_ned, orientation_ned_std, this->calibrated && orientation_ok);
   init_measurement(fix.initAngularVelocityDevice(), angVelocityDevice, angVelocityDeviceErr, true);
-  init_measurement(fix.initVelocityCalibrated(), vel_calib, vel_calib_std, this->calibrated);
+  init_measurement(fix.initVelocityCalibrated(), vel_calib, vel_calib_std, this->calibrated && velocity_ok);  // the same speed, turned
   init_measurement(fix.initAngularVelocityCalibrated(), ang_vel_calib, ang_vel_calib_std, this->calibrated);
   init_measurement(fix.initAccelerationCalibrated(), acc_calib, acc_calib_std, this->calibrated);
   if (DEBUG) {

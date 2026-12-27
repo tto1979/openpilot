@@ -340,11 +340,13 @@ class TestLocationdProc(OpenpilotTestCase):
     self.send(0, 3, [name for name in self.LLD_MSGS if name != 'gpsLocationExternal'])
     llk = self.last_llk()
     assert not llk.velocityDevice.valid and llk.velocityDevice.std[0] > 5.0, (llk.velocityDevice.value, llk.velocityDevice.std)
+    assert llk.angularVelocityCalibrated.valid and not llk.velocityCalibrated.valid  # calibrated, but the same unknown speed
     self.camodo_ok = True
     self.send(3, 40, self.LLD_MSGS)
     llk = self.last_llk()
     assert llk.gpsOK and llk.status == 'valid' and llk.calibratedOrientationNED.valid, (llk.gpsOK, llk.status)
     assert llk.velocityDevice.valid and abs(llk.velocityDevice.value[0] - 6.0) < 0.5, (llk.velocityDevice.value, llk.velocityDevice.std)
+    assert llk.velocityCalibrated.valid and abs(llk.velocityCalibrated.value[0] - 6.0) < 0.5, (llk.velocityCalibrated.value, llk.velocityCalibrated.std)
     assert self.off_m(llk, 40.0) < 5.0 and abs(self.yaw_deg(llk) - 90.0) < 5.0, (self.off_m(llk, 40.0), self.yaw_deg(llk))
 
     # (residual 1) three fixes in a row with the bearing wrong (west), the third also 150 m north: the jump is left out

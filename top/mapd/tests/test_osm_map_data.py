@@ -69,6 +69,22 @@ class TestOsmMapData(OpenpilotTestCase):
       msg = self._tick(data, t - dt, True, **kw)
     return msg
 
+  def test_a_tick_that_fails_sends_nothing(self):
+    # mapd_manager logs it and goes on. The place before as if it were now would keep its limit and camera; not sent, what reads it
+    # drops them by the message's age
+    data = self._data()
+    self._ready(data, 100.)
+    sent, sm = self.pm.send.call_count, mock.Mock()
+    for failing in ("sm", "update_location"):
+      with mock.patch.object(data, "sm", sm), mock.patch.object(data, "update_location", side_effect=ValueError("bad")) as update:
+        if failing == "sm":
+          sm.update.side_effect = ValueError("bad")
+        with self.assertRaises(ValueError):
+          data.tick()
+        sm.update.side_effect = None
+        assert update.called == (failing == "update_location") and self.pm.send.call_count == sent
+    assert self._tick(data, 100.2, True).liveMapDataTOP.speedLimitValid
+
   def test_limit_and_name_from_mapd_out(self):
     data = self._data()
     msg = self._ready(data, 100.)
