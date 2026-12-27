@@ -28,15 +28,17 @@ class TestMapdManagerLoop(OpenpilotTestCase):
   def _run(self, **side_effects):
     """3 s of the loop with these parts raising: what was called, and what was logged"""
     names = ("update_installed_version", "config_realtime_process", "make_mapd_root", "write_mapd_settings", "osm_update_required",
-             "set_offroad_alert", "update_osm_db", "download", "settings_sync", "OsmMapData", "UpdateRunner", "RoadLevelChoice", "cloudlog")
+             "set_offroad_alert", "update_osm_db", "download", "settings_sync", "OsmMapData", "UpdateRunner", "RoadLevelChoice", "cloudlog", "messaging")
     mocks = {name: mock.MagicMock() for name in names}
-    mocks["RoadLevelChoice"].return_value.poll.return_value = None
+    mocks["RoadLevelChoice"].return_value.poll.return_value = "elevated"
     parts = {"tick": mocks["OsmMapData"].return_value.tick, "road level": mocks["RoadLevelChoice"].return_value.poll,
              "alert": mocks["osm_update_required"], "maps": mocks["update_osm_db"], "download": mocks["download"].update,
-             "settings": mocks["settings_sync"].update, "speed limit data": mocks["UpdateRunner"].return_value.update}
+             "settings": mocks["settings_sync"].update, "speed limit data": mocks["UpdateRunner"].return_value.update,
+             "mapd's version": mocks["update_installed_version"], "mapd's messages": mocks["messaging"].SubMaster.return_value.update,
+             "road level sent": mocks["messaging"].PubMaster.return_value.send}
     for name, error in side_effects.items():
-      parts[name.replace("_", " ")].side_effect = error
-    with mock.patch.multiple(mapd_manager, Ratekeeper=FakeRatekeeper, messaging=mock.MagicMock(), mapd_progress=mock.MagicMock(),
+      parts[name].side_effect = error
+    with mock.patch.multiple(mapd_manager, Ratekeeper=FakeRatekeeper, mapd_progress=mock.MagicMock(),
                              mapd_settings_text=mock.MagicMock(), **mocks), self.assertRaises(Stop):
       mapd_manager.main_thread()
     logged = [c.args[0] for c in mocks["cloudlog"].exception.call_args_list]
@@ -45,12 +47,13 @@ class TestMapdManagerLoop(OpenpilotTestCase):
   def test_a_part_that_fails(self):
     # one that raises every time (a file it can't read, a value it doesn't expect) ended mapd_manager, which started again
     # and ended the same way: no road, limit or speed camera
-    each = {"tick": 15, "road level": 15, "alert": 3, "maps": 3, "download": 3, "settings": 3, "speed limit data": 3}
+    each = {"tick": 15, "road level": 15, "alert": 3, "maps": 3, "download": 3, "settings": 3, "speed limit data": 3,
+            "mapd's version": 1, "mapd's messages": 3, "road level sent": 15}
     self.assertEqual(self._run(), (each, []))
     for name in each:
-      calls, logged = self._run(**{name.replace(" ", "_"): ValueError("bad")})
-      self.assertEqual(calls, each, name)
-      self.assertEqual(logged, [f"mapd_manager: {name} failed"])  # once, not every time
+      calls, logged = self._run(**{name: ValueError("bad")})
+      self.assertEqual(calls, each | ({"road level sent": 0} if name == "road level" else {}), name)
+      self.assertEqual(logged, [f"mapd_manager: {name.removesuffix(' sent')} failed"])  # once, not every time
 
   def test_guard(self):
     guard = mapd_manager.Guard()

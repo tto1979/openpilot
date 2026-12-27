@@ -599,11 +599,11 @@ class TestTwLimits(OpenpilotTestCase):
       assert (message.ahead, message.mobile, message.passedId) == (on, on, 0)
       assert not on or (abs(message.distance - 670.) < 1. and round(message.limit * 3.6) == 60)
 
-  def _lost(self, data, seconds: float, speed: float | None = None, v_ego: float | None = None):
+  def _lost(self, data, seconds: float, speed: float | None = None, v_ego: float | None = None, speed_valid: bool = True):
     """what's told after that long without a position"""
     for _ in range(round(seconds / 0.2)):
       self.t += 0.2
-      llk = location(False, speed=speed)
+      llk = location(False, speed=speed, speed_valid=speed_valid)
       llk.velocityNED = SimpleNamespace(valid=False, value=[0., 0., 0.])
       vars(data).update(sm=FakeSM(llk, out=self.out, v_ego=v_ego))
       with mock.patch.object(osm_map_data.time, "monotonic", return_value=self.t):
@@ -711,6 +711,9 @@ class TestTwLimits(OpenpilotTestCase):
     assert not any(self._lost(data, 100., 15.).speedCamera.ahead for _ in range(9)) and data.lost_m > tw_limits.LOST_MAX
     data = drive()
     assert not self._lost(data, 300.).speedCamera.ahead and data.lost_m == 0.
+    # nor by a speed the localizer says it doesn't know, with carState gone
+    data = drive()
+    assert not self._lost(data, 90., 15., speed_valid=False).speedCamera.ahead and data.lost_m == 0.
     # on no road mapd knows before it: for a moment, at a tunnel's mouth, or since long, another road
     for left, ahead in ((1600., True), (1800., False)):
       data = drive()

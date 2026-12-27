@@ -486,8 +486,14 @@ def update_osm_alert() -> None:
   set_offroad_alert("Offroad_OSMUpdateRequired", show_alert, "This alert will be cleared when new maps are downloaded.")
 
 
+def pass_on_road_level(road_level: RoadLevelChoice, shown: str, pm: messaging.PubMaster) -> None:
+  if (level := road_level.poll(time.monotonic(), shown)) is not None:
+    pm.send('mapdIn', road_level_msg(level))
+
+
 def main_thread():
-  update_installed_version(VERSION, params)
+  guard = Guard()
+  guard("mapd's version", update_installed_version, VERSION, params)
   config_realtime_process([0, 1, 2, 3], 5)
 
   rk = Ratekeeper(LIVE_MAP_HZ, print_delay_threshold=None)
@@ -500,17 +506,13 @@ def main_thread():
   make_mapd_root()
   write_mapd_settings()
 
-  guard = Guard()
-
   while True:
     guard("tick", live_map_top.tick)
-    level = guard("road level", lambda: road_level.poll(time.monotonic(), live_map_top.road_level))
-    if level is not None:  # at once, not once a second
-      pm.send('mapdIn', road_level_msg(level))
+    guard("road level", pass_on_road_level, road_level, live_map_top.road_level, pm)  # at once, not once a second
     if rk.frame % LIVE_MAP_HZ == 0:
       guard("alert", update_osm_alert)
       guard("maps", update_osm_db)
-      sm.update(0)
+      guard("mapd's messages", sm.update, 0)
       now = time.monotonic()
       guard("download", lambda now: download.update(live_map_top.mapd_pid(), now, mapd_progress(sm),  # TOP (B-29)
                                                     lambda paths: pm.send('mapdIn', download_msg(paths))), now)

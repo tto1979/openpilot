@@ -243,7 +243,8 @@ class UpdateRunner:
     self.process: subprocess.Popen | None = None
     self.started = 0.
     self.date: str | None = None
-    if (params.get(STATUS_PARAM) or {}).get("state") == "running":
+    status = params.get(STATUS_PARAM)
+    if isinstance(status, dict) and status.get("state") == "running":
       params.remove(STATUS_PARAM)  # of a mapd_manager that's gone
 
   def update(self, now: float, date: str) -> None:
