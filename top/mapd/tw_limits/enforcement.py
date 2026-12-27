@@ -30,6 +30,9 @@ from openpilot.top.mapd.tw_limits.check import MAX_ROWS, SUFFIXES, shape_problem
 ENFORCEMENT_FORM = 5
 MIN_SHARE = 0.7  # of a list's last count: fewer isn't all of it
 LEAST_SHARE = 0.5  # nor of the one that comes with this branch: not less and less of it with every update
+# a list: what it really has none for any more, as its police say. Else its last places for it are kept (with_kinds_gone), on a device
+# too, whatever the shipped list has. The new places for it, if there are any again, are taken all the same
+KINDS_ENDED: dict[str, tuple[str, ...]] = {}
 KIND_GONE = 4  # of what's fined for, that a list had and has none of now: it isn't the same list
 COPY_SAME = 0.8  # of a list that a copy of it still has, and of the copy that the list had
 WRITTEN_M = 20.  # from where a place was written when it was put right: as long as it still is, not once the list has it right
@@ -466,10 +469,16 @@ def copy_problem(rows: list[Row], date: str, known: dict) -> str | None:
   return f"{before} others with the copies before it, {most - same} more" if same - before < COPY_SAME * most else None
 
 
+def without_ended(rows: list[Row], key: str) -> list[Row]:
+  """a list's rows without what it's known to have ended for (KINDS_ENDED)"""
+  bits = sum(KINDS[name] for name in KINDS_ENDED.get(key, ()))
+  return rows if not bits else [[*row[:2], row[2] & ~bits, *row[3:]] for row in rows if row[2] & ~bits]
+
+
 def with_kinds_gone(rows: list[Row], had: list[Row]) -> tuple[list[Row], list[str]]:
   """(a list with the places it had for what it no longer has any for, and had several; what that is). It may be a file that's only for a
   part of it: 宜蘭縣's has as many as what its police published together, and not one of 蘇花改's tunnels (車距). They're only told of, and
-  whether they're really gone is seen when the data shipped is made. BuildError if the places for the others aren't there either: another
+  they stay until somebody has seen that they're really gone (KINDS_ENDED). BuildError if the places for the others aren't there either: another
   list"""
   now = functools.reduce(lambda kinds, row: kinds | row[2], rows, OTHER)
   gone = [name for name, bit in KINDS.items() if not now & bit and sum(bool(row[2] & bit) for row in had) >= KIND_GONE]
@@ -502,7 +511,7 @@ def lists(files: dict[str, bytes], current: dict, today: str, until: float = mat
   """(the group: the files' lists that came, and current's others; why each that can't be read can't). until (time.monotonic()): the ones
   that aren't read by then stay as they are"""
   shipped = ((read_data(SHIPPED_PATH) or {}).get(ENFORCEMENT) or {}).get("lists") or {}
-  out = {key: found for key, found in (current.get("lists") or {}).items() if key in LISTS}
+  out = {key: found | {"list": without_ended(found.get("list", []), key)} for key, found in (current.get("lists") or {}).items() if key in LISTS}
   for key, rows in known_places()[1].items():
     out[key] = {"list": rows, "date": PLACES_DATE, "form": ENFORCEMENT_FORM}
   failed: dict[str, Exception] = {}

@@ -16,6 +16,7 @@ from typing import Any, cast
 from unittest import mock
 
 import requests
+from urllib3 import HTTPResponse
 
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.top.mapd import tw_limits
@@ -144,7 +145,7 @@ class TestSources(OpenpilotTestCase):
         with mock.patch.object(sources, "allowed", lambda _: True), self.assertRaisesRegex(DownloadError, "not whole in 0 s"):
           sources.get(requests.Session(), url, 1 << 20, tries=1, until=time.monotonic() + 0.4)
         assert time.monotonic() - started < 2., slow
-        if slow == "body":  # nor left reading: the site still sends
+        if slow == "body" and hasattr(HTTPResponse, "shutdown"):  # nor left reading: the site still sends. From urllib3 2.3 on, else it ends with the update
           for left in set(threading.enumerate()) - before:
             left.join(2.)
             assert not left.is_alive()

@@ -416,6 +416,21 @@ class TestLists(OpenpilotTestCase):
       current, failed = enforcement.lists({"keelung": self.FILE}, current, day)
       assert not failed and current["lists"]["keelung"] == {"list": rows + extra, "date": day, "form": enforcement.ENFORCEMENT_FORM}
 
+  def test_a_kind_that_has_ended(self):
+    # as somebody looked up: gone from a device's own newer list too, also when its file doesn't come. Not what the file has again
+    known = enforcement.lists({"keelung": self.FILE}, {}, "2026-12-10")[0]
+    rows = known["lists"]["keelung"]["list"]
+    close = KINDS["distance"]
+    extra = [[*HERE, close, 0, -1, "", 0, 0, f"{n}號前"] for n in range(6)]
+    kept = [[*rows[0][:2], rows[0][2] | close, *rows[0][3:]], *rows[1:], *extra]
+    current = known | {"lists": known["lists"] | {"keelung": known["lists"]["keelung"] | {"list": kept, "date": "2027-03-01"}}}
+    for files in ({"keelung": self.FILE}, {"taipei": b"<html>"}):
+      assert enforcement.lists(files, current, "2027-03-05")[0]["lists"]["keelung"]["list"] == kept
+      with mock.patch.dict(enforcement.KINDS_ENDED, {"keelung": ("distance",)}):
+        assert enforcement.lists(files, current, "2027-03-05")[0]["lists"]["keelung"]["list"] == rows, files
+    with mock.patch.dict(enforcement.KINDS_ENDED, {"keelung": ("redLight", "distance")}):
+      assert enforcement.lists({"keelung": self.FILE}, current, "2027-03-05")[0]["lists"]["keelung"]["list"] == rows
+
   def test_until(self):
     # what isn't read by then stays as it is, and what is read is taken
     known = enforcement.lists({"keelung": self.FILE}, {}, "2026-12-10")[0]
