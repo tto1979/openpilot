@@ -488,12 +488,14 @@ def update_osm_alert() -> None:
 
 def pass_on_road_level(road_level: RoadLevelChoice, shown: str, pm: messaging.PubMaster) -> None:
   if (level := road_level.poll(time.monotonic(), shown)) is not None:
-    pm.send('mapdIn', road_level_msg(level))
+    try:
+      pm.send('mapdIn', road_level_msg(level))
+    except Exception:
+      road_level.last_t = None  # not passed on: again the next time, while the choice is a new one
+      raise
 
 
 def main_thread():
-  guard = Guard()
-  guard("mapd's version", update_installed_version, VERSION, params)
   config_realtime_process([0, 1, 2, 3], 5)
 
   rk = Ratekeeper(LIVE_MAP_HZ, print_delay_threshold=None)
@@ -506,10 +508,15 @@ def main_thread():
   make_mapd_root()
   write_mapd_settings()
 
+  guard = Guard()
+  version_told: bool | None = None  # None: not yet, or it failed
+
   while True:
     guard("tick", live_map_top.tick)
     guard("road level", pass_on_road_level, road_level, live_map_top.road_level, pm)  # at once, not once a second
     if rk.frame % LIVE_MAP_HZ == 0:
+      if version_told is None:
+        version_told = guard("mapd's version", update_installed_version, VERSION, params)
       guard("alert", update_osm_alert)
       guard("maps", update_osm_db)
       guard("mapd's messages", sm.update, 0)

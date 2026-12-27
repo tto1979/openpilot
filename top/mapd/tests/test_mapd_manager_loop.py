@@ -1,9 +1,11 @@
 """TOP: mapd_manager sends liveMapDataTOP at its rate in services.py, and does the rest once a second"""
+import time
 from unittest import mock
 
 from openpilot.cereal.services import SERVICE_LIST
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.top.mapd import mapd_manager
+from openpilot.top.mapd.road_level import VALID_S
 
 
 class Stop(Exception):
@@ -52,8 +54,31 @@ class TestMapdManagerLoop(OpenpilotTestCase):
     self.assertEqual(self._run(), (each, []))
     for name in each:
       calls, logged = self._run(**{name: ValueError("bad")})
-      self.assertEqual(calls, each | ({"road level sent": 0} if name == "road level" else {}), name)
+      # mapd's version, written once: tried again until it is
+      self.assertEqual(calls, each | {"road level": {"road level sent": 0}, "mapd's version": {"mapd's version": 3}}.get(name, {}), name)
       self.assertEqual(logged, [f"mapd_manager: {name.removesuffix(' sent')} failed"])  # once, not every time
+
+  def test_a_road_level_not_sent(self):
+    # the driver's choice is passed on once: one that couldn't be sent was gone
+    params, pm, now = mock.Mock(), mock.Mock(), time.monotonic()
+    params.get.return_value = {"level": "elevated", "t": now}
+    road_level = mapd_manager.RoadLevelChoice(params)
+    pm.send.side_effect = ValueError("bad")
+    for _ in range(2):
+      with self.assertRaises(ValueError):
+        mapd_manager.pass_on_road_level(road_level, "either", pm)
+    pm.send.side_effect = None
+    for _ in range(2):
+      mapd_manager.pass_on_road_level(road_level, "either", pm)
+    self.assertEqual(pm.send.call_count, 3)  # sent, and not again
+    # not for ever: the car may be on another road by then
+    pm.send.side_effect = ValueError("bad")
+    params.get.return_value = {"level": "surface", "t": now + 0.001}
+    with mock.patch.object(mapd_manager.time, "monotonic", return_value=now + 1.), self.assertRaises(ValueError):
+      mapd_manager.pass_on_road_level(road_level, "either", pm)
+    with mock.patch.object(mapd_manager.time, "monotonic", return_value=now + VALID_S + 1.):
+      mapd_manager.pass_on_road_level(road_level, "either", pm)
+    self.assertEqual(pm.send.call_count, 4)
 
   def test_guard(self):
     guard = mapd_manager.Guard()

@@ -16,7 +16,8 @@ DASH_RATIO_RC = 10.  # s
 LIMIT_MAX_MAP_DATA_AGE = 10.  # s Maximum time to hold to map data, then consider it invalid inside limits controllers.
 LIMIT_MIN_SPEED = 8.33  # m/s, Minimum speed limit to provide as solution on limit controllers.
 # TOP (F-06): m driven without a limit from any source, after which the last one is dropped. It bridges short gaps
-# (an overpass, a sign the car stopped showing at a junction), not a road with no data at all
+# (an overpass, a sign the car stopped showing at a junction), not a road with no data at all. When mapd_manager stops it's from when
+# its messages count as gone, 2 s later (SubMaster's alive)
 LIMIT_LAST_MAX_DISTANCE = 500.
 # TOP: m on another road without a limit (the map has the car on it, by another name), after which the map's last limit
 # is dropped: it's that road's, not this one's. Not at once: at a junction mapd can take the road crossing for a moment
