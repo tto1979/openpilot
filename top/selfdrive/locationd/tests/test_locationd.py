@@ -434,3 +434,65 @@ class TestLocationdProc(OpenpilotTestCase):
     assert llk.gpsOK and not any(m.valid for m in (llk.velocityDevice, llk.velocityCalibrated, llk.velocityECEF, llk.velocityNED))
     self.send(14, 17, [name for name in self.QCOM_MSGS if name != 'carState'])
     assert self.last_llk().velocityDevice.valid
+
+  def way_off_deg(self, llk):
+    """how far off BEARING_DEG the car goes; 0 slower than anything takes it from"""
+    north, east = list(llk.velocityNED.value)[:2]
+    return abs((math.degrees(math.atan2(east, north)) - self.BEARING_DEG + 180.0) % 360.0 - 180.0) if math.hypot(north, east) > 2.0 else 0.0
+
+  def test_from_a_stop(self):
+    """parked since the start, facing south-southeast, then off (00000007): how fast it goes is right at once, but the filter has it going
+    elsewhere for seconds: the way it goes isn't known until the way it faces is"""
+    self.BEARING_DEG = 150.0
+    self.trans_std, self.gps_sacc = 0.2, 0.3
+    self.start()
+    self.gps_fix = lambda t: {'bearing': 0.0, 'bearing_accuracy': 156.0} if t < 5.0 else {}
+    self.send(0, 5, self.LLD_MSGS)
+    self.llks = []
+    for t in range(5, 11):  # 1.5 m/s^2
+      self.drive(float(t), 1.5 * (t - 4))
+      self.send(t, t + 1, self.LLD_MSGS)
+    self.send(11, 15, self.LLD_MSGS)
+    elsewhere = 0
+    for llk in (msg.liveLocationKalman for msg in self.llks):
+      off = self.way_off_deg(llk)
+      if off > 30.0:
+        elsewhere += llk.velocityDevice.valid
+        assert not llk.velocityNED.valid and not llk.velocityECEF.valid, (llk.timeSinceReset, off, llk.orientationNED.std)
+    assert elsewhere  # or it wasn't tried
+    assert llk.velocityNED.valid and llk.velocityECEF.valid and llk.velocityDevice.valid and off < 20.0, off
+
+  def test_a_slow_first_fix(self):
+    """a first fix at 4 m/s (00000006): too slow for its bearing to be the heading, and the filter's sure of another one: which way the car
+    goes isn't known until it's faster"""
+    self.BEARING_DEG = 180.0
+    self.trans_std = 0.05
+    self.start(ublox=False)
+    self.drive(0.0, 4.0)
+    self.gps_fix = lambda t: None if t < 3.0 else {'bearing_accuracy': 30.0} if t < 6.0 else {}
+    self.llks = []
+    self.send(0, 10, self.QCOM_MSGS)
+    self.drive(10.0, 6.0)
+    self.send(10, 32, self.QCOM_MSGS)
+    sure = 0
+    for llk in (msg.liveLocationKalman for msg in self.llks):
+      off = self.way_off_deg(llk)
+      if off > 30.0:
+        sure += llk.velocityDevice.valid and llk.orientationNED.valid
+        assert not llk.velocityNED.valid and not llk.velocityECEF.valid, (llk.timeSinceReset, off, llk.orientationNED.std)
+    assert sure  # or it wasn't tried
+    assert llk.velocityNED.valid and llk.velocityECEF.valid and off < 10.0, off
+
+    # and in a car park the GPS has it going the other way, not sure of it: the filter's right, but it isn't known until the GPS agrees
+    self.gps_way = -1.0
+    self.gps_fix = lambda t: {'bearing_accuracy': 40.0}
+    self.drive(32.0, 3.0)
+    self.send(32, 36, self.QCOM_MSGS)
+    llk = self.last_llk()
+    assert llk.gpsOK and llk.orientationNED.valid and llk.velocityDevice.valid and not llk.velocityNED.valid
+    self.gps_way = 1.0
+    self.gps_fix = lambda t: {}
+    self.drive(36.0, 6.0)
+    self.send(36, 50, self.QCOM_MSGS)
+    llk = self.last_llk()
+    assert llk.velocityNED.valid and self.way_off_deg(llk) < 10.0, self.way_off_deg(llk)

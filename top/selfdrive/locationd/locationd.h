@@ -103,6 +103,7 @@ private:
   int gps_orientation_off_count = 0;
   double gps_orientation_error = 0.0;
   double gps_orientation_time = 0.0;
+  bool gps_way_ok = false;  // the last good fix has the car going the filter's way
   float gps_std_factor;
   float gps_variance_factor;
   float gps_vertical_variance_factor;

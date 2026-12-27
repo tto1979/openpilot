@@ -530,6 +530,15 @@ class TestTwLimits(OpenpilotTestCase):
     self.out.nextSpeedLimit, self.out.nextSpeedLimitDistance = 30 / 3.6, 200.
     assert self._kph(self._start(data, 100., 990.)) == (50, "camera", (30, 200))  # what's ahead is OSM's still
 
+  def test_a_stretchs_average_with_late_ticks(self):
+    # mapd_manager held up for 4 s (a download, the logs): the car's 60 m on, over 4 s, not over the 2.5 a tick's time was cut to
+    data, _ = self._camera_drive()
+    self._drive_to(data, 2100.)
+    for _ in range(20):
+      self.t, self.m = self.t + 4., self.m + 60.
+      camera = self._at(data, self.t, self.m).speedCamera
+      assert camera.inStretch and abs(camera.stretchAverage - 15.) < 0.3, camera.stretchAverage
+
   def test_a_street_camera_beside_the_street(self):
     # its place in the lists 36 m off the street (中興橋's): from far on, till it's passed. It went 90 m before it
     lat, lon = round((24.9 + 2000 / M_PER_DEG) * 1e6), round((121.2 + 36 / (M_PER_DEG * math.cos(math.radians(24.9)))) * 1e6)

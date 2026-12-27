@@ -178,7 +178,8 @@ class OsmMapData(BaseMapData):
       self.camera_watch.reset()
       self.ticket_watch.reset()
       self.unknown_m = math.inf
-    dt = min(max(now - self.camera_t, 0.), SPEED_MAX_DT) if self.camera_t is not None else 0.
+    # all of the time, of a late tick too: a stretch's average is where the car is now over it
+    dt = min(max(now - self.camera_t, 0.), POSITION_STALE_S) if self.camera_t is not None else 0.
     self.camera_t = now
     if self.position_fresh and self.last_position is not None:  # without a position, a tunnel: as it was
       here = self.tw_limits.has_cameras and in_taiwan(self.last_position.latitude, self.last_position.longitude)

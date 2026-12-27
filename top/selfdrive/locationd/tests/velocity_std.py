@@ -34,7 +34,7 @@ def offs(msgs) -> tuple[np.ndarray, np.ndarray]:
   for msg in msgs:
     which = msg.which()
     if which == 'carState':
-      v_ego = msg.carState.vEgo
+      v_ego = abs(msg.carState.vEgo)  # as locationd takes it: some cars' is below 0 reversing
     elif which == 'liveLocationKalman' and v_ego is not None:
       velocity = msg.liveLocationKalman.velocityDevice
       rows.append((np.linalg.norm(velocity.std), abs(np.linalg.norm(velocity.value) - v_ego)))

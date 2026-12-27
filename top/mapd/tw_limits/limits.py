@@ -404,18 +404,19 @@ class Camera:
     return faces(self.heading, heading, most)
 
 
-  def warns(self, on: Street, way: Way, heading: float, ahead: float, aside: float) -> bool:
-    """whether a car on this way is to be warned of it. heading: the car's; ahead, aside: m to it"""
+  def warns(self, on: Street, way: Way, heading: float, ahead: float, aside: float, warned: bool = False) -> bool:
+    """whether a car on this way is to be warned of it. heading: the car's; ahead, aside: m to it. warned: it is already"""
     if not -WARN_BEHIND <= ahead <= WARN_STREET_AHEAD:
       return False
     wider = max(ahead, 0.)
+    named = STREET_CAMERA_OFFSET + (WARNED_WIDER if warned else 0.)  # on its own street: not by its place alone, a street beside it
     if self.ramp:
       return way.highway.endswith("_link") and ahead <= RAMP_AHEAD and aside <= RAMP_OFFSET + WARN_STREET_WIDER * wider and \
         (self.heading < 0 or faces(self.heading, heading, PLACE_ANGLE))
     if self.route in refs(way.ref, way.highway) and (self.heading < 0 or faces(self.heading, heading, STREET_ANGLE)):
-      return aside <= STREET_CAMERA_OFFSET + WARN_STREET_WIDER * wider
+      return aside <= named + WARN_STREET_WIDER * wider
     if self.looks_at(on, heading, to_warn=True):
-      return aside <= (NAMED_OFFSET if self.by_place else STREET_CAMERA_OFFSET) + WARN_STREET_WIDER * wider
+      return aside <= (NAMED_OFFSET if self.by_place else named) + WARN_STREET_WIDER * wider
     return self.by_place and ahead <= PLACE_AHEAD and aside <= PLACE_OFFSET + PLACE_WIDER * wider and \
            not way.highway.startswith("motorway") and (self.heading < 0 or faces(self.heading, heading, PLACE_ANGLE))
 
@@ -742,7 +743,7 @@ class TwLimits:
       found += [f for f in road.spots_near(s, up) if not f.spot.kinds and (f.spot.limit <= FAST_LIMIT or way.highway in ("motorway", "trunk", "unknown"))]
     on = street_of(way.name, way.ref, way.highway)
     found += [Found(camera.spot, ahead) for camera, ahead, aside in self._cameras_around(lat, lon, heading)
-              if camera.warns(on, way, heading, ahead, aside - (WARNED_WIDER if camera.spot.id == warned else 0.))]
+              if camera.warns(on, way, heading, ahead, aside, camera.spot.id == warned)]
     return [f for f in found if f.spot.elevated in (None, elevated) and (mobile or not f.spot.mobile)]
 
   def tickets_near(self, lat: float, lon: float, heading: float, way: Way) -> list[Found]:

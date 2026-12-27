@@ -630,6 +630,14 @@ class TestWarnings(OpenpilotTestCase):
     (spot,) = [f.spot for f in drive.limits.cameras(*at(4500), NORTH, street)]
     assert seen(4500, 0) == [500] and seen(4950, 0) == [] and seen(4950, spot.id) == [50] and seen(4980, spot.id) == [20]
     assert seen(4950, spot.id + 1) == []
+    # by its road's number too
+    road, numbered = Way("3", "primary"), Drive(data(cameras=[camera(5000, 50, 0, "台3", address="某某橋", aside=36.)])).limits
+    (there,) = [f.spot for f in numbered.cameras(*at(4500), NORTH, road)]
+    assert [[round(f.distance) for f in numbered.cameras(*at(4950), NORTH, road, warned=w)] for w in (0, there.id)] == [[], [50]]
+    # one known by its place alone, not a street's name: a street beside it isn't its
+    place = Drive(data(cameras=[camera(5000, 50, 0, address="某某橋", aside=40.)], by_place=["某某橋"])).limits
+    (there,) = [f.spot for f in place.cameras(*at(4600), NORTH, street)]
+    assert place.cameras(*at(4950), NORTH, street) == place.cameras(*at(4950), NORTH, street, warned=there.id) == []
     # not on another street, nor any further off
     assert seen(4950, spot.id, Way("", "secondary", "民生路")) == [] and seen(4950, spot.id, aside=-60.) == []
 

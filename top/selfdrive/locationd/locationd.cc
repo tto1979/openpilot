@@ -65,6 +65,8 @@ const double GPS_CONSISTENT_MAX_GAP = 2.5; // s, a missed qcom fix
 const double GPS_BEARING_MIN_SPEED = 5.0; // m/s
 const float  GPS_BEARING_STD_THRESHOLD = 10.0; // deg, bearingAccuracyDeg
 const double GPS_ORIENTATION_ERROR_RESET_THRESHOLD = 1.0; // rad
+const double GPS_WAY_MIN_SPEED = 2.0; // m/s, the GPS's and the filter's: slower, the GPS's way is noise
+const double GPS_WAY_COS = std::cos(1.0); // rad, between the ways they have the car going
 // (B-41) going forward, for the bearing: by the gear while carState comes this recently, else the camera odometry
 const double CAR_STATE_MAX_AGE = 1.0; // s
 // TOP (B-43): an orientation (and its calibrated one, mapd's bearing) is valid with GPS and this certain (roll, pitch,
@@ -209,11 +211,15 @@ void Localizer::build_live_location(cereal::LiveLocationKalman::Builder& fix, bo
   bool as_the_car = !(this->kf->get_filter_time() - this->car_state_time < CAR_STATE_MAX_AGE) ||
                     std::abs(vel_device.norm() - this->car_speed) < std::max(VALID_VEL_CAR_DIFF, VALID_VEL_CAR_DIFF_SHARE * this->car_speed);
   bool velocity_ok = vel_device_std.allFinite() && vel_device_std.norm() < VALID_VEL_STD && as_the_car;
+  // TOP: which way the car goes, once it's known which way it faces: from a stop after a reset the speed was right and the way 90 deg off
+  // for 2.5 s, the yaw's std still over 0.1 (00000007). Nor while the GPS has it going another way: after a first fix at 4 m/s the filter
+  // was sure of the opposite one for 2.5 s, until it was fast enough for the bearing to reset it (00000006)
+  bool way_ok = as_the_car && orientation_ok && this->gps_way_ok;  // only with GPS, orientation_ok
   // write measurements to msg
   init_measurement(fix.initPositionGeodetic(), fix_pos_geo_vec, nans, gps_ok);
   init_measurement(fix.initPositionECEF(), fix_ecef, fix_ecef_std, gps_ok);
-  init_measurement(fix.initVelocityECEF(), vel_ecef, vel_ecef_std, gps_ok && as_the_car);
-  init_measurement(fix.initVelocityNED(), ned_vel, nans, gps_ok && as_the_car);
+  init_measurement(fix.initVelocityECEF(), vel_ecef, vel_ecef_std, way_ok);
+  init_measurement(fix.initVelocityNED(), ned_vel, nans, way_ok);
   init_measurement(fix.initVelocityDevice(), vel_device, vel_device_std, velocity_ok);
   init_measurement(fix.initAccelerationDevice(), accDevice, accDeviceErr, true);
   init_measurement(fix.initOrientationECEF(), orientation_ecef, orientation_ecef_std, orientation_ok);
@@ -506,6 +512,13 @@ void Localizer::handle_gps(double current_time, const cereal::GpsLocationData::R
   if (this->gps_mode && far && this->gps_far_count < GPS_CONSISTENT_CNT && this->gps_orientation_off_count < GPS_CONSISTENT_CNT) {
     return;
   }
+
+  // TOP: whether the filter had the car going the GPS's way: if not, which one's right isn't known. One reset now has the GPS's speed, but
+  // where it goes from there the next fix says
+  Vector2d gps_way(vned[0], vned[1]);
+  Vector2d way = (gps_coord.ecef2ned_matrix * current_x.segment<STATE_ECEF_VELOCITY_LEN>(STATE_ECEF_VELOCITY_START)).head<2>();
+  bool another_way = std::min(gps_way.norm(), way.norm()) > GPS_WAY_MIN_SPEED && way.dot(gps_way) < GPS_WAY_COS * way.norm() * gps_way.norm();
+  this->gps_way_ok = this->gps_mode && !off && this->gps_orientation_off_count < GPS_CONSISTENT_CNT && !another_way;
 
   if (!this->gps_mode) {
     // TOP (B-39): the first fix (after the start, losing GPS or a reset) puts the filter where it is
