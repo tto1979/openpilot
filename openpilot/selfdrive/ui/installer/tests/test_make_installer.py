@@ -16,7 +16,7 @@ from typing import Any, cast
 
 from openpilot.common.basedir import BASEDIR
 from openpilot.top.mapd.tests.tw_limits_data import whole
-from openpilot.top.selfdrive.modeld.model_list import GENERATION
+from openpilot.top.selfdrive.modeld.model_list import GENERATION, MAX_MANIFEST_BYTES
 
 INSTALLER_DIR = os.path.join(BASEDIR, "openpilot", "selfdrive", "ui", "installer")
 SCRIPT = os.path.join(BASEDIR, "tools", "release", "make_installer.py")
@@ -538,6 +538,7 @@ class TestMirrorRelease(unittest.TestCase):
     entry = {"id": "a", "name": "A", "generation": 1, "sha256": "0" * 64, "size": 5, "urls": ["https://x/y"]}
     for how, why in (({"name": "README.md"}, "not JSON"), ({"data": b""}, "not JSON"), ({"data": b"<html>"}, "not JSON"),
                      ({"data": b"[]"}, "not a model list"), ({"data": b'{"models": []}'}, "no model in it"),
+                     ({"data": json.dumps({"models": [entry]}).encode() + b" " * MAX_MANIFEST_BYTES}, f"over {MAX_MANIFEST_BYTES} bytes"),
                      ({"data": json.dumps({"models": [entry, {**entry, "id": "b", "name": "B", "sha256": "0"}]}).encode()}, "entry 2 isn't a model"),
                      ({"data": json.dumps({"models": [entry, {**entry, "id": "b"}]}).encode()}, "entry 2's name is another's too: A")):
       with self.subTest(**how):
@@ -549,7 +550,7 @@ class TestMirrorRelease(unittest.TestCase):
         self.assertEqual(self.public_branches(), {})
 
   def test_a_model_list_that_takes_them_all_away(self):
-    # one with other generations' only: this version's devices would have no model left to pick
+    # a generation's all gone: the devices of its version, which may not be this one, would have no model left to pick
     self.assertEqual(self.publish_generic().returncode, 0)
     entry = {"id": "a", "name": "A", "generation": GENERATION, "sha256": "0" * 64, "size": 5, "urls": ["https://x/y"]}
     ours, others = (json.dumps({"models": [e]}).encode() for e in (entry, {**entry, "generation": GENERATION + 1}))
@@ -557,10 +558,19 @@ class TestMirrorRelease(unittest.TestCase):
     self.push_model_list(others)
     proc = self.mirror("TOP01130")
     self.assertEqual(proc.returncode, 1)
-    self.assertIn(f"none for this modeld (generation {GENERATION}), the list it replaces has 1", proc.stderr)
+    self.assertIn(f"no model of generation {GENERATION} any more", proc.stderr)
+    self.assertEqual(self.public_branches(), {"models": theirs})
+    both = json.dumps({"models": [entry, {**entry, "id": "b", "name": "B", "generation": GENERATION + 1}]}).encode()
+    theirs = self.push_files("models", "driving model list", {"driving_models.json": both}, self.public)
+    self.push_model_list(ours)
+    proc = self.mirror()
+    self.assertEqual(proc.returncode, 1)
+    self.assertIn(f"no model of generation {GENERATION + 1} any more", proc.stderr)
     self.assertEqual(self.public_branches(), {"models": theirs})
     # with none to lose it goes: a new generation's first release, no list there, or nothing a device can read
-    for there in (None, {"driving_models.json": others}, {"driving_models.json": b"<html>"}, {"README.md": b"x"}):
+    # too long a list isn't read by devices either, and this doesn't read all of it
+    long = {"driving_models.json": ours + b" " * MAX_MANIFEST_BYTES}
+    for there in (None, {"driving_models.json": others}, {"driving_models.json": b"<html>"}, {"README.md": b"x"}, long):
       with self.subTest(there=there):
         self.git("--git-dir", self.public, "update-ref", "-d", "refs/heads/models")
         if there is not None:

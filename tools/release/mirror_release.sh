@@ -92,7 +92,7 @@ for data in "${DATA_BRANCHES[@]}"; do
   fi
   # checked as devices check them: what they wouldn't take isn't published
   if [ "$data" = models ]; then
-    # and TO's list now: one that takes all of its models from this modeld's devices isn't either. (No branch is named _there)
+    # and TO's list now: one that leaves the devices of a version without any model isn't either. (No branch is named _there)
     replaced="$scratch/driving_models.json"
     : > "$replaced"
     if grep -q "[[:space:]]refs/heads/models$" <<< "$theirs"; then

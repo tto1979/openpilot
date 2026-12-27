@@ -79,6 +79,19 @@ def parse_manifest(data: Any) -> list[DrivingModel] | None:
   return models
 
 
+def generations(raw: bytes) -> set[int]:
+  """the generations a list has a model for that devices take. None from what they'd not read"""
+  if len(raw) > MAX_MANIFEST_BYTES:
+    return set()
+  try:
+    data = json.loads(raw)
+  except (ValueError, RecursionError):
+    return set()
+  if parse_manifest(data) is None:
+    return set()
+  return {model.generation for entry in data["models"] if (model := parse_model(entry)) is not None}
+
+
 def problems(raw: bytes) -> list[str]:
   """what devices would leave out of it, or not take at all"""
   if len(raw) > MAX_MANIFEST_BYTES:
@@ -110,15 +123,13 @@ def main(argv: list[str]) -> int:
     print("\n".join(found), file=sys.stderr)
     return 1
   models = parse_manifest(json.loads(raw)) or []
-  if not models and argv:
-    # a new modeld may have none yet, but not one whose devices have some to pick from now
-    try:
-      with open(argv[0], "rb") as f:
-        had = parse_manifest(json.load(f))
-    except (ValueError, RecursionError):  # not a list: none to lose
-      had = None
-    if had:
-      print(f"none for this modeld (generation {GENERATION}), the list it replaces has {len(had)}", file=sys.stderr)
+  if argv:
+    # what devices have to pick from now, whatever their version's generation: none of them is left without any
+    with open(argv[0], "rb") as f:
+      gone = generations(f.read(MAX_MANIFEST_BYTES + 1)) - generations(raw)
+    if gone:
+      print(f"no model of generation {', '.join(map(str, sorted(gone)))} any more, which the list it replaces has: devices with a modeld " +
+            "of that generation would have none left to pick. To retire them, push the models branch by hand", file=sys.stderr)
       return 1
   print(f"driving model list, {len(models)} for this modeld (generation {GENERATION})")
   return 0
