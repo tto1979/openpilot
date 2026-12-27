@@ -285,7 +285,7 @@ class TestLanOnlyWatches(OpenpilotTestCase):
            "longitudinalPlanTOP", "liveMapDataTOP", "topControlsState", "carControl", "navInstruction", "freewayTrafficTOP"]
     others: Any = ["gpsLocationExternal", "liveLocationKalman", "can", "cabinEncodeData", "driverCameraState", "logMessage", "navRoute", "notAService", 5, None]
     assert LAN_SERVICES <= set(SERVICE_LIST) and lan_services(app) == app and lan_services(others) == []
-    for lan_address, raw in (("192.168.43.1", False), ("192.168.43.1", True), (None, False)):
+    for lan_address, raw in (("192.168.43.1", False), ("192.168.43.1", True), (None, False), (None, True)):
       builder = mock.Mock(stream=mock.MagicMock)
       with mock.patch.object(webrtcd, "lan_answer_builder", return_value=builder), mock.patch("teleoprtc.builder.WebRTCAnswerBuilder", return_value=builder), \
            mock.patch("openpilot.system.webrtc.device.video.LiveStreamVideoStreamTrack", side_effect=lambda camera, _: mock.Mock(id=camera)), \
@@ -296,9 +296,12 @@ class TestLanOnlyWatches(OpenpilotTestCase):
           session = StreamSession(StreamRequestBody("v=0", [camera], True, [], services, raw), lan_address)
           asked, seen = proxy.call_args.args[0] if proxy.called else [], [track.id for track in session.video_tracks]
           if lan_address is None:
-            assert (asked, seen) == (services, [camera])
+            assert (asked, seen, session.raw) == (services, [camera], raw)
           else:
-            assert (asked, seen) == ([s for s in services if s in app], ["road" if camera == "driver" else camera])
+            assert (asked, seen, session.raw) == ([s for s in services if s in app], ["road" if camera == "driver" else camera], False)
+          if proxy.called:
+            # raw from the LAN: whole messages at their full rate, past DISPLAY_FIELDS
+            assert proxy.call_args.args[2] == (raw and lan_address is None) and proxy.call_args.kwargs == {"display": lan_address is not None}
     session, _ = self._session("192.168.43.1")
     session.message_handler(json.dumps({"type": "livestreamCameraSwitch", "data": {"camera": "driver"}}))
     assert not session.video_tracks[0].switch_camera.called

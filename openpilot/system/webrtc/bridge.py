@@ -54,7 +54,8 @@ async def main() -> None:
                                                "On the device, run: openpilot/system/webrtc/webrtcd.py --host 0.0.0.0")
   parser.add_argument("ip", help="device IP address")
   parser.add_argument("services", nargs="?", default=None,
-                      help="comma-separated services to receive from the device (default: all except video)")
+                      help="comma-separated services to receive from the device (default: all except video). " +
+                      "TOP: through ssh too (--send): the LAN only gets what the opview app draws, not whole messages")
   parser.add_argument("--send", default="", help="comma-separated services to send to the device. " +
                       "TOP: not from the LAN (webrtcd only lets it read): through ssh -L 5001:localhost:5001, with ip 127.0.0.1")
   args = parser.parse_args()

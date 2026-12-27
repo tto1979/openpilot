@@ -89,7 +89,8 @@ class StreamSession:
     self.bitrate_controller = LivestreamBitrateController(self.stream.get_receiver_report_stats, self.params, self.video_enabled)
 
     # start proxies
-    self.raw = body.raw
+    # TOP: not from the LAN: raw is a service's whole message at its full rate, past what's picked for the app (DISPLAY_FIELDS)
+    self.raw = body.raw and not self.lan
     self.incoming_bridge: CerealIncomingMessageProxy | None = None
     self.incoming_bridge_services = bridge_services_in
     self.outgoing_bridge: CerealOutgoingMessageProxy | None = None
@@ -108,7 +109,7 @@ class StreamSession:
     self.logger = logging.getLogger("webrtcd")
     cloudlog.warning(
       "New stream session (%s), video cameras %s, video enabled %s, incoming services %s, outgoing services %s, raw %s",
-      self.identifier, [t.id for t in self.video_tracks], body.enabled, bridge_services_in, bridge_services_out, body.raw,
+      self.identifier, [t.id for t in self.video_tracks], body.enabled, bridge_services_in, bridge_services_out, self.raw,
     )
 
   def start(self):

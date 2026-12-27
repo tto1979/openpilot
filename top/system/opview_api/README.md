@@ -225,7 +225,7 @@ HLS 播放清單，給 `video_player` 之類的播放器：
 - 還沒配對的 App：先看 `/api/init`，`top.stream_pairing` 是 `true` 就先請使用者輸入配對碼，再開即時畫面。
 - 正在看的畫面也算：開關打開或裝置換了配對碼之後，當初沒帶對配對碼的連線約 1 秒內中斷，data channel 先收到 `{"type": "disconnect", "data": "pairing code required"}`。App 比對的是這段文字的開頭，所以一個字、一個空格都不能改（`pairing.py` 的 `STREAM_UNPAIRED`，有測試比對原文）。App 收到後 1 秒重新連線，有碼就帶上，沒碼或碼不對就請使用者輸入。連線時就帶上配對碼的不受影響（換碼則全部要重新配對）。所以即使 `stream_pairing` 是 `false`，有配對碼就帶上。
 
-**只能看，不能送**：從區網來的 `/stream` 一律忽略 `bridge_services_in`（不會報錯，照常回 answer），`raw: true` 也一樣，所以手機送不進任何 openpilot 訊息（例如 `testJoystick`）。data channel 上控制畫面本身的訊息照舊：`livestreamCameraSwitch`、`livestreamSettings`、`livestreamVideoEnable`、`clockSync`、`enableTimingSei`。
+**只能看，不能送**：從區網來的 `/stream` 一律忽略 `bridge_services_in` 和 `raw`（不會報錯，照常回 answer），所以手機送不進任何 openpilot 訊息（例如 `testJoystick`）。data channel 上控制畫面本身的訊息照舊：`livestreamCameraSwitch`、`livestreamSettings`、`livestreamVideoEnable`、`clockSync`、`enableTimingSei`。
 
 **換鏡頭**：不用重新連線。在 data channel 送 `{"type": "livestreamCameraSwitch", "data": {"camera": "wideRoad"}}`（或 `road`），裝置會跟那顆鏡頭要一張關鍵影格，從那張開始送，同時在 data channel 回 `{"type": "livestreamCamera", "data": {"camera": "wideRoad"}}`。App 收到後才改用那顆鏡頭的參數畫車道線，車道線和畫面就不會錯開。App 比對的是這段文字的開頭，一個空格都不能改（`stream.py` 的 `CAMERA_SWITCHED`，有測試比對原文）。3 秒內沒收到就用那顆鏡頭重新連線。
 
@@ -233,7 +233,7 @@ HLS 播放清單，給 `video_player` 之類的播放器：
 
 **只送 App 會畫的欄位**：從區網來的 `/stream`，各服務只送 `stream.py` 的 `DISPLAY_FIELDS`（和 `model_for_display`）列出的欄位，JSON 不加空格，`controlsState` 不送；資料量從約 2.5 Mbps 降到 1.2 Mbps（實車紀錄）。表裡沒有的服務（`selfdriveState`、`liveMapDataTOP`、`navInstruction`、`liveCalibration`、`freewayTrafficTOP`）整筆送。**App 要用新的欄位時，先加進 `DISPLAY_FIELDS`**。comma connect 不變。
 
-**只給得到 App 會畫的服務**：從區網來的 `/stream`（有沒有配對碼、`raw: true` 都一樣），`bridge_services_out` 裡只有 `stream.py` 的 `LAN_SERVICES`（App 現在要的那 15 種）會送，其他的略過、不報錯；鏡頭只有 `road` 和 `wideRoad`。關掉「即時畫面需要配對碼」時，同一個網路上的任何人都連得到，所以不給 GPS 位置、原始 CAN、車內鏡頭這些。**App 要用新的服務時，先加進 `LAN_SERVICES`**。
+**只給得到 App 會畫的服務**：從區網來的 `/stream`（有沒有配對碼都一樣），`bridge_services_out` 裡只有 `stream.py` 的 `LAN_SERVICES`（App 現在要的那 15 種）會送，其他的略過、不報錯；鏡頭只有 `road` 和 `wideRoad`。`raw: true` 不算，一律照上面裁剪過的欄位送 JSON。關掉「即時畫面需要配對碼」時，同一個網路上的任何人都連得到，所以不給 GPS 位置、原始 CAN、車內鏡頭這些。**App 要用新的服務時，先加進 `LAN_SERVICES`**。
 
 **沒人看就不編碼**：`stream_encoderd` 只在有 App 開著即時畫面時執行（`OpviewWatching`，webrtcd 每秒更新），最後一支離開 2 分鐘後停止。所以停一段時間後第一次連線，影像會比資料晚一點出現。車內鏡頭只給 comma connect 用：從區網連線時要 `driver` 給的是 `road`，換鏡頭成 `driver` 則略過。
 
