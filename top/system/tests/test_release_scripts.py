@@ -418,6 +418,31 @@ class TestRemotePush(unittest.TestCase):
         self.assertIn("check_release:", proc.stderr)
         self.assertEqual(self.pushed(), {})
 
+  def test_not_another_versions_build(self):
+    self.device_build("TOP01120")  # RELEASE_BRANCH=TOP01120 with 0.11.3.0's source
+    proc = self.push()
+    self.assertEqual(proc.returncode, 1)
+    self.assertIn("its version is v0.11.3.0, whose branch is TOP01130", proc.stderr)
+    self.assertEqual(self.pushed(), {})
+
+  def test_not_over_what_came_meanwhile(self):
+    # pushed there between the check and the push: it was overwritten
+    git, meanwhile = shutil.which("git"), os.path.join(self.tmp, "bin", "git")
+    theirs = self.git("-C", self.home, "commit-tree", self.git("-C", self.home, "hash-object", "-t", "tree", "-w", "/dev/null"), "-m", "their work")
+    with open(meanwhile, "w") as f:
+      f.write(f'#!/bin/bash\n[[ " $* " != *" --force-with-lease"* ]] || "{git}" -C "{self.home}" push -q -f "{self.github}" ' +
+              f'{theirs}:refs/heads/{self.BRANCH}\nexec "{git}" "$@"\n')
+    os.chmod(meanwhile, 0o755)
+    for before in (False, True):  # a new branch, and one with a release
+      if before:
+        self.git("-C", os.path.join(self.device, "data", "openpilot"), "push", "-q", "-f", self.github, f"{self.built}:refs/heads/{self.BRANCH}")
+        self.device_build(self.BRANCH, title="Update to T.O.P v0.11.3.0 DEV. - 2026.12.16")
+      proc = self.push()
+      self.assertNotEqual(proc.returncode, 0)
+      self.assertIn("stale info", proc.stderr)
+      self.assertEqual(self.pushed(), {self.BRANCH: theirs})
+      self.git("--git-dir", self.github, "update-ref", "-d", f"refs/heads/{self.BRANCH}")
+
   def test_not_over_a_development_branch(self):
     # a branch on PUSH_REMOTE that isn't a prebuilt (someone's work) isn't overwritten, a prebuilt one is
     other = os.path.join(self.tmp, "other")
@@ -678,6 +703,17 @@ class TestRemoteBuild(unittest.TestCase):
 
 @unittest.skipUnless(RELEASE_TOOLS, NO_RELEASE_TOOLS)
 class TestCheckRelease(unittest.TestCase):
+  def test_the_versions_branch(self):
+    # what's on GitHub, and what isn't its version's
+    for branch, version in (("TOP010110", "0.10.1.10 DEV. - 2026.11.16"), ("TOP010110-C3", "0.10.1.10 DEV._C3 - 2026.11.16"),
+                            ("TOP1001", "1.0.0.1 DEV. - 2026.12.24"), ("TOP1001-test", "1.0.0.1 DEV. - 2026.12.24"), ("TOP1001", "1.0.0.1"),
+                            ("sng-t", "1.0.0.1 DEV. - 2026.12.24"), ("TOPtest", "1.0.0.1 DEV.")):
+      self.assertIsNone(check_release.version_problem(branch, check_release.TITLE + version), branch)
+    for branch, version, own in (("TOP01120", "0.11.3.0 DEV. - 2026.12.10", "TOP01130"), ("TOP1001", "1.0.0.10 DEV.", "TOP10010"),
+                                 ("TOP10010", "1.0.0.1 DEV.", "TOP1001"), ("TOP010110", "0.10.1.10 DEV._C3 - 2026.11.16", "TOP010110-C3"),
+                                 ("TOP1001", "", "TOP")):
+      self.assertIn(f"whose branch is {own}", check_release.version_problem(branch, check_release.TITLE + version) or "", branch)
+
   def test_big_file(self):
     with tempfile.TemporaryDirectory() as tmp:
       env = {**os.environ, **GIT_ENV}

@@ -87,6 +87,8 @@ def problems(raw: bytes) -> list[str]:
     return [f"not JSON: {type(e).__name__}"]
   if parse_manifest(data) is None:
     return ["not a model list"]
+  if not data["models"]:
+    return ["no model in it"]  # a device takes it: every model but the stock one gone from its settings
   found, seen = [], set()
   for n, entry in enumerate(data["models"], 1):
     model = parse_model(entry)

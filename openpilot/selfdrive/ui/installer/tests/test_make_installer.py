@@ -478,7 +478,9 @@ class TestMirrorRelease(unittest.TestCase):
     # FROM's branch overwritten with something else (a development branch pushed under its name): it went out as it was
     self.assertEqual(self.publish_generic().returncode, 0)
     for message, files, why in (("work", {"README.md": b"x"}, "no prebuilt file"), ("Update to T.O.P v1", {"README.md": b"x"}, "no prebuilt file"),
-                                ("work", {"prebuilt": b""}, "its title is 'work'")):
+                                ("work", {"prebuilt": b""}, "its title is 'work'"),
+                                # another version's release
+                                ("Update to T.O.P v0.11.3.0 DEV. - 2026.12.10", {"prebuilt": b""}, "its version is v0.11.3.0, whose branch is TOP01130")):
       with self.subTest(message=message, files=files):
         self.push_files("TOP01120", message, files)
         proc = self.mirror("TOP01130", "TOP01120")
@@ -497,6 +499,32 @@ class TestMirrorRelease(unittest.TestCase):
     self.assertIn("not overwriting it", proc.stderr)
     self.assertEqual(self.public_branches(), {"TOP01130": theirs})
 
+  def test_changed_meanwhile(self):
+    # someone pushes to the public repo between the checks and the push: it isn't overwritten, and nothing else lands. It was, unseen
+    self.assertEqual(self.publish_generic().returncode, 0)
+    self.push_model_list()
+    git, bin_dir = shutil.which("git", path=self.env["PATH"]), os.path.join(self.tmp, "bin")
+    os.makedirs(bin_dir)
+    meanwhile = os.path.join(self.tmp, "meanwhile")
+    with open(os.path.join(bin_dir, "git"), "w") as f:
+      f.write(f'#!/bin/bash\n[[ " $* " != *" push --atomic "* ]] || bash "{meanwhile}" >&2\nexec "{git}" "$@"\n')
+    os.chmod(os.path.join(bin_dir, "git"), 0o755)
+    env = {**self.env, "PATH": bin_dir + os.pathsep + self.env["PATH"]}
+    script = os.path.join(self.repo, "tools", "release", "mirror_release.sh")
+    for there in (False, True):
+      for branch in ("TOP01130", "models"):
+        with self.subTest(branch=branch, there=there):
+          if there:
+            self.push_files(branch, "Update to T.O.P v0.11.3.0 DEV. older", {"prebuilt": b""}, self.public)
+          theirs = self.push_files("theirs", f"their work {branch} {there}", {"README.md": b"x"})
+          with open(meanwhile, "w") as f:
+            f.write(f'"{git}" -C "{self.repo}" push -q -f "{self.public}" {theirs}:refs/heads/{branch}\n')
+          proc = subprocess.run(["bash", script, self.test_url, self.public_url, "TOP01130"], env=env, capture_output=True, text=True)
+          self.assertNotEqual(proc.returncode, 0)
+          self.assertIn("stale info", proc.stderr)
+          self.assertEqual(self.public_branches(), {branch: theirs})
+          self.git("--git-dir", self.public, "update-ref", "-d", f"refs/heads/{branch}")
+
   def push_model_list(self, data: bytes | None = None, name: str = "driving_models.json") -> str:
     if data is None:
       with open(os.path.join(BASEDIR, "top", "selfdrive", "modeld", "driving_models.json"), "rb") as f:
@@ -508,7 +536,7 @@ class TestMirrorRelease(unittest.TestCase):
     self.assertEqual(self.publish_generic().returncode, 0)
     entry = {"id": "a", "name": "A", "generation": 1, "sha256": "0" * 64, "size": 5, "urls": ["https://x/y"]}
     for how, why in (({"name": "README.md"}, "not JSON"), ({"data": b""}, "not JSON"), ({"data": b"<html>"}, "not JSON"),
-                     ({"data": b"[]"}, "not a model list"),
+                     ({"data": b"[]"}, "not a model list"), ({"data": b'{"models": []}'}, "no model in it"),
                      ({"data": json.dumps({"models": [entry, {**entry, "id": "b", "name": "B", "sha256": "0"}]}).encode()}, "entry 2 isn't a model"),
                      ({"data": json.dumps({"models": [entry, {**entry, "id": "b"}]}).encode()}, "entry 2's name is another's too: A")):
       with self.subTest(**how):

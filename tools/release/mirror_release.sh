@@ -6,7 +6,8 @@
 #
 # Force-pushes each BRANCH to TO as it is on FROM, with each one's installer on TO's gh-pages
 # (publish_installers.sh), filled in from the generic installer on FROM's gh-pages so that it clones from TO.
-# Everything is made first, then pushed in one atomic push: all of it lands, or none (TOP, B-89).
+# Everything is made first, then pushed in one atomic push: all of it lands, or none (TOP, B-89). None too if a branch
+# of TO's changed since it was looked at.
 # Devices installed from TO update from TO: mirror every release meant for them.
 # FROM's data branches go along too, devices read them from the repo they were installed from: models (the driving
 # model list, top/selfdrive/modeld/driving_models.py) and tw-limits (Taiwan's provincial highways' speed limits,
@@ -36,8 +37,21 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# TO's branches before anything is checked: only what's looked at here is overwritten. Another push meanwhile (a development
+# branch under a release's name, a newer list) was, unseen
+if ! theirs="$(git ls-remote --heads "$TO")"; then
+  echo "can't list $TO's branches" >&2
+  exit 1
+fi
+
 # everything is checked before anything is pushed
 push=()
+leases=()
+# put REF on TO's BRANCH, over what it has now (nothing: over nothing). Without a "+", which would push whatever it has by then
+add_push() {
+  push+=("$1:refs/heads/$2")
+  leases+=("--force-with-lease=refs/heads/$2:$(awk -v ref="refs/heads/$2" '$2 == ref {print $1}' <<< "$theirs")")
+}
 if [ $# -gt 0 ]; then
   fetch=()
   for branch in "$@"; do
@@ -61,7 +75,7 @@ if [ $# -gt 0 ]; then
       exit 1
     fi
     echo "$branch: $(git rev-parse --short "$refs/$branch") $(git log -1 --format=%s "$refs/$branch")"
-    push+=("+$refs/$branch:refs/heads/$branch")
+    add_push "$refs/$branch" "$branch"
   done
 fi
 # TOP (B-92): a data branch FROM has but that can't be fetched stops it. A failed fetch was taken for no branch: the
@@ -91,7 +105,7 @@ for data in "${DATA_BRANCHES[@]}"; do
     fi
   fi
   echo "$data: $(git rev-parse --short "$refs/$data") ($about)"
-  push+=("+$refs/$data:refs/heads/$data")
+  add_push "$refs/$data" "$data"
 done
 if [ ${#push[@]} -eq 0 ]; then
   echo "$FROM has none of the data branches (${DATA_BRANCHES[*]}), nothing to mirror" >&2
@@ -112,7 +126,7 @@ if [ $# -gt 0 ]; then
     push+=("$pages:refs/heads/gh-pages")
   fi
 fi
-git push --atomic "$TO" "${push[@]}"
+git push --atomic "${leases[@]}" "$TO" "${push[@]}"
 url="$(git config --get "remote.$TO.url" 2>/dev/null || echo "$TO")"
 if [ $# -gt 0 ] && [[ "$url" =~ github\.com[:/]([^/]+)/([^/.]+)(\.git)?$ ]]; then
   for branch in "$@"; do

@@ -6,12 +6,14 @@
 - BRANCH is a release branch name (release_names.py),
 - COMMIT is a finished prebuilt: build_release.sh's "Update to T.O.P v..." commit with a prebuilt file at the root, no
   tools/release/ and no file GitHub would refuse (over 100 MB),
+- of the version BRANCH is named after, if it is after one: v0.11.3.0 goes to TOP01130, not to TOP01120,
 - and REMOTE's BRANCH, if it has one, is a prebuilt too: anything else there (a development branch) isn't overwritten.
 
 Exits 1 saying what's wrong. It used to push whatever the device's branch had, under whatever name it was given.
 """
 import argparse
 import os
+import re
 import subprocess
 import sys
 
@@ -47,6 +49,18 @@ def commit_problems(commit: str) -> list[str]:
   return problems
 
 
+def version_problem(branch: str, subject: str) -> str | None:
+  """why subject's version isn't BRANCH's, or None. As build_release.sh names a branch: "v0.11.0.0 DEV._C3 - 2026.11.26" is
+  TOP01100-C3. More after that is the builder's (RELEASE_BRANCH=TOP01100-test), and so is a name that isn't of a version"""
+  if not re.match(r"TOP\d", branch):
+    return None
+  words = subject.removeprefix(TITLE).split() + ["", ""]
+  name = "TOP" + re.sub(r"\D", "", words[0]) + ("-" + words[1].rpartition("_")[2] if "_" in words[1] else "")
+  if re.fullmatch(re.escape(name) + r"(\D.*)?", branch):
+    return None
+  return f"its version is v{words[0]}, whose branch is {name}"
+
+
 def remote_problem(remote: str, branch: str) -> str | None:
   """why REMOTE's branch can't be overwritten, or None (none there, or a prebuilt)"""
   listed = git("ls-remote", "--heads", remote, f"refs/heads/{branch}", check=False)
@@ -79,6 +93,9 @@ def main(argv: list[str] | None = None) -> int:
     problems.append(f"{args.branch!r} isn't a release branch name: {name}")
   else:
     problems += commit_problems(args.commit)
+    version = None if problems else version_problem(args.branch, git("log", "-1", "--format=%s", args.commit).stdout.strip())
+    if version:
+      problems.append(version)
     if args.remote and not problems:
       remote = remote_problem(args.remote, args.branch)
       if remote:

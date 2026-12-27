@@ -152,8 +152,13 @@ EOF
       echo "the device's $RELEASE_BRANCH is $FETCHED, not the build ($BUILT_COMMIT): switched or updated since, build again" >&2
       exit 1
     fi
+    # what's there before it's checked: pushed over that only, not over what someone pushed meanwhile
+    if ! THERE="$(git ls-remote --heads "$PUSH_REMOTE" "refs/heads/$RELEASE_BRANCH")"; then
+      echo "can't list $PUSH_REMOTE's branches" >&2
+      exit 1
+    fi
     python3 tools/release/check_release.py --remote "$PUSH_REMOTE" "$RELEASE_BRANCH" "$FETCHED"
-    git push -f "$PUSH_REMOTE" "$FETCHED:refs/heads/$RELEASE_BRANCH"
+    git push --force-with-lease="refs/heads/$RELEASE_BRANCH:${THERE%%[[:space:]]*}" "$PUSH_REMOTE" "$FETCHED:refs/heads/$RELEASE_BRANCH"
     if [[ "$PUSH_REMOTE" =~ github\.com[:/]([^/]+)/([^/.]+)(\.git)?$ ]]; then
       echo "Pushed: https://github.com/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}/tree/$RELEASE_BRANCH"
       echo "Install URL: installer.comma.ai/${BASH_REMATCH[1]}/$RELEASE_BRANCH"
