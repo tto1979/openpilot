@@ -47,6 +47,8 @@ class TestLocationdProc(OpenpilotTestCase):
     self.camodo_ok = True
     self.gear = None  # carState's gearShifter: unknown, as a car that doesn't report it
     self.car_speed = None  # carState's vEgo: the speed it drives at
+    self.standstill = False  # carState's
+    self.gyro_v = [0.0, 0.0, 0.0]
     self.trans_std, self.gps_sacc = 0.01, 1.0  # the camera odometry's velocity's std, the GPS's speedAccuracy
     self.llks = []  # what was read from locationd
     self.accel_v = self.gravity_sensor()
@@ -107,6 +109,7 @@ class TestLocationdProc(OpenpilotTestCase):
       msg.cameraOdometry.timestampEof = t if self.camodo_ok else 0  # the pose is of 0.1 s before it (B-42)
     elif name == 'carState':
       msg.carState.vEgo = abs(self.speed) if self.car_speed is None else self.car_speed
+      msg.carState.standstill = self.standstill
       if self.gear is not None:
         msg.carState.gearShifter = self.gear
     elif name == 'extrinsicsCalibration':
@@ -117,7 +120,7 @@ class TestLocationdProc(OpenpilotTestCase):
       msg.accelerometer.init('acceleration').v = self.accel_v
     elif name == 'gyroscope':
       msg.gyroscope.timestamp = t
-      msg.gyroscope.init('gyroUncalibrated').v = [0.0, 0.0, 0.0]
+      msg.gyroscope.init('gyroUncalibrated').v = self.gyro_v
     msg.logMonoTime = t
     msg.valid = True
     return msg
@@ -526,3 +529,19 @@ class TestLocationdProc(OpenpilotTestCase):
     self.send(36, 50, self.QCOM_MSGS)
     llk = self.last_llk()
     assert llk.velocityNED.valid and self.way_off_deg(llk) < 10.0, self.way_off_deg(llk)
+
+  def test_stopped(self):
+    """stopped in a car park (no GPS, no camera odometry to speak of), the gyro and the accelerometer off, as they are: as carState says
+    it stands, they neither turn it nor set it going. Told so with each carState (100 Hz), what makes locationd cost most stopped:
+    20 times a second, for as much weight, it went 3 m in these 15 s (0.3 m/s), 0.14 m as it is"""
+    self.standstill = True
+    self.start()
+    self.send(0, 10, self.LLD_MSGS)
+    self.gps_fix, self.trans_std = (lambda t: None), 5.0
+    self.gyro_v, self.accel_v = [-0.01, 0.0, 0.0], (np.array(self.accel_v) + [0.0, 0.0, 0.3]).tolist()  # rad/s to the right, m/s^2 back
+    self.llks = []
+    self.send(10, 25, self.LLD_MSGS)
+    assert self.llks
+    for llk in (msg.liveLocationKalman for msg in self.llks):
+      assert np.abs(llk.velocityDevice.value).max() < 0.15 and self.off_m(llk, 0) < 0.5, (llk.velocityDevice.value, self.off_m(llk, 0))
+      assert abs(llk.angularVelocityCalibrated.value[2]) < 0.003, llk.angularVelocityCalibrated.value
