@@ -146,7 +146,7 @@ class TestWatching(OpenpilotTestCase):
     return self.params.get_bool("OpviewWatching")
 
   def _session(self, lan=True, done=False):
-    return SimpleNamespace(lan=lan, picture=True, run_task=SimpleNamespace(done=lambda: done))
+    return SimpleNamespace(lan=lan, shows_video=True, run_task=SimpleNamespace(done=lambda: done))
 
   def test_for_a_while_after(self):
     state = cast(Any, ServerState())
@@ -155,7 +155,7 @@ class TestWatching(OpenpilotTestCase):
     state.watching = Watching(self.written)
     follow_watching(state)
     assert not self._on()
-    for session in (self._session(lan=False), self._session(done=True), SimpleNamespace(lan=True, picture=True, run_task=None)):
+    for session in (self._session(lan=False), self._session(done=True), SimpleNamespace(lan=True, shows_video=True, run_task=None)):
       state.streams["other"] = session  # comma connect's (IsLiveStreaming is for it), one that ended, one that didn't start
       follow_watching(state)
       assert not self._on()
@@ -180,12 +180,12 @@ class TestWatching(OpenpilotTestCase):
     state.watching = Watching(self.written)
     session = state.streams["app"] = self._session()
     follow_watching(state)
-    session.picture = False
+    session.shows_video = False
     for dt, on in ((1., True), (Watching.LINGER - 2., True), (1., False), (3600., False)):
       self.now += dt
       follow_watching(state)
       assert self._on() == on
-    session.picture = True
+    session.shows_video = True
     follow_watching(state)
     assert self._on()
 
@@ -309,9 +309,8 @@ class TestCameraSwitch(OpenpilotTestCase):
     with self.assertRaises(TimeoutError):
       self._next()
     assert len(self.queue) == 1
-    self.queue.clear()
     self.track.params.reset_mock()
-    self.track.show(True)
+    self.track.show(True)  # that one's from when it was turned off, minutes ago: not shown as now
     assert self.track.params.put.call_args.args == ("LivestreamRequestKeyframe", True)
     self.queue += [self._frame(road, b"r2"), self._frame(road, b"r3", True), self._frame(road, b"r4")]
     assert [self._next(), self._next()] == [b"r3", b"r4"]
@@ -337,6 +336,22 @@ class TestCameraSwitch(OpenpilotTestCase):
       assert track.show.call_args_list == bitrate.enable.call_args_list == calls
       assert not bridge.enable.called and session.video_enabled  # the data goes on, and someone's connected
       assert not logger.exception.called
+
+  def test_both_switches(self):
+    # comma's own (the data too) and the app's: pictures with both on, whichever is said last. Each turned them on by itself
+    session = webrtcd.StreamSession.__new__(webrtcd.StreamSession)
+    track, bitrate, bridge, logger = mock.Mock(), mock.Mock(), mock.Mock(), mock.Mock()
+    session.__dict__.update(lan=True, raw=False, picture=True, video_enabled=True, video_tracks=[track], bitrate_controller=bitrate,
+                            outgoing_bridge=bridge, logger=logger, incoming_bridge_services=[], params=mock.Mock())
+    shown = {"livestreamPicture": track.show, "livestreamVideoEnable": track.enable}
+    for name, on, want in (("livestreamPicture", False, False), ("livestreamVideoEnable", True, False), ("livestreamVideoEnable", False, False),
+                           ("livestreamPicture", True, False), ("livestreamVideoEnable", True, True), ("livestreamVideoEnable", False, False),
+                           ("livestreamPicture", False, False), ("livestreamVideoEnable", True, False), ("livestreamPicture", True, True)):
+      track.reset_mock()
+      session.message_handler(json.dumps({"type": name, "data": {"enabled": on}}))
+      assert shown[name].call_args_list == [mock.call(want)] and bitrate.enable.call_args == mock.call(want), (name, on)
+      assert session.shows_video == want and bridge.enable.call_args in (None, mock.call(session.video_enabled))
+    assert not logger.exception.called
 
   def test_told_the_app(self):
     for lan in (True, False):
