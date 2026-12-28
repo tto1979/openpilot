@@ -390,10 +390,17 @@ SCONS_CACHE=/data/scons_cache
 # TOP: text on the screen before openpilot is built, by spinner.py, until boot_text_stop. In a subshell: one that's gone
 # (SIGPIPE) doesn't end this script. SIGTERM lets it restore the display, as Spinner.close() does. The texts are
 # translated in spinner.py (LAUNCH_TEXTS)
+BOOT_TEXT_STARTS=5
 function boot_text {
+  # gone already (killed, or it couldn't have the display yet): started again, BOOT_TEXT_STARTS times in all. It said nothing for good
+  if [ -n "${BOOT_TEXT_PID:-}" ] && ! kill -0 "$BOOT_TEXT_PID" 2> /dev/null && [ "${BOOT_TEXT_STARTED:-1}" -lt "$BOOT_TEXT_STARTS" ]; then
+    exec {BOOT_TEXT_FD}>&-
+    unset BOOT_TEXT_PID BOOT_TEXT_FD
+  fi
   if [ -z "${BOOT_TEXT_PID:-}" ]; then
     exec {BOOT_TEXT_FD}> >(cd "$DIR/openpilot/system/ui" && exec ./spinner.py > /dev/null 2>&1)
     BOOT_TEXT_PID=$!
+    BOOT_TEXT_STARTED=$((${BOOT_TEXT_STARTED:-0} + 1))
   fi
   (echo "$1" >&"$BOOT_TEXT_FD") 2> /dev/null
   return 0
@@ -421,7 +428,7 @@ function boot_text_stop {
 # it). Files kept from before (.git/lfs) need none: tried once, 15 s in. No wlan0 after a minute is the Wi-Fi chip
 # stuck (wait_wifi_start): only unplugging helps, for a minute at least: plugged in again after 10 s, on a wall
 # adapter, the device doesn't start and its LED keeps blinking.
-# With a network, a pull that keeps failing (a file that's gone from the bucket) is given up after LFS_TRIES, for the
+# With a network (lfs_host_answers), a pull that keeps failing (a file that's gone from the bucket) is given up after LFS_TRIES, for the
 # build to say what's missing. A failed pull shows its last line, not lfs.py's whole traceback.
 LFS_TRIES=10
 LFS_HOST=huggingface.co
@@ -434,6 +441,12 @@ function lfs_pointers_left {
     xargs -0 -r grep -l -m1 -x 'version https://git-lfs.github.com/spec/v1' 2>/dev/null | grep -q .)
 }
 
+function lfs_host_answers {
+  # a hotspot without data, or Wi-Fi that wants a sign-in, resolves names too: its server has to answer, whatever it says
+  getent hosts "$LFS_HOST" > /dev/null || return 1
+  ! command -v curl > /dev/null || curl -sI -o /dev/null --connect-timeout 5 --max-time 10 "https://$LFS_HOST"
+}
+
 function lfs_pull {
   # its stdout as it comes, its stderr's last line
   { "$DIR/tools/lfs.sh" pull 2>&1 1>&3 3>&- | tail -n 1 >&2; return "${PIPESTATUS[0]}"; } 3>&1
@@ -441,17 +454,23 @@ function lfs_pull {
 
 function fetch_lfs {
   lfs_pointers_left || return 0
-  local tries=0 waited=0 fetched=0
+  local tries=0 waited=0 fetched=0 kept_tried=0 asked took
   echo "LFS files left as pointers, fetching them"
   boot_text "First start of this version: downloading its models and fonts, up to 1 GB"
   while [ "$tries" -lt "$LFS_TRIES" ]; do
-    if ! getent hosts "$LFS_HOST" > /dev/null; then
-      waited=$((waited + 1))
-      [ "$waited" -eq 1 ] && echo "waiting for the network to fetch the LFS files"
-      if [ "$waited" -eq 15 ] && lfs_pull; then
-        fetched=1
-        break
-      elif [ "$waited" -ge 60 ] && [ ! -e /sys/class/net/wlan0 ]; then
+    asked=$SECONDS
+    if ! lfs_host_answers; then
+      [ "$waited" -eq 0 ] && echo "waiting for the network to fetch the LFS files"
+      took=$((SECONDS - asked))
+      waited=$((waited + 1 + (took > 1 ? took : 0)))  # and the sleep. 1 may be a second that just changed
+      if [ "$waited" -ge 15 ] && [ "$kept_tried" -eq 0 ]; then
+        kept_tried=1
+        if lfs_pull; then
+          fetched=1
+          break
+        fi
+      fi
+      if [ "$waited" -ge 60 ] && [ ! -e /sys/class/net/wlan0 ]; then
         boot_text "The Wi-Fi didn't start. Unplug the device, wait at least a minute, then plug it in again"
       elif [ "$waited" -ge 15 ]; then
         boot_text "No network. Turn on a Wi-Fi or phone hotspot this device knows, to download this version's models and fonts"

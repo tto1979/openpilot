@@ -43,6 +43,9 @@ class TestGps(OpenpilotTestCase):
     for v_ego, speed, want in ((18., 9.4, False), (18., 3.9, False), (18., 13.1, True), (18., 22.9, True), (18., 23.1, False), (0., 4.9, True),
                                (0., 5.1, False), (30., 23., True), (30., 22., False), (30., 37., True)):
       assert self.usable(v_ego=v_ego, speed=speed) == want, (v_ego, speed)
+    # reversing, below 0 on some cars: as fast as the GPS has it (locationd's std::abs)
+    for v_ego, speed, want in ((-4., 4., True), (-4., 9.1, False), (-24., 18.1, True), (-24., 17.9, False)):
+      assert self.usable(v_ego=v_ego, speed=speed) == want, (v_ego, speed)
     # without a carState that's coming, or a valid one: not asked
     assert self.usable(speed=9., alive=False) and self.usable(speed=9., valid=False)
 
@@ -70,6 +73,7 @@ class TestGps(OpenpilotTestCase):
                         ("GPS_CAR_SPEED_DIFF_SHARE", gps.CAR_SPEED_DIFF_SHARE)):
       found = re.search(rf"const (?:float|double) +{name} = ([\d.]+);", source)
       assert found is not None and float(found[1]) == value, name
+    assert "this->car_speed = std::abs(log.getVEgo());" in source
 
   def test_the_models_map(self):
     # mapsd's too: black, not of another place

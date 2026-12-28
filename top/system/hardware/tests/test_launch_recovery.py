@@ -11,6 +11,7 @@ from openpilot.common.test import OpenpilotTestCase
 
 LAUNCH = Path(BASEDIR) / "launch_chffrplus.sh"
 COMMIT_TIME = 1_800_000_000  # 2027-01-15
+BOOT_TEXT_STARTS = "".join(re.findall(r"^BOOT_TEXT_STARTS=\d+\n", LAUNCH.read_text(), re.M))
 
 
 def launch_text() -> str:
@@ -175,8 +176,10 @@ class TestFetchLfs(OpenpilotTestCase):
   def teardown_method(self):
     self.tmp.cleanup()
 
-  def _fetch(self, fails: int = 0, offline: int = 0, wlan: bool = True) -> list[str]:
-    """fetch_lfs with the bucket's host not resolving the first `offline` times and tools/lfs.sh failing the first
+  def _fetch(self, fails: int = 0, offline: int = 0, wlan: bool = True, no_answer: int = 0, answer_s: int = 0,
+             has_curl: bool = True) -> list[str]:
+    """fetch_lfs with the bucket's host not resolving the first `offline` times, not answering the first `no_answer` times it does (after
+    `answer_s` s) and tools/lfs.sh failing the first
     `fails` pulls (a traceback on stderr), then filling in model.onnx. Its output in self.out, what the screen said in self.screen"""
     lfs_sh = self.dir / "tools/lfs.sh"
     lfs_sh.write_text(f"""#!/bin/bash
@@ -189,6 +192,10 @@ head -c 2048 /dev/urandom > {self.model}
     getent = self.bin / "getent"
     getent.write_text(f'#!/bin/bash\necho "getent $*" >> {self.log}\n[ "$(grep -c \'^getent\' {self.log})" -gt {offline} ]\n')
     getent.chmod(0o755)
+    asked = Path(self.tmp.name) / "asked"
+    curl = self.bin / "curl"
+    curl.write_text(f'#!/bin/bash\necho "$*" >> {asked}\n[ "$(grep -c . {asked})" -gt {no_answer} ] || {{ /bin/sleep {answer_s}; exit 28; }}\n')
+    curl.chmod(0o755)
     text = launch_text()
     limits = re.findall(r"^LFS_(?:HOST|TRIES)=.*\n", text, re.M)
     assert len(limits) == 2
@@ -196,7 +203,9 @@ head -c 2048 /dev/urandom > {self.model}
     if wlan:
       wlan0.touch()
     screen = Path(self.tmp.name) / "screen"
-    functions = "".join(launch_function(f) for f in ("lfs_pointers_left", "lfs_pull", "fetch_lfs")).replace("/sys/class/net/wlan0", str(wlan0))
+    functions = "".join(launch_function(f) for f in ("lfs_pointers_left", "lfs_host_answers", "lfs_pull", "fetch_lfs"))
+    functions = functions.replace("/sys/class/net/wlan0", str(wlan0))
+    functions = functions if has_curl else functions.replace("command -v curl", "command -v no_such_curl")
     script = f"""{"".join(limits)}{functions}
 function boot_text {{ [ "$(tail -n 1 {screen} 2> /dev/null)" = "$1" ] || echo "$1" >> {screen}; }}
 function boot_text_stop {{ echo "stop" >> {screen}; }}
@@ -206,6 +215,7 @@ fetch_lfs
                           env={**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "DIR": str(self.dir)})
     self.out = proc.stdout + proc.stderr
     self.screen = screen.read_text().splitlines() if screen.exists() else []
+    self.asked = asked.read_text().splitlines() if asked.exists() else []
     return self.log.read_text().splitlines() if self.log.exists() else []
 
   def test_nothing_left(self):
@@ -243,6 +253,25 @@ fetch_lfs
     assert log.count("sleep 1") == 300 and log.count("lfs.sh pull") == 2 and log.index("lfs.sh pull") == 14 * 2 + 1
     assert self.screen == [DOWNLOADING, NO_NETWORK, DOWNLOADING, "stop"]
     assert self.model.stat().st_size == 2048 and "the build will fail" not in self.out
+
+  def test_names_resolve_without_a_network(self):
+    # a hotspot whose data is off, Wi-Fi that wants a sign-in: it took that for a network, and gave up after 10 pulls that couldn't work
+    self.model.write_text(POINTER)
+    log = self._fetch(no_answer=40, fails=1)
+    assert log.count("sleep 1") == 40 and log.count("lfs.sh pull") == 2 and "sleep 10" not in log
+    assert self.screen == [DOWNLOADING, NO_NETWORK, DOWNLOADING, "stop"] and self.model.stat().st_size == 2048
+    assert all("https://huggingface.co" in a and "--max-time" in a for a in self.asked) and "the build will fail" not in self.out
+    # the time it's waited for an answer counts: 15 s after the start it says so, not after 15 tries of 10 s
+    self.model.write_text(POINTER)
+    for f in (self.log, Path(self.tmp.name) / "asked", Path(self.tmp.name) / "screen"):
+      f.unlink()
+    log = self._fetch(no_answer=6, fails=1, answer_s=2)
+    assert 4 <= log.index("lfs.sh pull") // 2 <= 5 and self.screen == [DOWNLOADING, NO_NETWORK, DOWNLOADING, "stop"], log
+
+  def test_no_curl(self):
+    # as before then: a name that resolves is a network
+    self.model.write_text(POINTER)
+    assert self._fetch(no_answer=99, has_curl=False) == [GETENT, "lfs.sh pull"] and not self.asked
 
   def test_kept_files_need_no_network(self):
     # back on a version it had: .git/lfs has them
@@ -569,7 +598,7 @@ class TestBootText(OpenpilotTestCase):
       ui.mkdir(parents=True)
       (ui / "spinner.py").write_text(f"#!/bin/bash\nlog={tmp}/log\n" + spinner)
       (ui / "spinner.py").chmod(0o755)
-      proc = subprocess.run(["bash", "-c", launch_function("boot_text") + launch_function("boot_text_stop") + script + "\necho went on\n"],
+      proc = subprocess.run(["bash", "-c", BOOT_TEXT_STARTS + launch_function("boot_text") + launch_function("boot_text_stop") + script + "\necho went on\n"],
                             capture_output=True, text=True, env={**os.environ, "DIR": tmp}, timeout=30)
       log = Path(tmp) / "log"
       return log.read_text() if log.exists() else "", proc.stdout + proc.stderr
@@ -583,6 +612,15 @@ class TestBootText(OpenpilotTestCase):
     # a write to its closed pipe is a SIGPIPE, which would end the launch script
     _, out = self._run("exit 1\n", "boot_text one; sleep 0.3; boot_text two; boot_text three; boot_text_stop")
     assert out == "went on\n", out
+
+  def test_started_again_after_it_died(self):
+    # the display not there yet, say: it said nothing from then on. And one that can't be started isn't for good
+    starts = 'echo start >> $log\n'
+    again = "for t in a b c d e f g h i j; do boot_text $t; sleep 0.15; done; p=$BOOT_TEXT_PID; boot_text_stop; kill -0 $p 2> /dev/null && echo alive"
+    log, out = self._run(starts + '[ "$(grep -c start $log)" -lt 3 ] && exit 1\nwhile read -r l; do echo "$l" >> $log; done\n', again)
+    assert log.split() == ["start"] * 3 + list("cdefghij") and out == "went on\n", (log, out)
+    log, out = self._run(starts + "exit 1\n", again)
+    assert log.split() == ["start"] * 5 and out == "went on\n", (log, out)
 
   def test_one_that_doesnt_stop(self):
     _, out = self._run("trap '' TERM\nwhile true; do sleep 0.1; done\n",
