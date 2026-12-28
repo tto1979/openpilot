@@ -182,6 +182,7 @@ class TopNavigationPanel(Widget):
     self._display_last_connect = 0.0
     self._display_time = 0.0
     self._display_held = False
+    self._display_picture: int | None = None  # navmapd's number of the picture shown
     self._display_pixels: np.ndarray | None = None
     self._labels: list[tuple[float, float, str]] = []
     self._haze: tuple[float, float] | None = None
@@ -206,17 +207,23 @@ class TopNavigationPanel(Widget):
       self._display_last_connect = rl.get_time()
       if not self._display_client.connect(False) or not self._display_client.num_buffers:
         return
+      self._display_picture = None  # another navmapd counts from the start
     frame = self._display_client.recv(timeout_ms=0)
     if frame is None:
       return
     data = np.frombuffer(frame.data, dtype=np.uint8)
     if len(data) < display_map.PIXEL_BYTES + display_map.LABEL_BYTES:
       return
+    picture = self._display_client.frame_id
+    if picture == self._display_picture:  # the one shown (the car standing still): it's still navmapd's map now
+      self._display_time = rl.get_time()
+      return
     # TOP: a frame of the route's panel, or of the whole panel (the map always on without a route): told after its pixels
     block = data[display_map.PIXEL_BYTES:display_map.PIXEL_BYTES + display_map.LABEL_BYTES]
     self._labels, self._haze, self._display_full, self._display_held = display_map.unpack_frame(block)
     width, height = display_map.sent_size(self._display_full)
     self._display_pixels = data[:width * height * 4].reshape(height, width, 4).copy()  # navmapd draws in the buffer again
+    self._display_picture = picture
     self._display_time = rl.get_time()
     self._map_copy = None
 

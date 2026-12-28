@@ -1,6 +1,7 @@
 """TOP: navmapd, the comma 3 / 3X navigation panel's map process (navmapd.py)"""
 import math
 import time
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest import mock
@@ -625,6 +626,30 @@ class TestNavMapD(OpenpilotTestCase):
     # as tall as the panel for its width, about as many pixels as a frame (a comma 3's time to draw one)
     assert abs(dm.FULL_FRAME_HEIGHT / dm.FULL_FRAME_WIDTH - dm.PANEL_HEIGHT / dm.PANEL_WIDTH) < 0.01
     assert 0.98 < dm.FULL_FRAME_WIDTH * dm.FULL_FRAME_HEIGHT / (dm.FRAME_WIDTH * dm.FRAME_HEIGHT) <= 1.0
+
+  def test_same_frame_sent_again(self):
+    # the car standing still: the same frame 5 times a second, scaled up once; the panel tells by its number it needn't draw it again
+    nav = navmapd.NavMapD(loader(FakeArchive()))
+    first, second = (dm.DisplayMap().render(LON, LAT, bearing, 0.5) for bearing in (0.0, 90.0))
+    held = replace(second, held=True)  # the fix lost: said on the map
+    results = iter([None, (first, 1), (first, 2), (first, 3), (second, 4), (second, 5), (held, 6), (held, 7), (first, 8)])
+    server = mock.Mock()
+    clock = iter(np.arange(0.0, 1000.0, 1.0))
+    with mock.patch.object(nav, 'update', side_effect=lambda sm: next(results)), mock.patch.object(navmapd, 'NavMapD', return_value=nav), \
+         mock.patch.object(navmapd, 'VisionIpcServer', return_value=server), mock.patch.object(navmapd.messaging, 'SubMaster'), \
+         mock.patch.object(navmapd, 'Params'), mock.patch.object(navmapd, 'publish_map_state'), \
+         mock.patch.object(navmapd, 'cloudlog') as log, mock.patch.object(navmapd, 'time', SimpleNamespace(monotonic=lambda: float(next(clock)),
+                                                                                                          monotonic_ns=lambda: 0)), \
+         mock.patch.object(navmapd, 'Ratekeeper') as rate, mock.patch.object(dm, 'frame_bytes', wraps=dm.frame_bytes) as scaled:
+      rate.return_value.keep_time.side_effect = [None] * 60 + [KeyboardInterrupt]
+      with self.assertRaises(KeyboardInterrupt):
+        navmapd.main()
+    assert all('frame failed' in c.args[0] for c in log.exception.call_args_list)  # out of results
+    sent = [c.args for c in server.send.call_args_list]
+    assert [(picture, timestamp) for _, _, picture, timestamp, _ in sent] == [(1, 1), (1, 2), (1, 3), (2, 4), (2, 5), (3, 6), (3, 7), (4, 8)]
+    assert scaled.call_count == 4
+    for (_, data, *_), frame in zip(sent, (first, first, first, second, second, held, held, first), strict=True):
+      assert data == dm.frame_bytes(frame)
 
   def test_frames_are_sent_a_pixel_of_the_screen_each(self):
     # the UI copies them onto the screen: scaling them up made one of its frames in 4 late (C3X)

@@ -266,7 +266,7 @@ comma connect 經過裝置上的 athenad（127.0.0.1）連進來，不檢查配�
 - 有 mapd 地圖時，沒有 prime 也只需要 Mapbox token 來算路線；路線還是要 comma 或 Mapbox，沒有離線路線。
 - C3/C3X 面板上的地圖（navmapd，`top/selfdrive/navigation/display_map.py`）：Google 地圖風格，建築（平面的輪廓；立體的在 C3 太慢，一張要約 0.12 秒）、水域、公園、路名，
   從車後上方看、車頭朝上，車速越快看得越遠。來源同上，但有 token 時 Mapbox 排在 mapd 前面（mapd 的資料只有道路和路名：只有 mapd 時沒有建築、水域、公園）。
-  路線一設好，就先抓路線前方 20 km 的圖磚（每次 8 張，走了 8 km 再抓下一段）。每秒最多畫 5 張，最多用一個核心的 30%；
+  路線一設好，就先抓路線前方 20 km 的圖磚（每次 8 張，走了 8 km 再抓下一段）。每秒最多畫 5 張，最多用一個核心的 30%（停著、畫面沒變時不重畫）；
   在裝置上量速度：`cd /data/openpilot && python3 -m openpilot.top.selfdrive.navigation.benchmark_display_map`。
   連不到 Mapbox（沒網路）時，那幾塊先用 mapd 的離線地圖（快速道路一樣是黃色，也有路名），每 10 秒再試一次，連上就換回來；Mapbox 拒絕 token 時，那趟就都用 mapd 的（都要有下載離線地圖）。
   C3/C3X 不跑 mapsd（沒有人看它的圖，有路線時卻要用掉半顆核心以上），navmapd 當掉會自動重開；沒有它的畫面時，面板說明在等什麼。

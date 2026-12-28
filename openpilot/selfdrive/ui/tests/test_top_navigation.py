@@ -115,9 +115,9 @@ class TestTopNavigation(OpenpilotTestCase):
     labels = [(10.0, 20.0, '中山北路')]
     pixels = np.arange(display_map.PIXEL_BYTES, dtype=np.uint32).astype(np.uint8)
     frame = SimpleNamespace(data=np.concatenate([pixels, np.frombuffer(display_map.pack_labels(labels, (60.0, 240.0)), dtype=np.uint8)]))
-    client = mock.Mock(is_connected=lambda: True)
+    client = mock.Mock(is_connected=lambda: True, frame_id=1)
     client.recv.return_value = frame
-    panel = cast(tn.TopNavigationPanel, SimpleNamespace(_display_client=client, _display_pixels=None, _labels=[], _display_time=0.0))
+    panel = cast(tn.TopNavigationPanel, SimpleNamespace(_display_client=client, _display_pixels=None, _display_picture=None, _labels=[], _display_time=0.0))
     with mock.patch.object(tn, "rl") as raylib:
       raylib.get_time.return_value = 50.0
       tn.TopNavigationPanel._update_state(panel)
@@ -136,15 +136,43 @@ class TestTopNavigation(OpenpilotTestCase):
       tn.TopNavigationPanel._update_state(panel)
       assert panel._display_pixels is shown
       # TOP: a whole-panel frame (the map always on without a route): all of the panel's pixels, said to be one
+      client.frame_id = 2
       client.recv.return_value = SimpleNamespace(data=np.concatenate([pixels, np.frombuffer(display_map.pack_labels(labels, full=True), dtype=np.uint8)]))
       tn.TopNavigationPanel._update_state(panel)
       full = panel._display_pixels
       assert full is not None and full.shape == (display_map.PANEL_HEIGHT, display_map.PANEL_WIDTH, 4) and (full.reshape(-1) == pixels).all()
       assert panel._display_full
       assert not panel._display_held
+      client.frame_id = 3
       client.recv.return_value = SimpleNamespace(data=np.concatenate([pixels, np.frombuffer(display_map.pack_labels(labels, held=True), dtype=np.uint8)]))
       tn.TopNavigationPanel._update_state(panel)
       assert panel._display_held and not panel._display_full
+
+  def test_same_picture_not_drawn_again(self):
+    # TOP: the car standing still: navmapd sends the same picture 5 times a second. It's still its map now, and what was drawn stays
+    def frame(value, held=False):
+      block = np.frombuffer(display_map.pack_labels([], held=held), dtype=np.uint8)
+      return SimpleNamespace(data=np.concatenate([np.full(display_map.PIXEL_BYTES, value, dtype=np.uint8), block]))
+    connected = True
+    client = mock.Mock(is_connected=lambda: connected, frame_id=7, num_buffers=4)
+    panel = cast(tn.TopNavigationPanel, SimpleNamespace(_display_client=client, _display_pixels=None, _display_picture=None, _labels=[],
+                                                        _display_time=0.0, _display_last_connect=0.0, _map_copy=None))
+    with mock.patch.object(tn, "rl") as raylib:
+      def update(now, sent, picture):
+        raylib.get_time.return_value, client.recv.return_value, client.frame_id = now, sent, picture
+        tn.TopNavigationPanel._update_state(panel)
+      update(50.0, frame(1), 7)
+      shown, panel._map_copy = panel._display_pixels, cast(Any, 'drawn')
+      update(50.2, frame(1), 7)
+      assert panel._display_pixels is shown and panel._map_copy == 'drawn' and panel._display_time == 50.2
+      raylib.get_time.return_value = 50.2 + tn.STALE_SECONDS - 0.1
+      assert tn.TopNavigationPanel.display_ready.fget(panel)
+      update(50.4, frame(2, held=True), 8)
+      assert panel._display_pixels is not shown and (np.asarray(panel._display_pixels) == 2).all() and panel._map_copy is None and panel._display_held
+      # navmapd started again and counts from the start: its picture 8 is another one
+      panel._map_copy, connected = cast(Any, 'drawn'), False
+      update(60.0, frame(3), 8)
+      assert client.connect.called and (np.asarray(panel._display_pixels) == 3).all() and panel._map_copy is None and not panel._display_held
 
   def test_map_always_on(self):
     # TOP (MapAlwaysOn): the panel without a destination too, as last left; without it, navigation's destination as before
@@ -398,9 +426,9 @@ class TestTopNavigation(OpenpilotTestCase):
   def test_new_frame_drops_the_copy(self):
     pixels = np.zeros(display_map.PIXEL_BYTES, dtype=np.uint8)
     frame = SimpleNamespace(data=np.concatenate([pixels, np.frombuffer(display_map.pack_labels([]), dtype=np.uint8)]))
-    client = mock.Mock(is_connected=lambda: True)
+    client = mock.Mock(is_connected=lambda: True, frame_id=2)
     client.recv.return_value = frame
-    panel = cast(tn.TopNavigationPanel, SimpleNamespace(_display_client=client, _display_pixels=None, _labels=[],
+    panel = cast(tn.TopNavigationPanel, SimpleNamespace(_display_client=client, _display_pixels=None, _display_picture=1, _labels=[],
                                                         _display_time=0.0,
                                                         _map_copy=((0, 0, 1, 1, 1), np.zeros((1, 1, 4), np.uint8))))
     with mock.patch.object(tn, "rl") as raylib:

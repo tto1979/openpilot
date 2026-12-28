@@ -276,6 +276,8 @@ class NavMapD:
     self.bearing = 0.0
     self.last: tuple[float, float, float, float, tuple, int] | None = None  # pose, scale, tiles, route of the last frame
     self.last_frame: dm.Frame | None = None
+    self.buffer: tuple[dm.Frame, bytes] | None = None  # the frame sent last, as sent
+    self.picture = 0  # its number: sent as the frame's id
     self.dead_reckoning = RouteDeadReckoning()  # without a fix (tunnels): on along the route by the car's speed, as navd
     self.shown: tuple[float, float, float] | None = None  # (lon, lat, bearing) of the last frame: held without an estimate either
     # TOP: the map always on (MapAlwaysOn): without a route too, where the GPS fix is, headed where it goes
@@ -453,6 +455,14 @@ class NavMapD:
     return (keys == last_keys and route == last_route and moved < SAME_METERS and turned < SAME_DEGREES and
             abs(scale - last_scale) < SAME_SCALE * last_scale)
 
+  def sent(self, frame: dm.Frame) -> tuple[bytes, int]:
+    """a frame as it's sent (display_map.frame_bytes) and its picture's number. The last frame again (the car standing still):
+    neither scaled up again here, nor drawn again by the panel, which goes by the number"""
+    if self.buffer is None or self.buffer[0] is not frame:
+      self.buffer = (frame, dm.frame_bytes(frame))
+      self.picture += 1
+    return self.buffer[1], self.picture
+
   def close(self):
     self.loader.stop()
 
@@ -478,7 +488,6 @@ def main():
   navmap.params = params
   rk = Ratekeeper(20.0, print_delay_threshold=None)
   next_frame = 0.0
-  frame_id = 0
   try:
     while True:
       sm.update(0)
@@ -492,8 +501,8 @@ def main():
           result = navmap.update(sm)
           if result is not None:
             frame, timestamp = result
-            frame_id += 1
-            server.send(VisionStreamType.VISION_STREAM_MAP, dm.frame_bytes(frame), frame_id, timestamp, time.monotonic_ns())
+            data, picture = navmap.sent(frame)
+            server.send(VisionStreamType.VISION_STREAM_MAP, data, picture, timestamp, time.monotonic_ns())
         except Exception:
           cloudlog.exception('navmapd: frame failed')
         spent = time.monotonic() - now
