@@ -10,7 +10,7 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.ui.layouts.settings.top_common import DISENGAGED_ONLY, NAVIGATION_TOGGLE, TOP_TOGGLES
 from openpilot.selfdrive.ui.mici.layouts.settings.top import MICI_TITLES
 from openpilot.selfdrive.ui.onroad import top_navigation as tn
-from openpilot.selfdrive.ui.onroad.top_navigation import (PANEL_WIDTH, arrow_points, display_target, ellipsize, label_font_key, map_target,
+from openpilot.selfdrive.ui.onroad.top_navigation import (PANEL_WIDTH, arrow_points, display_target, ellipsize, label_font_key,
                                                           navigation_shown, split_rect)
 from openpilot.top.selfdrive.navigation import display_map
 
@@ -42,10 +42,6 @@ class TestTopNavigation(OpenpilotTestCase):
     assert arrow_points("straight") == arrow_points("") and all(abs(x) <= 6 for x, _ in arrow_points("straight"))
     for modifier in ("left", "right", "straight", "uturn"):
       assert all(abs(x) <= 15 and abs(y) <= 15 for x, y in arrow_points(modifier)), modifier
-
-  def test_map_target(self):
-    assert rect(map_target(rl.Rectangle(10, 100, 572, 700))) == (10, 228, 572, 572)  # as wide as the panel, at the bottom
-    assert rect(map_target(rl.Rectangle(0, 0, 572, 300))) == (136, 0, 300, 300)  # short: as high as it fits, centered
 
   def test_toggle(self):
     # on the maps panels (osm.py, mici osm.py), not the TOP panels
@@ -124,7 +120,7 @@ class TestTopNavigation(OpenpilotTestCase):
     panel = cast(tn.TopNavigationPanel, SimpleNamespace(_display_client=client, _display_pixels=None, _labels=[], _display_time=0.0))
     with mock.patch.object(tn, "rl") as raylib:
       raylib.get_time.return_value = 50.0
-      tn.TopNavigationPanel._update_display(panel)
+      tn.TopNavigationPanel._update_state(panel)
       shown = panel._display_pixels
       assert shown is not None and shown.shape == (display_map.HEIGHT, display_map.WIDTH, 4) and not panel._display_full
       assert (shown.reshape(-1) == pixels[:shown.size]).all()
@@ -133,21 +129,21 @@ class TestTopNavigation(OpenpilotTestCase):
       assert panel._labels == labels and panel._haze == (60.0, 240.0) and panel._display_time == 50.0
       assert tn.TopNavigationPanel.display_ready.fget(panel)
       raylib.get_time.return_value = 50.0 + tn.STALE_SECONDS + 1
-      assert not tn.TopNavigationPanel.display_ready.fget(panel)  # navmapd stopped: mapsd's map again
+      assert not tn.TopNavigationPanel.display_ready.fget(panel)  # navmapd stopped
       client.recv.return_value = SimpleNamespace(data=np.zeros(100, dtype=np.uint8))  # not navmapd's size
-      tn.TopNavigationPanel._update_display(panel)
+      tn.TopNavigationPanel._update_state(panel)
       client.recv.return_value = None
-      tn.TopNavigationPanel._update_display(panel)
+      tn.TopNavigationPanel._update_state(panel)
       assert panel._display_pixels is shown
       # TOP: a whole-panel frame (the map always on without a route): all of the panel's pixels, said to be one
       client.recv.return_value = SimpleNamespace(data=np.concatenate([pixels, np.frombuffer(display_map.pack_labels(labels, full=True), dtype=np.uint8)]))
-      tn.TopNavigationPanel._update_display(panel)
+      tn.TopNavigationPanel._update_state(panel)
       full = panel._display_pixels
       assert full is not None and full.shape == (display_map.PANEL_HEIGHT, display_map.PANEL_WIDTH, 4) and (full.reshape(-1) == pixels).all()
       assert panel._display_full
       assert not panel._display_held
       client.recv.return_value = SimpleNamespace(data=np.concatenate([pixels, np.frombuffer(display_map.pack_labels(labels, held=True), dtype=np.uint8)]))
-      tn.TopNavigationPanel._update_display(panel)
+      tn.TopNavigationPanel._update_state(panel)
       assert panel._display_held and not panel._display_full
 
   def test_map_always_on(self):
@@ -197,7 +193,7 @@ class TestTopNavigation(OpenpilotTestCase):
   def test_header_without_a_destination(self):
     # the map always on, no destination: the road the car is on; without a fix "waiting for GPS to update the map" above
     # the last fix's map (no "estimated by car speed" note: that's a route's)
-    stand_in = SimpleNamespace(routing=False, destination_expected=False, display_ready=True,
+    stand_in = SimpleNamespace(routing=False, destination_expected=False, display_ready=True, map_ready=True,
                                _draw_map=mock.Mock(), _draw_road=mock.Mock(), _draw_estimate_note=mock.Mock(),
                                _remaining_label=mock.Mock(), _display_full=False, road_level=mock.Mock())
     panel = cast(tn.TopNavigationPanel, stand_in)
@@ -228,13 +224,13 @@ class TestTopNavigation(OpenpilotTestCase):
           tn.TopNavigationPanel._render(panel, rect)
       assert stand_in._render_full.call_count == 2 and not stand_in._draw_estimate_note.called
       # the route is there and navmapd's last frame still the whole panel's: its panel, the map loading, never on the other's
-      stand_in.routing, stand_in._draw_arrow, stand_in._texture, stand_in.map_ready = True, mock.Mock(), None, False
+      stand_in.routing, stand_in._draw_arrow, stand_in.map_ready = True, mock.Mock(), False
       sm['navInstruction'] = SimpleNamespace(maneuverModifier="", maneuverDistance=100., maneuverPrimaryText="", maneuverSecondaryText="",
                                              timeRemaining=60., distanceRemaining=100.)
       with mock.patch.object(tn, "latest_gps_source", return_value="gpsLocation"), mock.patch.object(tn, "format_distance", str):
         tn.TopNavigationPanel._render(panel, rect)
       assert stand_in._render_full.call_count == 2 and stand_in._draw_status.called and not stand_in._draw_map.called
-      stand_in._display_full = False  # the route's frame
+      stand_in._display_full, stand_in.map_ready = False, True  # the route's frame
       with mock.patch.object(tn, "latest_gps_source", return_value="gpsLocation"), mock.patch.object(tn, "format_distance", str):
         tn.TopNavigationPanel._render(panel, rect)
       assert stand_in._draw_map.called and stand_in._draw_status.call_count == 1
@@ -242,7 +238,7 @@ class TestTopNavigation(OpenpilotTestCase):
   def test_map_ready(self):
     # a whole-panel frame isn't the route's map
     for ready, full, expected in ((True, False, True), (True, True, False), (False, False, False)):
-      stand_in = SimpleNamespace(display_ready=ready, _display_full=full, _texture=None)
+      stand_in = SimpleNamespace(display_ready=ready, _display_full=full)
       assert cast(Any, tn.TopNavigationPanel.map_ready).fget(stand_in) == expected
 
   def test_full_panel_without_a_destination(self):
@@ -409,7 +405,7 @@ class TestTopNavigation(OpenpilotTestCase):
                                                         _map_copy=((0, 0, 1, 1, 1), np.zeros((1, 1, 4), np.uint8))))
     with mock.patch.object(tn, "rl") as raylib:
       raylib.get_time.return_value = 50.0
-      tn.TopNavigationPanel._update_display(panel)
+      tn.TopNavigationPanel._update_state(panel)
     assert panel._map_copy is None
 
   def test_estimate_note(self):

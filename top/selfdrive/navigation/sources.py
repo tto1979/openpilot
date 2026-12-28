@@ -10,7 +10,7 @@ Map (mapsd), the first one there is:
   3. mapd's offline maps (the country or state picked under Offline maps, mapd_offline.py: no network or token),
   4. Mapbox's vector tiles with the user's token, read as the Protomaps roads the renderer draws.
 The comma 3 / 3X panel's map (navmapd, MapSources(detail=True)) takes Mapbox's before mapd's: mapd's have roads only,
-no buildings, water or parks.
+no buildings, water or parks. What Mapbox doesn't give (no network, the token refused) is mapd's there too.
 """
 import os
 import re
@@ -250,6 +250,10 @@ class MapboxTiles:
     finally:
       response.close()
 
+  def cached(self, z: int, x: int, y: int) -> bool:
+    """whether get() has it without the network"""
+    return self._path(z, x, y).exists()
+
   def get(self, z: int, x: int, y: int) -> bytes | None:
     if not self.min_zoom <= z <= self.max_zoom:
       return None
@@ -309,6 +313,7 @@ class MapSources:
     self._params = params
     self.detail = detail  # Mapbox before mapd (navmapd: buildings, water and parks)
     self.comma_failed = False
+    self.refused_token: str | None = None  # by Mapbox: mapd's maps before it from then on, with detail too
     self.name = ''  # the source in use: 'offline', 'comma', 'mapd' or 'mapbox'
 
   @property
@@ -329,6 +334,7 @@ class MapSources:
         cloudlog.exception('navigation: the offline map is unreadable')
     token = user_token(self.params)
     mapd = mapd_maps_present()  # TOP: the OSM maps picked under Offline maps, no network or token needed
+    use_mapd = mapd and (token is None or not self.detail or token == self.refused_token)
     if not (self.comma_failed and (mapd or token is not None)):
       try:
         archive = PMTiles(RemoteTiles())
@@ -338,11 +344,14 @@ class MapSources:
         if not mapd and token is None:
           raise
         self.comma_failed = True
-        use_mapd = mapd and not (self.detail and token is not None)
         cloudlog.warning(f"navigation: no map from comma, using {'mapd' if use_mapd else 'Mapbox'}'s")
-    if mapd and not (self.detail and token is not None):
+    if use_mapd:
       self.name = 'mapd'
       return MapdTiles()
     assert token is not None
     self.name = 'mapbox'
     return MapboxTiles(token)
+
+  def refused(self) -> None:
+    """Mapbox refused the token there is"""
+    self.refused_token = user_token(self.params)

@@ -254,7 +254,7 @@ comma connect 經過裝置上的 athenad（127.0.0.1）連進來，不檢查配�
 路線和地圖的來源（`top/selfdrive/navigation/sources.py`）：
 
 - 路線：先問 comma（有 prime 的照官方）。comma 回 401/402/403 而且有填 token，改問 Mapbox Directions，這次開機之後都直接問 Mapbox。路線指示的語言跟裝置語言（繁中用 Mapbox 的 `zh-TW`）。
-- 地圖（mapsd 畫的 256×256 路線圖）：依序用
+- 地圖（C4 面板用 mapsd 畫的 256×256 路線圖；C3/C3X 用 navmapd，見下）：依序用
   1. 離線地圖 `/data/navigation/offline.pmtiles`（有就用，完全不用網路）
   2. comma 的地圖（有 prime）
   3. mapd 的離線地圖（設定「導航地圖」選的國家，`/data/media/0/osm/offline`；不用網路也不用 token。`top/selfdrive/navigation/mapd_offline.py` 直接讀 mapd 每 0.25 度一格的資料，一格約 0.2 秒，車子到了才讀。只有一般道路到巷道，沒有服務道路，也沒有道路等級：依路線編號、車道數、速限分三種粗細）
@@ -264,7 +264,8 @@ comma connect 經過裝置上的 athenad（127.0.0.1）連進來，不檢查配�
   從車後上方看、車頭朝上，車速越快看得越遠。來源同上，但有 token 時 Mapbox 排在 mapd 前面（mapd 的資料只有道路：只有 mapd 時就只畫道路、沒有路名）。
   路線一設好，就先抓路線前方 20 km 的圖磚（每次 8 張，走了 8 km 再抓下一段）。每秒最多畫 5 張，最多用一個核心的 30%；
   在裝置上量速度：`cd /data/openpilot && python3 -m openpilot.top.selfdrive.navigation.benchmark_display_map`。
-  沒有 navmapd 的畫面（還沒有圖磚、沒有 GPS）時，面板顯示 mapsd 的圖。
+  連不到 Mapbox（沒網路）時，那幾塊先用 mapd 的離線道路，每 10 秒再試一次，連上就換回來；Mapbox 拒絕 token 時，那趟就都用 mapd 的（都要有下載離線地圖）。
+  C3/C3X 不跑 mapsd（沒有人看它的圖，有路線時卻要用掉半顆核心以上），navmapd 當掉會自動重開；沒有它的畫面時，面板說明在等什麼。
 
 離線地圖的做法（在電腦上，用 [pmtiles](https://github.com/protomaps/go-pmtiles) 從 Protomaps 每日建置的全球檔切出台灣）：
 

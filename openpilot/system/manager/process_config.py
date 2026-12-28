@@ -66,6 +66,11 @@ def navigation(started: bool, params: Params, CP: car.CarParams) -> bool:
 def big_ui_device() -> bool:
   return PC or HARDWARE.get_device_type() in ('tici', 'tizi')
 
+def mici_navigation(started: bool, params: Params, CP: car.CarParams) -> bool:
+  # TOP: mapsd's map is the comma four's panel. The comma 3/3X's is navmapd's, and no driving model reads mapsd's: it drew for
+  # nobody there, half a core of it with a route
+  return navigation(started, params, CP) and HARDWARE.get_device_type() not in ('tici', 'tizi')
+
 def navigation_panel(started: bool, params: Params, CP: car.CarParams) -> bool:
   # TOP: navmapd draws the map of the comma 3/3X's navigation panel (top_navigation.py); the comma four's UI has its own.
   # With navigation, or the map always on (MapAlwaysOn: the panel without a destination, navigation off too)
@@ -122,8 +127,8 @@ procs = [
 
   PythonProcess("modeld", "openpilot.selfdrive.modeld.modeld", only_onroad),
   PythonProcess("navd", "openpilot.selfdrive.navigation.navd", navigation),
-  PythonProcess("mapsd", "openpilot.selfdrive.navigation.mapsd", navigation),
-  PythonProcess("navmapd", "openpilot.top.selfdrive.navigation.navmapd", navigation_panel),  # TOP
+  PythonProcess("mapsd", "openpilot.selfdrive.navigation.mapsd", mici_navigation),
+  PythonProcess("navmapd", "openpilot.top.selfdrive.navigation.navmapd", navigation_panel, restart_if_crash=True),  # TOP
   PythonProcess("dmonitoringmodeld", "openpilot.selfdrive.modeld.dmonitoringmodeld", driverview, enabled=(WEBCAM or not PC)),
 
   PythonProcess("sensord", "openpilot.system.sensord.sensord", only_onroad, enabled=not PC),

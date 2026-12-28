@@ -2,8 +2,8 @@
 (selfdrive/ui/mici/onroad/navigation.py): the next turn, its distance and road, the map, and the time and distance left.
 Shown with navigation on (NavigationEnabled) and a destination set.
 
-The map is navmapd's (Google Maps' style, top/selfdrive/navigation/display_map.py) with its road names
-drawn here; without navmapd's frames, the model's map mapsd renders."""
+The map is navmapd's (Google Maps' style, top/selfdrive/navigation/display_map.py) with its road names drawn here. mapsd,
+the comma four's map, doesn't run on these devices."""
 import itertools
 from collections.abc import Callable
 
@@ -14,8 +14,7 @@ from msgq.visionipc import VisionIpcClient
 from openpilot.common.swaglog import cloudlog
 from openpilot.cereal.visionipc import VisionStreamType
 from openpilot.selfdrive.navigation.helpers import latest_gps_source
-from openpilot.selfdrive.navigation.renderer import SIZE
-from openpilot.selfdrive.ui.mici.onroad.navigation import MAP_COLORS, STALE_SECONDS, format_distance
+from openpilot.selfdrive.ui.mici.onroad.navigation import STALE_SECONDS, format_distance
 from openpilot.selfdrive.ui.onroad.cameraview import CONNECTION_RETRY_INTERVAL
 from openpilot.selfdrive.ui.onroad.road_level import C3_SIZE, RoadLevelSwitch
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -120,12 +119,6 @@ def arrow_points(modifier: str) -> list[tuple[float, float]]:
   return [(-flip*9, 14), (-flip*9, -4), (-flip*2, -9), (flip*9, -9), (flip*3, -15), (flip*9, -9), (flip*3, -3)]
 
 
-def map_target(area: rl.Rectangle) -> rl.Rectangle:
-  """The map frame scaled into a square as wide as it fits, at the bottom of the area"""
-  side = min(area.width, area.height)
-  return rl.Rectangle(area.x + (area.width - side) / 2, area.y + area.height - side, side, side)
-
-
 def display_target(area: rl.Rectangle, map_width: float = display_map.WIDTH, map_height: float = display_map.HEIGHT) -> \
     tuple[rl.Rectangle, float]:
   """navmapd's frame (of a map this many panel pixels) scaled to fit the area, at its bottom (the car is near the
@@ -185,10 +178,6 @@ def label_font_key(labels: list[tuple[float, float, str]]) -> str:
 class TopNavigationPanel(Widget):
   def __init__(self):
     super().__init__()
-    self._client = VisionIpcClient('mapsd', VisionStreamType.VISION_STREAM_MAP, True)
-    self._last_connect = 0.0
-    self._frame_time = 0.0
-    self._texture = None
     self._display_client = VisionIpcClient('navmapd', VisionStreamType.VISION_STREAM_MAP, True)
     self._display_last_connect = 0.0
     self._display_time = 0.0
@@ -210,10 +199,6 @@ class TopNavigationPanel(Widget):
     self.road_level = RoadLevelSwitch(**C3_SIZE)  # on the map; taps: augmented_road_view.py
 
   def _update_state(self):
-    self._update_display()
-    self._update_model_map()
-
-  def _update_display(self):
     """navmapd's frames: RGBA, then the road labels"""
     if not self._display_client.is_connected():
       if rl.get_time() - self._display_last_connect < CONNECTION_RETRY_INTERVAL:
@@ -235,23 +220,6 @@ class TopNavigationPanel(Widget):
     self._display_time = rl.get_time()
     self._map_copy = None
 
-  def _update_model_map(self):
-    if not self._client.is_connected():
-      if rl.get_time() - self._last_connect < CONNECTION_RETRY_INTERVAL:
-        return
-      self._last_connect = rl.get_time()
-      if not self._client.connect(False) or not self._client.num_buffers:
-        return
-      self._unload_texture()
-      self._texture = rl.load_texture_from_image(rl.Image(None, SIZE, SIZE, 1, rl.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R8G8B8))
-      rl.set_texture_filter(self._texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
-    frame = self._client.recv(timeout_ms=0)
-    if frame is not None and self._texture is not None:
-      gray = np.frombuffer(frame.data, dtype=np.uint8, count=SIZE * SIZE)
-      rl.update_texture(self._texture, MAP_COLORS[gray])
-      # without a usable map, mapsd publishes black frames with a zero timestamp
-      self._frame_time = rl.get_time() if self._client.timestamp_sof else 0.0
-
   @property
   def destination_expected(self) -> bool:
     """navigation on with a destination: its route is what's shown (or waited for), not the map always on's"""
@@ -263,7 +231,7 @@ class TopNavigationPanel(Widget):
 
   @property
   def map_ready(self) -> bool:
-    return (self.display_ready and not self._display_full) or (self._texture is not None and 0 <= rl.get_time() - self._frame_time < STALE_SECONDS)
+    return self.display_ready and not self._display_full
 
   @property
   def display_ready(self) -> bool:
@@ -377,12 +345,10 @@ class TopNavigationPanel(Widget):
 
     area = rl.Rectangle(x, rect.y + HEADER_HEIGHT, width, rect.height - HEADER_HEIGHT - FOOTER_HEIGHT)
     rl.draw_rectangle_rec(area, rl.BLACK)
-    if self.display_ready and not self._display_full:
+    if self.map_ready:
       self._draw_map(*display_target(area))
       if self.destination_expected and estimate_shown(latest_gps_source(ui_state.sm)):  # the map always on's says so above
         self._draw_estimate_note(area)
-    elif self._texture is not None and self.map_ready:
-      rl.draw_texture_pro(self._texture, rl.Rectangle(0, 0, SIZE, SIZE), map_target(area), rl.Vector2(0, 0), 0, rl.WHITE)
     else:
       self._draw_status(area)
     self.road_level.draw(area)
@@ -391,11 +357,6 @@ class TopNavigationPanel(Widget):
       minutes = max(1, round(max(0, instruction.timeRemaining) / 60))
       self._remaining_label.set_text(tr(REMAINING_TEXT).format(minutes=minutes, distance=format_distance(max(0, instruction.distanceRemaining))))
       self._remaining_label.render(rl.Rectangle(x, rect.y + rect.height - FOOTER_HEIGHT + 18, width, 56))
-
-  def _unload_texture(self):
-    if self._texture:
-      rl.unload_texture(self._texture)
-      self._texture = None
 
   def _draw_map(self, target: rl.Rectangle, scale: float):
     """navmapd's frame, its haze and road names; its pixels are the screen's (display_map.sent_size)"""
@@ -445,6 +406,3 @@ class TopNavigationPanel(Widget):
       cloudlog.warning(f"navigation panel: map not kept between navmapd's frames ({type(e).__name__})")
       return False
     return True
-
-  def close(self):
-    self._unload_texture()

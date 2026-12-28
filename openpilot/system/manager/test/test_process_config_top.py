@@ -1,7 +1,9 @@
 """TOP: process conditions that follow toggles while manager runs"""
+from pathlib import Path
 from unittest import mock
 
 from opendbc.car.structs import car
+from openpilot.common.basedir import BASEDIR
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.system.manager import process_config
@@ -41,6 +43,11 @@ class TestProcessConfigTop(OpenpilotTestCase):
     with mock.patch.object(process_config.os, "access", return_value=False):  # no binary: still not run
       assert not process_config.mapd_ready(False, params, CP)
 
+  def test_no_driving_model_reads_mapsd(self):
+    # one that does needs it on the comma 3/3X too (process_config.mici_navigation)
+    source = (Path(BASEDIR) / "openpilot/selfdrive/modeld/modeld.py").read_text()
+    assert "VISION_STREAM_NARROW_ROAD" in source and "VISION_STREAM_MAP" not in source and "mapsd" not in source
+
   def test_navigation_panel_map(self):
     # navmapd draws the comma 3/3X panel's map with navigation on; not on the comma four (its UI has its own map)
     params = Params()
@@ -58,6 +65,16 @@ class TestProcessConfigTop(OpenpilotTestCase):
       params.put_bool("NavigationEnabled", True, block=True)
     with mock.patch.object(process_config, "big_ui_device", return_value=False):
       assert not managed_processes["navmapd"].should_run(True, params, CP)
+    # mapsd's map is the comma four's panel, nobody's on the comma 3/3X: navmapd restarts there if it crashes, no map stands in
+    params.put_bool("NavigationEnabled", True, block=True)
+    for device, runs in (("tici", False), ("tizi", False), ("mici", True), ("pc", True)):
+      with mock.patch.object(process_config.HARDWARE, "get_device_type", return_value=device):
+        assert managed_processes["mapsd"].should_run(True, params, CP) == runs, device
+        assert not managed_processes["mapsd"].should_run(False, params, CP)
+        params.put_bool("NavigationEnabled", False, block=True)
+        assert not managed_processes["mapsd"].should_run(True, params, CP)
+        params.put_bool("NavigationEnabled", True, block=True)
+    assert managed_processes["navmapd"].restart_if_crash
     for device, big in (("tici", True), ("tizi", True), ("mici", False)):
       process_config.big_ui_device.cache_clear()
       with mock.patch.object(process_config, "PC", False), mock.patch.object(process_config.HARDWARE, "get_device_type", return_value=device):
