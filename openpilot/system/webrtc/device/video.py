@@ -67,6 +67,9 @@ class LiveStreamVideoStreamTrack(TiciVideoStreamTrack):
       self.request_keyframe()
 
   def enable(self, enabled: bool):
+    if enabled and not self.video_enabled:  # TOP
+      while self._sock is not None and messaging.recv_one_or_none(self._sock) is not None:
+        pass  # what the encoder sent last, minutes ago maybe: it would be shown as now
     self.video_enabled = enabled
     if not enabled:
       self._seen_keyframe = False
@@ -75,8 +78,6 @@ class LiveStreamVideoStreamTrack(TiciVideoStreamTrack):
     """TOP: off and on again (StreamSession.show_picture), from a keyframe on then: what comes before can't be decoded"""
     self.enable(shown)
     if shown:
-      while self._sock is not None and messaging.recv_one_or_none(self._sock) is not None:
-        pass  # what the encoder sent last, minutes ago: a keyframe of then would be shown as now
       if self._on_switched is None:
         self._on_switched = lambda: None
       self.request_keyframe()

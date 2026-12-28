@@ -314,6 +314,14 @@ class TestCameraSwitch(OpenpilotTestCase):
     assert self.track.params.put.call_args.args == ("LivestreamRequestKeyframe", True)
     self.queue += [self._frame(road, b"r2"), self._frame(road, b"r3", True), self._frame(road, b"r4")]
     assert [self._next(), self._next()] == [b"r3", b"r4"]
+    # comma's switch, for the data too (livestreamVideoEnable): nothing from before it either. On already: goes on
+    self.track.enable(False)
+    self.queue += [self._frame(road, b"r5", True)]
+    self.track.enable(True)
+    assert not self.queue
+    self.queue += [self._frame(road, b"r6", True)]
+    self.track.enable(True)
+    assert self._next() == b"r6"
     # the other camera asked for right before: told with its first picture, after
     switched = mock.Mock()
     self.track.switch_camera("wideRoad", switched)
