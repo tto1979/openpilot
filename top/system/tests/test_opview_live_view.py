@@ -3,6 +3,7 @@ comes on the same connection"""
 import asyncio
 import json
 import math
+import random
 import uuid
 from types import SimpleNamespace
 from typing import Any, cast
@@ -330,6 +331,36 @@ class TestCameraSwitch(OpenpilotTestCase):
     self.queue += [self._frame(wide, b"w0"), self._frame(wide, b"w1", True)]
     assert not switched.called and self._next() == b"w1"
     switched.assert_called_once_with()
+
+  def test_turned_on_while_its_read(self):
+    # what the app says comes on the loop the pictures are sent on (teleoprtc's call_soon_threadsafe), and nothing is awaited between
+    # reading the old ones away and turning it on: at whatever moment, none from before it is sent
+    rng, sleep = random.Random(4), asyncio.sleep
+    sent, first = [], 0  # the pictures sent, the first one there may be since it was turned on
+
+    async def send():  # as teleoprtc's _send_track_loop
+      while True:
+        sent.append((int(bytes(await self.track.recv())), first))
+
+    async def wait():
+      for _ in range(rng.randrange(4)):
+        await sleep(0)
+
+    async def run():
+      nonlocal first
+      task = asyncio.create_task(send())
+      for n in range(3000):
+        self.queue[:] = [self._frame("livestreamNarrowRoadEncodeData", str(n).encode(), True)]  # the last one only: conflate
+        await wait()
+        on, turn = rng.random() < 0.5, rng.choice((self.track.show, self.track.enable))
+        if on and not self.track.video_enabled:
+          first = n + 1
+        turn(on)
+        await wait()  # before the next picture
+      task.cancel()
+    with mock.patch.object(video.asyncio, "sleep", lambda s: sleep(0)):
+      asyncio.run(run())
+    assert len(sent) > 300 and all(n >= first for n, first in sent)
 
   def test_no_pictures_behind_another_app(self):
     for lan in (True, False):
