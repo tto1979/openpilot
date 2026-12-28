@@ -177,8 +177,8 @@ class TestFetchLfs(OpenpilotTestCase):
     self.tmp.cleanup()
 
   def _fetch(self, fails: int = 0, offline: int = 0, wlan: bool = True, no_answer: int = 0, answer_s: int = 0,
-             has_curl: bool = True) -> list[str]:
-    """fetch_lfs with the bucket's host not resolving the first `offline` times, not answering the first `no_answer` times it does (after
+             has_curl: bool = True, up_at: int = 0) -> list[str]:
+    """fetch_lfs with the bucket's host not resolving the first `offline` times (but the `up_at`th), not answering the first `no_answer` times it does (after
     `answer_s` s) and tools/lfs.sh failing the first
     `fails` pulls (a traceback on stderr), then filling in model.onnx. Its output in self.out, what the screen said in self.screen"""
     lfs_sh = self.dir / "tools/lfs.sh"
@@ -190,7 +190,7 @@ head -c 2048 /dev/urandom > {self.model}
 """)
     lfs_sh.chmod(0o755)
     getent = self.bin / "getent"
-    getent.write_text(f'#!/bin/bash\necho "getent $*" >> {self.log}\n[ "$(grep -c \'^getent\' {self.log})" -gt {offline} ]\n')
+    getent.write_text(f'#!/bin/bash\necho "getent $*" >> {self.log}\nn=$(grep -c \'^getent\' {self.log})\n[ "$n" -gt {offline} ] || [ "$n" -eq {up_at} ]\n')
     getent.chmod(0o755)
     asked = Path(self.tmp.name) / "asked"
     curl = self.bin / "curl"
@@ -275,6 +275,13 @@ fetch_lfs
     log = self._fetch(no_answer=9999, fails=1)
     assert log.count("sleep 1") == 134 and log.count("lfs.sh pull") == 2 and self.screen == [DOWNLOADING, NO_NETWORK, "stop"]
     assert self.model.stat().st_size == 2048 and "the build will fail" not in self.out
+
+  def test_network_there_for_a_moment(self):
+    # gone again: the wait starts over, the pull that's tried anyway too (it was 2 min after the last one)
+    self.model.write_text(POINTER)
+    log = self._fetch(offline=9999, up_at=20, fails=2)
+    pulls = [log[:i].count("sleep 1") for i, line in enumerate(log) if line == "lfs.sh pull"]
+    assert pulls == [14, 19, 19 + 14] and log.count("sleep 10") == 1 and self.model.stat().st_size == 2048
 
   def test_no_curl(self):
     # as before then: a name that resolves is a network

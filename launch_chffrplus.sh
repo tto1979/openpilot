@@ -482,6 +482,7 @@ function fetch_lfs {
     fi
     [ "$waited" -ge 15 ] && boot_text "First start of this version: downloading its models and fonts, up to 1 GB"
     waited=0
+    pull_at=15
     tries=$((tries + 1))
     echo "fetching the LFS files ($tries/$LFS_TRIES)"
     if lfs_pull; then
