@@ -146,6 +146,10 @@ class TestTopNavigation(OpenpilotTestCase):
       tn.TopNavigationPanel._update_display(panel)
       texture, data = raylib.update_texture.call_args.args
       assert texture is panel._full_texture and len(data) == display_map.FULL_FRAME_BYTES and (data == full).all() and panel._display_full
+      assert not panel._display_held
+      client.recv.return_value = SimpleNamespace(data=np.concatenate([pixels, np.frombuffer(display_map.pack_labels(labels, held=True), dtype=np.uint8)]))
+      tn.TopNavigationPanel._update_display(panel)
+      assert panel._display_held and not panel._display_full
 
   def test_map_always_on(self):
     # TOP (MapAlwaysOn): the panel without a destination too, as last left; without it, navigation's destination as before
@@ -393,7 +397,7 @@ class TestTopNavigation(OpenpilotTestCase):
       with mock.patch.object(tn.rl, "draw_rectangle_rounded"), mock.patch.object(tn, "gui_label") as label, mock.patch.object(tn, "gui_app"), \
            mock.patch.object(tn, "tr", lambda t, text=text: text), \
            mock.patch.object(tn, "measure_text_cached", lambda font, t, s: SimpleNamespace(x=width(t, s))):
-        tn.TopNavigationPanel._draw_estimate_note(cast(tn.TopNavigationPanel, SimpleNamespace()), area)
+        tn.TopNavigationPanel._draw_estimate_note(cast(tn.TopNavigationPanel, SimpleNamespace(_display_held=False)), area)
       note, drawn, size = label.call_args.args[:3]
       assert drawn == text and note.height == size + 24 and width(text, size) <= area.width - 48
       assert size == tn.NOTE_MAX_SIZE or width(text, size + 2) > area.width - 48  # the biggest that fits
@@ -401,6 +405,11 @@ class TestTopNavigation(OpenpilotTestCase):
         assert size >= 44, size  # was 32
     assert tn.note_size(10, lambda s: 100) == tn.NOTE_MIN_SIZE  # never under the minimum
     assert tn.ESTIMATE_TEXT == "No GPS: estimated by car speed"
+    # without an estimate either (the last fix off the route): the map where the car was, and what it waits for
+    for held, text in ((False, tn.ESTIMATE_TEXT), (True, tn.WAITING_GPS_MAP_TEXT)):
+      with mock.patch.object(tn, "draw_note") as note, mock.patch.object(tn, "tr", lambda t: t):
+        tn.TopNavigationPanel._draw_estimate_note(cast(tn.TopNavigationPanel, SimpleNamespace(_display_held=held)), area)
+      note.assert_called_once_with(text, area)
 
   def test_haze(self):
     # far ahead the map fades into a haze the panel draws over navmapd's frame (navmapd sends its rows)

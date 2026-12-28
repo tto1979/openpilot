@@ -907,7 +907,7 @@ class TestTwLimits(OpenpilotTestCase):
         self._at(data, self.t + 0.2 * n, 1000., north=mps, v_ego=v_ego)
       return data
     data = drive(19.)
-    assert abs(data.car_ratio - 20. / 19.) < 0.002
+    assert abs(data.car_ratio.value - 20. / 19.) < 0.002
     sm = FakeSM(location(False), v_ego=19.)
     vars(data).update(sm=sm, localizer_valid=False, speed=None)
     speed = data.camera_speed()
@@ -918,14 +918,14 @@ class TestTwLimits(OpenpilotTestCase):
     sm.alive['carState'] = False
     assert data.camera_speed() is None
     # at most that far off (snow, a wrong tyre size); not learned slowly, where the localizer's is a little low itself, nor without either
-    assert abs(drive(15.5).car_ratio - 1.1) < 0.005 and abs(drive(28.).car_ratio - 0.9) < 0.005
-    assert drive(14., mps=15.).car_ratio == drive(None).car_ratio == drive(19., seconds=0).car_ratio == 1.
+    assert abs(drive(15.5).car_ratio.value - 1.1) < 0.005 and abs(drive(28.).car_ratio.value - 0.9) < 0.005
+    assert drive(14., mps=15.).car_ratio.value == drive(None).car_ratio.value == drive(19., seconds=0).car_ratio.value == 1.
     data = drive(19., seconds=30)
-    ratio = data.car_ratio
+    ratio = data.car_ratio.value
     assert 1. < ratio < 20. / 19.
     self._at(data, self.t + 40., 1000., north=20., v_ego=19., known=False)  # and not over a time without
     self._at(data, self.t + 90., 1000., north=20., v_ego=19.)
-    assert data.car_ratio == ratio
+    assert data.car_ratio.value == ratio
 
   def test_settings_once_a_second(self):
     data = self._data()

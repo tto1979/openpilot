@@ -320,11 +320,13 @@ class FakeSM:
   """mapsd's inputs: a north-south route through the origin, and a GPS fix there"""
   def __init__(self):
     self.updated = {'navRoute': True}
-    self.valid = {'gpsLocation': False, 'gpsLocationExternal': True}
+    self.alive = {'carState': False}
+    self.valid = {'carState': False, 'gpsLocation': False, 'gpsLocationExternal': True}
     self.recv_time = {'gpsLocation': 0.0, 'gpsLocationExternal': 0.0}
     self.logMonoTime = {'gpsLocation': 0, 'gpsLocationExternal': 123}
     self.data = {'navRoute': SimpleNamespace(coordinates=[SimpleNamespace(longitude=0.0, latitude=lat) for lat in (-0.01, 0.01)]),
-                 'gpsLocationExternal': SimpleNamespace(hasFix=True, longitude=0.0, latitude=0.0, bearingDeg=0.0),
+                 'gpsLocationExternal': SimpleNamespace(hasFix=True, longitude=0.0, latitude=0.0, bearingDeg=0.0, speed=0.0, horizontalAccuracy=3.0,
+                                                        speedAccuracy=0.5),
                  'gpsLocation': SimpleNamespace(hasFix=False)}
 
   def __getitem__(self, key):

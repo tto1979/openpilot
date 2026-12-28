@@ -1,6 +1,7 @@
 """
 TOP: where the car is on the route without a GPS fix (tunnels): the last fix's spot on the route, moved along the route
-by the distance the wheels went since (carState.vEgo). For the display only, navd's instructions and navmapd's map:
+by the distance the wheels went since (carState.vEgo), times how much further the car goes than they say (CarRatio, learned
+from the fixes: 3.1 km of 國道5號's tunnels were 190 m short, 19 m with it). For the display only, navd's instructions and navmapd's map:
 mapsd's map for the driving model keeps to the GPS.
 
 Up to MAX_DISTANCE without a fix (雪山隧道 is 12.9 km), and only from a fix on the route: past a turn off the route
@@ -9,6 +10,7 @@ while the GPS is gone (an exit in a tunnel), it's wrong until the GPS is back.
 import numpy as np
 
 from openpilot.selfdrive.navigation.route import RouteTracker, local_meters, nearest_segment
+from openpilot.top.selfdrive.car_ratio import CarRatio
 
 MAX_DISTANCE = 15000.0  # meters along the route without a fix
 ON_ROUTE = 25.0  # meters from the route at the last fix (navd's REROUTE_DISTANCE): else no estimate
@@ -25,6 +27,7 @@ class RouteDeadReckoning:
     self.travelled = 0.0  # meters estimated since the last fix
     self.last_time: float | None = None  # of the last fix or estimate, seconds
     self.estimating = False  # the last pose was an estimate
+    self.car_ratio = CarRatio()
 
   def set_route(self, route: np.ndarray | None, tracker: RouteTracker | None = None) -> None:
     """A new route (or none): estimates start again from the next fix on it"""
@@ -33,8 +36,10 @@ class RouteDeadReckoning:
     self.tracker = tracker
     self.on_route, self.travelled, self.last_time, self.estimating = False, 0.0, None, False
 
-  def fix(self, longitude: float, latitude: float, t: float) -> tuple[float, float, float] | None:
-    """A GPS fix: (longitude, latitude, bearing) of its spot on the route, None without a route"""
+  def fix(self, longitude: float, latitude: float, t: float, speed: float | None = None, v_ego: float | None = None) -> \
+      tuple[float, float, float] | None:
+    """A GPS fix, its speed and the wheels': (longitude, latitude, bearing) of its spot on the route, None without a route"""
+    self.car_ratio.learn(t, speed, v_ego)
     tracker = self.tracker
     if tracker is None:
       return None
@@ -70,8 +75,8 @@ class RouteDeadReckoning:
     if tracker is None or not self.can_estimate or self.last_time is None:
       return None
     dt = min(max(t - self.last_time, 0.0), MAX_STEP)
-    self.last_time = t
-    v = float(v_ego)
+    self.last_time, self.car_ratio.t = t, None  # not learned over the time without a fix
+    v = float(v_ego) * self.car_ratio.value
     step = max(v, 0.0) * dt if np.isfinite(v) and np.isfinite(dt) else 0.0  # TOP: NaN stayed in the progress for good
     if self.travelled + step > self.max_distance:
       self.estimating = False

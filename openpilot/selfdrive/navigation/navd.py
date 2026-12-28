@@ -13,6 +13,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import latest_gps_source
 from openpilot.selfdrive.navigation.route import along_path, local_meters
 from openpilot.top.selfdrive.navigation.dead_reckoning import RouteDeadReckoning
+from openpilot.top.selfdrive.navigation.gps import car_speed
 from openpilot.top.selfdrive.navigation.sources import RouteSource, mapbox_language
 
 REROUTE_DISTANCE = 25
@@ -78,12 +79,11 @@ class RouteEngine:
     if source is not None:
       gps = self.sm[source]
       self.last_position, self.last_bearing = (gps.longitude, gps.latitude), gps.bearingDeg
-      self.dead_reckoning.fix(gps.longitude, gps.latitude, time.monotonic())
+      self.dead_reckoning.fix(gps.longitude, gps.latitude, time.monotonic(), gps.speed, car_speed(self.sm))
     elif self.dead_reckoning.can_estimate:
       # TOP: no fix: on along the route by the wheels' speed; the instructions count down through a tunnel
       # no carState (a SubMaster without it, or it stopped): no speed, the position stays
-      v_ego = self.sm['carState'].vEgo if self.sm.alive.get('carState') and self.sm.valid.get('carState') else 0.0
-      estimate = self.dead_reckoning.estimate(v_ego, time.monotonic())
+      estimate = self.dead_reckoning.estimate(car_speed(self.sm) or 0.0, time.monotonic())
       if estimate is not None:
         self.last_position, self.last_bearing = estimate[:2], estimate[2]
     route = self.route

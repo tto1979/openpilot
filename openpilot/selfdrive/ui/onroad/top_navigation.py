@@ -192,6 +192,7 @@ class TopNavigationPanel(Widget):
     self._display_client = VisionIpcClient('navmapd', VisionStreamType.VISION_STREAM_MAP, True)
     self._display_last_connect = 0.0
     self._display_time = 0.0
+    self._display_held = False
     self._display_texture = None
     self._labels: list[tuple[float, float, str]] = []
     self._haze: tuple[float, float] | None = None
@@ -234,7 +235,8 @@ class TopNavigationPanel(Widget):
     if len(data) < display_map.FRAME_BYTES + display_map.LABEL_BYTES:
       return
     # TOP: a frame of the route's panel, or of the whole panel (the map always on without a route): told after its pixels
-    self._labels, self._haze, full = display_map.unpack_frame(data[display_map.FRAME_BYTES:display_map.FRAME_BYTES + display_map.LABEL_BYTES])
+    block = data[display_map.FRAME_BYTES:display_map.FRAME_BYTES + display_map.LABEL_BYTES]
+    self._labels, self._haze, full, self._display_held = display_map.unpack_frame(block)
     if full:
       rl.update_texture(self._full_texture, data[:display_map.FULL_FRAME_BYTES])
     else:
@@ -320,8 +322,8 @@ class TopNavigationPanel(Widget):
     rl.draw_text_ex(font, text, rl.Vector2(area.x, area.y), size, 0, rl.WHITE)
 
   def _draw_estimate_note(self, area: rl.Rectangle):
-    """the map shows navmapd's estimate (no fix, a tunnel): said on top of it"""
-    draw_note(tr(ESTIMATE_TEXT), area)
+    """the map shows navmapd's estimate (no fix, a tunnel), or without one where the car was last: said on top of it"""
+    draw_note(tr(WAITING_GPS_MAP_TEXT if self._display_held else ESTIMATE_TEXT), area)
 
   def _render_full(self, rect: rl.Rectangle):
     """TOP: the map always on without a route: the map on the whole panel, on it what's said in the header otherwise, as

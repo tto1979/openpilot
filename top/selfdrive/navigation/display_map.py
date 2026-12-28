@@ -136,8 +136,9 @@ assert FULL_FRAME_BYTES <= FRAME_BYTES  # in the frame's buffer, the labels wher
 LABEL_BYTES = 4096  # after the pixels: the length (uint32) and JSON of the labels and the haze
 
 
-def pack_labels(labels: list[tuple[float, float, str]], haze: tuple[float, float] | None = None, full: bool = False) -> bytes:
-  """the block after a frame's pixels: as many labels as fit, the haze's rows, and whether it's the full panel's"""
+def pack_labels(labels: list[tuple[float, float, str]], haze: tuple[float, float] | None = None, full: bool = False,
+                held: bool = False) -> bytes:
+  """the block after a frame's pixels: as many labels as fit, the haze's rows, whether it's the full panel's, and whether it's held"""
   labels = list(labels)
   while True:
     content: dict = {'l': [[x, y, text] for x, y, text in labels]}
@@ -145,37 +146,39 @@ def pack_labels(labels: list[tuple[float, float, str]], haze: tuple[float, float
       content['h'] = [round(haze[0], 1), round(haze[1], 1)]
     if full:
       content['f'] = 1
+    if held:
+      content['w'] = 1
     data = json.dumps(content, ensure_ascii=False).encode('utf-8')
     if len(data) <= LABEL_BYTES - 4:
       return struct.pack('<I', len(data)) + data + bytes(LABEL_BYTES - 4 - len(data))
     labels.pop()
 
 
-def unpack_frame(block) -> tuple[list[tuple[float, float, str]], tuple[float, float] | None, bool]:
-  """the labels, the haze's rows and whether the frame is the full panel's from the block after its pixels; none (and
-  not full) if it's malformed"""
+def unpack_frame(block) -> tuple[list[tuple[float, float, str]], tuple[float, float] | None, bool, bool]:
+  """the labels, the haze's rows, whether the frame is the full panel's and whether it's held (Frame) from the block after
+  its pixels; none (and neither) if it's malformed"""
   try:
     length = struct.unpack_from('<I', block, 0)[0]
     if not 0 < length <= LABEL_BYTES - 4:
-      return [], None, False
+      return [], None, False, False
     content = json.loads(bytes(block[4:4 + length]).decode('utf-8'))
     labels = [(float(x), float(y), str(text)) for x, y, text in content['l']][:LABEL_LIMIT]
     haze = content.get('h')
-    return labels, (float(haze[0]), float(haze[1])) if haze is not None else None, content.get('f') == 1
+    return labels, (float(haze[0]), float(haze[1])) if haze is not None else None, content.get('f') == 1, content.get('w') == 1
   except (ValueError, TypeError, KeyError, IndexError, AttributeError, struct.error):
-    return [], None, False
+    return [], None, False, False
 
 
 def unpack_labels(block) -> tuple[list[tuple[float, float, str]], tuple[float, float] | None]:
   """the labels and the haze's rows from the block after a frame's pixels; none if it's malformed"""
-  labels, haze, _ = unpack_frame(block)
+  labels, haze, _, _ = unpack_frame(block)
   return labels, haze
 
 
 def frame_bytes(frame: "Frame") -> bytes:
   """a frame's buffer: its pixels (a full panel's padded to a frame's size), then its labels' block"""
   full = frame.image.shape == (FULL_FRAME_HEIGHT, FULL_FRAME_WIDTH)
-  return frame.image.tobytes().ljust(FRAME_BYTES, b'\0') + pack_labels(frame.labels, frame.haze, full)
+  return frame.image.tobytes().ljust(FRAME_BYTES, b'\0') + pack_labels(frame.labels, frame.haze, full, frame.held)
 
 
 @dataclass
@@ -499,6 +502,7 @@ class Frame:
   image: np.ndarray  # (FRAME_HEIGHT, FRAME_WIDTH) packed RGBA: raster.pack
   labels: list[tuple[float, float, str]]  # (x, y, road name): each label's center, in the panel's pixels
   haze: tuple[float, float] | None = None  # panel rows: the haze is thick above the first, gone below the second
+  held: bool = False  # of a route, where the car was seen last: no fix, and no estimate either
 
   @property
   def rgba(self) -> np.ndarray:

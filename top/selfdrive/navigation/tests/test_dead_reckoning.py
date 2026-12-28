@@ -36,6 +36,24 @@ class TestDeadReckoning(unittest.TestCase):
       pose = dr.estimate(30.0, float(t))
     assert pose is not None and abs(east_of(pose) - 2000) < 0.01  # the route's end, no further
 
+  def test_wheels_that_say_less(self):
+    # a Prius v's vEgo is 5.6 % low: 3.1 km of tunnels were 190 m short. Learned from the fixes, whatever route they're on
+    dr = RouteDeadReckoning()
+    for t in range(200):
+      dr.fix(0.0, 0.0, float(t), 21.12, 20.0)
+    assert abs(dr.car_ratio.value - 1.056) < 1e-3
+    dr.set_route(route_east(5000))
+    dr.fix(100 / EAST, 0.0, 200.0, 21.12, 20.0)
+    for t in range(201, 301):
+      pose = dr.estimate(20.0, float(t))
+    assert pose is not None and abs(east_of(pose) - 100 - 2112) < 3.0 and abs(dr.travelled - 2112) < 3.0
+    # not over the time without a fix, nor by a fix without a speed
+    ratio = dr.car_ratio.value
+    dr.fix(2212 / EAST, 0.0, 300.5, 24.0, 20.0)
+    dr.fix(2222 / EAST, 0.0, 301.0)
+    dr.fix(2232 / EAST, 0.0, 301.5, 24.0, 20.0)
+    assert dr.car_ratio.value == ratio
+
   def test_limits(self):
     dr = RouteDeadReckoning(max_distance=500)
     dr.set_route(route_east(5000))

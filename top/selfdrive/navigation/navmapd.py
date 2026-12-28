@@ -14,6 +14,7 @@ import math
 import threading
 import time
 from collections import OrderedDict
+from dataclasses import replace
 
 import numpy as np
 
@@ -28,6 +29,7 @@ from openpilot.selfdrive.navigation.renderer import ZOOM
 from openpilot.selfdrive.navigation.route import RouteTracker, cumulative_distance, local_meters
 from openpilot.top.selfdrive.navigation import display_map as dm
 from openpilot.top.selfdrive.navigation.dead_reckoning import RouteDeadReckoning
+from openpilot.top.selfdrive.navigation.gps import car_speed
 from openpilot.top.selfdrive.navigation.map_features import decode_mapbox, decode_protomaps, from_mapd
 from openpilot.top.selfdrive.navigation.mapd_offline import MapdTiles
 from openpilot.top.selfdrive.navigation.sources import MapboxRefused, MapboxTiles, MapSources
@@ -247,6 +249,7 @@ class NavMapD:
     self.last: tuple[float, float, float, float, tuple, int] | None = None  # pose, scale, tiles, route of the last frame
     self.last_frame: dm.Frame | None = None
     self.dead_reckoning = RouteDeadReckoning()  # without a fix (tunnels): on along the route by the car's speed, as navd
+    self.shown: tuple[float, float, float] | None = None  # (lon, lat, bearing) of the last frame: held without an estimate either
     # TOP: the map always on (MapAlwaysOn): without a route too, where the GPS fix is, headed where it goes
     self.free = False
     self.params = None  # main's: the last pose saved and read (NavMapLastPose)
@@ -280,6 +283,7 @@ class NavMapD:
     if zoom is None:
       return None
     speed: float | None
+    held = False
     if self.tracker is None:
       # no route: the map always on follows the fix, and without one stays where it was
       free = self._free_pose(sm, source)
@@ -288,7 +292,7 @@ class NavMapD:
       lon, lat, bearing, speed, timestamp = free
     elif source is not None:
       gps = sm[source]
-      snapped = self.dead_reckoning.fix(gps.longitude, gps.latitude, time.monotonic())
+      snapped = self.dead_reckoning.fix(gps.longitude, gps.latitude, time.monotonic(), gps.speed, car_speed(sm))
       assert snapped is not None  # the tracker is the estimate's
       lon, lat, bearing = snapped
       if np.hypot(*local_meters([gps.longitude, gps.latitude], [lon, lat])) > OFF_ROUTE:
@@ -297,14 +301,16 @@ class NavMapD:
       speed, timestamp = finite_or_zero(gps.speed), sm.logMonoTime[source]
     else:
       # no fix (a tunnel): on along the route by the car's speed, from the last fix on it
-      if not self.dead_reckoning.can_estimate or not (sm.alive.get('carState') and sm.valid.get('carState')):
+      v_ego = car_speed(sm)
+      speed = finite_or_zero(v_ego) if v_ego is not None else None
+      pose = self.dead_reckoning.estimate(speed, time.monotonic()) if speed is not None else None
+      if pose is None:
+        # TOP: the last fix off the route, no carState, too long: where it was, and the panel says it waits for the GPS. It went black
+        pose, speed, held = self.shown, None, True
+      if pose is None:
         return None
-      speed = finite_or_zero(sm['carState'].vEgo)
-      estimate = self.dead_reckoning.estimate(speed, time.monotonic())
-      if estimate is None:
-        return None
-      (lon, lat, bearing), timestamp = estimate, sm.logMonoTime['carState']
-    self.bearing = bearing
+      (lon, lat, bearing), timestamp = pose, sm.logMonoTime['carState']
+    self.bearing, self.shown = bearing, (lon, lat, bearing)
 
     progress = self.tracker.progress if self.tracker is not None else 0.0
     if self.tracker is not None and progress >= self.prefetched_to + PREFETCH_STEP:
@@ -332,6 +338,8 @@ class NavMapD:
       log_if_slow("scene", start, len(keys))
 
     if self.last_frame is not None and self.last is not None and self._same(lon, lat, bearing, self.scale, keys, id(self.route)):
+      if self.last_frame.held != held:
+        self.last_frame = replace(self.last_frame, held=held)
       return self.last_frame, timestamp
     start = time.monotonic()
     if self.tracker is None:
@@ -340,6 +348,7 @@ class NavMapD:
       ahead = int(np.searchsorted(self.distance, progress, side='right'))
       rest = np.vstack([[[lon, lat]], self.route[ahead:]])
       frame = self.map.render(lon, lat, bearing, self.scale, rest, destination=(float(self.route[-1, 0]), float(self.route[-1, 1])))
+      frame.held = held
     log_if_slow("frame", start, len(keys))
     self.last, self.last_frame = (lon, lat, bearing, self.scale, keys, id(self.route)), frame
     return frame, timestamp
@@ -357,6 +366,7 @@ class NavMapD:
         return None
       bearing = gps.bearingDeg if gps.speed > 2.0 and math.isfinite(gps.bearingDeg) else self.bearing
       self.last_pose, self.saved_since_lost = (lon, lat, bearing), False
+      self.dead_reckoning.car_ratio.learn(now, gps.speed, car_speed(sm))  # for a route's tunnels
       if now - self.pose_saved_t >= SAVE_POSE_S:
         self._save_pose(now)
       return lon, lat, bearing, finite_or_zero(gps.speed), sm.logMonoTime[source]

@@ -8,6 +8,7 @@ from unittest import mock
 import numpy as np
 
 from openpilot.common.test import OpenpilotTestCase
+from openpilot.selfdrive.navigation.route import local_meters
 from openpilot.top.selfdrive.navigation import display_map as dm
 from openpilot.top.selfdrive.navigation import navmapd
 from openpilot.top.selfdrive.navigation.mapd_offline import MapdTiles
@@ -72,7 +73,8 @@ class FakeSM(dict):
   def __init__(self, route, longitude, latitude, speed=10.0, bearing=0.0, route_time=1000):
     super().__init__()
     self['navRoute'] = SimpleNamespace(coordinates=[SimpleNamespace(longitude=lon, latitude=lat) for lon, lat in route])
-    self['gpsLocation'] = SimpleNamespace(hasFix=True, longitude=longitude, latitude=latitude, speed=speed, bearingDeg=bearing)
+    self['gpsLocation'] = SimpleNamespace(hasFix=True, longitude=longitude, latitude=latitude, speed=speed, bearingDeg=bearing,
+                                          horizontalAccuracy=0.0, verticalAccuracy=1.0, speedAccuracy=0.5)
     self['gpsLocationExternal'] = SimpleNamespace(hasFix=False)
     self['carState'] = SimpleNamespace(vEgo=speed)
     self.updated = {'navRoute': True}
@@ -187,11 +189,67 @@ class TestNavMapD(OpenpilotTestCase):
       assert nav.bearing == 90.0
       nav.update(FakeSM(route, *east, speed=0.5, bearing=180.0))
       assert nav.bearing == 90.0  # standing: the GPS bearing is noise
-      # no fix and no car speed: nothing
-      lost = FakeSM(route, *here)
-      lost.valid['gpsLocation'] = False
-      lost.alive['carState'] = False
-      assert nav.update(lost) is None
+      # no fix, and none on the route before it, or no car speed: the map stays there, and says so. It went black
+      there = nav.shown
+      for alive in (True, False):
+        lost = FakeSM(route, *here)
+        lost.valid['gpsLocation'] = False
+        lost.alive['carState'] = alive
+        kept = nav.update(lost)
+        assert kept is not None and kept[1] == 555 and nav.shown == there and nav.bearing == 90.0
+        assert dm.unpack_frame(dm.frame_bytes(kept[0])[dm.FRAME_BYTES:])[2:] == (False, True)
+      back = nav.update(FakeSM(route, *east, speed=0.5, bearing=180.0))
+      assert back is not None and not back[0].held and back[1] == 123456789
+      # with another route by then: that one drawn, from there
+      with mock.patch.object(nav.map, 'render', wraps=nav.map.render) as render:
+        kept = nav.update(self._lost(lon_lat([(0, -200.0), (0, 900.0)]), here))
+        assert kept is not None and kept[0].held and render.called and nav.shown == there
+      nav.close()
+
+      # nothing seen yet: nothing
+      nav = navmapd.NavMapD(loader(FakeArchive()))
+      nav.loader.step()
+      assert nav.update(self._lost(route, here)) is None
+    nav.close()
+
+  @staticmethod
+  def _lost(route, here):
+    sm = FakeSM(route, *here, route_time=3000)
+    sm.valid['gpsLocation'] = False
+    return sm
+
+  def test_wheels_that_say_less(self):
+    # learned from the fixes, with a route and without one
+    for route in (lon_lat([(0, -100.0), (0, 1000.0)]), []):
+      nav = navmapd.NavMapD(loader(FakeArchive()))
+      nav.free = True
+      clock = [50.0]
+      with mock.patch.object(navmapd, 'decoder', fake_decoder), mock.patch.object(navmapd, 'time', SimpleNamespace(monotonic=lambda clock=clock: clock[0])):
+        nav.loader.step()
+        for _ in range(300):
+          sm = FakeSM(route, *lon_lat([(0, 0)])[0], speed=21.0)
+          sm['carState'].vEgo = 20.0
+          clock[0] += 0.2
+          nav.update(sm)
+      assert abs(nav.dead_reckoning.car_ratio.value - 1.043) < 0.005, len(route)
+      nav.close()
+
+  def test_a_fix_that_isnt_the_cars(self):
+    # between two tunnels (0000003f): on along the route by the car's speed, not where the GPS has it. The map jumped there
+    tiles = loader(FakeArchive())
+    nav = navmapd.NavMapD(tiles)
+    route = lon_lat([(0, -100.0), (0, 1000.0)])
+    clock = [50.0]
+    with mock.patch.object(navmapd, 'decoder', fake_decoder), mock.patch.object(navmapd, 'time', SimpleNamespace(monotonic=lambda: clock[0])):
+      tiles.step()
+      nav.update(FakeSM(route, *lon_lat([(0, 0)])[0], speed=18.0))
+      for n in range(1, 11):
+        clock[0] += 0.5
+        sm = FakeSM(route, *lon_lat([(800.0, 100.0)])[0], speed=18.0)
+        sm['gpsLocation'].speed = 9.0
+        sm.logMonoTime['gpsLocation'] += n
+        nav.update(sm)
+      assert nav.shown is not None and np.hypot(*local_meters(nav.shown[:2], lon_lat([(0, 90.0)])[0])) < 1.0 and nav.dead_reckoning.estimating
     nav.close()
 
   def test_map_always_on_without_a_route(self):
@@ -419,7 +477,7 @@ class TestNavMapD(OpenpilotTestCase):
     full = dm.DisplayMap(dm.FULL_FRAME_WIDTH, dm.FULL_FRAME_HEIGHT).render(LON, LAT, 0.0, 0.5)
     data = dm.frame_bytes(full)
     assert len(data) == navmapd.BUFFER_BYTES and data[:dm.FULL_FRAME_BYTES] == full.image.tobytes()
-    labels, haze, is_full = dm.unpack_frame(data[dm.FRAME_BYTES:])
+    labels, haze, is_full, _ = dm.unpack_frame(data[dm.FRAME_BYTES:])
     assert labels == full.labels and is_full and haze is not None and full.haze is not None
     assert all(abs(a - b) <= 0.05 for a, b in zip(haze, full.haze, strict=True))  # rows to a tenth
     # as tall as the panel for its width, about as many pixels as a frame (a comma 3's time to draw one)

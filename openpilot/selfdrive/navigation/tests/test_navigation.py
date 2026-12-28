@@ -256,6 +256,11 @@ class TestRemoteTiles(TileServerCase):
       RemoteTiles()
 
 
+def gps_fix(latitude, longitude, bearing, **kwargs):  # TOP: as good as latest_gps_source wants them
+  return SimpleNamespace(**{'hasFix': True, 'latitude': latitude, 'longitude': longitude, 'bearingDeg': bearing, 'speed': 10.0,
+                            'horizontalAccuracy': 3.0, 'verticalAccuracy': 1.0, 'speedAccuracy': 0.5} | kwargs)
+
+
 class TestRouteEngine(unittest.TestCase):
   def setUp(self):
     self.pm = MagicMock()
@@ -264,7 +269,7 @@ class TestRouteEngine(unittest.TestCase):
     self.sm.valid = dict.fromkeys(('gpsLocation', 'gpsLocationExternal'), True)
     self.sm.logMonoTime = dict.fromkeys(self.sm.valid, time.monotonic_ns())
     self.sm.recv_time = dict.fromkeys(self.sm.valid, time.monotonic())
-    self.sm.__getitem__.return_value = SimpleNamespace(hasFix=True, latitude=0, longitude=0, bearingDeg=90)
+    self.sm.__getitem__.return_value = gps_fix(0, 0, 90)
     self.engine = route_engine(self.sm, self.pm, self.values)
     self.engine.last_position, self.engine.last_bearing = (0, 0), 90
     distance = 111.195  # Mapbox's length of 0.001 degrees at the equator
@@ -393,8 +398,8 @@ class TestRouteEngine(unittest.TestCase):
     self.assertFalse(self.last_message('navInstruction').valid)
 
   def test_gps_source(self):
-    fixes = {'gpsLocation': SimpleNamespace(hasFix=True, latitude=1, longitude=1, bearingDeg=180),
-             'gpsLocationExternal': SimpleNamespace(hasFix=True, latitude=2, longitude=2, bearingDeg=0)}
+    fixes = {'gpsLocation': gps_fix(1, 1, 180),
+             'gpsLocationExternal': gps_fix(2, 2, 0)}
     self.sm.__getitem__.side_effect = fixes.get
     self.sm.logMonoTime = {'gpsLocation': 2, 'gpsLocationExternal': 1}  # replayed logs are judged by receipt time
     with patch('requests.get', return_value=self.response):
@@ -403,7 +408,7 @@ class TestRouteEngine(unittest.TestCase):
       self.sm.valid['gpsLocation'] = False
       self.engine.update()
       self.assertEqual(self.engine.last_position, (2, 2))  # unless it is invalid
-      fixes['gpsLocationExternal'] = SimpleNamespace(hasFix=True, latitude=3, longitude=3, bearingDeg=0)
+      fixes['gpsLocationExternal'] = gps_fix(3, 3, 0)
       self.sm.recv_time = dict.fromkeys(self.sm.valid, time.monotonic() - 3)  # or stale
       self.engine.update()
       self.assertEqual(self.engine.last_position, (2, 2))
@@ -412,7 +417,7 @@ class TestRouteEngine(unittest.TestCase):
   def test_tunnel(self):
     # TOP: no fix (a tunnel): the position moves on along the route by the car's speed, the instructions count down
     car = SimpleNamespace(vEgo=10.0)
-    fix = SimpleNamespace(hasFix=True, latitude=0, longitude=0, bearingDeg=90)
+    fix = gps_fix(0, 0, 90)
     self.sm.__getitem__.side_effect = lambda service: car if service == 'carState' else fix
     self.sm.alive = {'carState': True}
     self.sm.valid['carState'] = True
@@ -438,6 +443,28 @@ class TestRouteEngine(unittest.TestCase):
       clock[0] += 1.0
       self.engine.update()
       self.assertEqual(distance(), before)
+
+  def test_a_fix_that_isnt_the_cars(self):
+    # TOP: between two tunnels of 國道5號 the GPS had the car 800 m off, at half its speed: a route was planned from there, and off that one
+    # there was no estimate in the next tunnel
+    car = SimpleNamespace(vEgo=18.0)
+    fixes = {'gpsLocation': gps_fix(0, 0, 90, hasFix=False), 'gpsLocationExternal': gps_fix(0, 0, 90, speed=18.9)}
+    self.sm.__getitem__.side_effect = lambda service: car if service == 'carState' else fixes[service]
+    self.sm.alive = {'carState': True}
+    self.sm.valid['carState'] = True
+    clock = [100.0]
+    with patch('requests.get', return_value=self.response) as request, \
+         patch('openpilot.selfdrive.navigation.navd.time', SimpleNamespace(monotonic=lambda: clock[0])):
+      for n in range(12):
+        if n >= 2:
+          fixes['gpsLocationExternal'] = gps_fix(0.007, 0.0002, 90, speed=9.0)
+        clock[0] += 0.5
+        self.sm.logMonoTime = dict.fromkeys(self.sm.logMonoTime, n)
+        self.engine.update()
+      self.assertEqual(request.call_count, 1)
+      self.assertAlmostEqual(self.engine.last_position[0] * 111195, 90.0, delta=1.0)  # on along the route: 5 s at 18 m/s
+      self.assertGreater(self.engine.dead_reckoning.car_ratio.value, 1.0)  # learned from the good ones
+      self.assertTrue(self.engine.dead_reckoning.estimating and self.last_message('navInstruction').valid)
 
 class TestTiles(unittest.TestCase):
   def test_pmtiles_format(self):

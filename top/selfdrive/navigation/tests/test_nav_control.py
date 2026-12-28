@@ -17,13 +17,14 @@ class FakeSM(dict):
   def __init__(self, maneuver_type='turn', modifier='left', distance=40.0, v_ego=8.0, blinker='left', fix=True, age=0.5):
     super().__init__()
     self['navInstruction'] = SimpleNamespace(maneuverType=maneuver_type, maneuverModifier=modifier, maneuverDistance=distance)
-    self['gpsLocationExternal'] = SimpleNamespace(hasFix=fix)
+    self['gpsLocationExternal'] = SimpleNamespace(hasFix=fix, speed=v_ego, horizontalAccuracy=3.0, speedAccuracy=0.5)
     self['gpsLocation'] = SimpleNamespace(hasFix=False)
     self['carState'] = SimpleNamespace(vEgo=v_ego, standstill=v_ego == 0, leftBlinker=blinker == 'left', rightBlinker=blinker == 'right',
                                        leftBlindspot=False, rightBlindspot=False)
     self['carControl'] = SimpleNamespace(latActive=True)
     self['longitudinalPlan'] = SimpleNamespace(shouldStop=False)
-    self.valid = {'navInstruction': True, 'gpsLocationExternal': True, 'gpsLocation': False, 'longitudinalPlan': True}
+    self.valid = {'carState': True, 'navInstruction': True, 'gpsLocationExternal': True, 'gpsLocation': False, 'longitudinalPlan': True}
+    self.alive = {'carState': True}
     self.logMonoTime = {'gpsLocationExternal': 1, 'gpsLocation': 0}
     # latest_gps_source judges the fix by the real clock, the instruction is judged by NOW here
     import time
