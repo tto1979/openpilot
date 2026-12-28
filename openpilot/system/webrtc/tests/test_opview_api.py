@@ -338,6 +338,7 @@ class TestOpviewAPI(OpenpilotTestCase):
     assert data["isOffroad"] is True
     assert data["top"]["api"] == server.API_VERSION
     assert data["top"]["camera_switch"] is True  # topview asks for the other camera on the same connection
+    assert data["top"]["live_picture"] is True  # and for no pictures behind another app
 
   def test_same_device(self):
     # TOP: a paired app sends its code only to the device it was paired with: another one can say it's this one, but not prove it

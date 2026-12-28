@@ -80,6 +80,7 @@ class StreamSession:
     # create video tracks and add to sdp
     from openpilot.system.webrtc.device.video import LiveStreamVideoStreamTrack
     self.video_enabled = body.enabled
+    self.picture = True  # TOP: show_picture
     self.video_tracks = []
     for camera in cameras:
       track = LiveStreamVideoStreamTrack(camera, self.video_enabled)
@@ -161,6 +162,9 @@ class StreamSession:
               self.bitrate_controller.enable(video_enabled)
             if not video_enabled:
               self.params.put("LivestreamRequestKeyframe", True)
+          case "livestreamPicture":  # TOP
+            if self.lan:
+              self.show_picture(bool(payload["data"]["enabled"]))
           case "clockSync":
             pong = json.dumps({"type": "clockSync", "data": {
               "action": "pong", "browserSendTime": payload["data"]["browserSendTime"], "deviceTime": time.time() * 1000, # noqa: TID251
@@ -176,6 +180,18 @@ class StreamSession:
               self.incoming_bridge.send(message)
     except Exception:
       self.logger.exception("Cereal incoming proxy failure")
+
+  def show_picture(self, shown: bool) -> None:
+    """TOP: the opview app is behind another one (False), connected for its reminders, or back: only the data is sent meanwhile, the
+    encoder stops after a while (follow_watching). livestreamVideoEnable stops the data too. The pictures nobody saw took
+    about 30 % of a core, encoded and sent on"""
+    if shown == self.picture:
+      return
+    self.picture = shown
+    for track in self.video_tracks:
+      track.show(shown)
+    if self.bitrate_controller is not None:
+      self.bitrate_controller.enable(shown)
 
   def camera_switched(self, camera: str) -> None:  # TOP
     try:
@@ -381,7 +397,7 @@ def drop_unpaired(state: ServerState, params) -> None:
 def follow_watching(state: ServerState) -> None:
   """TOP: see Watching, every second"""
   if state.watching is not None:
-    state.watching.update(any(s.lan and s.run_task is not None and not s.run_task.done() for s in state.streams.values()))
+    state.watching.update(any(s.lan and s.picture and s.run_task is not None and not s.run_task.done() for s in state.streams.values()))
 
 
 async def handle_get_schema(state: ServerState, services_param: str) -> tuple[int, bytes, str]:

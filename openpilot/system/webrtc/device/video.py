@@ -71,6 +71,14 @@ class LiveStreamVideoStreamTrack(TiciVideoStreamTrack):
     if not enabled:
       self._seen_keyframe = False
 
+  def show(self, shown: bool) -> None:
+    """TOP: off and on again (StreamSession.show_picture), from a keyframe on then: what comes before can't be decoded"""
+    self.enable(shown)
+    if shown:
+      if self._on_switched is None:
+        self._on_switched = lambda: None
+      self.request_keyframe()
+
   def request_keyframe(self) -> None:
     self.params.put("LivestreamRequestKeyframe", True, block=False)
 
@@ -92,7 +100,7 @@ class LiveStreamVideoStreamTrack(TiciVideoStreamTrack):
     while True:
       # while video is disabled, pause here without returning
       if not self.video_enabled:
-        await asyncio.sleep(0.005)
+        await asyncio.sleep(0.05)  # TOP: 0.005 is a wakeup 200 times a second, for hours behind another app
         continue
 
       assert self._sock is not None

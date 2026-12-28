@@ -199,8 +199,8 @@ class OpviewAPI:
     handlers[path](req)
 
   def init(self, req: Request) -> None:
-    top = {"api": API_VERSION, "pairing": True, "stream_pairing": stream_pairing(self.params), "camera_switch": True, "camera_voice": True,
-           "device_type": HARDWARE.get_device_type(),
+    top = {"api": API_VERSION, "pairing": True, "stream_pairing": stream_pairing(self.params), "camera_switch": True, "live_picture": True,
+           "camera_voice": True, "device_type": HARDWARE.get_device_type(),
            "version": self.params.get("Version") or "", "dongle_id": self.params.get("DongleId") or "",
            "hud": hud_settings(self.params)}
     proof = device_proof(self.params, req.query.get("nonce", ""), req.handler.connection.getsockname()[0])

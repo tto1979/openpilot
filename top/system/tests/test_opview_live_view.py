@@ -146,7 +146,7 @@ class TestWatching(OpenpilotTestCase):
     return self.params.get_bool("OpviewWatching")
 
   def _session(self, lan=True, done=False):
-    return SimpleNamespace(lan=lan, run_task=SimpleNamespace(done=lambda: done))
+    return SimpleNamespace(lan=lan, picture=True, run_task=SimpleNamespace(done=lambda: done))
 
   def test_for_a_while_after(self):
     state = cast(Any, ServerState())
@@ -155,7 +155,7 @@ class TestWatching(OpenpilotTestCase):
     state.watching = Watching(self.written)
     follow_watching(state)
     assert not self._on()
-    for session in (self._session(lan=False), self._session(done=True), SimpleNamespace(lan=True, run_task=None)):
+    for session in (self._session(lan=False), self._session(done=True), SimpleNamespace(lan=True, picture=True, run_task=None)):
       state.streams["other"] = session  # comma connect's (IsLiveStreaming is for it), one that ended, one that didn't start
       follow_watching(state)
       assert not self._on()
@@ -171,6 +171,21 @@ class TestWatching(OpenpilotTestCase):
       follow_watching(state)
       assert self._on() == on
     state.streams["app"] = self._session()
+    follow_watching(state)
+    assert self._on()
+
+  def test_behind_another_app(self):
+    # connected for its reminders, without the pictures: the encoder stops as with nobody there, and starts when it's back
+    state = cast(Any, ServerState())
+    state.watching = Watching(self.written)
+    session = state.streams["app"] = self._session()
+    follow_watching(state)
+    session.picture = False
+    for dt, on in ((1., True), (Watching.LINGER - 2., True), (1., False), (3600., False)):
+      self.now += dt
+      follow_watching(state)
+      assert self._on() == on
+    session.picture = True
     follow_watching(state)
     assert self._on()
 
@@ -284,6 +299,45 @@ class TestCameraSwitch(OpenpilotTestCase):
     assert self._next() == b"c1"
     assert not self.track.params.put.called
 
+  def test_off_and_on_again(self):
+    # nothing while it's off, then from a keyframe on: what comes before can't be decoded
+    road, wide = "livestreamNarrowRoadEncodeData", "livestreamWideRoadEncodeData"
+    self.queue += [self._frame(road, b"r0", True)]
+    assert self._next() == b"r0"
+    self.track.show(False)
+    self.queue += [self._frame(road, b"r1", True)]
+    with self.assertRaises(TimeoutError):
+      self._next()
+    assert len(self.queue) == 1
+    self.queue.clear()
+    self.track.params.reset_mock()
+    self.track.show(True)
+    assert self.track.params.put.call_args.args == ("LivestreamRequestKeyframe", True)
+    self.queue += [self._frame(road, b"r2"), self._frame(road, b"r3", True), self._frame(road, b"r4")]
+    assert [self._next(), self._next()] == [b"r3", b"r4"]
+    # the other camera asked for right before: told with its first picture, after
+    switched = mock.Mock()
+    self.track.switch_camera("wideRoad", switched)
+    self.track.show(False)
+    self.track.show(True)
+    self.queue += [self._frame(wide, b"w0"), self._frame(wide, b"w1", True)]
+    assert not switched.called and self._next() == b"w1"
+    switched.assert_called_once_with()
+
+  def test_no_pictures_behind_another_app(self):
+    for lan in (True, False):
+      session = webrtcd.StreamSession.__new__(webrtcd.StreamSession)
+      track, bitrate, bridge, logger = mock.Mock(), mock.Mock(), mock.Mock(), mock.Mock()
+      session.__dict__.update(lan=lan, raw=False, picture=True, video_enabled=True, video_tracks=[track], bitrate_controller=bitrate,
+                              outgoing_bridge=bridge, logger=logger, incoming_bridge_services=[])
+      for on in (True, False, False, True):  # as topview sends it
+        session.message_handler(json.dumps({"type": "livestreamPicture", "data": {"enabled": on}}))
+        assert session.picture == (on or not lan)
+      calls = [mock.call(False), mock.call(True)] if lan else []  # comma connect has livestreamVideoEnable
+      assert track.show.call_args_list == bitrate.enable.call_args_list == calls
+      assert not bridge.enable.called and session.video_enabled  # the data goes on, and someone's connected
+      assert not logger.exception.called
+
   def test_told_the_app(self):
     for lan in (True, False):
       session = webrtcd.StreamSession.__new__(webrtcd.StreamSession)
@@ -308,7 +362,8 @@ class TestCameraSwitch(OpenpilotTestCase):
     for address in ("192.168.43.1", None):
       with mock.patch.object(webrtcd, "lan_answer_builder", return_value=builder), mock.patch("teleoprtc.builder.WebRTCAnswerBuilder", return_value=builder), \
            mock.patch.object(webrtcd, "CerealOutgoingMessageProxy") as proxy, mock.patch.object(webrtcd, "LivestreamBitrateController"):
-        webrtcd.StreamSession(StreamRequestBody("v=0", ["road"], True, [], ["carState"]), address)
+        session = webrtcd.StreamSession(StreamRequestBody("v=0", ["road"], True, [], ["carState"]), address)
+      assert session.picture
       assert proxy.call_args.kwargs == {"display": address is not None}
 
 
