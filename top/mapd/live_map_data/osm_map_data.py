@@ -38,6 +38,8 @@ HOLD_MAX_DISTANCE = 20.  # m
 # s between ticks counted as driven: mapd_manager ticks 5 times a second, its work once a second can hold one up
 SPEED_MAX_DT = 2.5
 
+TUNNEL = "隧道"
+
 # TOP: how much faster the car goes than its wheels say (vEgo), for where there's no GPS: a Prius v's 5.6 % at any speed (3 trips, by the
 # GPS's speed and by its positions), 700 m of 雪山隧道. Learned from the localizer's speed from CAR_RATIO_MIN_SPEED on (slower, that's
 # a few % low itself), over about CAR_RATIO_TC s of it; at most this far off 1
@@ -100,6 +102,10 @@ class OsmMapData(BaseMapData):
     self.tw_limits_failed: float | None = None  # when it was logged that they fail
     self.lost_m = 0.  # m driven since the road and the place on it were known
     self.unknown_m = 0.  # and of them with a position: the car may be on another road by now
+    # TOP: without a position on a numbered road, in a tunnel: its limits by the distance driven, None otherwise
+    self.lost_limit: Limit | None = None
+    self.left_road = True  # nor from now on: it's not known to be on that road
+    self.open_name = ("", "")  # that road's (number, name) outside its tunnels: which one the car is in by then isn't known
 
   def try_tw_limits(self, now: float, location) -> None:
     """Taiwan's limits and cameras: when they fail, none, and the cameras not known; mapd's road and OSM's limits go on"""
@@ -109,7 +115,7 @@ class OsmMapData(BaseMapData):
       if self.tw_limits_failed is None or now - self.tw_limits_failed >= TW_LIMITS_LOG_S:
         self.tw_limits_failed = now
         cloudlog.exception("tw_limits: failed")
-      self.tw_limit, self.tw_limits_t, self.cameras_known = NO_LIMIT, None, False
+      self.tw_limit, self.tw_limits_t, self.cameras_known, self.lost_limit = NO_LIMIT, None, False, None
       self.camera_watch.reset()
       self.ticket_watch.reset()
 
@@ -141,14 +147,41 @@ class OsmMapData(BaseMapData):
       out = self.sm['mapdOut']
       way = Way(str(out.wayRef or ""), str(out.highwayClass), str(out.wayName or ""), self._osm_speed_limit())
       place = self.last_position.latitude, self.last_position.longitude, self.heading
+      here = self.tw_limits.here
       limit = self.tw_limits.update(now, *place, (self.speed or 0.) * dt, way)
+      if not self.localizer_valid:  # the place is the last one, and mapd's road one by a GPS without a good fix: a tunnel's was 北32
+        self.tw_limits.here = here
       if self.tw_limits_source != TW_LIMITS_OSM_ONLY:
         self.tw_limit = limit
       if self.localizer_valid:
         known = True
         warned = self.camera_watch.ahead.spot.id if self.camera_watch.ahead is not None else 0
         cameras, tickets = self.tw_limits.cameras(*place, way, self.mobile_cameras, warned), self.tw_limits.tickets_near(*place, way)
+        self.know_road_name()
     self.update_cameras(now, cameras, tickets, known)
+    self.update_lost_limit(now, location)
+
+  def know_road_name(self) -> None:
+    """of the numbered road the car is on, for its tunnels: 蔣渭水高速公路, not 石碇隧道, which 南港隧道 follows before the GPS is back"""
+    if self.tw_limits.here is None:
+      return
+    number, name = self.tw_limits.here.road.name, self._road_name()
+    if number != self.open_name[0] or (name and not (name.endswith(TUNNEL) and self.open_name[1])):
+      self.open_name = number, name
+
+  def update_lost_limit(self, now: float, location) -> None:
+    """TOP: the limits of the numbered road the car was on go on in a tunnel, as its cameras do (update_cameras). They were gone 3 s in, and
+    the last one shown 500 m on: 國道5號 had none for 2.5 min through 石碇隧道 and 南港隧道. Only while the localizer, that reckons where the
+    car is from the camera, the IMU and the last fix, has it on that road"""
+    self.lost_limit = None
+    if self.localizer_valid and not (self.mapd_running() and now - self.settle_since < OUTPUTS_SETTLE_S):  # after a tunnel: once mapd has a road
+      self.left_road = False
+      return
+    position = list(location.positionGeodetic.value)
+    if not self.left_road and self.unknown_m <= UNKNOWN_MAX_M and self.tw_limits_source != TW_LIMITS_OSM_ONLY and \
+       self.sm.alive['liveLocationKalman'] and len(position) >= 2 and valid_position(*position[:2]):
+      self.lost_limit = self.tw_limits.limit_on(self.lost_m, *position[:2])
+    self.left_road = self.lost_limit is None  # until mapd has the car's road again, wherever it goes now; and once a drive ended
 
   def camera_speed(self) -> float | None:
     """m/s: the localizer's, or the car's while it has none, in a tunnel: 區間測速 is in some, and more than one camera in 雪山隧道"""
@@ -291,27 +324,47 @@ class OsmMapData(BaseMapData):
     """stopped or creeping (not HOLD_MAX_DISTANCE yet) with nothing from moving to hold: mapd's road isn't known yet"""
     return self.slow and self.slow_distance < HOLD_MAX_DISTANCE and self.held is None
 
+  @property
+  def lost(self) -> Limit | None:
+    """the lost_limit used. Where Taiwan's data has none on this road, or stopped: first what mapd had, while that's fresh"""
+    limit = self.lost_limit
+    return limit if limit is not None and not self.holding and (limit.limit > 0. or not self.position_fresh) else None
+
+  @property
+  def goes_on(self) -> bool:
+    return self.lost is not None
+
   def get_current_speed_limit(self) -> float:
+    if (lost := self.lost) is not None:
+      return lost.limit
     if self.held is not None and self.holding:
       return self.held[0]
     return 0. if self.waiting else self._speed_limit()
 
   def get_current_road_name(self) -> str:
+    if self.goes_on:
+      return self.open_name[1]
     if self.held is not None and self.holding:
       return self.held[2]
     return "" if self.waiting else self._road_name()
 
   def get_road_known(self) -> bool:
+    if self.goes_on:
+      return True
     if self.held is not None and self.holding:
       return self.held[3]
     return False if self.waiting else self._road_known()
 
   def get_speed_limit_source(self) -> str:
+    if (lost := self.lost) is not None:
+      return lost.source
     if self.held is not None and self.holding:
       return self.held[4]
     return "none" if self.waiting else self._source()
 
   def get_next_speed_limit_and_distance(self) -> tuple[float, float]:
+    if (lost := self.lost) is not None:
+      return lost.ahead, lost.ahead_distance
     if self.held is not None and self.holding:
       return self.held[1]
     return (0., 0.) if self.waiting else self._next_speed_limit_and_distance()

@@ -246,8 +246,9 @@ class SpeedLimitResolver:
     gps_data = sm[gps_service(sm, self._gps_location_service)]  # TOP (B-27): the one plannerd subscribed
     map_data = sm['liveMapDataTOP']
 
-    # TOP: without a fix, mapd's position is old; a clock off from GPS time can't tell the fix's age
-    if not gps_data.hasFix or abs(gps_fix_age(gps_data)) > LIMIT_MAX_MAP_DATA_AGE:
+    # TOP: without a fix, mapd's position is old; a clock off from GPS time can't tell the fix's age. In a tunnel the limits of the
+    # road the car was on go on by the distance driven instead (goesOn: not one of the tests' stand-ins)
+    if getattr(map_data, "goesOn", False) is not True and (not gps_data.hasFix or abs(gps_fix_age(gps_data)) > LIMIT_MAX_MAP_DATA_AGE):
       return
     # TOP: nor from map data that stopped coming, or that mapd_manager marked invalid (an old position). TOP (B-25): nor
     # from a message older than MAP_DATA_MAX_MSG_AGE

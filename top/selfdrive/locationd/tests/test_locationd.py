@@ -83,14 +83,14 @@ class TestLocationdProc(OpenpilotTestCase):
       gps.flags = 1
       gps.hasFix = fix.get('has_fix', True)
       if name == "gpsLocationExternal":
-        gps.horizontalAccuracy = self.gps_hacc
+        gps.horizontalAccuracy = fix.get('hacc', self.gps_hacc)
         gps.verticalAccuracy = self.gps_vacc
       else:
         gps.verticalAccuracy = self.vdop  # qcomgpsd: the VDOP, no horizontalAccuracy
       gps.speedAccuracy = self.gps_sacc
       gps.bearingAccuracyDeg = fix.get('bearing_accuracy', 1.0)
       gps.bearingDeg = fix.get('bearing', self.BEARING_DEG if self.gps_way * self.speed >= 0 else (self.BEARING_DEG + 180.0) % 360.0)
-      gps.vNED = (way * self.speed).tolist()
+      gps.vNED = (way * fix.get('speed', self.speed)).tolist()
       gps.latitude = float(fix.get('lat', lat))
       gps.longitude = float(lon)
       gps.unixTimestampMillis = t * 1e6
@@ -434,6 +434,36 @@ class TestLocationdProc(OpenpilotTestCase):
     assert llk.gpsOK and not any(m.valid for m in (llk.velocityDevice, llk.velocityCalibrated, llk.velocityECEF, llk.velocityNED))
     self.send(14, 17, [name for name in self.QCOM_MSGS if name != 'carState'])
     assert self.last_llk().velocityDevice.valid
+
+  def test_between_two_tunnels(self):
+    """國道5號 (0000003f): no fix through a tunnel, 8 s of the open with fixes 800 m off that say half the car's speed, then the next tunnel:
+    left out, all of them, as they agreed with each other the filter was reset there"""
+    self.start()
+    self.drive(0.0, 18.0)
+    self.gps_fix = lambda t: {} if t < 20.0 else {'speed': 9.0, 'north': 800.0, 'hacc': 40.0} if 26.0 <= t < 34.0 else {'has_fix': False}
+    self.send(0, 20, self.LLD_MSGS)
+    llk = self.last_llk()
+    assert llk.gpsOK and self.off_m(llk, 20.0) < 5.0, self.off_m(llk, 20.0)
+    self.llks = []
+    self.send(20, 40, self.LLD_MSGS)
+    llk = self.last_llk()
+    assert self.off_m(llk, 40.0) < 20.0 and abs(self.yaw_deg(llk) - 90.0) < 3.0, (self.off_m(llk, 40.0), self.yaw_deg(llk))
+    assert not llk.gpsOK and not any(msg.liveLocationKalman.gpsOK for msg in self.llks[-300:])  # of about 400: from 2 s after the last good one on
+    # out of it: as good as before, at once
+    self.gps_fix = lambda t: {}
+    self.send(40, 42, self.LLD_MSGS)
+    llk = self.last_llk()
+    assert llk.gpsOK and llk.status == 'valid' and self.off_m(llk, 42.0) < 5.0, (llk.gpsOK, llk.status, self.off_m(llk, 42.0))
+
+    # wheels that aren't that far off don't have the GPS left out (a Prius v's 5.6 % slow; a fix that's late as the car brakes hard)
+    for t, speed, car, ok in ((42, 18.0, 13.5, True), (45, 18.0, 12.5, False), (48, 36.0, 29.5, True), (51, 36.0, 28.0, False)):
+      self.drive(float(t), speed)
+      self.car_speed = car
+      self.send(t, t + 3, self.LLD_MSGS)
+      assert self.last_llk().gpsOK == ok, (speed, car)
+    # nor a carState that's gone
+    self.send(54, 57, [name for name in self.LLD_MSGS if name != 'carState'])
+    assert self.last_llk().gpsOK
 
   def way_off_deg(self, llk):
     """how far off BEARING_DEG the car goes; 0 slower than anything takes it from"""

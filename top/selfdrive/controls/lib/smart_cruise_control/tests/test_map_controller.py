@@ -40,7 +40,7 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
     self.scc_m = SmartCruiseControlMap()
     self.gps = SimpleNamespace(latitude=25.03, longitude=121.56, hasFix=True, unixTimestampMillis=time.time() * 1e3)  # noqa: TID251
     self.out = SimpleNamespace(mapCurveSpeed=0., tileLoaded=True, waySelectionType="current", wayId=123)  # mapd's mapdOut
-    self.live = SimpleNamespace(roadKnown=True)  # mapd_manager's liveMapDataTOP
+    self.live = SimpleNamespace(roadKnown=True, goesOn=False)  # mapd_manager's liveMapDataTOP
     self.ext = SimpleNamespace(settings=mapd_settings(2.0))  # mapd's mapdExtendedOut: it runs with TOP's settings
     self.sm = MagicMock()
     self.sm.__getitem__.side_effect = lambda s: {'mapdOut': self.out, 'mapdExtendedOut': self.ext, 'liveMapDataTOP': self.live}.get(s, self.gps)
@@ -133,6 +133,17 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
     self.out.wayId = 0  # maps mapd v1 made: their ways have no ids, and the road is never known
     self._run()
     assert self.scc_m.is_active
+
+  def test_not_in_a_tunnel(self):
+    # the road goes on there without a position, but mapd is where a GPS with a bad fix has it: on 北32 between 國道5號's 石碇隧道 and 南港隧道
+    self.out.mapCurveSpeed = 8.
+    for way in (123, 0):
+      self.out.wayId, self.live.goesOn = way, False
+      self._run()
+      assert self.scc_m.is_active and self.scc_m.output_v_target == 8.
+      self.live.goesOn = True
+      self._run(1)
+      assert not self.scc_m.is_active and self.scc_m.output_v_target == V_CRUISE_UNSET, way
 
   def test_learned_turn_speeds(self):
     # TOP (CurveSpeedLearning): mapd's speed (at MAPD_CURVE_LAT_A) at the learned lateral acceleration for its curvature

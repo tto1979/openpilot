@@ -134,6 +134,8 @@ class SmartCruiseControlMap:
       return True
     if not out.tileLoaded or str(out.waySelectionType) == "fail":
       return False
+    if sm['liveMapDataTOP'].goesOn:
+      return False  # without a position: mapd's is a GPS's without a good fix (a mountain road's curves between 國道5號's tunnels)
     return out.wayId == 0 or bool(sm['liveMapDataTOP'].roadKnown)
 
   def _mapd_settings_applied(self, sm: messaging.SubMaster) -> bool:

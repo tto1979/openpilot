@@ -10,7 +10,7 @@ import re
 import threading
 import zlib
 from dataclasses import astuple, dataclass, replace
-from typing import Any, TypeVar
+from typing import Any, NamedTuple, TypeVar
 
 import numpy as np
 
@@ -64,6 +64,10 @@ TICKET_NEAR, TICKET_NEAR_OFFSET = 200., 20.
 TICKET_ANGLE = 60.  # deg, of the way it says
 STREET_CAMERA_KEEP = 1000.  # m its limit stays, on the same street and while OSM's limit is still the one it corrected
 LOST_MAX = 15_000.  # m along a road without a position: 雪山隧道 has 12.9 km
+# its limits go on there only while the localizer reckons the car at most this far from where the distance driven has it on the road's line, m and
+# a share of that distance: 36 m through 國道5號's 石碇隧道 and 南港隧道, 3.6 km (0000003f). Not by the heading: a mountain road's line, straight
+# between its posts, is 45 deg and more off it
+LOST_OFFSET, LOST_OFFSET_SHARE = 100., 0.03
 CELL = 0.005  # deg, 500 m at least
 CELLS_AROUND = range(-2, 3)  # of the car's own: as far as WARN_STREET_AHEAD
 # deg between the way a camera looks and the way the cars go, on the first street its address names, and on another: 中正路與中山路口
@@ -359,6 +363,19 @@ def warn_angle(address: str) -> float:
   return CORNER_ANGLE if _CORNER.search(address) else ONLY_STREET_ANGLE
 
 
+def is_elevated(way: Way) -> bool:
+  """國道1號's elevated road (五楊高架)"""
+  return road_of(way.ref, way.highway, way.name) == "1H"
+
+
+class RoadPlace(NamedTuple):
+  """on a numbered road: m along it the way the car goes (s: below 0 going down), and mapd's way there"""
+  road: Road
+  s: float
+  up: bool
+  way: Way
+
+
 class SpotIds:
   """each camera's, by what it is: the same after the data was read again, for what goes on over it (the one ahead, those passed, the
   stretch the car is in, what the voice told of). Even: the next one is its road's other way's"""
@@ -469,8 +486,7 @@ class TwLimits:
     self.seen_at = -math.inf
     self.camera: tuple[Camera, Street, float] | None = None  # the street camera passed or ahead, its street, OSM's limit there
     self.camera_m = 0.  # m since it was seen last
-    self.here: tuple[Road, float, bool] | None = None  # the road the car is on now, how far along it, whether up
-    self.elevated = False  # 國道1號's elevated road
+    self.here: RoadPlace | None = None  # the car's now
 
   def refresh(self) -> None:
     """the data, when its files changed. Once a second or so. Reading it takes most of a second on the device: with some there already,
@@ -506,8 +522,8 @@ class TwLimits:
     if self.road is not None:
       self.road = self.roads.get(self.road.name)
     if self.here is not None:
-      road, s, up = self.here
-      self.here = (self.roads[road.name], s, up) if road.name in self.roads else None
+      road = self.roads.get(self.here.road.name)
+      self.here = self.here._replace(road=road) if road is not None else None
 
   def read(self) -> None:
     for read in (newest_data, lambda: read_data(SHIPPED_PATH), dict):  # the one that comes with this branch rather than none
@@ -639,7 +655,7 @@ class TwLimits:
     if not in_taiwan(lat, lon):
       return NO_LIMIT
     self.camera_m += moved
-    self.here, self.elevated = None, road_of(way.ref, way.highway, way.name) == "1H"
+    self.here = None
     on_road = self._road_limit(now, lat, lon, heading, moved, way)
     if on_road.limit > 0.:
       self.camera = None
@@ -679,7 +695,11 @@ class TwLimits:
 
     up = self.up_m > 0.
     s = m if up else -m
-    self.here = road, s, up
+    self.here = RoadPlace(road, s, up, way)
+    return self._limit_at(self.here)
+
+  def _limit_at(self, place: RoadPlace) -> Limit:
+    road, s, up, way = place
     segment, following = road.at(s, up)
     limit, source = self._value(segment, way), segment.source if segment is not None else "none"
     if limit > FAST_LIMIT and way.highway not in ("motorway", "trunk", "unknown"):
@@ -735,10 +755,10 @@ class TwLimits:
     street's by its name or number in their address. mobile: with the places of mobile ones. warned: the id of the one warned of,
     which stays till it's passed while the car's on its street: WARN_STREET_WIDER has it narrower the closer it is (中興橋's, 36 m
     aside of the bridge, went 90 m before it)"""
-    elevated = road_of(way.ref, way.highway, way.name) == "1H"
+    elevated = is_elevated(way)
     found = []
     if self.here is not None:
-      road, s, up = self.here
+      road, s, up, _ = self.here
       # as the limits: a street with an expressway's number is its side road
       found += [f for f in road.spots_near(s, up) if not f.spot.kinds and (f.spot.limit <= FAST_LIMIT or way.highway in ("motorway", "trunk", "unknown"))]
     on = street_of(way.name, way.ref, way.highway)
@@ -748,8 +768,8 @@ class TwLimits:
 
   def tickets_near(self, lat: float, lon: float, heading: float, way: Way) -> list[Found]:
     """as cameras(), what else is fined for"""
-    elevated = road_of(way.ref, way.highway, way.name) == "1H"
-    found = [f for f in self.here[0].spots_near(*self.here[1:]) if f.spot.kinds] if self.here is not None else []
+    elevated = is_elevated(way)
+    found = [f for f in self.here.road.spots_near(self.here.s, self.here.up) if f.spot.kinds] if self.here is not None else []
     on = street_of(way.name, way.ref, way.highway)
     found += [Found(ticket.spot, ahead) for ticket, ahead, aside in self._around(self.tickets, lat, lon, heading)
               if ticket.warns(on, way, heading, ahead, aside)]
@@ -760,8 +780,22 @@ class TwLimits:
     it wasn't on one, or too far"""
     if self.here is None or moved > LOST_MAX:
       return None
-    road, s, up = self.here
-    return [f for f in road.spots_near(s + moved, up) if f.spot.elevated in (None, self.elevated)]
+    road, s, up, way = self.here
+    return [f for f in road.spots_near(s + moved, up) if f.spot.elevated in (None, is_elevated(way))]
+
+  def limit_on(self, moved: float, lat: float, lon: float) -> Limit | None:
+    """its limits there, as go_on(). lat, lon: where the localizer reckons the car is without the GPS: None too where that isn't on the road
+    any more (an exit in the tunnel, turned back, or no tunnel but a GPS that's gone)"""
+    if self.here is None or moved > LOST_MAX:
+      return None
+    road, s, up, way = self.here
+    reach, at = LOST_OFFSET + LOST_OFFSET_SHARE * moved, (s + moved) * (1. if up else -1.)
+    m, offset, _ = road.locate(lat, lon, at, reach)
+    if max(offset, abs(m - at)) > reach:
+      return None
+    if road.at(s + moved, up)[0] is not road.at(s, up)[0]:
+      way = replace(way, limit=0.)  # OSM's, of where the position went: it chooses between a segment's two there only
+    return self._limit_at(RoadPlace(road, s + moved, up, way))
 
   def _taipei_street(self, lat: float, lon: float, way: Way) -> Limit | None:
     name = street(way.name)

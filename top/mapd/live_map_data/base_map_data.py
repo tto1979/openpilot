@@ -54,6 +54,11 @@ class BaseMapData(ABC):
     """TOP: (which of the roads one over the other here the map has the car on, whether the driver chose it)"""
     return "none", False
 
+  @property
+  def goes_on(self) -> bool:
+    """TOP: no position, in a tunnel, but the road is known, and the limits and the name are its (liveMapDataTOP.goesOn)"""
+    return False
+
   def fill_speed_camera(self, camera) -> None:
     """TOP: liveMapDataTOP.speedCamera"""
 
@@ -78,10 +83,14 @@ class BaseMapData(ABC):
     mapd_top_send = messaging.new_message('liveMapDataTOP')
     # TOP: and the position mapd looked them up at is current, else they're an old road's; and mapd is still there;
     # and (B-08) it wrote them since it (re)started or the position came back, not an old road's or drive's
-    current = self.position_fresh and self.mapd_running() and self.outputs_current
-    mapd_top_send.valid = bool(self.sm['liveLocationKalman'].gpsOK) and current
+    mapd_current = self.position_fresh and self.mapd_running() and self.outputs_current
+    # TOP: or in a tunnel: the road's own data by the distance driven, not mapd's
+    goes_on = self.goes_on
+    current = mapd_current or goes_on
+    mapd_top_send.valid = goes_on or (bool(self.sm['liveLocationKalman'].gpsOK) and mapd_current)
     live_map_data = mapd_top_send.liveMapDataTOP
 
+    live_map_data.goesOn = goes_on
     live_map_data.speedLimitValid = bool(MAX_SPEED_LIMIT > speed_limit > 0) and current
     live_map_data.speedLimit = speed_limit
     live_map_data.speedLimitSource = self.get_speed_limit_source() if live_map_data.speedLimitValid else "none"
@@ -91,7 +100,7 @@ class BaseMapData(ABC):
     # TOP (B-31): as the limits: mapd's last road name stayed on the HUD after mapd or the GPS stopped
     live_map_data.roadName = self.get_current_road_name() if current else ""
     live_map_data.roadKnown = self.get_road_known() and current
-    self.road_level, chosen = self.get_road_level() if current else ("none", False)
+    self.road_level, chosen = self.get_road_level() if mapd_current else ("none", False)
     live_map_data.roadLevel, live_map_data.roadLevelChosen = self.road_level, chosen
     self.fill_speed_camera(live_map_data.speedCamera)
     self.fill_enforcement(live_map_data.enforcement)

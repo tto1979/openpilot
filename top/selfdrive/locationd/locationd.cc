@@ -82,6 +82,12 @@ const double VALID_VEL_STD = 2.0;
 // way, 175 deg off)
 const double VALID_VEL_CAR_DIFF = 2.0;
 const double VALID_VEL_CAR_DIFF_SHARE = 0.1;
+// TOP: a fix whose speed is further off the car's own than this (m/s, and that share of it) isn't where the car is either: between two tunnels
+// of 國道5號 the GPS had 8 s of them (0000003f: 4 to 9 m/s at 18, 800 m off, hAcc 30 to 86 m), taken in, and the position was 230 to 420 m
+// off for the next 1.6 km. 17,550 good ones of 3 trips: 4.2 m/s off at the most. Of 7 more only some between high buildings are left out
+// (00000001: 6 m/s low, 50 m behind the car, though hAcc says 4 m)
+const double GPS_CAR_SPEED_DIFF = 5.0;
+const double GPS_CAR_SPEED_DIFF_SHARE = 0.25;
 const double HEADING_UNKNOWN_STD = 0.5; // rad: a reset leaves 1 rad, the GPS bearing ~0.15
 
 const bool   DEBUG = getenv("DEBUG") != nullptr && std::string(getenv("DEBUG")) != "0";
@@ -415,8 +421,10 @@ void Localizer::handle_gps(double current_time, const cereal::GpsLocationData::R
   bool gps_inaccurate = (this->gnss_source == LocalizerGnssSource::QCOM ? log.getVerticalAccuracy() > GPS_QCOM_VDOP_THRESHOLD
                                                                       : log.getHorizontalAccuracy() > GPS_POS_STD_THRESHOLD) ||
                         (log.getSpeedAccuracy() > GPS_VEL_STD_THRESHOLD);
+  bool gps_not_the_car = gps_finite && current_time - this->car_state_time < CAR_STATE_MAX_AGE &&
+                         std::abs(Vector2d(vned[0], vned[1]).norm() - this->car_speed) > std::max(GPS_CAR_SPEED_DIFF, GPS_CAR_SPEED_DIFF_SHARE * this->car_speed);
 
-  if (!log.getHasFix() || !gps_finite || gps_unreasonable || gps_accuracy_insane || gps_lat_lng_alt_insane || gps_vel_insane || gps_inaccurate) {
+  if (!log.getHasFix() || !gps_finite || gps_unreasonable || gps_accuracy_insane || gps_lat_lng_alt_insane || gps_vel_insane || gps_inaccurate || gps_not_the_car) {
     //this->gps_valid = false;
     this->determine_gps_mode(current_time);
     return;

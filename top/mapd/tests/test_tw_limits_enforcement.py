@@ -726,7 +726,8 @@ class TestWhere(OpenpilotTestCase):
     road = tw.roads["台3"]
     road.spots[True] = [(5000., Spot(1, 100, elevated=True)), (5000., Spot(3, 90, elevated=False))]
     for elevated, limit in ((True, 100), (False, 90)):
-      tw.elevated = elevated
+      assert tw.here is not None
+      tw.here = tw.here._replace(way=Way("1", "motorway", "五楊高架道路") if elevated else Way("3", "primary", ""))
       assert [f.spot.limit for f in tw.go_on(3000.) or []] == [limit]
     tw.update(1., LAT, LON + 0.1, 0., 4., Way(name="中正路", highway="primary"))
     assert tw.go_on(0.) is None

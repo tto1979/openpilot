@@ -488,7 +488,7 @@ class TestSpeedLimitResolverRoadChange(OpenpilotTestCase):
     self.t = 100.
 
   def _drive(self, limit: float, road: str | None, distance: float, v_ego: float = 15., car_limit: float = 0.,
-             has_fix: bool = True, map_period: float | None = None) -> None:
+             has_fix: bool = True, map_period: float | None = None, goes_on: bool = False) -> None:
     """distance m at v_ego, the map giving limit (0: none) on road (None: no road found): a new map message every frame,
     or every map_period s (MAP_PERIOD: liveMapDataTOP's) from the first frame"""
     sent = None
@@ -497,11 +497,21 @@ class TestSpeedLimitResolverRoadChange(OpenpilotTestCase):
       if sent is None or map_period is None or self.t - sent >= map_period - 1e-6:
         sent = self.t
       map_data = SimpleNamespace(speedLimit=limit, speedLimitValid=limit > 0., speedLimitAhead=0., speedLimitAheadValid=False,
-                                 speedLimitAheadDistance=0., roadName=road or "", roadKnown=road is not None)
+                                 speedLimitAheadDistance=0., roadName=road or "", roadKnown=road is not None, goesOn=goes_on)
       fix = SimpleNamespace(unixTimestampMillis=gps_now() * 1e3, hasFix=has_fix)
       sm: Any = FakeSM({'liveMapDataTOP': map_data, 'gpsLocation': fix, 'carStateTOP': SimpleNamespace(speedLimit=car_limit)},
                        logMonoTime={'modelV2': int(self.t * 1e9), 'liveMapDataTOP': int(sent * 1e9)})
       self.resolver.update(v_ego, sm)
+
+  def test_in_a_tunnel(self):
+    # without a fix: the limits of the road that goes on (goesOn), as far as they're told, and no others
+    self._drive(80 / 3.6, "蔣渭水高速公路", 100.)
+    self._drive(80 / 3.6, "蔣渭水高速公路", 3 * LIMIT_LAST_MAX_DISTANCE, has_fix=False, goes_on=True)
+    assert self.resolver.speed_limit == self.resolver.speed_limit_last == 80 / 3.6 and self.resolver.last_map_road == "蔣渭水高速公路"
+    self._drive(70 / 3.6, "蔣渭水高速公路", 10., has_fix=False, goes_on=True)
+    assert self.resolver.speed_limit == 70 / 3.6
+    self._drive(50 / 3.6, "北32", 10., has_fix=False)
+    assert self.resolver.speed_limit == 0. and self.resolver.speed_limit_last == 70 / 3.6
 
   def test_same_road_bridged(self):
     self._drive(50 / 3.6, "中豐路", 100.)

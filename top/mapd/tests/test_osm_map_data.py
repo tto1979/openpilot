@@ -761,6 +761,144 @@ class TestTwLimits(OpenpilotTestCase):
       live = self._lost(data, (2750. - left) / 15., 15.)
       assert live.speedCamera.ahead == ahead and (not ahead or abs(live.speedCamera.distance - 350.) < 10.), (left, live.speedCamera.distance)
 
+  def _reckoned(self, data, m: float, v: float = 15., aside: float = 0., alive: bool = True, **sm):
+    """without a position: the localizer reckons it at m, going by the wheels' speed v"""
+    llk = location(False, 24.9 + m / M_PER_DEG, 121.2 + aside / M_PER_DEG, speed=v)
+    llk.velocityNED = SimpleNamespace(valid=False, value=[v, 0., 0.])
+    self.t += 0.2
+    vars(data).update(sm=FakeSM(llk, alive, out=self.out, v_ego=v, **sm))
+    with mock.patch.object(osm_map_data.time, "monotonic", return_value=self.t):
+      data.update_location()
+    data.publish()
+    msg = self.pm.send.call_args[0][1]
+    return msg.valid, msg.liveMapDataTOP
+
+  def _tunnel(self, data, until: float, **kw):
+    """on through it to there: what's told on the way"""
+    out = []
+    while self.m < until:
+      self.m += 3.
+      out.append((self.m, *self._reckoned(data, self.m, **kw)))
+    return out
+
+  def _to_the_tunnel(self, source: int = TW_LIMITS_GOVERNMENT_FIRST, m: float = 2000.):
+    data = self._data(source)
+    self.t, self.m = 100., m - 30.
+    self.out.roadName = "中豐路"
+    self._start(data, self.t, self.m)
+    self._drive_to(data, m)
+    return data
+
+  def test_the_roads_limits_in_a_tunnel(self):
+    # at once and all through it, whatever mapd says by the GPS without a good fix: another road, none, its limits; and mapd stopped
+    others: list[tuple[dict, dict]] = [
+      ({}, {}), ({"wayRef": "北32", "roadName": "北32", "speedLimit": 30 / 3.6}, {}), ({"waySelectionType": "fail", "wayId": 0}, {}),
+      ({"nextSpeedLimit": 20 / 3.6, "nextSpeedLimitDistance": 50.}, {}), ({"tileLoaded": False}, {}), ({}, {"mapd": False, "out_alive": False}),
+    ]
+    for out, sm in others:
+      data = self._to_the_tunnel()
+      vars(self.out).update(out)
+      for m, valid, live in self._tunnel(data, 5000., **sm):
+        assert valid and live.goesOn and live.speedLimitValid and live.roadKnown and live.roadName == "中豐路", (out, m)
+        assert self._kph(live)[:2] == (60 if m < 3000. else 50, "sign"), (out, m)
+        assert live.speedLimitAheadValid == (m < 3000.) and (m >= 3000. or abs(live.speedLimitAheadDistance - (3000. - m)) < 5.), (out, m)
+      assert str(live.roadLevel) == "none"
+      # out of it: on until mapd has its road by the position
+      vars(self.out).update(vars(mapd_out(40 / 3.6, "中豐路二段")), wayRef="3")
+      told = [self._at(data, self.t + 0.2 * n, self.m + 3. * n) for n in range(1, 12)]
+      assert [live.goesOn for live in told] == [True] * 5 + [False] * 6 if not sm else told[-1].goesOn is False, out
+      assert all(live.speedLimitValid and self._kph(live)[0] == 50 for live in told) and told[-1].roadName == "中豐路二段", out
+
+  def test_a_tunnels_name(self):
+    # isn't the next one's: the road's from before it, if it had one
+    for before, inside, told in (("中豐路", "石碇隧道", "中豐路"), ("石碇隧道", "石碇隧道", "石碇隧道"), ("", "石碇隧道", "石碇隧道"), ("中豐路", "", "中豐路"),
+                                 ("中豐路", "中山路", "中山路")):
+      data = self._data()
+      self.t, self.m, self.out.roadName = 100., 1500., before
+      self._start(data, self.t, self.m)
+      self._drive_to(data, 1600.)
+      self.out.roadName = inside
+      assert self._drive_to(data, 1700.).roadName == inside
+      assert self._tunnel(data, 2000.)[-1][2].roadName == told, (before, inside)
+    # nor one road's another one's
+    data.tw_limits.roads["台4"] = tw_limits.Road("台4", self.ROAD, tw_limits.SIGN_REACH, "sign")
+    vars(self.out).update(wayRef="4", roadName="")
+    assert self._start(data, self.t + 10., self.m).speedLimitValid
+    self.t += 10.
+    live = self._tunnel(data, 2300.)[-1][2]
+    assert live.goesOn and live.roadName == ""
+
+  def test_off_the_road_without_a_position(self):
+    # an exit in the tunnel, or no tunnel but a GPS that's gone: until there's a position again, back on it or not
+    data = self._to_the_tunnel()
+    assert self._tunnel(data, 2300.)[-1][2].goesOn
+    assert self._reckoned(data, self.m, aside=80.)[1].goesOn
+    for aside in (150., 0.):
+      self.t += POSITION_STALE_S
+      data.camera_t = self.t
+      valid, live = self._reckoned(data, self.m, aside=aside)
+      assert not valid and not live.goesOn and not live.speedLimitValid and live.roadName == "" and not live.roadKnown, aside
+    self._start(data, self.t + 2., self.m)
+    self.t += 2.
+    assert self._reckoned(data, self.m)[1].goesOn
+    # another drive: not where the last one was, before mapd has a road
+    self._reckoned(data, self.m, alive=False)
+    assert not self._reckoned(data, self.m)[1].goesOn
+    self.t += 60.
+    assert not any(self._at(data, self.t + 0.2 * n, self.m).goesOn for n in range(10))
+
+  def test_another_road_before_the_tunnel(self):
+    # on no road mapd knows with a position: for a moment, at its mouth, or since long
+    for left, goes_on in ((2200., True), (2400., False)):
+      data = self._to_the_tunnel()
+      self.out.waySelectionType = "fail"
+      assert not self._drive_to(data, left).goesOn
+      told = self._tunnel(data, left + 500.)
+      assert all(live.goesOn == goes_on and (not goes_on or self._kph(live)[:2] == (60 if m < 3000. else 50, "sign")) for m, _, live in told), left
+
+  def test_taiwans_data_fails_in_a_tunnel(self):
+    # none of it goes on then, not the last one either
+    data = self._to_the_tunnel()
+    assert self._tunnel(data, 2300.)[-1][2].goesOn
+    for name in ("update_cameras", "update_lost_limit"):
+      with mock.patch.object(data, name, side_effect=ValueError("bad")), mock.patch.object(osm_map_data, "cloudlog"):
+        valid, live = self._reckoned(data, self.m)
+        assert not valid and not live.goesOn and not live.speedLimitValid, name
+      assert self._reckoned(data, self.m)[1].goesOn
+
+  def test_no_limit_to_go_on(self):
+    # OSM's only: nothing of the government's; and where that has none: what mapd had while it's fresh, then the road's name alone
+    data = self._to_the_tunnel(TW_LIMITS_OSM_ONLY)
+    told = self._tunnel(data, 2300.)
+    assert not any(live.goesOn for _, _, live in told) and self._kph(told[0][2])[:2] == (40, "osm") and not told[-1][2].speedLimitValid
+    data = self._to_the_tunnel(m=600.)  # the first sign is at 1000
+    for m, valid, live in self._tunnel(data, 1100.):
+      if m <= 600. + 15. * (POSITION_STALE_S - 0.4):
+        assert not valid and not live.goesOn and self._kph(live)[:2] == (40, "osm") and live.roadKnown, m
+      elif m > 600. + 15. * (POSITION_STALE_S + 0.4):
+        assert valid and live.goesOn and live.speedLimitValid == (m >= 1000.) and live.roadName == "中豐路" and live.roadKnown, m
+        assert m >= 1000. or (self._kph(live)[2][0] == 60 and live.speedLimitAheadValid), m
+    # nor on a street without a number
+    data = self._data()
+    vars(self.out).update(wayRef="", highwayClass="tertiary")
+    self.t, self.m = 100., 1500.
+    self._start(data, self.t, self.m)
+    assert not any(live.goesOn for _, _, live in self._tunnel(data, 1800.))
+
+  def test_stopped_without_a_position(self):
+    # a GPS gone for a moment at a stop: what's held from moving, as with one
+    data = self._to_the_tunnel()
+    self.out.roadLevel = "surface"
+    live = self._at(data, self.t + 0.2, self.m, north=0.)
+    self.t += 0.2
+    assert live.speedLimitValid and str(live.roadLevel) == "surface"
+    held = self._reckoned(data, self.m, v=0.)[1]
+    assert not held.goesOn and (held.speedLimit, held.roadName, str(held.roadLevel)) == (live.speedLimit, live.roadName, "surface")
+    # and long: the road's
+    for _ in range(40):
+      valid, live = self._reckoned(data, self.m, v=0.)
+    assert valid and live.goesOn and self._kph(live)[0] == 60 and str(live.roadLevel) == "none"
+
   def test_the_cars_speed_without_gps(self):
     # wheels 5 % slow (a Prius v's vEgo): learned with GPS, and the way through a tunnel is the car's, not theirs
     def drive(v_ego, mps=20., seconds=120):

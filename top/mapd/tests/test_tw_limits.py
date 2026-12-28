@@ -202,6 +202,41 @@ class TestAlongARoad(OpenpilotTestCase):
     assert drive.at(5000, way=way) == (0, 0, 0, "none") and drive.at(25000, way=way) == (0, 0, 0, "none")
     assert drive.at(19000, way=way) == (100, 0, 0, "freeway") and drive.at(29000, way=way) == (0, 110, 1000, "none")
 
+  def test_without_a_position(self):
+    # a tunnel: by the distance driven, while the localizer reckons the car near there
+    ranges = build.freeway_ranges("X(12K)以北", 80) + build.freeway_ranges("X(12K)以南", 90)
+    drive = Drive(data(None, {"國5": road(up=build.range_signs(ranges, True), down=build.range_signs(ranges, False), length=54000)}))
+    way = Way("5", "motorway")
+
+    def on(moved, m, aside=0.):
+      found = drive.limits.limit_on(moved, *at(m, aside))
+      return None if found is None else (round(found.limit / KPH), round(found.ahead / KPH), round(found.ahead_distance), found.source)
+    assert on(0., 0.) is None  # on no road yet
+    drive.at(11000, way=way)
+    assert on(0., 11000.) == (80, 90, 1000, "freeway") and on(999., 11999.) == (80, 90, 1, "freeway") and on(1010., 12010.) == (90, 0, 0, "freeway")
+    # not when it's beside the road, short of there, past it or turned back; less exact the longer it's been
+    for m, aside in ((0., 99.), (0., -99.), (99., 0.), (-99., 0.)):
+      for moved in (0., 10000.):
+        near, far = [on(moved, 11000. + moved + m * k, aside * k) for k in ((1., 1.05) if moved == 0. else (3.9, 4.1))]
+        assert near is not None and far is None, (moved, m, aside)
+    assert on(1000., 11000.) is None and on(14990., 25990.) is not None and on(15010., 26010.) is None
+    # and going down, to the road's end
+    drive.limits.reset()
+    drive.at(12500, SOUTH, way)
+    assert on(400., 12100.) == (90, 80, 100, "freeway") and on(600., 11900.) == (80, 0, 0, "freeway") and on(600., 13100.) is None
+    drive.at(1000, SOUTH, way)
+    assert on(950., 50.) == (80, 0, 0, "freeway") and on(1300., -300.) is None
+    # on another road than those: none
+    drive.at(1000, way=Way("66", "trunk"))
+    assert on(0., 1000.) is None
+
+  def test_without_a_position_what_osm_had(self):
+    # OSM's limit says which of a sign's two it is where the position went, not further on
+    drive = Drive(data({"台64": road(up=[(0, 80, 60), (3000, 80, 40), (4000, 70, 50)])}))
+    assert drive.at(2500, way=Way("64", "trunk", limit=50 * KPH)) == (60, 80, 500, "sign")
+    limits = [drive.limits.limit_on(moved, *at(2500 + moved)) for moved in (400., 600., 1600.)]
+    assert [round(found.limit / KPH) for found in limits if found is not None] == [60, 80, 70]
+
   def test_noise(self):
     rng = random.Random(3)
     drive = Drive(data({"台3": road(up=[(m, 50 + 10 * (m // 1000 % 3), 0) for m in range(0, 20000, 1000)])}))

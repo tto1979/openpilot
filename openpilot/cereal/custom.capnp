@@ -158,6 +158,7 @@ struct LiveMapDataTOP @0xda96579883444c35 {
   roadLevelChosen @9 :Bool;  # TOP: the driver's choice (MapRoadLevel)
   speedCamera @10 :SpeedCamera;  # TOP
   enforcement @11 :Enforcement;  # TOP
+  goesOn @12 :Bool;  # TOP: no position (a tunnel): the limits and the name are of the numbered road the car was on, by the distance driven
 
   # TOP: the fixed speed camera to warn of (top/mapd/tw_limits/cameras.py), whatever the road's limit is
   struct SpeedCamera {
