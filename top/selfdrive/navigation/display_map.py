@@ -208,7 +208,8 @@ class TilePart:
   """One tile's features as flat arrays in Web Mercator, made once when the tile is loaded (the Python loops over
   features are here, not in each frame)."""
 
-  def __init__(self, z: int, x: int, y: int, features: TileFeatures):
+  def __init__(self, z: int, x: int, y: int, features: TileFeatures, stand_in: bool = False):
+    self.stand_in = stand_in  # mapd's, for one Mapbox doesn't give now (navmapd.TileLoader)
     scale = 1.0 / (1 << z)
     offset = np.array([x, y], dtype=np.float64)
 

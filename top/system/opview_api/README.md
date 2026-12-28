@@ -264,6 +264,7 @@ comma connect 經過裝置上的 athenad（127.0.0.1）連進來，不檢查配�
   從車後上方看、車頭朝上，車速越快看得越遠。來源同上，但有 token 時 Mapbox 排在 mapd 前面（mapd 的資料只有道路：只有 mapd 時就只畫道路、沒有路名）。
   路線一設好，就先抓路線前方 20 km 的圖磚（每次 8 張，走了 8 km 再抓下一段）。每秒最多畫 5 張，最多用一個核心的 30%；
   在裝置上量速度：`cd /data/openpilot && python3 -m openpilot.top.selfdrive.navigation.benchmark_display_map`。
+  連不到 Mapbox（沒網路）時，那幾塊先用 mapd 的離線道路，每 10 秒再試一次，連上就換回來；Mapbox 拒絕 token 時，那趟就都用 mapd 的（都要有下載離線地圖）。
   沒有 navmapd 的畫面（還沒有圖磚、沒有 GPS）時，面板顯示 mapsd 的圖。
 
 離線地圖的做法（在電腦上，用 [pmtiles](https://github.com/protomaps/go-pmtiles) 從 Protomaps 每日建置的全球檔切出台灣）：
