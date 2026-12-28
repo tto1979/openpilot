@@ -14,7 +14,9 @@ their names, no buildings, water or parks. What Mapbox doesn't give (no network,
 """
 import os
 import re
+import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 
 import requests
@@ -213,6 +215,51 @@ class MapboxRefused(OSError):
   pass
 
 
+class NotOnDisk(OSError):
+  """what the network would have to be asked for, with disk_only"""
+
+
+_reading = threading.local()
+
+
+@contextmanager
+def disk_only():
+  """on this thread, comma's and Mapbox's tiles only as far as they're on the disk: NotOnDisk instead of asking the network, which without one
+  takes 10 s and more to say so"""
+  _reading.disk_only = True
+  try:
+    yield
+  finally:
+    _reading.disk_only = False
+
+
+def reading_disk_only() -> bool:
+  return getattr(_reading, 'disk_only', False)
+
+
+class CommaTiles(RemoteTiles):
+  """comma's hosted archive, read from the disk on one thread (disk_only) while another fetches"""
+
+  def _store(self, offset: int, data: bytes):
+    path = self.cache / f'{offset}-{len(data)}'
+    tmp = path.with_name(f'{path.name}.{id(data)}.tmp')
+    tmp.write_bytes(data)
+    os.replace(tmp, path)  # not half of it to the other thread
+
+  def read(self, offset: int, length: int) -> bytes:
+    if not reading_disk_only():
+      return super().read(offset, length)
+    path = self.cache / f'{offset}-{length}'
+    try:
+      data = path.read_bytes()
+    except FileNotFoundError:
+      raise NotOnDisk from None
+    if len(data) != length:
+      path.unlink(missing_ok=True)  # prefetch() goes by its name
+      raise NotOnDisk
+    return data
+
+
 class MapboxTiles:
   """Mapbox Streets vector tiles with the user's token, as the renderer's archive: get(z, x, y), prefetch, close and
   the roads in them (decode_roads, which the renderer takes from its archive when there's one). Cached on disk,
@@ -250,10 +297,6 @@ class MapboxTiles:
     finally:
       response.close()
 
-  def cached(self, z: int, x: int, y: int) -> bool:
-    """whether get() has it without the network"""
-    return self._path(z, x, y).exists()
-
   def get(self, z: int, x: int, y: int) -> bytes | None:
     if not self.min_zoom <= z <= self.max_zoom:
       return None
@@ -263,7 +306,8 @@ class MapboxTiles:
       os.utime(path)  # recently used
       return data
     except FileNotFoundError:
-      pass
+      if reading_disk_only():
+        raise NotOnDisk from None
     data = self._fetch(z, x, y)
     self._store(path, data)
     self._trim()
@@ -337,7 +381,7 @@ class MapSources:
     use_mapd = mapd and (token is None or not self.detail or token == self.refused_token)
     if not (self.comma_failed and (mapd or token is not None)):
       try:
-        archive = PMTiles(RemoteTiles())
+        archive = PMTiles(CommaTiles())
         self.name = 'comma'
         return archive
       except OSError:

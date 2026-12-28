@@ -1,5 +1,6 @@
 """TOP: navmapd, the comma 3 / 3X navigation panel's map process (navmapd.py)"""
 import math
+import threading
 import time
 from dataclasses import replace
 from types import SimpleNamespace
@@ -14,7 +15,7 @@ from openpilot.top.selfdrive.navigation import display_map as dm, raster
 from openpilot.top.selfdrive.navigation import navmapd
 from openpilot.top.selfdrive.navigation.mapd_offline import MapdTiles
 from openpilot.top.selfdrive.navigation.map_features import decode_mapbox, decode_protomaps, from_mapd
-from openpilot.top.selfdrive.navigation.sources import MapboxRefused, MapboxTiles, MapSources
+from openpilot.top.selfdrive.navigation.sources import MapboxRefused, MapboxTiles, MapSources, NotOnDisk, reading_disk_only
 from openpilot.top.selfdrive.navigation.tests.test_display_map import LAT, LON, lon_lat, mercator
 
 ROAD = np.array([(0.0, -500.0), (0.0, 1500.0)])  # meters east / north: a road north through the origin
@@ -28,20 +29,18 @@ def tile_features(z: int, x: int, y: int) -> dm.TileFeatures:
 
 
 class FakeArchive:
+  """a map on the device"""
   min_zoom, max_zoom = 0, 16
 
   def __init__(self):
-    self.fail: set = set()
+    self.unreadable: set = set()
     self.empty: set = set()
-    self.refuse = False
     self.prefetched: list[set] = []
     self.closed = False
 
   def get(self, z, x, y):
-    if self.refuse:
-      raise MapboxRefused("refused (401)")
-    if (z, x, y) in self.fail:
-      raise OSError("timed out")
+    if (z, x, y) in self.unreadable:
+      raise ValueError("not a tile")
     return b'' if (z, x, y) in self.empty else f'{z},{x},{y}'.encode()
 
   def prefetch(self, tiles):
@@ -49,6 +48,30 @@ class FakeArchive:
 
   def close(self):
     self.closed = True
+
+
+class FakeRemote(FakeArchive):
+  """comma's or Mapbox's: what was fetched is on the disk"""
+  def __init__(self):
+    super().__init__()
+    self.on_disk: set = set()
+    self.fail: set = set()
+    self.network = True
+    self.refuse = False
+
+  def get(self, z, x, y):
+    if (z, x, y) not in self.on_disk:
+      assert reading_disk_only(), "waited for the network"
+      raise NotOnDisk
+    return super().get(z, x, y)
+
+  def prefetch(self, tiles):
+    super().prefetch(tiles)
+    if self.refuse:
+      raise MapboxRefused("refused (401)")
+    if not self.network or tiles & self.fail:
+      raise OSError("timed out")
+    self.on_disk |= tiles
 
 
 class FakeSources:
@@ -73,6 +96,23 @@ def stands_in(tiles: navmapd.TileLoader, *wanted) -> list[bool]:
   """whether mapd's stand in for them, all there"""
   parts = dict(tiles.ready(list(wanted)))
   return [cast(dm.TilePart, parts[t]).stand_in for t in wanted]
+
+
+def run(tiles: navmapd.TileLoader) -> int:
+  """steps until there's nothing to do: how many did something"""
+  for steps in range(100):
+    if not tiles.step():
+      return steps
+  raise AssertionError("never done")
+
+
+def wait_for(condition, timeout: float = 10.) -> bool:
+  end = time.monotonic() + timeout
+  while not condition():
+    if time.monotonic() > end:
+      return False
+    time.sleep(0.01)
+  return True
 
 
 def loader(archive) -> navmapd.TileLoader:
@@ -107,7 +147,7 @@ class TestNavMapD(OpenpilotTestCase):
     params = SimpleNamespace(get=lambda key: 'pk.' + 'a' * 20 + '.' + 'b' * 20 if key == 'NavMapboxToken' else None)
     with mock.patch('openpilot.top.selfdrive.navigation.sources.offline_map_path', return_value=mock.Mock(is_file=lambda: False)), \
          mock.patch('openpilot.top.selfdrive.navigation.sources.mapd_maps_present', return_value=True), \
-         mock.patch('openpilot.top.selfdrive.navigation.sources.RemoteTiles', side_effect=OSError("403")), \
+         mock.patch('openpilot.top.selfdrive.navigation.sources.CommaTiles', side_effect=OSError("403")), \
          mock.patch('openpilot.top.selfdrive.navigation.sources.MapboxTiles') as mapbox, \
          mock.patch('openpilot.top.selfdrive.navigation.sources.MapdTiles') as mapd:
       detail = MapSources(params, detail=True)
@@ -136,113 +176,182 @@ class TestNavMapD(OpenpilotTestCase):
     assert len(navmapd.route_tiles(route, distance, 0.0, 3000.0, 15)) > len(tiles)
 
   def test_loader(self):
-    archive = FakeArchive()
+    archive = FakeRemote()
     tiles = loader(archive)
-    with mock.patch.object(navmapd, 'decoder', fake_decoder):
+    clock = [1000.0]
+    with mock.patch.object(navmapd, 'decoder', fake_decoder), mock.patch.object(navmapd, 'mapd_maps_present', return_value=False) as present, \
+         mock.patch.object(navmapd.time, 'monotonic', lambda: clock[0]):
       assert tiles.zoom is None and tiles.step() and tiles.zoom == 15  # opened
-      a, b, c = (15, 27400, 14000), (15, 27401, 14000), (15, 27402, 14000)
+      a, b, c, d = [(15, 27400 + i, 14000) for i in range(4)]
+      archive.on_disk |= {a, b, d}
       archive.empty.add(b)
       archive.fail.add(c)
-      tiles.want([a, b, c])
-      assert tiles.step() and tiles.step()
-      assert not tiles.step()  # the failing one: later
-      ready = dict(tiles.ready([a, b, c]))
-      assert isinstance(ready[a], dm.TilePart) and ready[b] is None and c not in ready  # b: nothing there
-      assert c in tiles.failed
-      tiles.failed[c] = 0.0  # time to try again
+      archive.unreadable.add(d)
+      tiles.want([a, b, c, d])
+      assert tiles.step() and tiles.step() and not archive.prefetched  # those on the disk
+      assert tiles.step() and archive.prefetched == [{c}] and not tiles.step()  # the failing ones: later
+      ready = dict(tiles.ready([a, b, c, d]))
+      assert isinstance(ready[a], dm.TilePart) and ready[b] is None and c not in ready and d not in ready  # b: nothing there
+      assert d in tiles.failed and c in tiles.asked
+      clock[0] += navmapd.RETRY_SECONDS - 0.1
+      assert not tiles.step()
+      clock[0] += 0.2  # time to try again
       archive.fail.clear()
-      assert tiles.step() and dict(tiles.ready([c]))[c] is not None
+      archive.unreadable.clear()
+      assert run(tiles) == 3 and all(part is not None for _, part in tiles.ready([a, c, d]))  # d, c fetched, c
+      assert not tiles.failed and not tiles.asked
       # the route's tiles a few at a time, after the wanted ones
       tiles.prefetch({(15, 27500 + i, 14000) for i in range(navmapd.PREFETCH_BATCH + 3)})
       assert tiles.step() and len(archive.prefetched[-1]) == navmapd.PREFETCH_BATCH
       assert tiles.step() and len(archive.prefetched[-1]) == 3 and not tiles.step()
-      # Mapbox refusing the token: the map is closed, opened again later (another source, or a new token)
-      tiles.want([(15, 1, 1)])
-      archive.refuse = True
-      assert not tiles.step() and archive.closed and tiles.zoom is None and tiles.ready([a]) == []
-      assert cast(Any, tiles.sources).refusals == 1
-      assert not tiles.step()  # not right away
-      tiles.retry_at = 0.0
-      assert tiles.step() and tiles.zoom == 15
+      # Mapbox refusing the token: the map is closed, opened again later (with a new token), or right away as mapd's
+      for maps in (False, True):
+        present.return_value = maps
+        tiles.want([(15, 1, 1 + maps)])
+        archive.refuse, archive.closed = True, False
+        assert tiles.step() and not tiles.step() and archive.closed and tiles.zoom is None and tiles.ready([a]) == []
+        assert cast(Any, tiles.sources).refusals == 1 + maps
+        assert maps or not tiles.step()  # not right away
+        clock[0] += 0.0 if maps else navmapd.RETRY_SECONDS
+        assert tiles.step() and tiles.zoom == 15
     no_map = loader(None)
     assert not no_map.step() and no_map.zoom is None and not no_map.step() and no_map.sources.opened == 1
 
   def test_mapds_roads_without_a_network(self):
-    # Mapbox not answering: mapd's roads (Offline maps) until it does. The map went black once the car left the tiles there were
+    # comma or Mapbox not answering: mapd's roads (Offline maps) until they do. The map went black once the car left the tiles there were
     # (0000004a, a C3 without a network, the map always on)
-    class FakeMapbox(FakeArchive, MapboxTiles):
-      def __init__(self):
-        FakeArchive.__init__(self)
-        self.asked: list = []
-        self.on_disk: set = set()
-
-      def cached(self, z, x, y):
-        return (z, x, y) in self.on_disk
-
-      def get(self, z, x, y):
-        self.asked.append((z, x, y))
-        return FakeArchive.get(self, z, x, y)
-
-    archive = FakeMapbox()
+    archive = FakeRemote()
+    archive.network = False
     clock = [1000.0]
     a, b, c, d = tiles_ = [(15, 27400 + i, 14000) for i in range(4)]
-    archive.fail |= {a, b, c, d}
     with mock.patch.object(navmapd, 'decoder', fake_decoder), mock.patch.object(navmapd, 'mapd_maps_present') as present, \
          mock.patch.object(navmapd, 'MapdTiles') as mapd, mock.patch.object(navmapd, 'from_mapd', lambda tile: tile_features(*tile)), \
-         mock.patch.object(navmapd.time, 'monotonic', lambda: clock[0]):
+         mock.patch.object(navmapd.time, 'monotonic', lambda: clock[0]), mock.patch.object(navmapd, 'cloudlog') as log:
       mapd.return_value.get.side_effect = lambda *tile: tile
       tiles = loader(archive)
       assert tiles.step()  # opened
-      present.return_value = False  # no offline maps: nothing stands in, each tried again later
+      present.return_value = False  # no offline maps: nothing stands in, each tried again later, one at a time
       tiles.want([a, b])
-      assert not tiles.step() and not tiles.step() and archive.asked == [a, b] and tiles.ready([a, b]) == [] and not mapd.called
+      assert run(tiles) == 1 and archive.prefetched == [{a}] and tiles.ready([a, b]) == [] and not mapd.called
+      clock[0] += navmapd.RETRY_SECONDS
+      assert run(tiles) == 1 and archive.prefetched == [{a}, {b}] and present.call_count == 2  # looked for every 10 s, not every step
       present.return_value = True
-      archive.asked.clear()
-      archive.fail.discard(d)
+      archive.prefetched.clear()
       archive.on_disk.add(d)
       tiles.prefetch({(15, 1, 1)})
       clock[0] += navmapd.RETRY_SECONDS
       tiles.want(tiles_)
-      while tiles.step():
-        pass
-      # one waited for, the others not: 10 s each without an answer. What's on the disk is Mapbox's
+      run(tiles)
+      # none waited for: the network didn't answer last. One asked for again, what's on the disk is Mapbox's, the route's not asked for
       parts = dict(tiles.ready(tiles_))
-      assert archive.asked == [a, d] and stands_in(tiles, *tiles_) == [True, True, True, False]
-      assert not archive.prefetched  # nor the route's, meanwhile
-      # still none after a while: one asked for again, the rest and what's shown stays
+      assert stands_in(tiles, *tiles_) == [True, True, True, False] and archive.prefetched == [{c}]
+      # still none after a while: another one asked for, what's shown stays
       clock[0] += navmapd.RETRY_SECONDS
-      archive.asked.clear()
-      assert not tiles.step() and not tiles.step() and archive.asked == [a]
+      assert run(tiles) == 1 and archive.prefetched == [{c}, {a}]
       assert dict(tiles.ready(tiles_)) == parts and mapd.call_count == 1
       # the network's back: Mapbox's instead, then the route's
       clock[0] += navmapd.RETRY_SECONDS
-      archive.fail.clear()
-      while tiles.step():
-        pass
-      assert not any(stands_in(tiles, *tiles_)) and archive.prefetched == [{(15, 1, 1)}]
+      archive.network = True
+      run(tiles)
+      assert not any(stands_in(tiles, *tiles_)) and archive.prefetched[-1] == {(15, 1, 1)} and not tiles.no_network
       # the route's failing: nor the view's waited for then
-      archive.asked.clear()
       e = (15, 27404, 14000)
-      with mock.patch.object(archive, 'prefetch', side_effect=OSError("timed out")):
-        tiles.prefetch({(15, 1, 2)})
-        assert not tiles.step()
+      archive.network = False
+      tiles.prefetch({(15, 1, 2)})
+      assert run(tiles) == 1
       tiles.want([e])
-      assert tiles.step() and stands_in(tiles, e) == [True] and not archive.asked
-      # mapd's unreadable: none, asked for again later, the thread running on
-      f = (15, 27405, 14000)
-      archive.fail.add(f)
+      count = len(archive.prefetched)
+      assert run(tiles) == 1 and stands_in(tiles, e) == [True] and len(archive.prefetched) == count
+      # mapd's unreadable: none, not tried again at once (nor logged)
+      f, g = (15, 27405, 14000), (15, 27406, 14000)
       mapd.return_value.get.side_effect = ValueError
+      tiles.want([f, g])
+      log.reset_mock()
+      assert run(tiles) == 0 and run(tiles) == 0 and tiles.ready([f, g]) == [] and log.exception.call_count == 1
+      # an unreadable one on the disk is no sign of the network
+      archive.network = True
       clock[0] += navmapd.RETRY_SECONDS
-      tiles.want([f])
-      assert not tiles.step() and tiles.ready([f]) == [] and archive.asked == [f]
-      # one on the disk unreadable is no sign of the network: the others are asked for
-      g, h = (15, 27406, 14000), (15, 27407, 14000)
-      clock[0] += navmapd.RETRY_SECONDS
+      run(tiles)
+      assert stands_in(tiles, f, g) == [False, False] and not tiles.no_network
+      h, i = (15, 27407, 14000), (15, 27408, 14000)
+      archive.on_disk.add(h)
+      archive.unreadable.add(h)
+      tiles.want([h, i])
+      run(tiles)
+      assert stands_in(tiles, i) == [False] and not tiles.no_network and tiles.ready([h]) == []
+
+  def test_nothing_waits_for_the_network(self):
+    # an answer that doesn't come takes 10 s and more: meanwhile what's on the disk is there, and after STAND_IN_WAIT mapd's for the rest
+    answer = threading.Event()
+
+    class Waiting(FakeRemote):
+      asking = most = 0
+
+      def prefetch(self, tiles):
+        self.asking += 1
+        self.most = max(self.most, self.asking)
+        assert answer.wait(20)
+        super().prefetch(tiles)
+        self.asking -= 1
+
+    archive = Waiting()
+    a, b, c, d = [(15, 27400 + i, 14000) for i in range(4)]
+    archive.on_disk.add(c)
+    with mock.patch.object(navmapd, 'decoder', fake_decoder), mock.patch.object(navmapd, 'mapd_maps_present', return_value=True), \
+         mock.patch.object(navmapd, 'MapdTiles') as mapd, mock.patch.object(navmapd, 'from_mapd', lambda tile: tile_features(*tile)), \
+         mock.patch.object(navmapd, 'STAND_IN_WAIT', 0.5):
       mapd.return_value.get.side_effect = lambda *tile: tile
-      archive.fail.add(g)
-      archive.on_disk.add(g)
-      tiles.want([g, h])
-      assert not tiles.step() and tiles.step() and stands_in(tiles, h) == [False]
+      tiles = navmapd.TileLoader(cast(MapSources, FakeSources(archive)))
+      try:
+        start = time.monotonic()
+        tiles.want([a, b, c])
+        assert wait_for(lambda: tiles.ready([c]) != []) and tiles.fetching and tiles.ready([a, b]) == []
+        assert wait_for(lambda: tiles.want([a, b, c]) or len(tiles.ready([a, b])) == 2)  # wanted again by every frame
+        assert time.monotonic() - start >= 0.5 and stands_in(tiles, a, b, c) == [True, True, False]
+        answer.set()  # it does come: the network's then
+        tiles.want([a, b, c, d])
+        assert wait_for(lambda: len(tiles.ready([a, b, c, d])) == 4 and not any(stands_in(tiles, a, b, c, d)))
+        assert all(len(asked) == 1 for asked in archive.prefetched) and archive.most == 1
+        # stopped while it's waited for: not held up by it
+        answer.clear()
+        tiles.want([(15, 1, 1)])
+        assert wait_for(lambda: tiles.fetching)
+        start = time.monotonic()
+      finally:
+        tiles.stop()
+        assert time.monotonic() - start < 2.
+        answer.set()
+      assert archive.closed and tiles.archive is None and not tiles.fetching
+
+  def test_answer_for_a_closed_map(self):
+    archive = FakeRemote()
+    tiles = loader(archive)
+    with mock.patch.object(navmapd, 'decoder', fake_decoder):
+      tiles.step()
+      tiles.close_archive()
+      other = FakeRemote()
+      cast(Any, tiles.sources).archive = other
+      tiles.step()
+      archive.network, tiles.fetching = False, True  # the other one's being asked for
+      tiles._fetch(archive, {(15, 1, 1)})
+      assert tiles.fetching and not tiles.no_network and tiles.fetch_at == 0.0
+    tiles.stop()
+
+  def test_the_loader_goes_on(self):
+    # whatever a step fails with: its thread ended with it, and the map stayed as it was
+    tiles = navmapd.TileLoader(cast(MapSources, FakeSources(FakeArchive())), start=False)
+    results = iter([RuntimeError("can't start new thread"), True, False])
+
+    def step():
+      result = next(results, None)
+      if result is None:
+        tiles.running = False
+      if isinstance(result, Exception):
+        raise result
+      return result
+    with mock.patch.object(tiles, 'step', step), mock.patch.object(navmapd, 'cloudlog') as log, mock.patch.object(tiles.wake, 'wait'):
+      tiles._run()
+    assert not tiles.running and log.exception.call_count == 1
 
   def test_scene_with_mapboxs_after_mapds(self):
     # the same tiles, Mapbox's for mapd's: drawn anew, standing still too

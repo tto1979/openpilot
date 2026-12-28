@@ -9,8 +9,8 @@ With the map always on (MapAlwaysOn) frames without a route too: the map where t
 
 The map comes from the same sources as mapsd's (sources.MapSources), but Mapbox's comes before mapd's when the user
 has a token: mapd's offline maps have the roads and their names, no buildings, water or parks. They stand in for the tiles Mapbox
-doesn't give (no network): mapsd's map did, but it no longer runs on these devices (process_config.py). Tiles are read and decoded on a thread
-(TileLoader), the ones along the route ahead fetched before the car gets there."""
+or comma doesn't give (no network): mapsd's map did, but it no longer runs on these devices (process_config.py). Tiles are read and
+decoded on a thread (TileLoader), the ones along the route ahead fetched before the car gets there."""
 import math
 import threading
 import time
@@ -33,7 +33,7 @@ from openpilot.top.selfdrive.navigation.dead_reckoning import RouteDeadReckoning
 from openpilot.top.selfdrive.navigation.gps import car_speed
 from openpilot.top.selfdrive.navigation.map_features import decode_mapbox, decode_protomaps, from_mapd
 from openpilot.top.selfdrive.navigation.mapd_offline import MapdTiles, mapd_maps_present
-from openpilot.top.selfdrive.navigation.sources import MapboxRefused, MapboxTiles, MapSources
+from openpilot.top.selfdrive.navigation.sources import MapboxRefused, MapboxTiles, MapSources, NotOnDisk, disk_only
 
 SERVER = 'navmapd'
 BUFFER_BYTES = dm.PIXEL_BYTES + dm.LABEL_BYTES
@@ -48,6 +48,7 @@ PREFETCH_SPACING = 150.0  # meters between the route points whose surroundings a
 PREFETCH_RADIUS = 700.0  # meters around them (the view reaches this far to the side)
 PREFETCH_BATCH = 8  # tiles fetched at a time, so tiles the view wants needn't wait long
 RETRY_SECONDS = 10.0
+STAND_IN_WAIT = 3.0  # s a tile is waited for before mapd's stand in for it
 PARAMS_INTERVAL = 1.0  # s between reads of MapAlwaysOn
 # TOP: the map always on without a fix (a car park) stays where the last fix left it; that place is saved (NavMapLastPose)
 # as the fix is lost and once this often with one, for a start without a fix
@@ -120,7 +121,8 @@ def route_tiles(route: np.ndarray, distance: np.ndarray, start: float, end: floa
 
 class TileLoader:
   """Opens the map and decodes its tiles on a thread: frames go on while tiles load (want / ready), and the route's
-  tiles are fetched ahead (prefetch)."""
+  tiles are fetched ahead (prefetch). TOP: the network is asked on another one (_fetch), one thing at a time, that puts tiles on the
+  disk: without a network an answer takes 10 s and more not to come, and all the tiles waited for it, those on the disk and mapd's too"""
 
   def __init__(self, sources: MapSources | None = None, start: bool = True):
     self.sources = sources or MapSources(detail=True)
@@ -128,10 +130,16 @@ class TileLoader:
     self.decode = None
     self.zoom: int | None = None
     self.parts: OrderedDict[tuple[int, int, int], dm.TilePart | None] = OrderedDict()
-    self.failed: dict[tuple[int, int, int], float] = {}  # tile -> when to try again
-    self.mapd: MapdTiles | None = None  # TOP: for the tiles Mapbox doesn't give, open once one was needed
-    self.no_network_until = 0.0  # TOP: Mapbox didn't answer: before then mapd's at once, not after 10 s of waiting for each
+    self.failed: dict[tuple[int, int, int], float] = {}  # tile that can't be read -> when to try again
+    self.mapd: MapdTiles | None = None  # TOP: for the tiles comma or Mapbox doesn't give, open once one was needed
+    self.mapd_at = 0.0  # and not tried again before then: no offline maps, or unreadable ones
+    self.asked: dict[tuple[int, int, int], float] = {}  # tile the network was asked for -> not again before then
+    self.fetching = False
+    self.fetch_at = 0.0
+    self.no_network = False  # it didn't answer last: mapd's at once, not after STAND_IN_WAIT
+    self.refused = False  # Mapbox, the token
     self.wanted: list[tuple[int, int, int]] = []
+    self.wanted_since: dict[tuple[int, int, int], float] = {}
     self.prefetch_tiles: set[tuple[int, int, int]] = set()
     self.retry_at = 0.0
     self.lock = threading.Lock()
@@ -142,8 +150,10 @@ class TileLoader:
       self.thread.start()
 
   def want(self, tiles: list[tuple[int, int, int]]):
+    now = time.monotonic()
     with self.lock:
       self.wanted = list(tiles)
+      self.wanted_since = {t: self.wanted_since.get(t, now) for t in tiles}
     self.wake.set()
 
   def ready(self, tiles: list[tuple[int, int, int]]) -> list[tuple[tuple[int, int, int], dm.TilePart | None]]:
@@ -156,7 +166,7 @@ class TileLoader:
     self.wake.set()
 
   def step(self) -> bool:
-    """open the map, or load one wanted tile, or fetch the route's; False with nothing to do"""
+    """open the map, or load one wanted tile, or have the network asked for one or for the route's; False with nothing to do"""
     now = time.monotonic()
     if self.archive is None:
       if now < self.retry_at:
@@ -170,43 +180,83 @@ class TileLoader:
       with self.lock:
         self.archive, self.decode = archive, decoder(archive)
         self.zoom = min(max(ZOOM, archive.min_zoom), archive.max_zoom)
-        self.parts.clear()
-        self.failed.clear()
       cloudlog.info(f'navmapd: map from {self.sources.name}')
       return True
     with self.lock:
-      tile = next((t for t in self.wanted if t not in self.parts and self.failed.get(t, 0.0) <= now), None)
-      if tile is None and now >= self.no_network_until:  # one mapd's stand in for
-        tile = next((t for t in self.wanted if (part := self.parts.get(t)) is not None and part.stand_in and self.failed.get(t, 0.0) <= now), None)
-      prefetch = None
-      if tile is None and self.prefetch_tiles and now >= self.no_network_until:
-        prefetch = {self.prefetch_tiles.pop() for _ in range(min(PREFETCH_BATCH, len(self.prefetch_tiles)))}
-    try:
-      if tile is not None:
-        if now < self.no_network_until and self._stand_in(tile):
-          return True
-        data = self.archive.get(*tile)
-        assert self.decode is not None
-        self._keep(tile, dm.TilePart(*tile, self.decode(data)) if data else None)
-        self.failed.pop(tile, None)
-        return True
-      if prefetch:
-        self.archive.prefetch(prefetch)
-        return True
-    except MapboxRefused:
+      refused = self.refused
+      missing = [t for t in self.wanted if (t not in self.parts or ((part := self.parts[t]) is not None and part.stand_in)) and
+                 self.failed.get(t, 0.0) <= now]
+    if refused:
       cloudlog.warning('navmapd: Mapbox refused the token')
       self.sources.refused()
       self.close_archive()
-      self.retry_at = now + RETRY_SECONDS
-    except Exception:  # a failed fetch or an unreadable tile: that one later
-      cloudlog.exception('navmapd: tile failed')
-      later = time.monotonic() + RETRY_SECONDS
-      if tile is not None:
-        self.failed[tile] = later
-      if isinstance(self.archive, MapboxTiles) and not (tile is not None and self.archive.cached(*tile)) and mapd_maps_present():
-        self.no_network_until = later
-        return tile is not None and self._stand_in(tile)
-    return False
+      self.retry_at = now + (0.0 if mapd_maps_present() else RETRY_SECONDS)  # mapd's map right away, or Mapbox's with another token later
+      return False
+
+    away = []  # not on the disk
+    for tile in missing:
+      try:
+        with disk_only():
+          data = self.archive.get(*tile)
+        assert self.decode is not None
+        part = dm.TilePart(*tile, self.decode(data)) if data else None
+      except NotOnDisk:
+        away.append(tile)
+      except Exception:  # unreadable: later
+        cloudlog.exception('navmapd: tile failed')
+        self.failed[tile] = now + RETRY_SECONDS
+      else:
+        self._keep(tile, part)
+        self.failed.pop(tile, None)
+        self.asked.pop(tile, None)
+        return True
+    for tile in away:
+      if tile not in self.parts and (self.no_network or now - self.wanted_since.get(tile, now) >= STAND_IN_WAIT) and self._stand_in(tile, now):
+        return True
+    if self.fetching or now < self.fetch_at:
+      return False
+    tile = min((t for t in away if self.asked.get(t, 0.0) <= now), key=lambda t: self.asked.get(t, 0.0), default=None)
+    if tile is not None:
+      self.asked[tile] = now + RETRY_SECONDS
+      self._start_fetch({tile})
+      return True
+    with self.lock:
+      tiles = {self.prefetch_tiles.pop() for _ in range(min(PREFETCH_BATCH, len(self.prefetch_tiles)))}
+    if tiles:
+      self._start_fetch(tiles)
+    return bool(tiles)
+
+  def _start_fetch(self, tiles: set[tuple[int, int, int]]):
+    self.fetching = True
+    if self.thread is None:  # stepped by hand
+      self._fetch(self.archive, tiles)
+      return
+    try:
+      threading.Thread(target=self._fetch, args=(self.archive, tiles), name='navmapd_fetch', daemon=True).start()
+    except RuntimeError:  # no thread to be had
+      self.fetching = False
+      raise
+
+  def _fetch(self, archive, tiles: set[tuple[int, int, int]]):
+    """the tiles onto the disk"""
+    refused = failed = False
+    try:
+      archive.prefetch(tiles)
+    except MapboxRefused:
+      refused = True
+    except Exception:
+      cloudlog.exception('navmapd: tiles not fetched')
+      failed = True
+    now = time.monotonic()
+    with self.lock:
+      if archive is not self.archive:  # closed meanwhile
+        return
+      self.fetching = False
+      self.refused, self.no_network, self.fetch_at = refused, failed, now + RETRY_SECONDS if failed else 0.0
+      for tile in tiles:
+        if tile in self.asked:
+          self.asked[tile] = now + RETRY_SECONDS
+    self.wake.set()
 
   def _keep(self, tile: tuple[int, int, int], part: dm.TilePart | None):
     with self.lock:
@@ -215,31 +265,41 @@ class TileLoader:
       while len(self.parts) > TILE_PARTS:
         self.parts.popitem(last=False)
 
-  def _stand_in(self, tile: tuple[int, int, int]) -> bool:
-    """TOP: mapd's roads for a tile Mapbox doesn't give now, until it does; False with nothing to stand in for (Mapbox's on
-    the disk, or mapd's there already)"""
-    if tile in self.parts or (isinstance(self.archive, MapboxTiles) and self.archive.cached(*tile)):
+  def _stand_in(self, tile: tuple[int, int, int], now: float) -> bool:
+    """TOP: mapd's roads for a tile comma or Mapbox doesn't give now, until it does; False with nothing to stand in for it"""
+    if now < self.mapd_at:
       return False
     try:
-      if self.mapd is None:
-        self.mapd = MapdTiles()
-      self._keep(tile, dm.TilePart(*tile, from_mapd(self.mapd.get(*tile)), stand_in=True))
-    except Exception:  # out of the thread it would end it, and with it the map
+      if mapd_maps_present():
+        if self.mapd is None:
+          self.mapd = MapdTiles()
+        self._keep(tile, dm.TilePart(*tile, from_mapd(self.mapd.get(*tile)), stand_in=True))
+        return True
+    except Exception:
       cloudlog.exception("navmapd: mapd's tile failed")
-      return False
-    return True
+    self.mapd_at = now + RETRY_SECONDS
+    return False
 
   def _run(self):
     while self.running:
-      if not self.step():
+      try:
+        busy = self.step()
+      except Exception:  # out of the thread it would end it, and with it the map
+        cloudlog.exception('navmapd: tiles failed')
+        busy = False
+      if not busy:
         self.wake.wait(1.0)
         self.wake.clear()
 
   def close_archive(self):
     with self.lock:
       archive, self.archive, self.decode, self.zoom = self.archive, None, None, None
-      self.mapd = None
+      self.mapd, self.mapd_at = None, 0.0
+      self.fetching = self.no_network = self.refused = False
+      self.fetch_at = 0.0
       self.parts.clear()
+      self.failed.clear()
+      self.asked.clear()
     if archive is not None:
       try:
         archive.close()

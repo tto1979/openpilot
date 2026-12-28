@@ -231,7 +231,7 @@ HLS 播放清單，給 `video_player` 之類的播放器：
 
 **換鏡頭**：不用重新連線。在 data channel 送 `{"type": "livestreamCameraSwitch", "data": {"camera": "wideRoad"}}`（或 `road`），裝置會跟那顆鏡頭要一張關鍵影格，從那張開始送，同時在 data channel 回 `{"type": "livestreamCamera", "data": {"camera": "wideRoad"}}`。App 收到後才改用那顆鏡頭的參數畫車道線，車道線和畫面就不會錯開。App 比對的是這段文字的開頭，一個空格都不能改（`stream.py` 的 `CAMERA_SWITCHED`，有測試比對原文）。3 秒內沒收到就用那顆鏡頭重新連線。
 
-**停送影像**：App 在背景只為了提醒而連著時，在 data channel 送 `{"type": "livestreamPicture", "data": {"enabled": false}}`，裝置就只送資料、不送影像，2 分鐘後編碼器也停（以前沒人看也照樣編碼和傳送，約用掉一顆核心的 30%）。回到前景送 `true`，影像從下一張關鍵影格開始；編碼器已經停掉的話要等它啟動，大約幾秒。停送時不要換鏡頭：回覆要等那顆鏡頭的第一張影像。官方的 `livestreamVideoEnable` 會連資料一起停，不能用在這裡。
+**停送影像**：App 在背景只為了提醒而連著時，在 data channel 送 `{"type": "livestreamPicture", "data": {"enabled": false}}`，裝置就只送資料、不送影像，2 分鐘後編碼器也停（以前沒人看也照樣編碼和傳送，約用掉一顆核心的 30%）。回到前景送 `true`，影像從下一張關鍵影格開始；編碼器已經停掉的話要等它啟動，大約幾秒。停送時不要換鏡頭：回覆要等那顆鏡頭的第一張影像。官方的 `livestreamVideoEnable` 會連資料一起停，不能用在這裡；兩個都開著才送影像。
 
 **同時只有一支手機**：另一支連上時，前一支的 data channel 會收到 `{"type": "disconnect", "data": "Another device has connected, closing this session."}`，然後連線關閉。App 收到後要停下來等使用者自己接回去，不要自動重連，不然兩支會一直互搶。
 
@@ -268,7 +268,7 @@ comma connect 經過裝置上的 athenad（127.0.0.1）連進來，不檢查配�
   從車後上方看、車頭朝上，車速越快看得越遠。來源同上，但有 token 時 Mapbox 排在 mapd 前面（mapd 的資料只有道路和路名：只有 mapd 時沒有建築、水域、公園）。
   路線一設好，就先抓路線前方 20 km 的圖磚（每次 8 張，走了 8 km 再抓下一段）。每秒最多畫 5 張，最多用一個核心的 30%（停著、畫面沒變時不重畫）；
   在裝置上量速度：`cd /data/openpilot && python3 -m openpilot.top.selfdrive.navigation.benchmark_display_map`。
-  連不到 Mapbox（沒網路）時，那幾塊先用 mapd 的離線地圖（快速道路一樣是黃色，也有路名），每 10 秒再試一次，連上就換回來；Mapbox 拒絕 token 時，那趟就都用 mapd 的（都要有下載離線地圖）。
+  連不到 comma 或 Mapbox（沒網路）時，那幾塊先用 mapd 的離線地圖（快速道路一樣是黃色，也有路名；第一次等 3 秒，之後不等），每 10 秒再試一次，連上就換回來；存在裝置上的圖磚照用。Mapbox 拒絕 token 時，那趟就都用 mapd 的（都要有下載離線地圖）。
   C3/C3X 不跑 mapsd（沒有人看它的圖，有路線時卻要用掉半顆核心以上），navmapd 當掉會自動重開；沒有它的畫面時，面板說明在等什麼。
 
 離線地圖的做法（在電腦上，用 [pmtiles](https://github.com/protomaps/go-pmtiles) 從 Protomaps 每日建置的全球檔切出台灣）：

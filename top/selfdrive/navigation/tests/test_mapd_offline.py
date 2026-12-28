@@ -432,20 +432,20 @@ class TestTiles(OpenpilotTestCase):
     # comma refusing (no prime), mapd's maps there: mapd, without a token, and for the rest of the drive
     with mock.patch.object(sources, 'mapd_maps_present', return_value=True), \
          mock.patch.object(sources, 'MapdTiles', side_effect=lambda: MapdTiles(self.root)), \
-         mock.patch.object(sources, 'RemoteTiles', side_effect=refused) as remote:
+         mock.patch.object(sources, 'CommaTiles', side_effect=refused) as remote:
       map_sources = MapSources(FakeParams())
       assert isinstance(map_sources.open(), MapdTiles) and map_sources.name == 'mapd'
       assert isinstance(MapSources(FakeParams(NavMapboxToken=TOKEN)).open(), MapdTiles)  # before Mapbox
       map_sources.open()
       assert remote.call_count == 2  # once per MapSources
     # comma working (prime): comma's
-    with mock.patch.object(sources, 'mapd_maps_present', return_value=True), mock.patch.object(sources, 'RemoteTiles'), \
+    with mock.patch.object(sources, 'mapd_maps_present', return_value=True), mock.patch.object(sources, 'CommaTiles'), \
          mock.patch.object(sources, 'PMTiles', return_value='comma archive'):
       map_sources = MapSources(FakeParams())
       assert map_sources.open() == 'comma archive' and map_sources.name == 'comma'
     # no mapd maps: Mapbox with a token, else as upstream (tried again later)
     with mock.patch.object(sources, 'mapd_maps_present', return_value=False), \
-         mock.patch.object(sources, 'RemoteTiles', side_effect=refused):
+         mock.patch.object(sources, 'CommaTiles', side_effect=refused):
       assert isinstance(MapSources(FakeParams(NavMapboxToken=TOKEN)).open(), MapboxTiles)
       with self.assertRaises(OSError):
         MapSources(FakeParams()).open()

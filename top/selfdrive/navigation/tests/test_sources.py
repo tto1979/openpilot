@@ -12,13 +12,15 @@ import requests
 
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.navigation import navd
+from openpilot.selfdrive.navigation.pmtiles import PMTiles
 from openpilot.selfdrive.navigation.renderer import MAJOR, MINOR, STREET, TRACK, MapRenderer, road_style
 from openpilot.selfdrive.navigation.mapsd import RETRY_SECONDS, MapsD
 from openpilot.selfdrive.navigation.tests.test_navigation import (TileServerCase, field, make_archive, mapbox_response, road_tile, route_engine,
                                                                   varint)
 from openpilot.top.selfdrive.navigation import sources
-from openpilot.top.selfdrive.navigation.sources import (COMMA_NAV_HOST, MAPBOX_HOST, LocalTiles, MapboxRefused, MapboxTiles, MapSources,
-                                                         RouteSource, decode_mapbox_roads, mapbox_language, mask_token, user_token, valid_token)
+from openpilot.top.selfdrive.navigation.sources import (COMMA_NAV_HOST, MAPBOX_HOST, CommaTiles, LocalTiles, MapboxRefused, MapboxTiles, MapSources,
+                                                         NotOnDisk, RouteSource, decode_mapbox_roads, disk_only, mapbox_language, mask_token,
+                                                         user_token, valid_token)
 
 TOKEN = "pk.eyJ1IjoidG9wIiwiYSI6ImNsdGVzdCJ9.abcdefghijklmnopqrstuv"
 
@@ -232,6 +234,22 @@ class TestMapboxTiles(OpenpilotTestCase):
     assert archive.get(15, 9, 9) == b'' and archive.decode_roads(b'') == []  # none there (the sea): empty, not missing
     assert archive.get(17, 1, 2) is None  # past Mapbox's zoom
 
+  def test_disk_only(self):
+    # navmapd reads what's there on one thread, and asks for the rest on another (TileLoader)
+    tile = mapbox_tile([({'class': 'primary'}, LINE, 2)])
+    archive, session = self.tiles({(15, 1, 2): (200, tile)})
+    with disk_only():
+      for missing in ((15, 1, 2), (15, 9, 9)):
+        with self.assertRaises(NotOnDisk):
+          archive.get(*missing)
+      assert archive.get(17, 1, 2) is None and not session.calls
+    archive.prefetch([(15, 1, 2), (15, 9, 9)])
+    with disk_only():
+      assert archive.get(15, 1, 2) == tile and archive.get(15, 9, 9) == b'' and len(session.calls) == 2
+    with self.assertRaises(ZeroDivisionError), disk_only():
+      raise ZeroDivisionError
+    assert not sources.reading_disk_only()
+
   def test_errors(self):
     archive, _ = self.tiles({(15, 0, 0): (401, b''), (15, 0, 1): (500, b''),
                              (15, 0, 2): requests.ConnectionError(f"url: ...?access_token={TOKEN}")})
@@ -286,7 +304,7 @@ class TestMapSources(OpenpilotTestCase):
 
   def test_offline_first(self):
     (self.dir / 'offline.pmtiles').write_bytes(make_archive())
-    with mock.patch.object(sources, 'RemoteTiles') as remote:
+    with mock.patch.object(sources, 'CommaTiles') as remote:
       sources_ = MapSources(FakeParams(NavMapboxToken=TOKEN))
       with closing(sources_.open()) as archive:
         assert sources_.name == 'offline' and archive.get(0, 0, 0) == road_tile()
@@ -294,24 +312,24 @@ class TestMapSources(OpenpilotTestCase):
 
   def test_unreadable_offline_falls_back(self):
     (self.dir / 'offline.pmtiles').write_bytes(b'not a map')
-    with mock.patch.object(sources, 'RemoteTiles') as remote, mock.patch.object(sources, 'PMTiles', side_effect=[ValueError, 'comma']):
+    with mock.patch.object(sources, 'CommaTiles') as remote, mock.patch.object(sources, 'PMTiles', side_effect=[ValueError, 'comma']):
       sources_ = MapSources(FakeParams())
       assert sources_.open() == 'comma' and sources_.name == 'comma'
     remote.assert_called_once()
 
   def test_comma_then_mapbox(self):
-    with mock.patch.object(sources, 'RemoteTiles', side_effect=OSError('Unable to fetch map tiles')):
+    with mock.patch.object(sources, 'CommaTiles', side_effect=OSError('Unable to fetch map tiles')):
       with self.assertRaises(OSError):
         MapSources(FakeParams()).open()  # no token: as upstream, tried again later
       sources_ = MapSources(FakeParams(NavMapboxToken=TOKEN))
       archive = sources_.open()
       assert isinstance(archive, MapboxTiles) and sources_.name == 'mapbox' and archive.token == TOKEN
-    with mock.patch.object(sources, 'RemoteTiles') as remote:
+    with mock.patch.object(sources, 'CommaTiles') as remote:
       assert isinstance(sources_.open(), MapboxTiles)  # the rest of the drive on Mapbox
     remote.assert_not_called()
 
   def test_comma_when_it_works(self):
-    with mock.patch.object(sources, 'RemoteTiles'), mock.patch.object(sources, 'PMTiles', return_value='comma archive'):
+    with mock.patch.object(sources, 'CommaTiles'), mock.patch.object(sources, 'PMTiles', return_value='comma archive'):
       sources_ = MapSources(FakeParams(NavMapboxToken=TOKEN))
       assert sources_.open() == 'comma archive' and sources_.name == 'comma'
 
@@ -374,6 +392,33 @@ class TestCommaRefusesTheMap(TileServerCase):
     assert (image[128, 128], image[128, 131]) == (128, 255)  # the route over the Mapbox road
     assert self.api.get.call_count == 1 and fetch.called
     assert not self.server.requests  # nothing from comma's archive
+
+
+class TestCommaTiles(TileServerCase):
+  """comma's archive, for navmapd: its tiles on the disk without asking the network"""
+
+  def test_disk_only(self):
+    for leaf in (False, True):
+      self.server.archive = make_archive(leaf=leaf)
+      self.server.etag = f'"leaf-{leaf}"'
+      with closing(PMTiles(CommaTiles())) as archive:
+        asked = len(self.server.requests)
+        with disk_only(), self.assertRaises(NotOnDisk):  # the tile, or the directory that says where it is
+          archive.get(0, 0, 0)
+        with disk_only():
+          assert archive.get(1, 0, 0) is None and len(self.server.requests) == asked  # not in the archive: known
+        archive.prefetch([(0, 0, 0)])
+        asked = len(self.server.requests)
+        with disk_only():
+          assert archive.get(0, 0, 0) == road_tile()
+        # cut short by a power cut: asked for again, the file away (prefetch goes by its name)
+        largest = max((p for p in self.cache.iterdir() if p.name != 'version'), key=lambda p: int(p.name.split('-')[0]))
+        largest.write_bytes(b'x')
+        with disk_only(), self.assertRaises(NotOnDisk):
+          archive.get(0, 0, 0)
+        assert not largest.exists() and len(self.server.requests) == asked
+        assert archive.get(0, 0, 0) == road_tile() and len(self.server.requests) == asked + 1
+        assert not list(self.cache.glob('*.tmp'))
 
 
 class TestLocalTiles(OpenpilotTestCase):
