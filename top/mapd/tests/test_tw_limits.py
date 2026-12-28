@@ -203,30 +203,68 @@ class TestAlongARoad(OpenpilotTestCase):
     assert drive.at(19000, way=way) == (100, 0, 0, "freeway") and drive.at(29000, way=way) == (0, 110, 1000, "none")
 
   def test_without_a_position(self):
-    # a tunnel: by the distance driven, while the localizer reckons the car near there
+    # a tunnel: by the distance driven, while the way the localizer reckons is the road's
     ranges = build.freeway_ranges("X(12K)以北", 80) + build.freeway_ranges("X(12K)以南", 90)
     drive = Drive(data(None, {"國5": road(up=build.range_signs(ranges, True), down=build.range_signs(ranges, False), length=54000)}))
     way = Way("5", "motorway")
 
-    def on(moved, m, aside=0.):
-      found = drive.limits.limit_on(moved, *at(m, aside))
+    def on(moved, m, aside=0., gps=False):
+      found = drive.limits.limit_on(moved, *at(m, aside), gps=gps)
       return None if found is None else (round(found.limit / KPH), round(found.ahead / KPH), round(found.ahead_distance), found.source)
+
+    def along(moved_to, m, off=lambda moved: 0., way=1, moved=0.):
+      """on from m to there, 5 m at a time: what's told last, and the m driven when nothing was"""
+      while moved < moved_to:
+        moved += 5.
+        if (found := on(moved, m + way * moved, off(moved))) is None:
+          return None, moved
+      return found, moved
     assert on(0., 0.) is None  # on no road yet
     drive.at(11000, way=way)
-    assert on(0., 11000.) == (80, 90, 1000, "freeway") and on(999., 11999.) == (80, 90, 1, "freeway") and on(1010., 12010.) == (90, 0, 0, "freeway")
-    # not when it's beside the road, short of there, past it or turned back; less exact the longer it's been
-    for m, aside in ((0., 99.), (0., -99.), (99., 0.), (-99., 0.)):
-      for moved in (0., 10000.):
-        near, far = [on(moved, 11000. + moved + m * k, aside * k) for k in ((1., 1.05) if moved == 0. else (3.9, 4.1))]
-        assert near is not None and far is None, (moved, m, aside)
-    assert on(1000., 11000.) is None and on(14990., 25990.) is not None and on(15010., 26010.) is None
+    assert along(995., 11000.)[0] == (80, 90, 5, "freeway") and along(1010., 11000., moved=995.)[0] == (90, 0, 0, "freeway")
+    assert along(14990., 11000., moved=1010.)[0] is not None and on(15010., 26010.) is None  # LOST_MAX
+    # where it's reckoned to be doesn't say it, the way it goes does: 5.6 % short, and turning by 2 deg more each km: 3 km aside after 15
+    drive.limits.reset()
+    drive.at(11000, way=way)
+    lat, lon, heading = *at(11000.), 0.
+    for n in range(1, 2990):
+      heading += 0.01
+      lat, lon = lat + 4.72 * math.cos(math.radians(heading)) / M_PER_DEG, lon + 4.72 * math.sin(math.radians(heading)) / M_PER_DEG_LON
+      assert drive.limits.limit_on(5. * n, lat, lon) is not None, n
+    assert (lon - LON) * M_PER_DEG_LON > 3000.
+    # off it by an exit, a corner; turned back: soon
+    for turn, soon in ((30., 260.), (45., 180.), (90., 110.), (180., 80.), (-90., 110.)):
+      drive.limits.reset()
+      drive.at(11000, way=way)
+      assert along(4000., 11000.)[0] is not None
+      sin, cos = math.sin(math.radians(turn)), math.cos(math.radians(turn))
+      for m in range(5, 1000, 5):
+        if drive.limits.limit_on(4000. + m, *at(15000. + m * cos, m * sin)) is None:
+          break
+      assert 50. < m <= soon, (turn, m)
+    # stopped it drifts too: nothing of that is driven
+    drive.limits.reset()
+    drive.at(11000, way=way)
+    along(500., 11000.)
+    assert all(on(500., 11500., 0.5 * n) is not None for n in range(1000))
+    found, moved = along(3000., 11000., off=lambda moved: 500., moved=500.)
+    assert found is not None and moved == 3000.
     # and going down, to the road's end
     drive.limits.reset()
     drive.at(12500, SOUTH, way)
-    assert on(400., 12100.) == (90, 80, 100, "freeway") and on(600., 11900.) == (80, 0, 0, "freeway") and on(600., 13100.) is None
+    assert along(400., 12500., way=-1)[0] == (90, 80, 100, "freeway") and along(600., 12500., way=-1, moved=400.)[0] == (80, 0, 0, "freeway")
     drive.at(1000, SOUTH, way)
-    assert on(950., 50.) == (80, 0, 0, "freeway") and on(1300., -300.) is None
-    # on another road than those: none
+    found, moved = along(3000., 1000., way=-1)
+    assert found is None and 1080. < moved < 1150.
+    # with the GPS, gone just now or back: near where the car would be, wherever it jumps from. And from there on by the way again
+    drive.limits.reset()
+    drive.at(11000, way=way)
+    assert on(5., 11005., gps=True) == (80, 90, 995, "freeway") and on(0., 11000., 99., gps=True) is not None and on(0., 11000., 101., gps=True) is None
+    assert along(3000., 11000.)[0] is not None and on(3005., 14005., 300., gps=True) is not None and on(3010., 14010., -150.) is not None
+    assert on(3015., 14015., 450., gps=True) is None
+    # another road since: not the last one's way
+    drive.at(20000, way=way)
+    assert on(5., 20005.) is not None
     drive.at(1000, way=Way("66", "trunk"))
     assert on(0., 1000.) is None
 

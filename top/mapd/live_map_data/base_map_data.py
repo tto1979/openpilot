@@ -15,8 +15,8 @@ class BaseMapData(ABC):
   def __init__(self):
     self.params = Params()
 
-    # TOP: managerState, mapd_running(); mapdOut, pfeiferj's mapd (v2); carState, the speed without a position
-    self.sm = messaging.SubMaster(['liveLocationKalman', 'managerState', 'mapdOut', 'carState'])
+    # TOP: managerState, mapd_running(); mapdOut, pfeiferj's mapd (v2); carState, the speed without a position; the GPS, whether it has one
+    self.sm = messaging.SubMaster(['liveLocationKalman', 'managerState', 'mapdOut', 'carState', 'gpsLocation', 'gpsLocationExternal'])
     self.pm = messaging.PubMaster(['liveMapDataTOP'])
 
     self.localizer_valid = False

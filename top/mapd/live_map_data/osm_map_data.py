@@ -10,6 +10,7 @@ from typing import cast
 
 from openpilot.cereal import log
 from openpilot.common.swaglog import cloudlog
+from openpilot.selfdrive.navigation.helpers import latest_gps_source
 from openpilot.top.mapd.live_map_data.base_map_data import BaseMapData
 from openpilot.top.mapd.tw_limits.cameras import KPH, CameraWatch, Found, ticket_distance
 from openpilot.top.mapd.tw_limits.check import in_taiwan
@@ -169,13 +170,16 @@ class OsmMapData(BaseMapData):
     the last one shown 500 m on: 國道5號 had none for 2.5 min through 石碇隧道 and 南港隧道. Only while the localizer, that reckons where the
     car is from the camera, the IMU and the last fix, has it on that road"""
     self.lost_limit = None
-    if self.localizer_valid and not (self.mapd_running() and now - self.settle_since < OUTPUTS_SETTLE_S):  # after a tunnel: once mapd has a road
+    # the localizer goes on without the GPS for 2 s, mapd doesn't: no road at once. And back in the open mapd has none for OUTPUTS_SETTLE_S
+    waiting = self.mapd_running() and (now - self.settle_since < OUTPUTS_SETTLE_S or
+                                       (not self._road_known() and latest_gps_source(self.sm) is None))
+    if self.localizer_valid and not waiting:
       self.left_road = False
       return
     position = list(location.positionGeodetic.value)
     if not self.left_road and self.unknown_m <= UNKNOWN_MAX_M and self.tw_limits_source != TW_LIMITS_OSM_ONLY and \
        self.sm.alive['liveLocationKalman'] and len(position) >= 2 and valid_position(*position[:2]):
-      self.lost_limit = self.tw_limits.limit_on(self.lost_m, *position[:2])
+      self.lost_limit = self.tw_limits.limit_on(self.lost_m, *position[:2], gps=bool(location.gpsOK))
     self.left_road = self.lost_limit is None  # until mapd has the car's road again, wherever it goes now; and once a drive ended
 
   def camera_speed(self) -> float | None:

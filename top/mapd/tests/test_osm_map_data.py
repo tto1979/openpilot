@@ -30,14 +30,24 @@ def mapd_out(speed_limit: float = 13.9, road_name: str = "Zhongshan Rd", next_li
                          roadLevel="none", roadLevelChosen=False)
 
 
+class Now(dict):
+  """SubMaster.recv_time of messages that just came"""
+  def __getitem__(self, service):
+    return osm_map_data.time.monotonic()
+
+
 class FakeSM(dict):
   def __init__(self, llk, alive: bool = True, mapd: bool = True, pid: int = 4321, out=None, out_alive: bool = True,
-               out_valid: bool = True, v_ego: float | None = None):
+               out_valid: bool = True, v_ego: float | None = None, fix: bool | None = None):
+    """fix: the GPS has one, as the localizer has a position unless said"""
     processes = [SimpleNamespace(name="mapd_manager", running=True, pid=1234), SimpleNamespace(name="mapd", running=mapd, pid=pid)]
     super().__init__(liveLocationKalman=llk, managerState=SimpleNamespace(processes=processes),
                      mapdOut=mapd_out() if out is None else out, carState=SimpleNamespace(vEgo=v_ego or 0.))
     self.alive = {'liveLocationKalman': alive, 'managerState': True, 'mapdOut': out_alive, 'carState': v_ego is not None}
-    self.valid = {'mapdOut': out_valid, 'carState': True}
+    self.valid = {'mapdOut': out_valid, 'carState': True, 'gpsLocation': False, 'gpsLocationExternal': True}
+    fix = llk.positionGeodetic.valid if fix is None else fix
+    self['gpsLocationExternal'] = SimpleNamespace(hasFix=fix, horizontalAccuracy=3., speedAccuracy=0.5, speed=v_ego or 0.)
+    self.recv_time, self.logMonoTime = Now(), dict.fromkeys(self.valid, id(self))
 
 
 class TestOsmMapData(OpenpilotTestCase):
@@ -809,6 +819,33 @@ class TestTwLimits(OpenpilotTestCase):
       assert [live.goesOn for live in told] == [True] * 5 + [False] * 6 if not sm else told[-1].goesOn is False, out
       assert all(live.speedLimitValid and self._kph(live)[0] == 50 for live in told) and told[-1].roadName == "中豐路二段", out
 
+  def test_into_a_tunnel(self):
+    # mapd has no road as soon as the GPS has no fix, the localizer goes on for 2 s: no gap. With a fix it's no road mapd knows
+    for fix, goes_on in ((False, True), (True, False)):
+      data = self._to_the_tunnel()
+      self.out.waySelectionType, self.out.speedLimit = "fail", 0.
+      for n in range(1, 11):
+        live = self._at(data, self.t + 0.2 * n, self.m + 3. * n, fix=fix)
+        assert live.goesOn == live.speedLimitValid == live.roadKnown == goes_on and live.roadName == "中豐路", (fix, n)
+        assert not goes_on or self._kph(live)[:2] == (60, "sign")
+      self.t, self.m = self.t + 2., self.m + 30.
+      assert all(live.goesOn for _, _, live in self._tunnel(data, 2500.)), fix
+
+  def test_the_localizer_back_from_a_tunnel(self):
+    # it drifted: 250 m from where the GPS has the car, not at once valid (its status), and jumps there
+    data = self._to_the_tunnel()
+    while self.m < 4500.:
+      self.m += 3.
+      assert self._reckoned(data, self.m - 0.1 * (self.m - 2000.), aside=0.)[1].goesOn
+    for off in (-250., -250., 0., 0.):
+      llk = location(False, 24.9 + (self.m + off) / M_PER_DEG, 121.2, gps_ok=True, speed=15.)
+      self.t, self.m = self.t + 0.2, self.m + 3.
+      vars(data).update(sm=FakeSM(llk, out=self.out, v_ego=15., fix=True))
+      with mock.patch.object(osm_map_data.time, "monotonic", return_value=self.t):
+        data.update_location()
+      data.publish()
+      assert self.pm.send.call_args[0][1].liveMapDataTOP.goesOn, off
+
   def test_a_tunnels_name(self):
     # isn't the next one's: the road's from before it, if it had one
     for before, inside, told in (("中豐路", "石碇隧道", "中豐路"), ("石碇隧道", "石碇隧道", "石碇隧道"), ("", "石碇隧道", "石碇隧道"), ("中豐路", "", "中豐路"),
@@ -832,12 +869,11 @@ class TestTwLimits(OpenpilotTestCase):
     # an exit in the tunnel, or no tunnel but a GPS that's gone: until there's a position again, back on it or not
     data = self._to_the_tunnel()
     assert self._tunnel(data, 2300.)[-1][2].goesOn
-    assert self._reckoned(data, self.m, aside=80.)[1].goesOn
-    for aside in (150., 0.):
-      self.t += POSITION_STALE_S
-      data.camera_t = self.t
-      valid, live = self._reckoned(data, self.m, aside=aside)
-      assert not valid and not live.goesOn and not live.speedLimitValid and live.roadName == "" and not live.roadKnown, aside
+    told = [self._reckoned(data, self.m, aside=3. * n)[1].goesOn for n in range(60)]
+    assert all(told[:20]) and not any(told[40:])  # 60 m, 120 m into the street
+    for n in range(100):
+      valid, live = self._reckoned(data, self.m + 3. * n)
+      assert not valid and not live.goesOn and not live.speedLimitValid and live.roadName == "" and not live.roadKnown, n
     self._start(data, self.t + 2., self.m)
     self.t += 2.
     assert self._reckoned(data, self.m)[1].goesOn

@@ -3,6 +3,7 @@ TOP: the speed limit where the car is, and the one ahead, from tw_limits' data. 
 class, name), the data where on it the car is and what its signs say.
 """
 import bisect
+import collections
 import functools
 import math
 import os
@@ -64,10 +65,12 @@ TICKET_NEAR, TICKET_NEAR_OFFSET = 200., 20.
 TICKET_ANGLE = 60.  # deg, of the way it says
 STREET_CAMERA_KEEP = 1000.  # m its limit stays, on the same street and while OSM's limit is still the one it corrected
 LOST_MAX = 15_000.  # m along a road without a position: 雪山隧道 has 12.9 km
-# its limits go on there only while the localizer reckons the car at most this far from where the distance driven has it on the road's line, m and
-# a share of that distance: 36 m through 國道5號's 石碇隧道 and 南港隧道, 3.6 km (0000003f). Not by the heading: a mountain road's line, straight
-# between its posts, is 45 deg and more off it
-LOST_OFFSET, LOST_OFFSET_SHARE = 100., 0.03
+# its limits go on there only while the way the localizer reckons without the GPS is the road's (LostWay): over the last LOST_STRETCH m at most
+# LOST_OFFSET off it. It drifts, and more the longer it takes: 5.6 % short and 2 deg off after 3.6 km of 國道5號's 彭山隧道 (00000041), 19 deg after
+# 7.8 km and 12 min (00000071, the GPS taken out). So by how the way changes: the heading it's off by is learned over LOST_TURN m
+LOST_STRETCH, LOST_OFFSET, LOST_TURN = 300., 100., 1000.
+LOST_STEP = 10.  # m
+LOST_BACK_OFFSET, LOST_BACK_SHARE = 100., 0.1  # and with the GPS back, m and a share of the way: the localizer isn't where the car is at once
 CELL = 0.005  # deg, 500 m at least
 CELLS_AROUND = range(-2, 3)  # of the car's own: as far as WARN_STREET_AHEAD
 # deg between the way a camera looks and the way the cars go, on the first street its address names, and on another: 中正路與中山路口
@@ -245,6 +248,12 @@ class Road:
     i = int(np.argmin(cost))
     return float(m[i]), float(offset[i]), math.degrees(math.atan2(dx[i], dy[i])) % 360.
 
+  def nearest_place(self, m: float) -> tuple[float, float]:
+    """(lat, lon) of its line at the metre nearest to m: its line has gaps, a freeway's too, and ends"""
+    i = int(np.argmin(np.maximum(np.maximum(self.m0 - m, m - self.m0 - self.dm), 0.)))
+    t = min(max((m - self.m0[i]) / max(self.dm[i], 1e-6), 0.), 1.)
+    return float(self.lat0[i] + t * self.dlat[i]), float(self.lon0[i] + t * self.dlon[i])
+
   def at(self, s: float, up: bool) -> tuple[Segment | None, int]:
     """the segment at s and the index of the first one after it"""
     i = bisect.bisect_right(self.starts[up], s)
@@ -376,6 +385,36 @@ class RoadPlace(NamedTuple):
   way: Way
 
 
+class LostWay:
+  """whether the way the car goes without the GPS is still the road's: metre by metre, not by where they'd have it"""
+  def __init__(self, moved: float, place: tuple[float, float], road: tuple[float, float]):
+    """moved: m driven; place, road: (lat, lon) as the localizer reckons, and that far along the road's line"""
+    self.last = self.start = moved, place, road
+    self.turned = 0.  # rad, clockwise, that the localizer's way is to be turned by to be the road's
+    self.off: collections.deque[tuple[float, float, float]] = collections.deque()  # (moved, m east, m north) off the road's, each step's
+
+  def on_road(self, moved: float, place: tuple[float, float], road: tuple[float, float]) -> bool:
+    if moved <= self.last[0]:  # stopped: what it drifts then isn't driven
+      self.start = self.start[0], (self.start[1][0] + place[0] - self.last[1][0], self.start[1][1] + place[1] - self.last[1][1]), self.start[2]
+    self.last = moved, place, road
+    step = moved - self.start[0]
+    if step >= LOST_STEP:
+      (east, north), (road_east, road_north) = _metres(self.start[1], place), _metres(self.start[2], road)
+      sin, cos = math.sin(self.turned), math.cos(self.turned)
+      east, north = east * cos + north * sin, north * cos - east * sin
+      self.off.append((moved, east - road_east, north - road_north))
+      self.turned += math.atan2(north * road_east - east * road_north, north * road_north + east * road_east) * min(step / LOST_TURN, 1.)
+      self.start = self.last
+      while moved - self.off[0][0] >= LOST_STRETCH:
+        self.off.popleft()
+    return math.hypot(sum(o[1] for o in self.off), sum(o[2] for o in self.off)) <= LOST_OFFSET
+
+
+def _metres(a: tuple[float, float], b: tuple[float, float]) -> tuple[float, float]:
+  """(m east, m north) from a to b, (lat, lon) both"""
+  return (b[1] - a[1]) * M_PER_DEG * math.cos(math.radians(a[0])), (b[0] - a[0]) * M_PER_DEG
+
+
 class SpotIds:
   """each camera's, by what it is: the same after the data was read again, for what goes on over it (the one ahead, those passed, the
   stretch the car is in, what the voice told of). Even: the next one is its road's other way's"""
@@ -487,6 +526,7 @@ class TwLimits:
     self.camera: tuple[Camera, Street, float] | None = None  # the street camera passed or ahead, its street, OSM's limit there
     self.camera_m = 0.  # m since it was seen last
     self.here: RoadPlace | None = None  # the car's now
+    self.lost_way: tuple[RoadPlace, LostWay] | None = None  # from it without the GPS
 
   def refresh(self) -> None:
     """the data, when its files changed. Once a second or so. Reading it takes most of a second on the device: with some there already,
@@ -783,15 +823,21 @@ class TwLimits:
     road, s, up, way = self.here
     return [f for f in road.spots_near(s + moved, up) if f.spot.elevated in (None, is_elevated(way))]
 
-  def limit_on(self, moved: float, lat: float, lon: float) -> Limit | None:
-    """its limits there, as go_on(). lat, lon: where the localizer reckons the car is without the GPS: None too where that isn't on the road
-    any more (an exit in the tunnel, turned back, or no tunnel but a GPS that's gone)"""
+  def limit_on(self, moved: float, lat: float, lon: float, gps: bool = False) -> Limit | None:
+    """its limits there, as go_on(), called all the way. lat, lon: where the localizer reckons the car is without the GPS: None too where
+    that isn't on the road any more (an exit in the tunnel, turned back, or no tunnel but a GPS that's gone). gps: it has one, just gone or
+    just back: not by how it drifts, as it may jump to where the car is"""
     if self.here is None or moved > LOST_MAX:
       return None
     road, s, up, way = self.here
-    reach, at = LOST_OFFSET + LOST_OFFSET_SHARE * moved, (s + moved) * (1. if up else -1.)
-    m, offset, _ = road.locate(lat, lon, at, reach)
-    if max(offset, abs(m - at)) > reach:
+    on_road = road.nearest_place(s + moved if up else -s - moved)
+    if gps:
+      self.lost_way = None
+      if math.hypot(*_metres(on_road, (lat, lon))) > LOST_BACK_OFFSET + LOST_BACK_SHARE * moved:
+        return None
+    elif self.lost_way is None or self.lost_way[0] is not self.here:
+      self.lost_way = self.here, LostWay(moved, (lat, lon), on_road)
+    elif not self.lost_way[1].on_road(moved, (lat, lon), on_road):
       return None
     if road.at(s + moved, up)[0] is not road.at(s, up)[0]:
       way = replace(way, limit=0.)  # OSM's, of where the position went: it chooses between a segment's two there only
