@@ -264,4 +264,4 @@ class TestDisplayMap(OpenpilotTestCase):
     assert dm.unpack_frame(dm.pack_labels(labels, (1.0, 2.0), full=True)) == (labels, (1.0, 2.0), True, False)
     assert dm.unpack_frame(dm.pack_labels(labels, held=True)) == (labels, None, False, True)
     assert dm.unpack_frame(dm.pack_labels(labels)) == (labels, None, False, False)
-    assert dm.FRAME_BYTES == dm.FRAME_WIDTH * dm.FRAME_HEIGHT * 4 and raster.pack(1, 2, 3) == 0xFF030201
+    assert dm.PIXEL_BYTES == dm.PANEL_WIDTH * dm.PANEL_HEIGHT * 4 and raster.pack(1, 2, 3) == 0xFF030201

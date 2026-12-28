@@ -7,7 +7,7 @@ Buildings can also be drawn in 3D (SOLID, with their heights) or not at all. In 
 two and a half times as long as with footprints.
 
 Upstream's 256x256 map (renderer.py) stays the navigation model's: its training style can't change. Pure numpy
-(raster.py), no OpenCV or Pillow on the device.
+(raster.py), no OpenCV or Pillow on the device; only scaling it up to the panel is rcpu's (raylib's software renderer).
 
 Coordinates: tiles in normalized Web Mercator (x east, y south, 0..1), the car's surroundings in meters (right,
 ahead, up), the frame in pixels (x right, y down)."""
@@ -17,6 +17,7 @@ import struct
 from dataclasses import dataclass, field
 
 import numpy as np
+import raylib_nb as rl
 
 from openpilot.top.selfdrive.navigation import raster
 
@@ -25,11 +26,11 @@ from openpilot.top.selfdrive.navigation import raster
 MAP_STATE_PARAM = "NavMapState"
 MAP_STATE_READY, MAP_STATE_OPENING, MAP_STATE_NONE = "ready", "opening", "none"
 WIDTH, HEIGHT = 572, 760  # the panel's map area: (620 - 2 * 24) x (1080 - 230 - 90)
-# frames are drawn smaller and scaled up by the panel: a comma 3 draws a full-size frame in about 0.2 s
+# frames are drawn smaller and scaled up (frame_bytes): a comma 3 draws a full-size frame in about 0.2 s
 RENDER_SCALE = 0.75
 FRAME_WIDTH, FRAME_HEIGHT = round(WIDTH * RENDER_SCALE), round(HEIGHT * RENDER_SCALE)
 # TOP: the map always on without a destination fills the whole panel (620 x 1080): as wide, taller, drawn at a scale
-# that keeps its pixels (and the time a comma 3 takes) about a frame's. Sent in the same buffer (its pixels fewer)
+# that keeps its pixels (and the time a comma 3 takes) about a frame's
 PANEL_WIDTH, PANEL_HEIGHT = 620, 1080
 FULL_WIDTH, FULL_HEIGHT = WIDTH, round(WIDTH * PANEL_HEIGHT / PANEL_WIDTH)
 FULL_RENDER_SCALE = math.sqrt(FRAME_WIDTH * FRAME_HEIGHT / (FULL_WIDTH * FULL_HEIGHT))
@@ -130,9 +131,10 @@ LABEL_FONT_SIZE = 46  # the panel draws the labels this size (top_navigation.py)
 LABEL_CHAR = (LABEL_FONT_SIZE, round(LABEL_FONT_SIZE * 0.53))
 LABEL_HEIGHT = round(LABEL_FONT_SIZE * 1.24)
 LABEL_SPOTS = (0.5, 0.3, 0.7, 0.15, 0.85)  # where along a road's piece on screen its label may go, in this order
-FRAME_BYTES = FRAME_WIDTH * FRAME_HEIGHT * 4  # RGBA
-FULL_FRAME_BYTES = FULL_FRAME_WIDTH * FULL_FRAME_HEIGHT * 4
-assert FULL_FRAME_BYTES <= FRAME_BYTES  # in the frame's buffer, the labels where a frame's are
+# TOP: sent as the panel shows it, a pixel of the screen each: the map area's, or all of the panel. The UI scaled it up, 5
+# times a second about 15 ms more in one of its frames (C3X), which took 35-42 already: that one was late. Here it's on
+# the cores with room, and the UI copies it onto the screen
+PIXEL_BYTES = PANEL_WIDTH * PANEL_HEIGHT * 4  # RGBA: a whole panel's, the map area's are fewer
 LABEL_BYTES = 4096  # after the pixels: the length (uint32) and JSON of the labels and the haze
 
 
@@ -175,10 +177,23 @@ def unpack_labels(block) -> tuple[list[tuple[float, float, str]], tuple[float, f
   return labels, haze
 
 
+def sent_size(full: bool) -> tuple[int, int]:
+  """the width and height a frame is sent with"""
+  return (PANEL_WIDTH, PANEL_HEIGHT) if full else (WIDTH, HEIGHT)
+
+
 def frame_bytes(frame: "Frame") -> bytes:
-  """a frame's buffer: its pixels (a full panel's padded to a frame's size), then its labels' block"""
-  full = frame.image.shape == (FULL_FRAME_HEIGHT, FULL_FRAME_WIDTH)
-  return frame.image.tobytes().ljust(FRAME_BYTES, b'\0') + pack_labels(frame.labels, frame.haze, full, frame.held)
+  """a frame's buffer: its pixels scaled up to the panel's (sent_size, the map area's padded to a whole panel's), then its
+  labels' block"""
+  rows, cols = frame.image.shape
+  full = (rows, cols) == (FULL_FRAME_HEIGHT, FULL_FRAME_WIDTH)
+  width, height = sent_size(full)
+  data = np.zeros(PIXEL_BYTES + LABEL_BYTES, dtype=np.uint8)
+  rl.cpu.target(data[:width * height * 4], width, height, width * 4)
+  rl.cpu.blit(np.ascontiguousarray(frame.image), cols, rows, cols * 4, False, rl.Rectangle(0, 0, cols, rows), rl.Rectangle(0, 0, width, height),
+              rl.Vector2(0, 0), 0.0, rl.WHITE, True)
+  data[PIXEL_BYTES:] = np.frombuffer(pack_labels(frame.labels, frame.haze, full, frame.held), dtype=np.uint8)
+  return data.tobytes()
 
 
 @dataclass

@@ -117,35 +117,34 @@ class TestTopNavigation(OpenpilotTestCase):
 
   def test_display_frames(self):
     labels = [(10.0, 20.0, '中山北路')]
-    pixels = np.arange(display_map.FRAME_BYTES, dtype=np.uint32).astype(np.uint8)
+    pixels = np.arange(display_map.PIXEL_BYTES, dtype=np.uint32).astype(np.uint8)
     frame = SimpleNamespace(data=np.concatenate([pixels, np.frombuffer(display_map.pack_labels(labels, (60.0, 240.0)), dtype=np.uint8)]))
     client = mock.Mock(is_connected=lambda: True)
     client.recv.return_value = frame
-    panel = cast(tn.TopNavigationPanel, SimpleNamespace(_display_client=client, _display_texture=object(), _full_texture=object(), _labels=[],
-                                                        _display_time=0.0))
+    panel = cast(tn.TopNavigationPanel, SimpleNamespace(_display_client=client, _display_pixels=None, _labels=[], _display_time=0.0))
     with mock.patch.object(tn, "rl") as raylib:
       raylib.get_time.return_value = 50.0
       tn.TopNavigationPanel._update_display(panel)
-      texture, data = raylib.update_texture.call_args.args
-      assert texture is panel._display_texture and len(data) == display_map.FRAME_BYTES and (data == pixels).all()
+      shown = panel._display_pixels
+      assert shown is not None and shown.shape == (display_map.HEIGHT, display_map.WIDTH, 4) and not panel._display_full
+      assert (shown.reshape(-1) == pixels[:shown.size]).all()
+      frame.data[:] = 0  # navmapd draws in the buffer again
+      assert shown.any()
       assert panel._labels == labels and panel._haze == (60.0, 240.0) and panel._display_time == 50.0
       assert tn.TopNavigationPanel.display_ready.fget(panel)
       raylib.get_time.return_value = 50.0 + tn.STALE_SECONDS + 1
       assert not tn.TopNavigationPanel.display_ready.fget(panel)  # navmapd stopped: mapsd's map again
-      raylib.update_texture.reset_mock()
       client.recv.return_value = SimpleNamespace(data=np.zeros(100, dtype=np.uint8))  # not navmapd's size
       tn.TopNavigationPanel._update_display(panel)
-      assert not raylib.update_texture.called
       client.recv.return_value = None
       tn.TopNavigationPanel._update_display(panel)
-      assert not raylib.update_texture.called
-      # TOP: a whole-panel frame (the map always on without a route): into its own texture, said to be one
-      full = np.arange(display_map.FULL_FRAME_BYTES, dtype=np.uint32).astype(np.uint8)
-      client.recv.return_value = SimpleNamespace(data=np.concatenate([full, np.zeros(display_map.FRAME_BYTES - display_map.FULL_FRAME_BYTES, np.uint8),
-                                                                      np.frombuffer(display_map.pack_labels(labels, full=True), dtype=np.uint8)]))
+      assert panel._display_pixels is shown
+      # TOP: a whole-panel frame (the map always on without a route): all of the panel's pixels, said to be one
+      client.recv.return_value = SimpleNamespace(data=np.concatenate([pixels, np.frombuffer(display_map.pack_labels(labels, full=True), dtype=np.uint8)]))
       tn.TopNavigationPanel._update_display(panel)
-      texture, data = raylib.update_texture.call_args.args
-      assert texture is panel._full_texture and len(data) == display_map.FULL_FRAME_BYTES and (data == full).all() and panel._display_full
+      full = panel._display_pixels
+      assert full is not None and full.shape == (display_map.PANEL_HEIGHT, display_map.PANEL_WIDTH, 4) and (full.reshape(-1) == pixels).all()
+      assert panel._display_full
       assert not panel._display_held
       client.recv.return_value = SimpleNamespace(data=np.concatenate([pixels, np.frombuffer(display_map.pack_labels(labels, held=True), dtype=np.uint8)]))
       tn.TopNavigationPanel._update_display(panel)
@@ -198,9 +197,9 @@ class TestTopNavigation(OpenpilotTestCase):
   def test_header_without_a_destination(self):
     # the map always on, no destination: the road the car is on; without a fix "waiting for GPS to update the map" above
     # the last fix's map (no "estimated by car speed" note: that's a route's)
-    stand_in = SimpleNamespace(routing=False, destination_expected=False, display_ready=True, _display_texture=object(),
-                               _draw_map_copy=lambda target: True, _draw_road=mock.Mock(), _draw_estimate_note=mock.Mock(),
-                               _remaining_label=mock.Mock(), _display_full=False, _full_texture=None, road_level=mock.Mock())
+    stand_in = SimpleNamespace(routing=False, destination_expected=False, display_ready=True,
+                               _draw_map=mock.Mock(), _draw_road=mock.Mock(), _draw_estimate_note=mock.Mock(),
+                               _remaining_label=mock.Mock(), _display_full=False, road_level=mock.Mock())
     panel = cast(tn.TopNavigationPanel, stand_in)
     rect = rl.Rectangle(1540, 0, PANEL_WIDTH, 1080)
     sm = {'navInstruction': SimpleNamespace()}
@@ -221,8 +220,8 @@ class TestTopNavigation(OpenpilotTestCase):
       assert stand_in._draw_estimate_note.called
       # navmapd's whole-panel frames (the map always on) with a destination whose route hasn't come (no fix, no network): the
       # whole panel. Their road names were drawn on the route's map, that never got a frame: black (C3X, Dec 2026)
-      stand_in._display_full, stand_in._full_texture, stand_in._render_full = True, object(), mock.Mock()
-      stand_in._draw_map_copy, stand_in._draw_status = mock.Mock(return_value=True), mock.Mock()
+      stand_in._display_full, stand_in._render_full = True, mock.Mock()
+      stand_in._draw_map, stand_in._draw_status = mock.Mock(), mock.Mock()
       stand_in._draw_estimate_note.reset_mock()
       for source in (None, "gpsLocation"):
         with mock.patch.object(tn, "latest_gps_source", return_value=source):
@@ -234,11 +233,11 @@ class TestTopNavigation(OpenpilotTestCase):
                                              timeRemaining=60., distanceRemaining=100.)
       with mock.patch.object(tn, "latest_gps_source", return_value="gpsLocation"), mock.patch.object(tn, "format_distance", str):
         tn.TopNavigationPanel._render(panel, rect)
-      assert stand_in._render_full.call_count == 2 and stand_in._draw_status.called and not stand_in._draw_map_copy.called
+      assert stand_in._render_full.call_count == 2 and stand_in._draw_status.called and not stand_in._draw_map.called
       stand_in._display_full = False  # the route's frame
       with mock.patch.object(tn, "latest_gps_source", return_value="gpsLocation"), mock.patch.object(tn, "format_distance", str):
         tn.TopNavigationPanel._render(panel, rect)
-      assert stand_in._draw_map_copy.called and stand_in._draw_status.call_count == 1
+      assert stand_in._draw_map.called and stand_in._draw_status.call_count == 1
 
   def test_map_ready(self):
     # a whole-panel frame isn't the route's map
@@ -250,8 +249,8 @@ class TestTopNavigation(OpenpilotTestCase):
     # TOP: the map always on without a destination, navmapd's whole-panel frames: the map on all of the panel, what the
     # header said on it as the tunnel's note: waiting for a fix over the last one's map, else the road the car is on
     copies = []
-    stand_in = SimpleNamespace(destination_expected=False, display_ready=True, _display_full=True, _full_texture=object(),
-                               _draw_map_copy=lambda target: copies.append(target) or True, _road_font=mock.Mock(), road_level=mock.Mock())
+    stand_in = SimpleNamespace(destination_expected=False, display_ready=True, _display_full=True,
+                               _draw_map=lambda target, scale: copies.append(target), _road_font=mock.Mock(), road_level=mock.Mock())
     panel = cast(tn.TopNavigationPanel, stand_in)
     stand_in._render_full = lambda r: tn.TopNavigationPanel._render_full(panel, r)
     stand_in._draw_estimate_note = lambda r: tn.TopNavigationPanel._draw_estimate_note(panel, r)
@@ -375,12 +374,37 @@ class TestTopNavigation(OpenpilotTestCase):
       assert panel._map_copy is None and panel._map_copy_failed and log.warning.call_count == 1
       assert not tn.TopNavigationPanel._draw_map_copy(panel, target)
 
+  def test_frame_is_copied_onto_the_screen(self):
+    # navmapd scaled it up already: one pixel each, with whole numbers for where, or rcpu samples it (10 times as long)
+    for full, rect_ in ((False, rl.Rectangle(1564, 230, display_map.WIDTH, display_map.HEIGHT)),
+                        (True, rl.Rectangle(1540, 0, display_map.PANEL_WIDTH, display_map.PANEL_HEIGHT))):
+      target, scale = tn.display_target(rect_, display_map.FULL_WIDTH, display_map.FULL_HEIGHT) if full else tn.display_target(rect_)
+      width, height = display_map.sent_size(full)
+      pixels = np.zeros((height, width, 4), dtype=np.uint8)
+      panel = SimpleNamespace(_display_pixels=pixels, _draw_map_copy=mock.Mock(return_value=False), _draw_haze=mock.Mock(), _draw_labels=mock.Mock(),
+                              _keep_map_copy=mock.Mock())
+      with mock.patch.object(tn.rl, "cpu") as cpu:
+        tn.TopNavigationPanel._draw_map(cast(tn.TopNavigationPanel, panel), target, scale)
+        args = cpu.blit.call_args.args
+        assert args[0] is pixels and args[1:5] == (width, height, width * 4, False)
+        assert rect(args[5]) == (0, 0, width, height) and rect(args[6]) == rect(rect_) and args[-1] is False
+        panel._draw_haze.assert_called_once_with(target, scale)
+        panel._draw_labels.assert_called_once_with(target, scale)
+        panel._keep_map_copy.assert_called_once_with(target)
+        cpu.blit.reset_mock()
+        panel._draw_map_copy.return_value = True  # kept: nothing of it drawn again
+        tn.TopNavigationPanel._draw_map(cast(tn.TopNavigationPanel, panel), target, scale)
+        assert not cpu.blit.called and panel._draw_labels.call_count == 1
+        panel._display_pixels, panel._draw_map_copy.return_value = None, False  # no frame yet
+        tn.TopNavigationPanel._draw_map(cast(tn.TopNavigationPanel, panel), target, scale)
+        assert not cpu.blit.called
+
   def test_new_frame_drops_the_copy(self):
-    pixels = np.zeros(display_map.FRAME_BYTES, dtype=np.uint8)
+    pixels = np.zeros(display_map.PIXEL_BYTES, dtype=np.uint8)
     frame = SimpleNamespace(data=np.concatenate([pixels, np.frombuffer(display_map.pack_labels([]), dtype=np.uint8)]))
     client = mock.Mock(is_connected=lambda: True)
     client.recv.return_value = frame
-    panel = cast(tn.TopNavigationPanel, SimpleNamespace(_display_client=client, _display_texture=object(), _full_texture=object(), _labels=[],
+    panel = cast(tn.TopNavigationPanel, SimpleNamespace(_display_client=client, _display_pixels=None, _labels=[],
                                                         _display_time=0.0,
                                                         _map_copy=((0, 0, 1, 1, 1), np.zeros((1, 1, 4), np.uint8))))
     with mock.patch.object(tn, "rl") as raylib:

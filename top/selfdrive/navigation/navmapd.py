@@ -35,7 +35,7 @@ from openpilot.top.selfdrive.navigation.mapd_offline import MapdTiles
 from openpilot.top.selfdrive.navigation.sources import MapboxRefused, MapboxTiles, MapSources
 
 SERVER = 'navmapd'
-BUFFER_BYTES = dm.FRAME_BYTES + dm.LABEL_BYTES
+BUFFER_BYTES = dm.PIXEL_BYTES + dm.LABEL_BYTES
 MAX_RATE = 5.0  # frames a second
 DUTY = 0.3  # of a core at most
 OFF_ROUTE = 40.0  # meters from the route past which the map follows the GPS fix instead
@@ -443,8 +443,8 @@ def main():
   next_params = 0.0
   map_state = None
   server = VisionIpcServer(SERVER)
-  server.create_buffers_with_sizes(VisionStreamType.VISION_STREAM_MAP, 4, dm.FRAME_WIDTH, dm.FRAME_HEIGHT, BUFFER_BYTES, dm.FRAME_WIDTH * 4,
-                                   dm.FRAME_BYTES)
+  server.create_buffers_with_sizes(VisionStreamType.VISION_STREAM_MAP, 4, dm.PANEL_WIDTH, dm.PANEL_HEIGHT, BUFFER_BYTES, dm.PANEL_WIDTH * 4,
+                                   dm.PIXEL_BYTES)
   server.start_listener()
   navmap = NavMapD()
   navmap.params = params

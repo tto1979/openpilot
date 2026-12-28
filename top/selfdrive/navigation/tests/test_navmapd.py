@@ -9,7 +9,7 @@ import numpy as np
 
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.navigation.route import local_meters
-from openpilot.top.selfdrive.navigation import display_map as dm
+from openpilot.top.selfdrive.navigation import display_map as dm, raster
 from openpilot.top.selfdrive.navigation import navmapd
 from openpilot.top.selfdrive.navigation.mapd_offline import MapdTiles
 from openpilot.top.selfdrive.navigation.map_features import decode_mapbox, decode_protomaps, from_mapd
@@ -198,7 +198,7 @@ class TestNavMapD(OpenpilotTestCase):
         lost.alive['carState'] = alive
         kept = nav.update(lost)
         assert kept is not None and kept[1] == 555 and nav.shown == there and nav.bearing == 90.0
-        assert dm.unpack_frame(dm.frame_bytes(kept[0])[dm.FRAME_BYTES:])[2:] == (False, True)
+        assert dm.unpack_frame(dm.frame_bytes(kept[0])[dm.PIXEL_BYTES:])[2:] == (False, True)
       back = nav.update(FakeSM(route, *east, speed=0.5, bearing=180.0))
       assert back is not None and not back[0].held and back[1] == 123456789
       # with another route by then: that one drawn, from there
@@ -497,17 +497,37 @@ class TestNavMapD(OpenpilotTestCase):
     nav.close()
 
   def test_frame_bytes(self):
-    assert navmapd.BUFFER_BYTES == dm.FRAME_WIDTH * dm.FRAME_HEIGHT * 4 + dm.LABEL_BYTES
+    assert navmapd.BUFFER_BYTES == dm.PANEL_WIDTH * dm.PANEL_HEIGHT * 4 + dm.LABEL_BYTES
     frame = dm.DisplayMap().render(LON, LAT, 0.0, 0.5)
-    assert len(dm.frame_bytes(frame)) == navmapd.BUFFER_BYTES
-    assert dm.unpack_frame(dm.frame_bytes(frame)[dm.FRAME_BYTES:])[2] is False
-    # TOP: the full panel's (the map always on without a route): fewer pixels, padded, its labels where a frame's are
+    data = dm.frame_bytes(frame)
+    assert len(data) == navmapd.BUFFER_BYTES and dm.unpack_frame(data[dm.PIXEL_BYTES:])[2] is False
+    # TOP: the full panel's (the map always on without a route): more pixels, its labels where a frame's are
     full = dm.DisplayMap(dm.FULL_FRAME_WIDTH, dm.FULL_FRAME_HEIGHT).render(LON, LAT, 0.0, 0.5)
     data = dm.frame_bytes(full)
-    assert len(data) == navmapd.BUFFER_BYTES and data[:dm.FULL_FRAME_BYTES] == full.image.tobytes()
-    labels, haze, is_full, _ = dm.unpack_frame(data[dm.FRAME_BYTES:])
+    assert len(data) == navmapd.BUFFER_BYTES
+    labels, haze, is_full, _ = dm.unpack_frame(data[dm.PIXEL_BYTES:])
     assert labels == full.labels and is_full and haze is not None and full.haze is not None
     assert all(abs(a - b) <= 0.05 for a, b in zip(haze, full.haze, strict=True))  # rows to a tenth
     # as tall as the panel for its width, about as many pixels as a frame (a comma 3's time to draw one)
     assert abs(dm.FULL_FRAME_HEIGHT / dm.FULL_FRAME_WIDTH - dm.PANEL_HEIGHT / dm.PANEL_WIDTH) < 0.01
-    assert 0.98 < dm.FULL_FRAME_BYTES / dm.FRAME_BYTES <= 1.0
+    assert 0.98 < dm.FULL_FRAME_WIDTH * dm.FULL_FRAME_HEIGHT / (dm.FRAME_WIDTH * dm.FRAME_HEIGHT) <= 1.0
+
+  def test_frames_are_sent_a_pixel_of_the_screen_each(self):
+    # the UI copies them onto the screen: scaling them up made one of its frames in 4 late (C3X)
+    assert dm.sent_size(False) == (dm.WIDTH, dm.HEIGHT) and dm.sent_size(True) == (dm.PANEL_WIDTH, dm.PANEL_HEIGHT)
+    for full, (cols, rows) in ((False, (dm.FRAME_WIDTH, dm.FRAME_HEIGHT)), (True, (dm.FULL_FRAME_WIDTH, dm.FULL_FRAME_HEIGHT))):
+      # red to the right and green down, a blue corner: the way up, both ways round and nothing left out
+      x, y = np.meshgrid(np.arange(cols) * 200 // cols, np.arange(rows) * 200 // rows)
+      image = np.full((rows, cols), raster.pack(0, 0, 0), dtype=np.uint32) | x.astype(np.uint32) | y.astype(np.uint32) << 8
+      image[-20:, -20:] = raster.pack(0, 0, 255)
+      frame = dm.DisplayMap(cols, rows).render(LON, LAT, 0.0, 0.5)
+      frame.image = image
+      width, height = dm.sent_size(full)
+      data = np.frombuffer(dm.frame_bytes(frame), dtype=np.uint8)
+      pixels = data[:width * height * 4].reshape(height, width, 4).astype(int)
+      assert dm.unpack_frame(data[dm.PIXEL_BYTES:])[2] is full
+      assert (pixels[..., 3] == 255).all() and (pixels[-10, -10, :3] == (0, 0, 255)).all()
+      x, y = np.meshgrid((np.arange(width) + 0.5) * 200 / width, (np.arange(height) + 0.5) * 200 / height)
+      away = pixels[..., 2] == 0
+      assert away.mean() > 0.99 and np.abs(pixels[..., 0] - x)[away].max() < 2 and np.abs(pixels[..., 1] - y)[away].max() < 2
+      assert not data[width * height * 4:dm.PIXEL_BYTES].any()

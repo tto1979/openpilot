@@ -193,7 +193,7 @@ class TopNavigationPanel(Widget):
     self._display_last_connect = 0.0
     self._display_time = 0.0
     self._display_held = False
-    self._display_texture = None
+    self._display_pixels: np.ndarray | None = None
     self._labels: list[tuple[float, float, str]] = []
     self._haze: tuple[float, float] | None = None
     self._label_font = RuntimeFont("OpFont-SemiBold.otf")
@@ -202,12 +202,11 @@ class TopNavigationPanel(Widget):
     self._road_font = RuntimeFont("OpFont-SemiBold.otf")
     self._remaining_label = UnifiedLabel('', 44, FontWeight.BOLD, rl.WHITE, scroll=True)
     # TOP: the map, its haze and road names as drawn, kept until navmapd's next frame (5 a second, the UI draws 20):
-    # the UI draws in software, and drawing them each frame (the frame scaled up, each name 9 times for its halo) kept
-    # its core busy (20 fps fell to 15 while driving, C3X)
+    # the UI draws in software, and drawing them each frame (the frame scaled up, now navmapd's to do, each name 9 times for
+    # its halo) kept its core busy (20 fps fell to 15 while driving, C3X)
     self._map_copy: tuple[tuple, np.ndarray] | None = None
     self._map_copy_failed = False
-    self._full_texture = None  # TOP: navmapd's whole-panel frames (the map always on without a route)
-    self._display_full = False
+    self._display_full = False  # TOP: navmapd's whole-panel frames (the map always on without a route)
     self.road_level = RoadLevelSwitch(**C3_SIZE)  # on the map; taps: augmented_road_view.py
 
   def _update_state(self):
@@ -222,26 +221,17 @@ class TopNavigationPanel(Widget):
       self._display_last_connect = rl.get_time()
       if not self._display_client.connect(False) or not self._display_client.num_buffers:
         return
-      self._unload_display_texture()
-      self._display_texture, self._full_texture = (
-        rl.load_texture_from_image(rl.Image(None, w, h, 1, rl.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8))
-        for w, h in ((display_map.FRAME_WIDTH, display_map.FRAME_HEIGHT), (display_map.FULL_FRAME_WIDTH, display_map.FULL_FRAME_HEIGHT)))
-      for texture in (self._display_texture, self._full_texture):
-        rl.set_texture_filter(texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
     frame = self._display_client.recv(timeout_ms=0)
-    if frame is None or self._display_texture is None or self._full_texture is None:
+    if frame is None:
       return
     data = np.frombuffer(frame.data, dtype=np.uint8)
-    if len(data) < display_map.FRAME_BYTES + display_map.LABEL_BYTES:
+    if len(data) < display_map.PIXEL_BYTES + display_map.LABEL_BYTES:
       return
     # TOP: a frame of the route's panel, or of the whole panel (the map always on without a route): told after its pixels
-    block = data[display_map.FRAME_BYTES:display_map.FRAME_BYTES + display_map.LABEL_BYTES]
-    self._labels, self._haze, full, self._display_held = display_map.unpack_frame(block)
-    if full:
-      rl.update_texture(self._full_texture, data[:display_map.FULL_FRAME_BYTES])
-    else:
-      rl.update_texture(self._display_texture, data[:display_map.FRAME_BYTES])
-    self._display_full = full
+    block = data[display_map.PIXEL_BYTES:display_map.PIXEL_BYTES + display_map.LABEL_BYTES]
+    self._labels, self._haze, self._display_full, self._display_held = display_map.unpack_frame(block)
+    width, height = display_map.sent_size(self._display_full)
+    self._display_pixels = data[:width * height * 4].reshape(height, width, 4).copy()  # navmapd draws in the buffer again
     self._display_time = rl.get_time()
     self._map_copy = None
 
@@ -277,7 +267,7 @@ class TopNavigationPanel(Widget):
 
   @property
   def display_ready(self) -> bool:
-    return self._display_texture is not None and self._display_time > 0 and 0 <= rl.get_time() - self._display_time < STALE_SECONDS
+    return self._display_pixels is not None and self._display_time > 0 and 0 <= rl.get_time() - self._display_time < STALE_SECONDS
 
   def _draw_haze(self, target: rl.Rectangle, scale: float):
     """far ahead the map fades into a pale haze, as Google's (drawn here: free for the GPU, slow for navmapd)"""
@@ -330,16 +320,7 @@ class TopNavigationPanel(Widget):
     the tunnel's note: by the car's speed, waiting for a fix (the map the last one's) or for the destination's route, else the road
     the car is on"""
     rl.draw_rectangle_rec(rect, BACKGROUND)
-    texture = self._full_texture
-    if texture is None:  # shown with it only (_render)
-      return
-    target, scale = display_target(rect, display_map.FULL_WIDTH, display_map.FULL_HEIGHT)
-    if not self._draw_map_copy(target):
-      rl.draw_texture_pro(texture, rl.Rectangle(0, 0, display_map.FULL_FRAME_WIDTH, display_map.FULL_FRAME_HEIGHT), target,
-                          rl.Vector2(0, 0), 0, rl.WHITE)
-      self._draw_haze(target, scale)
-      self._draw_labels(target, scale)
-      self._keep_map_copy(target)
+    self._draw_map(*display_target(rect, display_map.FULL_WIDTH, display_map.FULL_HEIGHT))
     if latest_gps_source(ui_state.sm) is None:
       if self.destination_expected:
         draw_note(tr(WAITING_GPS_ROUTE_TEXT), rect)
@@ -374,7 +355,7 @@ class TopNavigationPanel(Widget):
   def _render(self, rect: rl.Rectangle):
     # TOP: navmapd's whole-panel frames, without a route: with a destination too, until its route comes. Taken for the route's
     # there, their road names were drawn on that one's map, still black: no fix (no route) and it stayed so
-    if self._display_full and self.display_ready and self._full_texture is not None and not (self.destination_expected and self.routing):
+    if self._display_full and self.display_ready and not (self.destination_expected and self.routing):
       self._render_full(rect)
       return
     rl.draw_rectangle_rec(rect, BACKGROUND)
@@ -396,14 +377,8 @@ class TopNavigationPanel(Widget):
 
     area = rl.Rectangle(x, rect.y + HEADER_HEIGHT, width, rect.height - HEADER_HEIGHT - FOOTER_HEIGHT)
     rl.draw_rectangle_rec(area, rl.BLACK)
-    if self.display_ready and not self._display_full and self._display_texture is not None:
-      target, scale = display_target(area)
-      if not self._draw_map_copy(target):
-        rl.draw_texture_pro(self._display_texture, rl.Rectangle(0, 0, display_map.FRAME_WIDTH, display_map.FRAME_HEIGHT), target,
-                            rl.Vector2(0, 0), 0, rl.WHITE)
-        self._draw_haze(target, scale)
-        self._draw_labels(target, scale)
-        self._keep_map_copy(target)
+    if self.display_ready and not self._display_full:
+      self._draw_map(*display_target(area))
       if self.destination_expected and estimate_shown(latest_gps_source(ui_state.sm)):  # the map always on's says so above
         self._draw_estimate_note(area)
     elif self._texture is not None and self.map_ready:
@@ -421,6 +396,19 @@ class TopNavigationPanel(Widget):
     if self._texture:
       rl.unload_texture(self._texture)
       self._texture = None
+
+  def _draw_map(self, target: rl.Rectangle, scale: float):
+    """navmapd's frame, its haze and road names; its pixels are the screen's (display_map.sent_size)"""
+    if self._display_pixels is None or self._draw_map_copy(target):
+      return
+    height, width, _ = self._display_pixels.shape
+    x, y, w, h = round(target.x), round(target.y), round(target.width), round(target.height)
+    rl.cpu.target_raylib()
+    rl.cpu.blit(self._display_pixels, width, height, width * 4, False, rl.Rectangle(0, 0, width, height), rl.Rectangle(x, y, w, h),
+                rl.Vector2(0, 0), 0.0, rl.WHITE, (w, h) != (width, height))
+    self._draw_haze(target, scale)
+    self._draw_labels(target, scale)
+    self._keep_map_copy(target)
 
   def _keep_map_copy(self, target: rl.Rectangle):
     """what was just drawn of navmapd's frame, read back from rcpu's screen (as hud_renderer's text shadows), for the
@@ -458,15 +446,5 @@ class TopNavigationPanel(Widget):
       return False
     return True
 
-  def _unload_display_texture(self):
-    self._map_copy = None
-    if self._display_texture:
-      rl.unload_texture(self._display_texture)
-      self._display_texture = None
-    if self._full_texture:
-      rl.unload_texture(self._full_texture)
-      self._full_texture = None
-
   def close(self):
     self._unload_texture()
-    self._unload_display_texture()
