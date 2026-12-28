@@ -9,8 +9,8 @@ Map (mapsd), the first one there is:
   2. comma's hosted archive (upstream's RemoteTiles),
   3. mapd's offline maps (the country or state picked under Offline maps, mapd_offline.py: no network or token),
   4. Mapbox's vector tiles with the user's token, read as the Protomaps roads the renderer draws.
-The comma 3 / 3X panel's map (navmapd, MapSources(detail=True)) takes Mapbox's before mapd's: mapd's have roads only,
-no buildings, water or parks. What Mapbox doesn't give (no network, the token refused) is mapd's there too.
+The comma 3 / 3X panel's map (navmapd, MapSources(detail=True)) takes Mapbox's before mapd's: mapd's have the roads and
+their names, no buildings, water or parks. What Mapbox doesn't give (no network, the token refused) is mapd's there too.
 """
 import os
 import re

@@ -102,7 +102,7 @@ class TestNavMapD(OpenpilotTestCase):
     assert navmapd.decoder(object()) is decode_protomaps
 
   def test_source_order(self):
-    # navmapd: Mapbox's map (buildings) before mapd's (roads only) with a token; mapsd keeps mapd's first
+    # navmapd: Mapbox's map (buildings) before mapd's (roads and names) with a token; mapsd keeps mapd's first
     params = SimpleNamespace(get=lambda key: 'pk.' + 'a' * 20 + '.' + 'b' * 20 if key == 'NavMapboxToken' else None)
     with mock.patch('openpilot.top.selfdrive.navigation.sources.offline_map_path', return_value=mock.Mock(is_file=lambda: False)), \
          mock.patch('openpilot.top.selfdrive.navigation.sources.mapd_maps_present', return_value=True), \

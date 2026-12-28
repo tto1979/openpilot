@@ -4,9 +4,9 @@ import struct
 import numpy as np
 
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.selfdrive.navigation.vector_tile import Road
 from openpilot.top.selfdrive.navigation import display_map as dm
 from openpilot.top.selfdrive.navigation import map_features as mf
+from openpilot.top.selfdrive.navigation.mapd_offline import MapdRoad
 
 EXTENT = 4096
 
@@ -157,12 +157,14 @@ class TestMapFeatures(OpenpilotTestCase):
     assert [(h, b) for _, h, b in features.buildings] == [(21.0, 0.0), (0.0, 0.0)]
 
   def test_mapd(self):
-    roads = [Road(np.array([(0.1, 0.1), (0.5, 0.5)]), 'major_road', 'primary', False, True),
-             Road(np.array([(0.1, 0.2), (0.5, 0.2)]), 'major_road', 'tertiary', True, False),
-             Road(np.array([(0.1, 0.3), (0.5, 0.3)]), 'minor_road', 'residential', False, False),
-             Road(np.array([(0.1, 0.4), (0.5, 0.4)]), 'other', 'service', False, False)]
+    roads = [MapdRoad(np.array([(0.1, 0.1), (0.5, 0.5)]), 'major_road', 'primary', False, True),
+             MapdRoad(np.array([(0.1, 0.2), (0.5, 0.2)]), 'major_road', 'tertiary', True, False),
+             MapdRoad(np.array([(0.1, 0.3), (0.5, 0.3)]), 'minor_road', 'residential', False, False),
+             MapdRoad(np.array([(0.1, 0.4), (0.5, 0.4)]), 'other', 'footway', False, False),
+             MapdRoad(np.array([(0.1, 0.5), (0.5, 0.5)]), 'major_road', 'trunk', False, False, '水源快速道路')]
     features = mf.from_mapd(roads)
-    assert [(s, level, name) for s, _, level, name in features.lines] == [(dm.PRIMARY, 1, ''), (dm.SECONDARY, -1, ''), (dm.STREET, 0, '')]
+    assert [(s, level, name) for s, _, level, name in features.lines] == [(dm.PRIMARY, 1, ''), (dm.SECONDARY, -1, ''), (dm.STREET, 0, ''),
+                                                                           (dm.MOTORWAY, 0, '水源快速道路')]
     assert features.areas == [] and features.buildings == []
 
   def test_bad_tiles(self):

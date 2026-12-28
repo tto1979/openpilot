@@ -8,8 +8,8 @@ Only frames of a map: without one (no tiles yet, no GPS fix, no route) nothing i
 With the map always on (MapAlwaysOn) frames without a route too: the map where the GPS fix is, no route drawn.
 
 The map comes from the same sources as mapsd's (sources.MapSources), but Mapbox's comes before mapd's when the user
-has a token: mapd's offline maps have roads only, no buildings, water or parks. They stand in for the tiles Mapbox doesn't give
-(no network): mapsd's map did, but it no longer runs on these devices (process_config.py). Tiles are read and decoded on a thread
+has a token: mapd's offline maps have the roads and their names, no buildings, water or parks. They stand in for the tiles Mapbox
+doesn't give (no network): mapsd's map did, but it no longer runs on these devices (process_config.py). Tiles are read and decoded on a thread
 (TileLoader), the ones along the route ahead fetched before the car gets there."""
 import math
 import threading

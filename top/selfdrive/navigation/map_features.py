@@ -1,6 +1,6 @@
 """TOP: the display map's features (display_map.TileFeatures) from the map sources' tiles: Mapbox Streets v8 (the user's
-token), Protomaps basemap tiles (an offline PMTiles archive, comma's), and mapd's offline maps (roads only). Mapbox Vector
-Tiles decoded without a protobuf runtime, as upstream's vector_tile.py (which only reads roads)."""
+token), Protomaps basemap tiles (an offline PMTiles archive, comma's), and mapd's offline maps (the roads and their names).
+Mapbox Vector Tiles decoded without a protobuf runtime, as upstream's vector_tile.py (which only reads roads)."""
 import struct
 
 import numpy as np
@@ -41,8 +41,6 @@ PROTOMAPS_DETAILS = {
 PROTOMAPS_KINDS = {'highway': dm.MOTORWAY, 'major_road': dm.PRIMARY, 'minor_road': dm.STREET, 'other': dm.SERVICE}
 HIDDEN_DETAILS = ('platform', 'pier', 'raceway', 'footway', 'cycleway', 'path', 'steps', 'pedestrian', 'bridleway')
 
-# mapd's details (mapd_offline.road_details)
-MAPD_DETAILS = {'primary': dm.PRIMARY, 'tertiary': dm.SECONDARY, 'residential': dm.STREET}
 
 
 def decode_any_value(data: bytes):
@@ -219,10 +217,10 @@ def decode_protomaps(data: bytes) -> dm.TileFeatures:
 
 
 def from_mapd(roads) -> dm.TileFeatures:
-  """mapd's offline maps: roads without names (mapd_offline.MapdTiles.get), no buildings or areas"""
+  """mapd's offline maps: roads (mapd_offline.MapdTiles.get, their details Protomaps'), no buildings or areas"""
   tile = dm.TileFeatures()
   for road in roads:
-    style = MAPD_DETAILS.get(road.detail)
+    style = PROTOMAPS_DETAILS.get(road.detail)
     if style is not None:
-      tile.lines.append((style, road.points, 1 if road.bridge else -1 if road.tunnel else 0, ''))
+      tile.lines.append((style, road.points, 1 if road.bridge else -1 if road.tunnel else 0, road.name))
   return tile

@@ -1,5 +1,6 @@
 """TOP: the navigation map from mapd's offline maps (top/selfdrive/navigation/mapd_offline.py)"""
 import math
+import re
 import shutil
 import struct
 import tempfile
@@ -9,6 +10,7 @@ from unittest import mock
 
 import numpy as np
 
+from openpilot.common.basedir import BASEDIR
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.navigation.pmtiles import PMTiles
 from openpilot.selfdrive.navigation.renderer import MAJOR, MEDIUM, STREET, MapRenderer, mercator, road_style
@@ -134,7 +136,8 @@ ROAD_C = [(25.0615, 121.4925), (25.0618, 121.4940), (25.0612, 121.4950)]  # resi
 FAR_AWAY = [(25.2000, 121.3000), (25.2010, 121.3010)]  # in the box, not in the tiles near the others
 
 
-def sanchong_box(far: bool = True, way_words: int = WAY_WORDS, way_pointers: int = WAY_POINTERS) -> bytes:
+def sanchong_box(far: bool = True, way_words: int = WAY_WORDS, way_pointers: int = WAY_POINTERS, classes: tuple[int, ...] = (1, 1, 1, 1),
+                 names: tuple[str, ...] = ("road 0", "road 1", "road 2", "road 3")) -> bytes:
   b = Builder(4 if far else 1)
   b.alloc(0, 1)  # root pointer
   root = b.alloc(0, 6)  # Offline: 5 data words, 1 pointer
@@ -150,9 +153,9 @@ def sanchong_box(far: bool = True, way_words: int = WAY_WORDS, way_pointers: int
     way_data(b, seg, way, nodes, speed, lanes, one_way=i == 2)  # oneWay: the bit after lanes
     if way_words > WAY_WORDS:  # v2: its id, and its highwayClass next to lanes and oneWay (a motorway, 1)
       b.segments[seg][way + 9] = 1_000_000 + i
-      b.segments[seg][way + 5] |= 1 << 16
+      b.segments[seg][way + 5] |= classes[i] << 16
     ptr = way + way_words
-    b.text((seg, ptr), f"road {i}")  # name
+    b.text((seg, ptr), names[i], segment=3 if far else None)  # name
     if i == 0 and far:
       b.text((seg, ptr + 1), ref, segment=2, far='single')
     else:
@@ -234,6 +237,39 @@ class TestArea(OpenpilotTestCase):
         np.testing.assert_array_equal(getattr(v2, field), getattr(v1, field), err_msg=field)
       for i in range(4):
         np.testing.assert_array_equal(v2.nodes(i), v1.nodes(i))
+
+  def test_highway_types(self):
+    # mapd v2's: OSM's, as Protomaps has them, so the freeways and streets look as on the other maps. Unknown (0, one it doesn't have
+    # yet) and v1's: by the ref, the lanes and the limit as before
+    assert len(mapd_offline.HIGHWAYS) == 14  # offline.capnp's HighwayClass
+    x, y = tile_of(25.0620, 121.4930)
+    for far in (True, False):
+      def roads(classes, box=(V2_WAY_WORDS, V2_WAY_POINTERS), far=far):
+        return [(r.kind, r.detail) for r in Area(sanchong_box(far, *box, classes=classes)).roads(15, x, y)]
+      assert roads((1, 4, 9, 0)) == [('highway', 'motorway'), ('major_road', 'trunk_link'), ('major_road', 'tertiary')]
+      assert roads((2, 11, 13, 0)) == [('highway', 'motorway_link'), ('minor_road', 'unclassified'), ('minor_road', 'living_street')]
+      guessed = [('major_road', 'primary'), ('major_road', 'tertiary'), ('minor_road', 'residential')]
+      assert roads((0, 14, 0xffff, 0)) == guessed == roads((1, 1, 1, 1), (WAY_WORDS, WAY_POINTERS))
+    schema = (Path(BASEDIR) / "third_party/mapd_pfeiferj/cereal/offline.capnp").read_text()
+    enum = re.findall(r"^  (\w+) @(\d+);", schema[schema.index("enum HighwayClass"):].split("}")[0], re.M)
+    camel = [h.split('_')[0] + ''.join(part.capitalize() for part in h.split('_')[1:]) or 'unknown' for h in mapd_offline.HIGHWAYS]
+    assert enum == [(name, str(i)) for i, name in enumerate(camel)]
+
+  def test_names(self):
+    x, y = tile_of(25.0620, 121.4930)
+    for far in (True, False):
+      for box in ((WAY_WORDS, WAY_POINTERS), (V2_WAY_WORDS, V2_WAY_POINTERS)):
+        area = Area(sanchong_box(far, *box, names=("水源快速道路", "", "長泰街297巷", "1234567")))
+        assert [r.name for r in area.roads(15, x, y)] == ["水源快速道路", "", "長泰街297巷"]
+        assert area.name(3) == "1234567"  # 8 bytes with its NUL: a word
+    # one that isn't a text: the road's there without it
+    area = Area(sanchong_box(False))
+    seg, pointer_word = area._pointer(0, mapd_offline.WAY_NAME)
+    for broken in (pointer(0, 0, struct_upper(26, 0)), pointer(1, 0, list_upper(5, 3)), pointer(1, 1 << 20, list_upper(2, 8)),
+                   pointer(1, 0, list_upper(2, 1 << 20))):
+      area.message.segments[seg] = area.message.segments[seg].copy()
+      area.message.segments[seg][pointer_word], area.name_cache = broken, {}
+      assert [r.name for r in area.roads(15, x, y)] == ["", "road 1", "road 2"], broken
 
   def test_styles(self):
     details = mapd_offline.road_details(np.array([0, 4, 0, 3, 0, 2, 0]), np.array([0, 0, 80 / 3.6, 0, 50 / 3.6, 30 / 3.6, 0]),

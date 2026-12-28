@@ -261,14 +261,14 @@ comma connect 經過裝置上的 athenad（127.0.0.1）連進來，不檢查配�
 - 地圖（C4 面板用 mapsd 畫的 256×256 路線圖；C3/C3X 用 navmapd，見下）：依序用
   1. 離線地圖 `/data/navigation/offline.pmtiles`（有就用，完全不用網路）
   2. comma 的地圖（有 prime）
-  3. mapd 的離線地圖（設定「導航地圖」選的國家，`/data/media/0/osm/offline`；不用網路也不用 token。`top/selfdrive/navigation/mapd_offline.py` 直接讀 mapd 每 0.25 度一格的資料，一格約 0.2 秒，車子到了才讀。只有一般道路到巷道，沒有服務道路，也沒有道路等級：依路線編號、車道數、速限分三種粗細）
+  3. mapd 的離線地圖（設定「導航地圖」選的國家，`/data/media/0/osm/offline`；不用網路也不用 token。`top/selfdrive/navigation/mapd_offline.py` 直接讀 mapd 每 0.25 度一格的資料，一格約 0.2 秒，車子到了才讀。只有一般道路到巷道，沒有服務道路、高架和隧道的標示。道路等級和路名照 mapd v2 的資料；v1 的舊資料沒有等級，依路線編號、車道數、速限分三種粗細）
   4. Mapbox 向量圖磚（有填 token；快取在 `/data/navigation/mapbox`，最多 64 MB）
 - 有 mapd 地圖時，沒有 prime 也只需要 Mapbox token 來算路線；路線還是要 comma 或 Mapbox，沒有離線路線。
 - C3/C3X 面板上的地圖（navmapd，`top/selfdrive/navigation/display_map.py`）：Google 地圖風格，建築（平面的輪廓；立體的在 C3 太慢，一張要約 0.12 秒）、水域、公園、路名，
-  從車後上方看、車頭朝上，車速越快看得越遠。來源同上，但有 token 時 Mapbox 排在 mapd 前面（mapd 的資料只有道路：只有 mapd 時就只畫道路、沒有路名）。
+  從車後上方看、車頭朝上，車速越快看得越遠。來源同上，但有 token 時 Mapbox 排在 mapd 前面（mapd 的資料只有道路和路名：只有 mapd 時沒有建築、水域、公園）。
   路線一設好，就先抓路線前方 20 km 的圖磚（每次 8 張，走了 8 km 再抓下一段）。每秒最多畫 5 張，最多用一個核心的 30%；
   在裝置上量速度：`cd /data/openpilot && python3 -m openpilot.top.selfdrive.navigation.benchmark_display_map`。
-  連不到 Mapbox（沒網路）時，那幾塊先用 mapd 的離線道路，每 10 秒再試一次，連上就換回來；Mapbox 拒絕 token 時，那趟就都用 mapd 的（都要有下載離線地圖）。
+  連不到 Mapbox（沒網路）時，那幾塊先用 mapd 的離線地圖（快速道路一樣是黃色，也有路名），每 10 秒再試一次，連上就換回來；Mapbox 拒絕 token 時，那趟就都用 mapd 的（都要有下載離線地圖）。
   C3/C3X 不跑 mapsd（沒有人看它的圖，有路線時卻要用掉半顆核心以上），navmapd 當掉會自動重開；沒有它的畫面時，面板說明在等什麼。
 
 離線地圖的做法（在電腦上，用 [pmtiles](https://github.com/protomaps/go-pmtiles) 從 Protomaps 每日建置的全球檔切出台灣）：

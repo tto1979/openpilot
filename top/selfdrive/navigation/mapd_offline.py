@@ -9,17 +9,20 @@ with the ways overlapping the box and a margin (offline.capnp):
   struct Offline { minLat @0, minLon @1, maxLat @2, maxLon @3 :Float64; ways @4 :List(Way); overlap @5 :Float64; }
   struct Way { name @0, ref @1 :Text; maxSpeed @2, minLat @3, minLon @4, maxLat @5, maxLon @6 :Float64;
                nodes @7 :List(Coordinates); lanes @8 :UInt8; advisorySpeed @9 :Float64; hazard @10 :Text;
-               oneWay @11 :Bool; maxSpeedForward @12, maxSpeedBackward @13 :Float64; }
+               oneWay @11 :Bool; maxSpeedForward @12, maxSpeedBackward @13 :Float64;
+               id @14 :Int64; highwayClass @15 :HighwayClass; }  (the last two and more in mapd v2's boxes)
   struct Coordinates { latitude @0, longitude @1 :Float64; }
 
-Its ways are OSM's motorway to residential roads and their links, without the highway type: the style comes from the
-ref, the lanes and the speed limit. Read here without a schema compiler, with the layouts the capnp compiler gives these
-structs (the offsets in mapd's generated offline.capnp.go), from messages of any number of segments: mapd writes them
-with a MultiSegment arena, so with far pointers."""
+Its ways are OSM's motorway to residential roads and their links, with their names. mapd v2's boxes have the highway type;
+v1's don't: there the style comes from the ref, the lanes and the speed limit. Nothing says which are bridges or tunnels.
+Read here without a schema compiler, with the layouts the capnp compiler gives these structs (the offsets in mapd's
+generated offline.capnp.go), from messages of any number of segments: mapd writes them with a MultiSegment arena, so with
+far pointers."""
 import math
 import struct
 import threading
 from collections import OrderedDict
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -42,11 +45,17 @@ MAX_SEGMENTS = 1 << 16
 # offline.capnp's layouts: data words (Float64), byte / bit offsets, pointer indexes
 OFFLINE_WAYS = 0  # pointer
 WAY_MAX_SPEED, WAY_MIN_LAT, WAY_MIN_LON, WAY_MAX_LAT, WAY_MAX_LON = 0, 1, 2, 3, 4
-WAY_LANES_WORD = 5  # lanes: UInt8 at byte 40 (word 5's low byte)
-WAY_REF, WAY_NODES = 1, 2  # pointers
+WAY_LANES_WORD = 5  # lanes: UInt8 at byte 40 (word 5's low byte); in v2 its highway class: UInt16 at byte 42
+WAY_CLASS_SHIFT = 16
+WAY_NAME, WAY_REF, WAY_NODES = 0, 1, 2  # pointers
 COORDINATE_WORDS = 2  # latitude, longitude
 
-# styles (renderer.road_style reads Protomaps' kind / kind_detail): roads with a ref or a high limit, wide roads, streets
+# offline.capnp's HighwayClass, as OSM's highway types: Protomaps' kind_detail, as in the other map sources' tiles
+HIGHWAYS = ('', 'motorway', 'motorway_link', 'trunk', 'trunk_link', 'primary', 'primary_link', 'secondary', 'secondary_link', 'tertiary',
+            'tertiary_link', 'unclassified', 'residential', 'living_street')
+MINOR_ROADS = ('unclassified', 'residential', 'living_street')
+
+# styles without it (renderer.road_style reads Protomaps' kind / kind_detail): roads with a ref or a high limit, wide roads, streets
 MAJOR_SPEED = 70 / 3.6  # m/s
 MEDIUM_SPEED = 50 / 3.6
 
@@ -211,6 +220,19 @@ class Message:
       raise ValueError("pointer out of the message")
     return int(self.segments[segment][index])
 
+  def text(self, segment: int, index: int) -> str:
+    """'' for a null pointer"""
+    found = self.target(segment, index)
+    if found is None:
+      return ''
+    seg, start, p = found
+    if p & 3 != 1 or (p >> 32) & 7 != 2:
+      raise ValueError("not a text")
+    size = p >> 35  # with its NUL
+    if start < 0 or start + (size + 7) // 8 > len(self.segments[seg]):
+      raise ValueError("text out of its segment")
+    return self.segments[seg][start:start + (size + 7) // 8].tobytes()[:max(size - 1, 0)].decode('utf-8', errors='replace')
+
   def target(self, segment: int, index: int) -> tuple[int, int, int] | None:
     """What the pointer at a word points at: (its segment, its first word, the pointer word with its kind and size),
     None for a null pointer. Far pointers: a landing pad in another segment, the object's own pointer (one word), or
@@ -275,6 +297,11 @@ class Message:
 
 # *** mapd's boxes ***
 
+@dataclass
+class MapdRoad(Road):
+  name: str = ''
+
+
 DETAILS = ('primary', 'tertiary', 'residential')  # Protomaps kind_detail for renderer.road_style: MAJOR, MEDIUM, STREET
 
 
@@ -293,6 +320,7 @@ class Area:
     self.size = len(unpacked)  # bytes it keeps (AREA_CACHE_BYTES)
     self.message = Message(unpacked)
     self.node_cache: dict[int, np.ndarray] = {}
+    self.name_cache: dict[int, str] = {}
     root = self.message.struct(0, 0)
     ways = None
     if root is not None and root[3] > OFFLINE_WAYS:
@@ -309,6 +337,9 @@ class Area:
     self.min_lat, self.min_lon, self.max_lat, self.max_lon = (f64(w) for w in (WAY_MIN_LAT, WAY_MIN_LON, WAY_MAX_LAT, WAY_MAX_LON))
     lanes = (block[:, WAY_LANES_WORD] & 0xff).astype(int) if WAY_LANES_WORD < self.data_words else np.zeros(count, int)
     self.details = road_details(lanes, f64(WAY_MAX_SPEED), self._has_refs(block, count))
+    classes = (block[:, WAY_LANES_WORD] >> np.uint64(WAY_CLASS_SHIFT) & np.uint64(0xffff)).astype(int) \
+      if self.data_words >= MAPD_V2_WAY_WORDS else np.zeros(count, int)
+    self.classes = np.where(classes < len(HIGHWAYS), classes, 0)  # HIGHWAYS, 0: not known
 
   def _has_refs(self, block: np.ndarray, count: int) -> np.ndarray:
     """A ref that isn't '' (Go writes '' as a list of its NUL): read off the list pointers, far ones followed"""
@@ -327,6 +358,19 @@ class Area:
     """with its NUL: 1 for '' (Go writes empty texts)"""
     return self.message.list_length(*self._pointer(way, pointer))
 
+  def detail(self, way: int) -> str:
+    """the way's highway type, else what stands for it"""
+    return HIGHWAYS[self.classes[way]] or DETAILS[self.details[way]]
+
+  def name(self, way: int) -> str:
+    if (cached := self.name_cache.get(way)) is None:
+      try:
+        cached = self.message.text(*self._pointer(way, WAY_NAME)) if self.pointers > WAY_NAME else ''
+      except ValueError:  # the road is there without it
+        cached = ''
+      self.name_cache[way] = cached
+    return cached
+
   def nodes(self, way: int) -> np.ndarray:
     """A way's nodes as (longitude, latitude) rows"""
     if (cached := self.node_cache.get(way)) is not None:
@@ -341,8 +385,8 @@ class Area:
     self.node_cache[way] = nodes
     return nodes
 
-  def roads(self, z: int, x: int, y: int) -> list[Road]:
-    """The ways crossing a tile, in the tile's fractions (vector_tile.Road)"""
+  def roads(self, z: int, x: int, y: int) -> list[MapdRoad]:
+    """The ways crossing a tile, in the tile's fractions"""
     west, south, east, north = tile_bounds(z, x, y)
     near = (self.max_lat >= south) & (self.min_lat <= north) & (self.max_lon >= west) & (self.min_lon <= east)
     scale = 1 << z
@@ -352,8 +396,9 @@ class Area:
       if len(nodes) < 2:
         continue
       points = mercator(nodes) * scale - np.array([x, y])
-      detail = DETAILS[self.details[way]]
-      roads.append(Road(points, 'major_road' if detail != 'residential' else 'minor_road', detail, False, False))
+      detail = self.detail(way)
+      kind = 'highway' if detail.startswith('motorway') else 'minor_road' if detail in MINOR_ROADS else 'major_road'
+      roads.append(MapdRoad(points, kind, detail, False, False, self.name(way)))
     return roads
 
 
@@ -394,11 +439,11 @@ class MapdTiles:
     self.lock = threading.Lock()
 
   @staticmethod
-  def decode_roads(roads: list[Road]) -> list[Road]:
+  def decode_roads(roads: list[MapdRoad]) -> list[MapdRoad]:
     return roads
 
-  def get(self, z: int, x: int, y: int) -> list[Road]:
-    roads: list[Road] = []
+  def get(self, z: int, x: int, y: int) -> list[MapdRoad]:
+    roads: list[MapdRoad] = []
     for path in area_paths(self.root, z, x, y):
       area = self._area(path)
       if area is not None:
