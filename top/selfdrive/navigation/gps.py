@@ -25,7 +25,10 @@ def _is_the_cars(sm, service: str, gps) -> bool:
   if vague or gps.speedAccuracy > MAX_SPEED_ACCURACY:
     return False
   v_ego = car_speed(sm)
-  return v_ego is None or not abs(gps.speed - v_ego) > max(CAR_SPEED_DIFF, CAR_SPEED_DIFF_SHARE * v_ego)
+  if v_ego is None:
+    return True
+  speed = abs(v_ego)  # as locationd.cc: below 0 reversing on some cars, the GPS's never is
+  return not abs(gps.speed - speed) > max(CAR_SPEED_DIFF, CAR_SPEED_DIFF_SHARE * speed)
 
 
 def car_speed(sm) -> float | None:

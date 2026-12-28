@@ -262,6 +262,14 @@ class TestAlongARoad(OpenpilotTestCase):
     assert on(5., 11005., gps=True) == (80, 90, 995, "freeway") and on(0., 11000., 99., gps=True) is not None and on(0., 11000., 101., gps=True) is None
     assert along(3000., 11000.)[0] is not None and on(3005., 14005., 300., gps=True) is not None and on(3010., 14010., -150.) is not None
     assert on(3015., 14015., 450., gps=True) is None
+    # a mountain road's bend, as far off the line from post to post as it's still that road: from there, not from the line
+    for aside in (0., 180., -290.):
+      drive.limits.reset()
+      drive.at(11000, way=way, aside=aside)
+      further = math.copysign(1., aside)
+      assert on(5., 11005., aside, gps=True) == (80, 90, 995, "freeway") and on(5., 11005., aside + further * 99., gps=True) is not None, aside
+      assert on(5., 11005., aside + further * 102., gps=True) is None, aside
+      assert along(3000., 11000., off=lambda moved, aside=aside: aside, moved=5.)[0] is not None, aside
     # another road since: not the last one's way
     drive.at(20000, way=way)
     assert on(5., 20005.) is not None

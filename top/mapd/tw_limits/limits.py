@@ -71,7 +71,9 @@ LOST_MAX = 15_000.  # m along a road without a position: 雪山隧道 has 12.9 k
 LOST_STRETCH, LOST_OFFSET, LOST_TURN = 300., 100., 1000.
 LOST_STEP = 10.  # m
 TUNNEL = "隧道"  # what the name of a tunnel's way ends in
-LOST_BACK_OFFSET, LOST_BACK_SHARE = 100., 0.1  # and with the GPS back, m and a share of the way: the localizer isn't where the car is at once
+# and with the GPS back, m more than the car was off the road's line (straight between its posts: 200 m on a mountain road's bends) and a share
+# of the way: the localizer isn't where the car is at once
+LOST_BACK_OFFSET, LOST_BACK_SHARE = 100., 0.1
 CELL = 0.005  # deg, 500 m at least
 CELLS_AROUND = range(-2, 3)  # of the car's own: as far as WARN_STREET_AHEAD
 # deg between the way a camera looks and the way the cars go, on the first street its address names, and on another: 中正路與中山路口
@@ -385,6 +387,7 @@ class RoadPlace(NamedTuple):
   s: float
   up: bool
   way: Way
+  off: float = 0.  # m the car was from the road's line there
 
 
 class LostWay:
@@ -706,22 +709,22 @@ class TwLimits:
     # the road's next limit is the one ahead on a stretch without one
     return Limit(limit.limit, on_road.ahead, on_road.ahead_distance, limit.source) if limit is not None else on_road
 
-  def _find_road(self, now: float, lat: float, lon: float, moved: float, way: Way) -> tuple[Road, float, float] | None:
-    """(the road, m along it, its line's heading): the one the car was on, of two that share this one, or the nearest"""
+  def _find_road(self, now: float, lat: float, lon: float, moved: float, way: Way) -> tuple[Road, float, float, float] | None:
+    """(the road, m along it, its line's heading, m from it): the one the car was on, of two that share this one, or the nearest"""
     roads = [self.roads[name] for name in refs(way.ref, way.highway) if name in self.roads]
     if self.road in roads and now - self.seen_at <= TRACK_S:
       m, offset, line_heading = self.road.locate(lat, lon, self.m, moved)
       if offset <= ROAD_MAX_OFFSET:
-        return self.road, m, line_heading
+        return self.road, m, line_heading, offset
     found = [(offset, m, line_heading, road) for road in roads for m, offset, line_heading in (road.locate(lat, lon),)]
     offset, m, line_heading, road = min(found, key=lambda f: f[0], default=(math.inf, 0., 0., None))
-    return (road, m, line_heading) if road is not None and offset <= ROAD_MAX_OFFSET else None
+    return (road, m, line_heading, offset) if road is not None and offset <= ROAD_MAX_OFFSET else None
 
   def _road_limit(self, now: float, lat: float, lon: float, heading: float, moved: float, way: Way) -> Limit:
     found = self._find_road(now, lat, lon, moved, way)
     if found is None:
       return NO_LIMIT
-    road, m, line_heading = found
+    road, m, line_heading, off = found
     along = math.cos(math.radians(heading - line_heading))
     if road is not self.road or now - self.seen_at > TRACK_S:
       self.road, self.up_m = road, 0.
@@ -737,11 +740,11 @@ class TwLimits:
 
     up = self.up_m > 0.
     s = m if up else -m
-    self.here = RoadPlace(road, s, up, way)
+    self.here = RoadPlace(road, s, up, way, off)
     return self._limit_at(self.here)
 
   def _limit_at(self, place: RoadPlace) -> Limit:
-    road, s, up, way = place
+    road, s, up, way, _ = place
     segment, following = road.at(s, up)
     limit, source = self._value(segment, way), segment.source if segment is not None else "none"
     if limit > FAST_LIMIT and way.highway not in ("motorway", "trunk", "unknown"):
@@ -800,7 +803,7 @@ class TwLimits:
     elevated = is_elevated(way)
     found = []
     if self.here is not None:
-      road, s, up, _ = self.here
+      road, s, up, *_ = self.here
       # as the limits: a street with an expressway's number is its side road
       found += [f for f in road.spots_near(s, up) if not f.spot.kinds and (f.spot.limit <= FAST_LIMIT or way.highway in ("motorway", "trunk", "unknown"))]
     on = street_of(way.name, way.ref, way.highway)
@@ -822,7 +825,7 @@ class TwLimits:
     it wasn't on one, or too far"""
     if self.here is None or moved > LOST_MAX:
       return None
-    road, s, up, way = self.here
+    road, s, up, way, _ = self.here
     return [f for f in road.spots_near(s + moved, up) if f.spot.elevated in (None, is_elevated(way))]
 
   def limit_on(self, moved: float, lat: float, lon: float, gps: bool = False) -> Limit | None:
@@ -831,11 +834,11 @@ class TwLimits:
     just back: not by how it drifts, as it may jump to where the car is"""
     if self.here is None or moved > LOST_MAX:
       return None
-    road, s, up, way = self.here
+    road, s, up, way, off = self.here
     on_road = road.nearest_place(s + moved if up else -s - moved)[:2]
     if gps:
       self.lost_way = None
-      if math.hypot(*_metres(on_road, (lat, lon))) > LOST_BACK_OFFSET + LOST_BACK_SHARE * moved:
+      if math.hypot(*_metres(on_road, (lat, lon))) > off + LOST_BACK_OFFSET + LOST_BACK_SHARE * moved:
         return None
     elif way.name.endswith(TUNNEL):
       self.lost_way = None  # there's no way off it, and it may take an hour of a jam
@@ -851,7 +854,7 @@ class TwLimits:
     """(lat, lon, the way it goes, deg) there on the road's line, for the map. Not on a street, that has car parks"""
     if self.here is None or moved > LOST_MAX or not (self.here.way.highway in ("motorway", "trunk") or self.here.way.name.endswith(TUNNEL)):
       return None
-    road, s, up, _ = self.here
+    road, s, up, *_ = self.here
     lat, lon, heading = road.nearest_place(s + moved if up else -s - moved)
     return lat, lon, heading if up else (heading + 180.) % 360.
 
