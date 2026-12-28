@@ -24,7 +24,7 @@ class _FakeSM(dict):
   def __init__(self, modifier='left', distance=120.0, fix=True):
     super().__init__()
     self['navInstruction'] = SimpleNamespace(maneuverType='turn', maneuverModifier=modifier, maneuverDistance=distance)
-    self['gpsLocationExternal'] = SimpleNamespace(hasFix=fix, speed=10., horizontalAccuracy=3., speedAccuracy=0.5)
+    self['gpsLocationExternal'] = SimpleNamespace(hasFix=fix, latitude=25., longitude=121.5, bearingDeg=0., speed=10., horizontalAccuracy=3., speedAccuracy=0.5)
     self['gpsLocation'] = SimpleNamespace(hasFix=False)
     self.valid = {'navInstruction': True, 'gpsLocationExternal': True, 'gpsLocation': False}
     self.alive = {'carState': False}

@@ -425,12 +425,14 @@ function boot_text_stop {
 # branch's own client, as updated.py does after its own checkouts, and the screen says so.
 # Without a network it waits for one, however long, and says what to do: it went on after a minute to a build that
 # can't work, which looked like a device that doesn't start (AGNOS turns the device off after an hour nobody touched
-# it). Files kept from before (.git/lfs) need none: tried once, 15 s in. No wlan0 after a minute is the Wi-Fi chip
+# it). Files kept from before (.git/lfs) need none: tried 15 s in, and every LFS_ANYWAY_S of waiting after that, whatever
+# lfs_host_answers says: it may be curl that can't, not the pull. No wlan0 after a minute is the Wi-Fi chip
 # stuck (wait_wifi_start): only unplugging helps, for a minute at least: plugged in again after 10 s, on a wall
 # adapter, the device doesn't start and its LED keeps blinking.
 # With a network (lfs_host_answers), a pull that keeps failing (a file that's gone from the bucket) is given up after LFS_TRIES, for the
 # build to say what's missing. A failed pull shows its last line, not lfs.py's whole traceback.
 LFS_TRIES=10
+LFS_ANYWAY_S=120
 LFS_HOST=huggingface.co
 function lfs_pointers_left {
   # LFS files under 1 KiB whose first line is a pointer's (only small files are read: a model is hundreds of MB).
@@ -454,7 +456,7 @@ function lfs_pull {
 
 function fetch_lfs {
   lfs_pointers_left || return 0
-  local tries=0 waited=0 fetched=0 kept_tried=0 asked took
+  local tries=0 waited=0 fetched=0 pull_at=15 asked took
   echo "LFS files left as pointers, fetching them"
   boot_text "First start of this version: downloading its models and fonts, up to 1 GB"
   while [ "$tries" -lt "$LFS_TRIES" ]; do
@@ -463,8 +465,8 @@ function fetch_lfs {
       [ "$waited" -eq 0 ] && echo "waiting for the network to fetch the LFS files"
       took=$((SECONDS - asked))
       waited=$((waited + 1 + (took > 1 ? took : 0)))  # and the sleep. 1 may be a second that just changed
-      if [ "$waited" -ge 15 ] && [ "$kept_tried" -eq 0 ]; then
-        kept_tried=1
+      if [ "$waited" -ge "$pull_at" ]; then
+        pull_at=$((waited + LFS_ANYWAY_S))
         if lfs_pull; then
           fetched=1
           break
