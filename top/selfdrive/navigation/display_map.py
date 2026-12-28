@@ -502,7 +502,7 @@ class Frame:
   image: np.ndarray  # (FRAME_HEIGHT, FRAME_WIDTH) packed RGBA: raster.pack
   labels: list[tuple[float, float, str]]  # (x, y, road name): each label's center, in the panel's pixels
   haze: tuple[float, float] | None = None  # panel rows: the haze is thick above the first, gone below the second
-  held: bool = False  # of a route, where the car was seen last: no fix, and no estimate either
+  held: bool = False  # where the car was seen last: no fix, and no estimate either
 
   @property
   def rgba(self) -> np.ndarray:

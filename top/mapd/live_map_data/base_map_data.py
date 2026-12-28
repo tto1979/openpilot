@@ -59,6 +59,11 @@ class BaseMapData(ABC):
     """TOP: no position, in a tunnel, but the road is known, and the limits and the name are its (liveMapDataTOP.goesOn)"""
     return False
 
+  @property
+  def place(self) -> tuple[float, float, float] | None:
+    """TOP: (lat, lon, bearing) on that road without a position (liveMapDataTOP.placeKnown)"""
+    return None
+
   def fill_speed_camera(self, camera) -> None:
     """TOP: liveMapDataTOP.speedCamera"""
 
@@ -91,6 +96,9 @@ class BaseMapData(ABC):
     live_map_data = mapd_top_send.liveMapDataTOP
 
     live_map_data.goesOn = goes_on
+    if (place := self.place) is not None:
+      live_map_data.placeKnown = True
+      live_map_data.placeLatitude, live_map_data.placeLongitude, live_map_data.placeBearing = place
     live_map_data.speedLimitValid = bool(MAX_SPEED_LIMIT > speed_limit > 0) and current
     live_map_data.speedLimit = speed_limit
     live_map_data.speedLimitSource = self.get_speed_limit_source() if live_map_data.speedLimitValid else "none"

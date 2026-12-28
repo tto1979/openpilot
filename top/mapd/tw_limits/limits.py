@@ -70,6 +70,7 @@ LOST_MAX = 15_000.  # m along a road without a position: 雪山隧道 has 12.9 k
 # 7.8 km and 12 min (00000071, the GPS taken out). So by how the way changes: the heading it's off by is learned over LOST_TURN m
 LOST_STRETCH, LOST_OFFSET, LOST_TURN = 300., 100., 1000.
 LOST_STEP = 10.  # m
+TUNNEL = "隧道"  # what the name of a tunnel's way ends in
 LOST_BACK_OFFSET, LOST_BACK_SHARE = 100., 0.1  # and with the GPS back, m and a share of the way: the localizer isn't where the car is at once
 CELL = 0.005  # deg, 500 m at least
 CELLS_AROUND = range(-2, 3)  # of the car's own: as far as WARN_STREET_AHEAD
@@ -248,11 +249,12 @@ class Road:
     i = int(np.argmin(cost))
     return float(m[i]), float(offset[i]), math.degrees(math.atan2(dx[i], dy[i])) % 360.
 
-  def nearest_place(self, m: float) -> tuple[float, float]:
-    """(lat, lon) of its line at the metre nearest to m: its line has gaps, a freeway's too, and ends"""
+  def nearest_place(self, m: float) -> tuple[float, float, float]:
+    """(lat, lon, the line's heading there going up, deg) at the metre nearest to m: its line has gaps, a freeway's too, and ends"""
     i = int(np.argmin(np.maximum(np.maximum(self.m0 - m, m - self.m0 - self.dm), 0.)))
     t = min(max((m - self.m0[i]) / max(self.dm[i], 1e-6), 0.), 1.)
-    return float(self.lat0[i] + t * self.dlat[i]), float(self.lon0[i] + t * self.dlon[i])
+    heading = math.degrees(math.atan2(self.dlon[i] * math.cos(math.radians(self.lat0[i])), self.dlat[i])) % 360.
+    return float(self.lat0[i] + t * self.dlat[i]), float(self.lon0[i] + t * self.dlon[i]), heading
 
   def at(self, s: float, up: bool) -> tuple[Segment | None, int]:
     """the segment at s and the index of the first one after it"""
@@ -825,16 +827,18 @@ class TwLimits:
 
   def limit_on(self, moved: float, lat: float, lon: float, gps: bool = False) -> Limit | None:
     """its limits there, as go_on(), called all the way. lat, lon: where the localizer reckons the car is without the GPS: None too where
-    that isn't on the road any more (an exit in the tunnel, turned back, or no tunnel but a GPS that's gone). gps: it has one, just gone or
+    that isn't on the road any more: no tunnel, that mapd has by its name, but a car park or a GPS that's gone. gps: it has one, just gone or
     just back: not by how it drifts, as it may jump to where the car is"""
     if self.here is None or moved > LOST_MAX:
       return None
     road, s, up, way = self.here
-    on_road = road.nearest_place(s + moved if up else -s - moved)
+    on_road = road.nearest_place(s + moved if up else -s - moved)[:2]
     if gps:
       self.lost_way = None
       if math.hypot(*_metres(on_road, (lat, lon))) > LOST_BACK_OFFSET + LOST_BACK_SHARE * moved:
         return None
+    elif way.name.endswith(TUNNEL):
+      self.lost_way = None  # there's no way off it, and it may take an hour of a jam
     elif self.lost_way is None or self.lost_way[0] is not self.here:
       self.lost_way = self.here, LostWay(moved, (lat, lon), on_road)
     elif not self.lost_way[1].on_road(moved, (lat, lon), on_road):
@@ -842,6 +846,14 @@ class TwLimits:
     if road.at(s + moved, up)[0] is not road.at(s, up)[0]:
       way = replace(way, limit=0.)  # OSM's, of where the position went: it chooses between a segment's two there only
     return self._limit_at(RoadPlace(road, s + moved, up, way))
+
+  def lost_place(self, moved: float) -> tuple[float, float, float] | None:
+    """(lat, lon, the way it goes, deg) there on the road's line, for the map. Not on a street, that has car parks"""
+    if self.here is None or moved > LOST_MAX or not (self.here.way.highway in ("motorway", "trunk") or self.here.way.name.endswith(TUNNEL)):
+      return None
+    road, s, up, _ = self.here
+    lat, lon, heading = road.nearest_place(s + moved if up else -s - moved)
+    return lat, lon, heading if up else (heading + 180.) % 360.
 
   def _taipei_street(self, lat: float, lon: float, way: Way) -> Limit | None:
     name = street(way.name)

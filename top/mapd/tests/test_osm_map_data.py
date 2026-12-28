@@ -819,6 +819,48 @@ class TestTwLimits(OpenpilotTestCase):
       assert [live.goesOn for live in told] == [True] * 5 + [False] * 6 if not sm else told[-1].goesOn is False, out
       assert all(live.speedLimitValid and self._kph(live)[0] == 50 for live in told) and told[-1].roadName == "中豐路二段", out
 
+  def test_the_place_in_a_tunnel(self):
+    # for the map: where the distance driven has the car on the road's line, from the GPS's last fix to its first. OSM's limits only: too
+    def off(live, m) -> float:
+      return math.hypot((live.placeLatitude - 24.9) * M_PER_DEG - m, (live.placeLongitude - 121.2) * M_PER_DEG)
+    for source in (TW_LIMITS_GOVERNMENT_FIRST, TW_LIMITS_OSM_ONLY):
+      for north, bearing in ((15., 0.), (-15., 180.)):
+        data = self._data(source)
+        self.out.wayName = "彭山隧道"
+        self.t, self.m = 100., 4000. if north > 0. else 8500.
+        assert not self._start(data, self.t, self.m, north=north).placeKnown
+        for n in range(1, 11):  # mapd still has the road, the localizer a position for 2 s more
+          live = self._at(data, self.t + 0.2 * n, self.m + north * 0.2 * n, north=north, fix=False)
+          assert live.placeKnown and off(live, self.m + north * 0.2 * n) < 4. and abs(live.placeBearing - bearing) < 1e-3, (source, north, n)
+        self.t, self.m = self.t + 2., self.m + north * 2.
+        for n in range(1, 600):
+          valid, live = self._reckoned(data, self.m + north * 0.2 * n, v=15.)
+          assert live.placeKnown and off(live, self.m + north * 0.2 * n) < 10. and live.goesOn == valid == (source != TW_LIMITS_OSM_ONLY), (source, north, n)
+        live = self._at(data, self.t + 0.2, self.m + north * 120., north=north)
+        assert not live.placeKnown, (source, north)
+    # not on a street, that has car parks; on an expressway
+    for highway, known in (("primary", False), ("trunk", True), ("motorway", True)):
+      data = self._data()
+      self.out.highwayClass, self.out.wayName, self.out.wayRef = highway, "", "台3" if highway == "motorway" else "3"
+      self.t, self.m = 100., 1970.
+      self._start(data, self.t, self.m)
+      self._drive_to(data, 2000.)
+      assert self._tunnel(data, 2300.)[-1][2].placeKnown == known and data.lost_limit is not None, highway
+      # nor once it's off that road, or Taiwan's data fails
+      with mock.patch.object(data, "update_cameras", side_effect=ValueError("bad")), mock.patch.object(osm_map_data, "cloudlog"):
+        assert not self._reckoned(data, self.m)[1].placeKnown, highway
+      assert not [self._reckoned(data, self.m, aside=3. * n)[1].placeKnown for n in range(100)][-1], highway
+
+  def test_a_tunnel_has_no_exits(self):
+    # that mapd has by its name: on by the distance driven, wherever the localizer drifts. Else it's off the road
+    for name, goes_on in (("彭山隧道", True), ("中豐路", False)):
+      data = self._data()
+      self.t, self.m, self.out.wayName = 100., 1970., name
+      self._start(data, self.t, self.m)
+      self._drive_to(data, 2000.)
+      told = [self._reckoned(data, self.m, aside=3. * n)[1] for n in range(300)]
+      assert told[-1].goesOn == goes_on and (not goes_on or self._kph(told[-1])[:2] == (60, "sign")), name
+
   def test_into_a_tunnel(self):
     # mapd has no road as soon as the GPS has no fix, the localizer goes on for 2 s: no gap. With a fix it's no road mapd knows
     for fix, goes_on in ((False, True), (True, False)):

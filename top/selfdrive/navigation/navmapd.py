@@ -285,11 +285,11 @@ class NavMapD:
     speed: float | None
     held = False
     if self.tracker is None:
-      # no route: the map always on follows the fix, and without one stays where it was
+      # no route: the map always on follows the fix; without one the freeway or the tunnel by the car's speed, else it stays where it was
       free = self._free_pose(sm, source)
       if free is None:
         return None
-      lon, lat, bearing, speed, timestamp = free
+      lon, lat, bearing, speed, timestamp, held = free
     elif source is not None:
       gps = sm[source]
       snapped = self.dead_reckoning.fix(gps.longitude, gps.latitude, time.monotonic(), gps.speed, car_speed(sm))
@@ -304,8 +304,10 @@ class NavMapD:
       v_ego = car_speed(sm)
       speed = finite_or_zero(v_ego) if v_ego is not None else None
       pose = self.dead_reckoning.estimate(speed, time.monotonic()) if speed is not None else None
+      if pose is None:  # the last fix off the route, no carState, too long
+        pose = self._place_on_road(sm)
       if pose is None:
-        # TOP: the last fix off the route, no carState, too long: where it was, and the panel says it waits for the GPS. It went black
+        # TOP: where it was, and the panel says it waits for the GPS. It went black
         pose, speed, held = self.shown, None, True
       if pose is None:
         return None
@@ -348,14 +350,15 @@ class NavMapD:
       ahead = int(np.searchsorted(self.distance, progress, side='right'))
       rest = np.vstack([[[lon, lat]], self.route[ahead:]])
       frame = self.map.render(lon, lat, bearing, self.scale, rest, destination=(float(self.route[-1, 0]), float(self.route[-1, 1])))
-      frame.held = held
+    frame.held = held
     log_if_slow("frame", start, len(keys))
     self.last, self.last_frame = (lon, lat, bearing, self.scale, keys, id(self.route)), frame
     return frame, timestamp
 
-  def _free_pose(self, sm, source: str | None) -> tuple[float, float, float, float | None, int] | None:
-    """the map always on without a route: (lon, lat, bearing, speed, timestamp) of the fix; without one (a car park) the
-    last fix's this run, else the one saved (a start without a fix), speed None (zoomed as it was); None without either"""
+  def _free_pose(self, sm, source: str | None) -> tuple[float, float, float, float | None, int, bool] | None:
+    """the map always on without a route: (lon, lat, bearing, speed, timestamp, held) of the fix; without one where mapd_manager has the car
+    on its road by the distance driven (liveMapDataTOP.placeKnown: a tunnel), else (a car park) held: the last fix's this run, else
+    the one saved (a start without a fix), speed None (zoomed as it was); None without any"""
     if not self.free:
       return None
     now = time.monotonic()
@@ -369,18 +372,26 @@ class NavMapD:
       self.dead_reckoning.car_ratio.learn(now, gps.speed, car_speed(sm))  # for a route's tunnels
       if now - self.pose_saved_t >= SAVE_POSE_S:
         self._save_pose(now)
-      return lon, lat, bearing, finite_or_zero(gps.speed), sm.logMonoTime[source]
+      return lon, lat, bearing, finite_or_zero(gps.speed), sm.logMonoTime[source], False
     if self.last_pose is not None:
       if not self.saved_since_lost:  # the fix just lost: where the car went in
         self._save_pose(now)
         self.saved_since_lost = True
+      if (place := self._place_on_road(sm)) is not None:
+        return *place, finite_or_zero(car_speed(sm)), sm.logMonoTime['carState'], False
       lon, lat, bearing = self.last_pose
     else:
       saved = self._read_saved_pose()
       if saved is None:
         return None
       lon, lat, bearing = saved
-    return lon, lat, bearing, None, sm.logMonoTime['carState']
+    return lon, lat, bearing, None, sm.logMonoTime['carState'], True
+
+  @staticmethod
+  def _place_on_road(sm) -> tuple[float, float, float] | None:
+    """(lon, lat, bearing) without a fix, on the freeway or in the tunnel mapd_manager has the car: by the distance driven, whatever route"""
+    live = sm['liveMapDataTOP']
+    return (live.placeLongitude, live.placeLatitude, live.placeBearing) if sm.alive.get('liveMapDataTOP') and live.placeKnown else None
 
   def _save_pose(self, now: float):
     self.pose_saved_t = now
@@ -427,7 +438,7 @@ def publish_map_state(params, loader: TileLoader, last: str | None) -> str:
 
 
 def main():
-  sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal', 'navRoute', 'carState'])
+  sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal', 'navRoute', 'carState', 'liveMapDataTOP'])
   params = Params()
   next_params = 0.0
   map_state = None

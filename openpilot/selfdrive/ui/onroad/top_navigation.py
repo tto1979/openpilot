@@ -327,7 +327,8 @@ class TopNavigationPanel(Widget):
 
   def _render_full(self, rect: rl.Rectangle):
     """TOP: the map always on without a route: the map on the whole panel, on it what's said in the header otherwise, as
-    the tunnel's note: waiting for a fix (the map the last one's) or for the destination's route, else the road the car is on"""
+    the tunnel's note: by the car's speed, waiting for a fix (the map the last one's) or for the destination's route, else the road
+    the car is on"""
     rl.draw_rectangle_rec(rect, BACKGROUND)
     texture = self._full_texture
     if texture is None:  # shown with it only (_render)
@@ -340,7 +341,10 @@ class TopNavigationPanel(Widget):
       self._draw_labels(target, scale)
       self._keep_map_copy(target)
     if latest_gps_source(ui_state.sm) is None:
-      draw_note(tr(WAITING_GPS_ROUTE_TEXT if self.destination_expected else WAITING_GPS_MAP_TEXT), rect)
+      if self.destination_expected:
+        draw_note(tr(WAITING_GPS_ROUTE_TEXT), rect)
+      else:
+        self._draw_estimate_note(rect)
     elif self.destination_expected:
       draw_note(tr(WAITING_TEXT), rect)
     elif road := current_road_name(ui_state.sm):  # a name of any characters: the runtime font's

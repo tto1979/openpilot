@@ -15,7 +15,7 @@ from openpilot.top.mapd.live_map_data.base_map_data import BaseMapData
 from openpilot.top.mapd.tw_limits.cameras import KPH, CameraWatch, Found, ticket_distance
 from openpilot.top.mapd.tw_limits.check import in_taiwan
 from openpilot.top.mapd.tw_limits.enforcement import names_of
-from openpilot.top.mapd.tw_limits.limits import NO_LIMIT, Limit, TwLimits, Way
+from openpilot.top.mapd.tw_limits.limits import NO_LIMIT, TUNNEL, Limit, TwLimits, Way
 from openpilot.top.navd.helpers import Coordinate
 from openpilot.top.selfdrive.car_ratio import CarRatio
 
@@ -39,8 +39,6 @@ HOLD_BELOW_SPEED = 2.
 HOLD_MAX_DISTANCE = 20.  # m
 # s between ticks counted as driven: mapd_manager ticks 5 times a second, its work once a second can hold one up
 SPEED_MAX_DT = 2.5
-
-TUNNEL = "隧道"
 
 # TOP: TwLimitsSource, whose limits in Taiwan: the government's (tw_limits) and OSM's where it has none, only one of them
 TW_LIMITS_GOVERNMENT_FIRST, TW_LIMITS_GOVERNMENT_ONLY, TW_LIMITS_OSM_ONLY = range(3)
@@ -100,6 +98,7 @@ class OsmMapData(BaseMapData):
     self.unknown_m = 0.  # and of them with a position: the car may be on another road by now
     # TOP: without a position on a numbered road, in a tunnel: its limits by the distance driven, None otherwise
     self.lost_limit: Limit | None = None
+    self.lost_place: tuple[float, float, float] | None = None  # and where on it, for the map: (lat, lon, the way it goes, deg)
     self.left_road = True  # nor from now on: it's not known to be on that road
     self.open_name = ("", "")  # that road's (number, name) outside its tunnels: which one the car is in by then isn't known
 
@@ -111,7 +110,7 @@ class OsmMapData(BaseMapData):
       if self.tw_limits_failed is None or now - self.tw_limits_failed >= TW_LIMITS_LOG_S:
         self.tw_limits_failed = now
         cloudlog.exception("tw_limits: failed")
-      self.tw_limit, self.tw_limits_t, self.cameras_known, self.lost_limit = NO_LIMIT, None, False, None
+      self.tw_limit, self.tw_limits_t, self.cameras_known, self.lost_limit, self.lost_place = NO_LIMIT, None, False, None, None
       self.camera_watch.reset()
       self.ticket_watch.reset()
 
@@ -169,18 +168,22 @@ class OsmMapData(BaseMapData):
     """TOP: the limits of the numbered road the car was on go on in a tunnel, as its cameras do (update_cameras). They were gone 3 s in, and
     the last one shown 500 m on: 國道5號 had none for 2.5 min through 石碇隧道 and 南港隧道. Only while the localizer, that reckons where the
     car is from the camera, the IMU and the last fix, has it on that road"""
-    self.lost_limit = None
+    self.lost_limit = self.lost_place = None
+    no_fix = latest_gps_source(self.sm) is None
     # the localizer goes on without the GPS for 2 s, mapd doesn't: no road at once. And back in the open mapd has none for OUTPUTS_SETTLE_S
-    waiting = self.mapd_running() and (now - self.settle_since < OUTPUTS_SETTLE_S or
-                                       (not self._road_known() and latest_gps_source(self.sm) is None))
+    waiting = self.mapd_running() and (now - self.settle_since < OUTPUTS_SETTLE_S or (not self._road_known() and no_fix))
     if self.localizer_valid and not waiting:
       self.left_road = False
-      return
-    position = list(location.positionGeodetic.value)
-    if not self.left_road and self.unknown_m <= UNKNOWN_MAX_M and self.tw_limits_source != TW_LIMITS_OSM_ONLY and \
-       self.sm.alive['liveLocationKalman'] and len(position) >= 2 and valid_position(*position[:2]):
-      self.lost_limit = self.tw_limits.limit_on(self.lost_m, *position[:2], gps=bool(location.gpsOK))
-    self.left_road = self.lost_limit is None  # until mapd has the car's road again, wherever it goes now; and once a drive ended
+    else:
+      position, limit = list(location.positionGeodetic.value), None
+      if not self.left_road and self.unknown_m <= UNKNOWN_MAX_M and self.sm.alive['liveLocationKalman'] and len(position) >= 2 and \
+         valid_position(*position[:2]):
+        limit = self.tw_limits.limit_on(self.lost_m, *position[:2], gps=bool(location.gpsOK))
+      self.left_road = limit is None  # until mapd has the car's road again, wherever it goes now; and once a drive ended
+      if self.tw_limits_source != TW_LIMITS_OSM_ONLY:
+        self.lost_limit = limit
+    if no_fix and not self.left_road:
+      self.lost_place = self.tw_limits.lost_place(self.lost_m)
 
   def camera_speed(self) -> float | None:
     """m/s: the localizer's, or the car's while it has none, in a tunnel: 區間測速 is in some, and more than one camera in 雪山隧道"""
@@ -321,6 +324,10 @@ class OsmMapData(BaseMapData):
   @property
   def goes_on(self) -> bool:
     return self.lost is not None
+
+  @property
+  def place(self) -> tuple[float, float, float] | None:
+    return self.lost_place
 
   def get_current_speed_limit(self) -> float:
     if (lost := self.lost) is not None:

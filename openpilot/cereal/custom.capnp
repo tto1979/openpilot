@@ -159,6 +159,11 @@ struct LiveMapDataTOP @0xda96579883444c35 {
   speedCamera @10 :SpeedCamera;  # TOP
   enforcement @11 :Enforcement;  # TOP
   goesOn @12 :Bool;  # TOP: no position (a tunnel): the limits and the name are of the numbered road the car was on, by the distance driven
+  # TOP: and where on it the car is then, for the map (navmapd): on a freeway, an expressway or in a tunnel
+  placeKnown @13 :Bool;
+  placeLatitude @14 :Float64;
+  placeLongitude @15 :Float64;
+  placeBearing @16 :Float32;  # deg
 
   # TOP: the fixed speed camera to warn of (top/mapd/tw_limits/cameras.py), whatever the road's limit is
   struct SpeedCamera {

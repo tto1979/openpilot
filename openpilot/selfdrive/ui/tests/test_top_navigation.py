@@ -254,13 +254,16 @@ class TestTopNavigation(OpenpilotTestCase):
                                _draw_map_copy=lambda target: copies.append(target) or True, _road_font=mock.Mock(), road_level=mock.Mock())
     panel = cast(tn.TopNavigationPanel, stand_in)
     stand_in._render_full = lambda r: tn.TopNavigationPanel._render_full(panel, r)
+    stand_in._draw_estimate_note = lambda r: tn.TopNavigationPanel._draw_estimate_note(panel, r)
     rect = rl.Rectangle(1540, 0, PANEL_WIDTH, 1080)
     state = SimpleNamespace(sm={})
     with mock.patch.object(tn.rl, "draw_rectangle_rec"), mock.patch.object(tn, "draw_note") as note, mock.patch.object(tn, "ui_state", state), \
          mock.patch.object(tn, "tr", lambda t: t), mock.patch.object(tn, "gui_app"):
-      with mock.patch.object(tn, "latest_gps_source", return_value=None):
-        tn.TopNavigationPanel._render(panel, rect)
-      assert note.call_args.args[:2] == (tn.WAITING_GPS_MAP_TEXT, rect)
+      for held, text in ((False, tn.ESTIMATE_TEXT), (True, tn.WAITING_GPS_MAP_TEXT)):  # a tunnel by the car's speed, and a car park
+        stand_in._display_held = held
+        with mock.patch.object(tn, "latest_gps_source", return_value=None):
+          tn.TopNavigationPanel._render(panel, rect)
+        assert note.call_args.args[:2] == (text, rect)
       target = copies[-1]  # all of the panel: as wide, as tall within a pixel
       assert abs(target.x - rect.x) < 1 and abs(target.width - rect.width) < 1 and abs(target.height - rect.height) < 2
       note.reset_mock()

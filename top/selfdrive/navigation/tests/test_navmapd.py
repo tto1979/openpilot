@@ -77,9 +77,10 @@ class FakeSM(dict):
                                           horizontalAccuracy=0.0, verticalAccuracy=1.0, speedAccuracy=0.5)
     self['gpsLocationExternal'] = SimpleNamespace(hasFix=False)
     self['carState'] = SimpleNamespace(vEgo=speed)
+    self['liveMapDataTOP'] = SimpleNamespace(placeKnown=False)
     self.updated = {'navRoute': True}
     self.valid = {'gpsLocation': True, 'gpsLocationExternal': False, 'carState': True}
-    self.alive = {'carState': True}
+    self.alive = {'carState': True, 'liveMapDataTOP': True}
     self.recv_time = {'gpsLocation': time.monotonic(), 'gpsLocationExternal': 0.0}
     self.logMonoTime = {'gpsLocation': 123456789, 'gpsLocationExternal': 0, 'navRoute': route_time, 'carState': 555}
 
@@ -212,6 +213,33 @@ class TestNavMapD(OpenpilotTestCase):
       assert nav.update(self._lost(route, here)) is None
     nav.close()
 
+  def test_in_a_tunnel_without_a_route(self):
+    # on along the road, where mapd_manager has the car by the distance driven; with a route too, that the last fix wasn't on. A car park: held
+    for route in ([], lon_lat([(500.0, -100.0), (500.0, 1000.0)])):
+      tiles = loader(FakeArchive())
+      nav = navmapd.NavMapD(tiles)
+      nav.free = True
+      here = lon_lat([(0, 0)])[0]
+      with mock.patch.object(navmapd, 'decoder', fake_decoder):
+        sm = FakeSM(route, *here, speed=20.0, bearing=90.0)
+        tiles.step()
+        while nav.update(sm) is None or any(t not in tiles.parts for t in tiles.wanted):
+          tiles.step()
+        for north, known, alive in ((30.0, True, True), (60.0, True, True), (90.0, False, True), (90.0, True, False)):
+          sm = FakeSM(route, *here, speed=20.0)
+          sm.valid['gpsLocation'] = False
+          lon, lat = lon_lat([(0, north)])[0]
+          sm['liveMapDataTOP'] = SimpleNamespace(placeKnown=known, placeLongitude=lon, placeLatitude=lat, placeBearing=5.0)
+          sm.alive['liveMapDataTOP'] = alive
+          before = nav.shown
+          result = nav.update(sm)
+          assert result is not None and result[1] == 555 and nav.shown is not None, (len(route), north)
+          if known and alive:
+            assert nav.shown == (lon, lat, 5.0) and not result[0].held, (len(route), north)
+          else:  # without a route back at the last fix: where the car went in
+            assert result[0].held and nav.shown == (before if len(route) else (*here, 90.0)), (len(route), north)
+      nav.close()
+
   @staticmethod
   def _lost(route, here):
     sm = FakeSM(route, *here, route_time=3000)
@@ -317,7 +345,7 @@ class TestNavMapD(OpenpilotTestCase):
       lost.valid['gpsLocation'] = False
       with mock.patch.object(nav.map, 'render', side_effect=AssertionError("drawn again")):
         held = nav.update(lost)  # the fix lost: the same map, not drawn again, zoomed as it was
-      assert held is not None and held[0] is frame and held[1] == 555
+      assert held is not None and held[0].image is frame.image and held[0].held and not frame.held and held[1] == 555
       assert params[navmapd.LAST_POSE_PARAM]["bearing"] == 90.0  # where the car went in
       del params[navmapd.LAST_POSE_PARAM]
       assert nav.update(lost) is not None and navmapd.LAST_POSE_PARAM not in params  # once a loss
