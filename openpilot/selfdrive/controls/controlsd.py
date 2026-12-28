@@ -174,8 +174,10 @@ class Controls:
       # TOP: not on top of the lateral maneuver tool's plan, which it measures the car's answer to. Gone at once, not faded over
       # a second: the plan goes on from the desired curvature before it, with the correction in it
       self.lane_centering.reset()
-    lane_centering = self.lane_centering.update(self.lane_centering_enabled and CC.latActive and not maneuver, model_v2, self.sm.updated['modelV2'],
-                                                CS.vEgo, CS.steeringPressed, self.curvature, model_v2.action.desiredCurvature, lat_delay)
+    lane_centering = 0.0
+    if self.lane_centering_enabled:  # off, it was worked out for topControlsState only, and always 0
+      lane_centering = self.lane_centering.update(CC.latActive and not maneuver, model_v2, self.sm.updated['modelV2'],
+                                                  CS.vEgo, CS.steeringPressed, self.curvature, model_v2.action.desiredCurvature, lat_delay)
     # TOP (B-01): one NaN or inf curvature from a picked model or the maneuver plan, or in the lane centering correction,
     # kept the desired curvature and the controller's integral NaN for the rest of the drive (clip_curvature's limits
     # come from the previous curvature, the integral from the previous error): the torque was 0 from then on while

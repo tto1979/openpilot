@@ -4,7 +4,7 @@ import numpy as np
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.common.parameterized import parameterized
 
-from openpilot.cereal import log
+from openpilot.cereal import log, messaging
 from opendbc.car.structs import car
 from opendbc.car import gen_empty_fingerprint, structs
 from opendbc.car import interfaces as car_interfaces
@@ -16,6 +16,7 @@ from opendbc.car.gm.values import CAR as GM
 from opendbc.car.volkswagen.values import CAR as VOLKSWAGEN
 from opendbc.car.vehicle_model import VehicleModel
 from openpilot.common.realtime import DT_CTRL
+from openpilot.selfdrive.controls.lib import latcontrol_torque
 from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
 from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
 from openpilot.selfdrive.controls.lib.latcontrol_angle import LatControlAngle
@@ -209,3 +210,60 @@ class TestLatControl(OpenpilotTestCase):
       controller.reset()
       controller.update(True, CS, VM, params, False, desired_curvature, pose, False, 0.2, model)
       assert controller.pid is controller.pid_nnff and controller.torque_from_nn is nn
+
+  def test_nnff_reads_a_plan_once(self):
+    # TOP: controlsd runs 5 times on each modelV2. Its points are read out of it once, and what's steered is as if they were
+    # each time: a new plan at once, also one with points missing (the official controller) and the next good one
+    platform = TOYOTA.TOYOTA_RAV4_TSS2
+    CarInterface = interfaces[platform]
+    fw = car.CarParams.CarFw.new_message(ecu="eps", fwVersion=b"8965B42170\x00\x00\x00\x00\x00\x00")
+    CP = CarInterface.get_params(platform, gen_empty_fingerprint(), [fw], False, False, structs.TopFlags.NNFF, False)
+    CP.carFw = [fw]
+    CI = CarInterface(CP, structs.TopFlags.NNFF)
+    VM = VehicleModel(CP)
+    CS = car.CarState.new_message()
+    CS.vEgo = 20
+    params = log.VehicleParameters.new_message()
+    pose = Pose.from_device_motion(generate_deviceMotion().deviceMotion)
+    rng = np.random.default_rng(0)
+    n = len(ModelConstants.T_IDXS)
+    plans = []
+    for i in range(40):
+      msg = messaging.new_message('modelV2')
+      msg.modelV2.orientation.x, msg.modelV2.orientation.y = (rng.normal(0, 0.02, n).tolist() for _ in range(2))
+      msg.modelV2.acceleration.y = (rng.normal(0, 0.3) + rng.normal(0, 0.1, n)).tolist()[:n if i % 10 else 17]
+      plans.append(msg.to_bytes())
+
+    def run(as_sent: bool) -> tuple[list[tuple[float, dict]], set[bool], int]:
+      controller, results, nn = LatControlTorque(CP.as_reader(), CI, DT_CTRL), [], set()
+      with mock.patch.object(latcontrol_torque, "get_predicted_lateral_jerk", wraps=latcontrol_torque.get_predicted_lateral_jerk) as read:
+        for i, plan in enumerate(plans):
+          model = messaging.log_from_bytes(plan).modelV2
+          for frame in range(5):
+            if not as_sent:
+              model = messaging.log_from_bytes(plan).modelV2  # another reader each time: read again
+            active = i % 7 != 3
+            output, _, lac_log = controller.update(active, CS, VM, params, False, 0.001 * np.sin(i + frame / 5), pose, False, 0.2, model)
+            results.append((output, lac_log.to_dict()))
+            nn.add(controller.pid is controller.pid_nnff)
+      return results, nn, read.call_count
+    once, controllers, reads = run(True)
+    each, _, reads_each = run(False)
+    assert once == each and controllers == {True, False}
+    assert reads == 36 and reads_each == 36 * 5
+
+    # what the NN gets of it: the plan's roll (with the pitch) and lateral accel at the times ahead
+    controller = LatControlTorque(CP.as_reader(), CI, DT_CTRL)
+    controller.pitch.x, controller.plan_lat_accel_offset, params.roll = 0.05, 0.02, 0.03
+    model = messaging.log_from_bytes(plans[1]).modelV2
+    pitch = controller.pitch.x + (pose.orientation.pitch - controller.pitch.x) * controller.pitch.alpha
+    with mock.patch.object(controller, "torque_from_nn", return_value=0.1) as nn_input:
+      controller.update(True, CS, VM, params, False, 0.001, pose, False, 0.2, model)
+      controller.update(True, CS, VM, params, False, 0.001, pose, False, 0.2, None)  # no plan: not the last one's
+    assert controller.pid is controller.pid_official
+    feedforward = nn_input.call_args.args[0]
+    at = [[np.interp(t, ModelConstants.T_IDXS, points) for t in controller.nn_future_times] for points in (
+      model.orientation.x, model.orientation.y, model.acceleration.y)]
+    roll = params.roll * np.cos(pitch)
+    np.testing.assert_allclose(feedforward[-4:], (np.array(at[0]) + roll) * np.cos(np.array(at[1]) + pitch), rtol=1e-6)
+    np.testing.assert_allclose(feedforward[7:11], np.array(at[2]) + 0.02, rtol=1e-6)

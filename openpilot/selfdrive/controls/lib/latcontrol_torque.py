@@ -55,6 +55,7 @@ LOW_SPEED_X = [0, 10, 20, 30]
 LOW_SPEED_Y_NN = [12, 3, 1, 0]
 LAT_PLAN_MIN_IDX = 5
 LATERAL_LAG_MOD = 0.0
+T_IDXS = np.array(ModelConstants.T_IDXS)
 
 def get_predicted_lateral_jerk(lat_accels, t_diffs):
   # compute finite difference between subsequent model_data.acceleration.y values
@@ -106,6 +107,11 @@ class LatControlTorque(LatControl):
       self.pid_nnff = PIDController(NN_KP, NN_KI, rate=1/self.dt)
     # TOP (F-22): the official controller after the NN gave something that isn't a number, until disengaged (reset)
     self.nn_fallback = False
+    # TOP: what the NN path reads of the model's plan (_read_plan)
+    self._plan_msg = None
+    self._plan_good = False
+    self._plan_roll = self._plan_pitch = self._plan_lat_accel = np.zeros(0)
+    self._plan_lat_jerk: list[float] = []
     self._unused_torque_params = ""  # the last torque parameters not used, logged once (they come every frame)
     offline = CP.lateralTuning.torque
     self._factor_range = ((1. - TORQUED_FACTOR_SANITY) * offline.latAccelFactor, (1. + TORQUED_FACTOR_SANITY) * offline.latAccelFactor)
@@ -206,6 +212,21 @@ class LatControlTorque(LatControl):
     if self.use_nn:
       self.pid_nnff.set_limits(limit_pos, limit_neg)
 
+  def _read_plan(self, model_data) -> bool:
+    """TOP: the plan's points the NN path reads, once per modelV2: controlsd is here 5 times with the same one (its SubMaster
+    has a new reader for a new message), and each time every point came out of the message again, for each time looked up.
+    Whether all of them are there: a shorter array raised below, and controlsd with it"""
+    if model_data is not self._plan_msg:
+      self._plan_msg = model_data
+      self._plan_good = False
+      if model_data is not None:
+        self._plan_roll, self._plan_pitch, self._plan_lat_accel = (
+          np.array(points, dtype=float) for points in (model_data.orientation.x, model_data.orientation.y, model_data.acceleration.y))
+        self._plan_good = all(len(points) == len(T_IDXS) for points in (self._plan_roll, self._plan_pitch, self._plan_lat_accel))
+      if self._plan_good:
+        self._plan_lat_jerk = get_predicted_lateral_jerk(self._plan_lat_accel, self.t_diffs)
+    return self._plan_good
+
   def reset(self):
     super().reset()
     self.nn_fallback = False  # TOP (F-22): the NN gets another go from the next engagement
@@ -233,11 +254,7 @@ class LatControlTorque(LatControl):
     curvature_deadzone = abs(VM.calc_curvature(math.radians(self.steering_angle_deadzone_deg), CS.vEgo, 0.0))
     lateral_accel_deadzone = curvature_deadzone * CS.vEgo ** 2
 
-    # TOP: the plan's points the NN path reads, all of them there: a shorter array raised below, and controlsd with it
-    model_good = model_data is not None and all(len(points) == len(ModelConstants.T_IDXS) for points in (
-      model_data.orientation.x, model_data.orientation.y, model_data.acceleration.y))
-
-    if self.use_nn and model_good and not self.nn_fallback:
+    if self.use_nn and not self.nn_fallback and self._read_plan(model_data):
       self.pid = self.pid_nnff
 
       desired_lateral_accel = desired_curvature * CS.vEgo ** 2
@@ -255,12 +272,11 @@ class LatControlTorque(LatControl):
       measurement = actual_lateral_accel + low_speed_factor * measured_curvature
       actual_curvature_rate = -VM.calc_curvature(math.radians(CS.steeringRateDeg), CS.vEgo, 0.0)
       actual_lateral_jerk = actual_curvature_rate * CS.vEgo ** 2
-      predicted_lateral_jerk = get_predicted_lateral_jerk(model_data.acceleration.y, self.t_diffs)
       lookahead = np.interp(CS.vEgo, self.friction_look_ahead_bp, self.friction_look_ahead_v)
       friction_upper_idx = next((i for i, val in enumerate(ModelConstants.T_IDXS) if val > lookahead), 16)
-      desired_lateral_jerk_model = (np.interp(self.desired_lat_jerk_time, ModelConstants.T_IDXS, model_data.acceleration.y) + self.plan_lat_accel_offset
+      desired_lateral_jerk_model = (np.interp(self.desired_lat_jerk_time, T_IDXS, self._plan_lat_accel) + self.plan_lat_accel_offset
                                     - desired_lateral_accel) / self.desired_lat_jerk_time
-      lookahead_lateral_jerk = get_lookahead_value(predicted_lateral_jerk[LAT_PLAN_MIN_IDX:friction_upper_idx], desired_lateral_jerk_model)
+      lookahead_lateral_jerk = get_lookahead_value(self._plan_lat_jerk[LAT_PLAN_MIN_IDX:friction_upper_idx], desired_lateral_jerk_model)
 
       if lookahead_lateral_jerk == 0.0:
         actual_lateral_jerk = 0.0
@@ -287,10 +303,11 @@ class LatControlTorque(LatControl):
         past_lateral_accels_desired = [self.lateral_accel_desired_deque[min(len(self.lateral_accel_desired_deque)-1, i)] for i in self.history_frame_offsets]
         adjusted_future_times = [t + 0.5 * CS.aEgo * (t / max(CS.vEgo, 1.0)) for t in self.nn_future_times]
 
-        future_rolls = [roll_pitch_adjust(np.interp(t, ModelConstants.T_IDXS, model_data.orientation.x) + roll,
-                        np.interp(t, ModelConstants.T_IDXS, model_data.orientation.y) + self.pitch_last) for t in adjusted_future_times]
-        future_planned_lateral_accels = [np.interp(t, ModelConstants.T_IDXS, model_data.acceleration.y) + self.plan_lat_accel_offset
-                                         for t in adjusted_future_times]
+        plan_rolls, plan_pitches, plan_lat_accels = (np.interp(adjusted_future_times, T_IDXS, points).tolist() for points in (
+          self._plan_roll, self._plan_pitch, self._plan_lat_accel))
+        future_rolls = [roll_pitch_adjust(plan_roll + roll, plan_pitch + self.pitch_last)
+                        for plan_roll, plan_pitch in zip(plan_rolls, plan_pitches, strict=True)]
+        future_planned_lateral_accels = [lat_accel + self.plan_lat_accel_offset for lat_accel in plan_lat_accels]
 
         friction_input = self.lat_accel_friction_factor * (setpoint - measurement) + lateral_jerk_setpoint
 

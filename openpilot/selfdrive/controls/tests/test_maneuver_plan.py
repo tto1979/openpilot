@@ -44,21 +44,39 @@ class Messages(dict):
     return True
 
 
+def centring_controls(enabled: bool) -> controlsd.Controls:
+  """controlsd engaged at V with the model's plan off the lane's centre"""
+  params = Params()
+  CP = interfaces[TOYOTA.TOYOTA_RAV4].get_non_essential_params(TOYOTA.TOYOTA_RAV4)
+  params.put("CarParams", CP.to_bytes(), block=True)
+  params.put_bool("LaneCentering", enabled, block=True)
+  with mock.patch.object(controlsd.messaging, "SubMaster", Messages), mock.patch.object(controlsd.messaging, "PubMaster"):
+    controls = controlsd.Controls()
+  sm: Any = controls.sm
+  sm['carState'].vEgo = V
+  sm['selfdriveState'].enabled = sm['selfdriveState'].active = True
+  sm['vehicleParameters'].stiffnessFactor, sm['vehicleParameters'].steerRatio = 1., CP.steerRatio
+  sm['modelV2'] = model(**OFF_CENTRE)
+  return controls
+
+
+class TestLaneCenteringOff(OpenpilotTestCase):
+  def test_not_worked_out(self):
+    # it was, for topControlsState's fields, with nothing of it steered
+    controls = centring_controls(False)
+    with mock.patch.object(controls.lane_centering, "update", side_effect=AssertionError):
+      for _ in range(400):
+        CC, _ = controls.state_control()
+    assert CC.latActive and controls.desired_curvature == 0.0  # the model's: straight on
+    assert controls.lane_centering.curvature == controls.lane_centering.offset == controls.lane_centering.weight == 0.0
+
+
 class TestManeuverSteering(OpenpilotTestCase):
   def test_nothing_on_top_of_it(self):
     # the tool measures the car's answer to its plan, which goes on from the desired curvature it started at, lane centering's
     # correction in it. The correction faded over a second on top of that
-    params = Params()
-    CP = interfaces[TOYOTA.TOYOTA_RAV4].get_non_essential_params(TOYOTA.TOYOTA_RAV4)
-    params.put("CarParams", CP.to_bytes(), block=True)
-    params.put_bool("LaneCentering", True, block=True)
-    with mock.patch.object(controlsd.messaging, "SubMaster", Messages), mock.patch.object(controlsd.messaging, "PubMaster"):
-      controls = controlsd.Controls()
+    controls = centring_controls(True)
     sm: Any = controls.sm
-    sm['carState'].vEgo = V
-    sm['selfdriveState'].enabled = sm['selfdriveState'].active = True
-    sm['vehicleParameters'].stiffnessFactor, sm['vehicleParameters'].steerRatio = 1., CP.steerRatio
-    sm['modelV2'] = model(**OFF_CENTRE)
 
     def drive(frames: int) -> float:
       for n in range(frames):
