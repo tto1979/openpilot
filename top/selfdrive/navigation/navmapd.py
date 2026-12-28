@@ -401,19 +401,13 @@ class NavMapD:
       if now - self.pose_saved_t >= SAVE_POSE_S:
         self._save_pose(now)
       return lon, lat, bearing, finite_or_zero(gps.speed), sm.logMonoTime[source], False
-    if self.last_pose is not None:
-      if not self.saved_since_lost:  # the fix just lost: where the car went in
-        self._save_pose(now)
-        self.saved_since_lost = True
-      if (place := self._place_on_road(sm)) is not None:
-        return *place, finite_or_zero(car_speed(sm)), sm.logMonoTime['carState'], False
-      lon, lat, bearing = self.last_pose
-    else:
-      saved = self._read_saved_pose()
-      if saved is None:
-        return None
-      lon, lat, bearing = saved
-    return lon, lat, bearing, None, sm.logMonoTime['carState'], True
+    if self.last_pose is not None and not self.saved_since_lost:  # the fix just lost: where the car went in
+      self._save_pose(now)
+      self.saved_since_lost = True
+    if (place := self._place_on_road(sm)) is not None:  # without a fix this run too: started again in the tunnel
+      return *place, finite_or_zero(car_speed(sm)), sm.logMonoTime['carState'], False
+    pose = self.last_pose if self.last_pose is not None else self._read_saved_pose()
+    return (*pose, None, sm.logMonoTime['carState'], True) if pose is not None else None
 
   @staticmethod
   def _place_on_road(sm) -> tuple[float, float, float] | None:

@@ -46,7 +46,7 @@ class FakeSM(dict):
     self.alive = {'liveLocationKalman': alive, 'managerState': True, 'mapdOut': out_alive, 'carState': v_ego is not None}
     self.valid = {'mapdOut': out_valid, 'carState': True, 'gpsLocation': False, 'gpsLocationExternal': True}
     fix = llk.positionGeodetic.valid if fix is None else fix
-    self['gpsLocationExternal'] = SimpleNamespace(hasFix=fix, horizontalAccuracy=3., speedAccuracy=0.5, speed=v_ego or 0.)
+    self['gpsLocationExternal'] = SimpleNamespace(hasFix=fix, latitude=25., longitude=121.5, bearingDeg=0., horizontalAccuracy=3., speedAccuracy=0.5, speed=v_ego or 0.)
     self.recv_time, self.logMonoTime = Now(), dict.fromkeys(self.valid, id(self))
 
 

@@ -67,7 +67,9 @@ STREET_CAMERA_KEEP = 1000.  # m its limit stays, on the same street and while OS
 LOST_MAX = 15_000.  # m along a road without a position: 雪山隧道 has 12.9 km
 # its limits go on there only while the way the localizer reckons without the GPS is the road's (LostWay): over the last LOST_STRETCH m at most
 # LOST_OFFSET off it. It drifts, and more the longer it takes: 5.6 % short and 2 deg off after 3.6 km of 國道5號's 彭山隧道 (00000041), 19 deg after
-# 7.8 km and 12 min (00000071, the GPS taken out). So by how the way changes: the heading it's off by is learned over LOST_TURN m
+# 7.8 km and 12 min (00000071, the GPS taken out). So by how the way changes: the heading it's off by is learned over LOST_TURN m.
+# An exit that leaves the road by less than 19 deg isn't told from that until it turns further, or the GPS is back: accepted, lower would take
+# the limits from cars still on the road. Not in tunnels known by name: they have no exits (limit_on)
 LOST_STRETCH, LOST_OFFSET, LOST_TURN = 300., 100., 1000.
 LOST_STEP = 10.  # m
 TUNNEL = "隧道"  # what the name of a tunnel's way ends in

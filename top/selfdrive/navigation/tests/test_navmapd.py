@@ -353,6 +353,18 @@ class TestNavMapD(OpenpilotTestCase):
           else:  # without a route back at the last fix: where the car went in
             assert result[0].held and nav.shown == (before if len(route) else (*here, 90.0)), (len(route), north)
       nav.close()
+      # navmapd started again in the tunnel, no fix this run: there too, not where it was saved going in
+      tiles = loader(FakeArchive())
+      nav = navmapd.NavMapD(tiles)
+      nav.free, nav.saved_pose_read, nav.saved_pose = True, True, (*here, 90.0)
+      with mock.patch.object(navmapd, 'decoder', fake_decoder):
+        tiles.step()
+        lost = self._lost(route, here)
+        lost['liveMapDataTOP'] = SimpleNamespace(placeKnown=True, placeLongitude=lon, placeLatitude=lat, placeBearing=5.0)
+        while (result := nav.update(lost)) is None or any(t not in tiles.parts for t in tiles.wanted):
+          tiles.step()
+      assert nav.shown == (lon, lat, 5.0) and not result[0].held, len(route)
+      nav.close()
 
   @staticmethod
   def _lost(route, here):

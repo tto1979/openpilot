@@ -1,5 +1,6 @@
 """TOP: which GPS fixes navigation and its map take for where the car is (gps.py)"""
 import inspect
+import math
 import re
 import time
 from pathlib import Path
@@ -17,7 +18,7 @@ class FakeSM(dict):
   def __init__(self, v_ego: float = 18., service: str = 'gpsLocationExternal', t: int = 1, alive: bool = True, valid: bool = True, **fix):
     super().__init__(carState=SimpleNamespace(vEgo=v_ego))
     for s in ('gpsLocation', 'gpsLocationExternal'):
-      self[s] = SimpleNamespace(**{'hasFix': s == service, 'speed': 18., 'horizontalAccuracy': 0. if s == 'gpsLocation' else 3., 'verticalAccuracy': 1.5,
+      self[s] = SimpleNamespace(**{'hasFix': s == service, 'speed': 18., 'latitude': 25.05, 'longitude': 121.5, 'bearingDeg': 90., 'horizontalAccuracy': 0. if s == 'gpsLocation' else 3., 'verticalAccuracy': 1.5,
                                    'speedAccuracy': 0.5} | fix)
     self.alive, self.valid = {'carState': alive}, {'carState': valid, 'gpsLocation': True, 'gpsLocationExternal': True}
     self.recv_time, self.logMonoTime = dict.fromkeys(self.valid, time.monotonic()), dict.fromkeys(self.valid, t)
@@ -37,6 +38,21 @@ class TestGps(OpenpilotTestCase):
       assert self.usable(**kw) == want, kw
     for kw, want in (({}, True), ({'verticalAccuracy': 9.9}, True), ({'verticalAccuracy': 10.1}, False), ({'speedAccuracy': 5.1}, False)):  # a VDOP
       assert self.usable(service='gpsLocation', **kw) == want, kw
+
+  def test_not_a_number(self):
+    # NaN is neither past a limit nor within it: it was a fix, and the map had nowhere to be
+    for service, unused in (('gpsLocation', 'horizontalAccuracy'), ('gpsLocationExternal', 'verticalAccuracy')):
+      for field in ('latitude', 'longitude', 'speed', 'bearingDeg', 'speedAccuracy', 'horizontalAccuracy', 'verticalAccuracy'):
+        for value in (math.nan, math.inf, -math.inf):
+          assert self.usable(service=service, **{field: value}) == (field == unused), (service, field, value)
+    # the other receiver's then
+    sm = FakeSM()
+    sm['gpsLocation'].hasFix = True
+    sm.logMonoTime['gpsLocationExternal'] = 2
+    assert latest_gps_source(sm) == 'gpsLocationExternal'
+    sm['gpsLocationExternal'].latitude = math.nan
+    sm.logMonoTime['gpsLocationExternal'] = 3
+    assert latest_gps_source(sm) == 'gpsLocation'
 
   def test_another_speed_than_the_cars(self):
     # 國道5號 (0000003f): 34 and 14 km/h at 65
