@@ -13,8 +13,12 @@ LAUNCH = Path(BASEDIR) / "launch_chffrplus.sh"
 COMMIT_TIME = 1_800_000_000  # 2027-01-15
 
 
+def launch_text() -> str:
+  return LAUNCH.read_text()
+
+
 def launch_function(name: str) -> str:
-  m = re.search(rf"^function {name} {{\n.*?^}}\n", LAUNCH.read_text(), re.M | re.S)
+  m = re.search(rf"^function {name} {{\n.*?^}}\n", launch_text(), re.M | re.S)
   assert m, name
   return m.group(0)
 
@@ -142,6 +146,10 @@ class TestBuildRecovery(OpenpilotTestCase):
 
 POINTER = "version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize 2048\n".format("0" * 64)
 GETENT = "getent hosts huggingface.co"
+DOWNLOADING = "First start of this version: downloading its models and fonts, up to 1 GB"
+NO_NETWORK = "No network. Turn on a Wi-Fi or phone hotspot this device knows, to download this version's models and fonts"
+NO_WIFI = "The Wi-Fi didn't start. Unplug the device, wait at least a minute, then plug it in again"
+WIFI_UP = "function wait_wifi_start { :; }\n"  # TestWaitWifiStart has the real one
 
 
 class TestFetchLfs(OpenpilotTestCase):
@@ -167,9 +175,9 @@ class TestFetchLfs(OpenpilotTestCase):
   def teardown_method(self):
     self.tmp.cleanup()
 
-  def _fetch(self, fails: int = 0, offline: int = 0) -> list[str]:
+  def _fetch(self, fails: int = 0, offline: int = 0, wlan: bool = True) -> list[str]:
     """fetch_lfs with the bucket's host not resolving the first `offline` times and tools/lfs.sh failing the first
-    `fails` pulls (a traceback on stderr), then filling in model.onnx. Its output in self.out"""
+    `fails` pulls (a traceback on stderr), then filling in model.onnx. Its output in self.out, what the screen said in self.screen"""
     lfs_sh = self.dir / "tools/lfs.sh"
     lfs_sh.write_text(f"""#!/bin/bash
 echo "lfs.sh $*" >> {self.log}
@@ -181,44 +189,78 @@ head -c 2048 /dev/urandom > {self.model}
     getent = self.bin / "getent"
     getent.write_text(f'#!/bin/bash\necho "getent $*" >> {self.log}\n[ "$(grep -c \'^getent\' {self.log})" -gt {offline} ]\n')
     getent.chmod(0o755)
-    lfs_host = re.search(r"^LFS_HOST=.*\n", LAUNCH.read_text(), re.M)
-    assert lfs_host
-    script = lfs_host.group(0) + launch_function("lfs_pointers_left") + launch_function("fetch_lfs") + "fetch_lfs\n"
-    proc = subprocess.run(["bash", "-c", script], check=True, capture_output=True, text=True,
+    text = launch_text()
+    limits = re.findall(r"^LFS_(?:HOST|TRIES)=.*\n", text, re.M)
+    assert len(limits) == 2
+    wlan0 = Path(self.tmp.name) / "wlan0"
+    if wlan:
+      wlan0.touch()
+    screen = Path(self.tmp.name) / "screen"
+    functions = "".join(launch_function(f) for f in ("lfs_pointers_left", "lfs_pull", "fetch_lfs")).replace("/sys/class/net/wlan0", str(wlan0))
+    script = f"""{"".join(limits)}{functions}
+function boot_text {{ [ "$(tail -n 1 {screen} 2> /dev/null)" = "$1" ] || echo "$1" >> {screen}; }}
+function boot_text_stop {{ echo "stop" >> {screen}; }}
+fetch_lfs
+"""
+    proc = subprocess.run(["bash", "-c", script], check=True, capture_output=True, text=True, timeout=60,
                           env={**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "DIR": str(self.dir)})
     self.out = proc.stdout + proc.stderr
+    self.screen = screen.read_text().splitlines() if screen.exists() else []
     return self.log.read_text().splitlines() if self.log.exists() else []
 
   def test_nothing_left(self):
     # an LFS file under 1 KiB that isn't a pointer, and a pointer-looking file that isn't an LFS file
-    assert self._fetch() == []
+    assert self._fetch() == [] and self.screen == []
 
   def test_pointer_fetched(self):
     self.model.write_text(POINTER)
     assert self._fetch() == [GETENT, "lfs.sh pull"]
-    assert "waiting for the network" not in self.out
+    assert "waiting for the network" not in self.out and self.screen == [DOWNLOADING, "stop"]
     assert self.model.stat().st_size == 2048
 
   def test_retries(self):
     self.model.write_text(POINTER)
-    assert self._fetch(fails=2) == [GETENT, "lfs.sh pull", "sleep 10", "lfs.sh pull", "sleep 10", "lfs.sh pull"]
+    assert self._fetch(fails=2) == [GETENT, "lfs.sh pull", "sleep 10"] * 2 + [GETENT, "lfs.sh pull"]
     assert self.model.stat().st_size == 2048
 
   def test_gives_up(self):
-    # no network: three tries, then on to the build
+    # with a network, but a file that can't be had: on to the build, which says what's missing
     self.model.write_text(POINTER)
-    assert self._fetch(fails=9) == [GETENT] + ["lfs.sh pull", "sleep 10"] * 3
+    assert self._fetch(fails=99) == [GETENT, "lfs.sh pull", "sleep 10"] * 10
+    assert self.screen == [DOWNLOADING, "stop"] and "the build will fail" in self.out
 
   def test_waits_for_the_network(self):
     # the first boot after an install: Wi-Fi comes up a few seconds after the launch
     self.model.write_text(POINTER)
     assert self._fetch(offline=5) == [GETENT, "sleep 1"] * 5 + [GETENT, "lfs.sh pull"]
-    assert self.out.count("waiting for the network") == 1
+    assert self.out.count("waiting for the network") == 1 and self.screen == [DOWNLOADING, "stop"]
     assert self.model.stat().st_size == 2048
 
-  def test_no_network_a_minute_then_tries(self):
+  def test_no_network_for_long(self):
+    # it went on to a build that can't work after a minute: it says what to do, and goes on when there's a network
     self.model.write_text(POINTER)
-    assert self._fetch(fails=9, offline=99) == [GETENT, "sleep 1"] * 60 + ["lfs.sh pull", "sleep 10"] * 3
+    log = self._fetch(offline=300, fails=1)
+    assert log.count("sleep 1") == 300 and log.count("lfs.sh pull") == 2 and log.index("lfs.sh pull") == 14 * 2 + 1
+    assert self.screen == [DOWNLOADING, NO_NETWORK, DOWNLOADING, "stop"]
+    assert self.model.stat().st_size == 2048 and "the build will fail" not in self.out
+
+  def test_kept_files_need_no_network(self):
+    # back on a version it had: .git/lfs has them
+    self.model.write_text(POINTER)
+    log = self._fetch(offline=9999)
+    assert log == [GETENT, "sleep 1"] * 14 + [GETENT, "lfs.sh pull"] and self.screen == [DOWNLOADING, "stop"]
+    assert self.model.stat().st_size == 2048
+
+  def test_wifi_chip_stuck(self):
+    self.model.write_text(POINTER)
+    self._fetch(offline=100, fails=1, wlan=False)
+    assert self.screen == [DOWNLOADING, NO_NETWORK, NO_WIFI, DOWNLOADING, "stop"]
+
+  def test_texts_are_translated(self):
+    texts = set(re.findall(r'boot_text "([^"$]+)"', launch_text()))
+    assert texts == {DOWNLOADING, NO_NETWORK, NO_WIFI}
+    spinner = (Path(BASEDIR) / "openpilot/system/ui/spinner.py").read_text()
+    assert texts == set(re.findall(r'tr_noop\("([^"]+)"\)', spinner.split("LAUNCH_TEXTS = (")[1].split("\n)")[0]))
 
   def test_shows_the_errors_last_line(self):
     # lfs.py's traceback on a failed pull: its last line only; what it prints on stdout as it is
@@ -280,7 +322,7 @@ class TestKnownHardware(OpenpilotTestCase):
     (self.bin / "sudo").write_text(f'#!/bin/bash\necho "sudo $*" >> {self.log}\n{fail}')
     (self.bin / "sleep").write_text(f'#!/bin/bash\necho "sleep $*" >> {self.log}\n')
     (self.bin / "sleep").chmod(0o755)
-    script = "".join(launch_function(f) for f in ("device_model", "known_hardware", "agnos_reboot", "agnos_init"))
+    script = "".join(launch_function(f) for f in ("device_model", "known_hardware", "agnos_reboot", "agnos_init")) + WIFI_UP
     script = script.replace("while true; do sleep 60; done", "return 0")
     script = script.replace("/sys/firmware/devicetree/base/model", str(t / "model")).replace("/VERSION", str(t / "VERSION"))
     script = script.replace("/data/", f"{t}/data/")
@@ -360,7 +402,7 @@ n=$(( $(cat {count} 2>/dev/null || echo 0) + 1 )); echo $n > {count}
     fail = '[ "$1" = reboot ] && exit 1\n' if not reboot_ok else ""
     (self.bin / "sudo").write_text(f'#!/bin/bash\necho "sudo $*" >> {self.log}\n{fail}')
     (self.bin / "sudo").chmod(0o755)
-    script = (launch_function("agnos_reboot") + launch_function("agnos_flash")).replace("while true; do sleep 60; done", "return 0")
+    script = (WIFI_UP + launch_function("agnos_reboot") + launch_function("agnos_flash")).replace("while true; do sleep 60; done", "return 0")
     script = script.replace("/VERSION", str(Path(self.tmp.name) / "VERSION")) + "agnos_flash\n"
     env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "AGNOS_PY": str(self.agnos_py), "MANIFEST": "m.json"}
     env.pop("AGNOS_FLASH_TRIES", None)
@@ -418,7 +460,7 @@ echo "sudo $*" >> {self.log}
 n=$(( $(cat {count} 2>/dev/null || echo 0) + 1 )); echo $n > {count}
 [ $n -gt 1 ]
 """)
-    script = (launch_function("agnos_reboot") + "agnos_reboot\n").replace("while true; do sleep 60; done", "return 0")
+    script = (WIFI_UP + launch_function("agnos_reboot") + "agnos_reboot\n").replace("while true; do sleep 60; done", "return 0")
     env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}"}
     (self.bin / "sleep").write_text(f'#!/bin/bash\necho "sleep $*" >> {self.log}\n')
     for f in ("sudo", "sleep"):
@@ -473,6 +515,82 @@ n=$(( $(cat {count} 2>/dev/null || echo 0) + 1 )); echo $n > {count}
   def test_nothing_running(self):
     _, took = self._stop()
     assert took < 2
+
+
+class TestWaitWifiStart(OpenpilotTestCase):
+  """TOP: no reboot while the Wi-Fi chip starts: it's stuck then, through reboots, until the device is unplugged"""
+
+  def _reboot(self, wlan_after: int | None, uptime: float) -> tuple[list[str], str]:
+    """agnos_reboot `uptime` s after the kernel's start, wlan0 there after wlan_after waits (None: never). A wait is 1 s"""
+    with tempfile.TemporaryDirectory() as tmp:
+      t = Path(tmp)
+      (t / "bin").mkdir()
+      (t / "uptime").write_text(f"{uptime} 1.0\n")
+      (t / "bin/sleep").write_text(f"""#!/bin/bash
+echo "sleep $*" >> {t}/log
+awk '{{ print $1 + 1, $2 }}' {t}/uptime > {t}/u && mv {t}/u {t}/uptime
+[ "$(grep -c '^sleep' {t}/log)" = "{wlan_after}" ] && touch {t}/wlan0
+exit 0
+""")
+      (t / "bin/sudo").write_text(f'#!/bin/bash\necho "sudo $*" >> {t}/log\n')
+      for f in (t / "bin").iterdir():
+        f.chmod(0o755)
+      if wlan_after == 0:
+        (t / "wlan0").touch()
+      script = (launch_function("wait_wifi_start") + launch_function("agnos_reboot") + "agnos_reboot\n").replace("while true; do sleep 60; done", "return 0")
+      script = script.replace("/sys/class/net/wlan0", f"{t}/wlan0").replace("/proc/uptime", f"{t}/uptime")
+      subprocess.run(["bash", "-c", script], check=True, env={**os.environ, "PATH": f"{t}/bin:{os.environ['PATH']}"}, timeout=30)
+      return (t / "log").read_text().splitlines(), (t / "uptime").read_text().split()[0]
+
+  def test_waits_for_it(self):
+    log, _ = self._reboot(wlan_after=5, uptime=9.3)
+    assert log == ["sleep 0.1"] * 5 + ["sudo reboot"]
+
+  def test_there_already(self):
+    assert self._reboot(wlan_after=0, uptime=9.3)[0] == ["sudo reboot"]
+
+  def test_not_for_long(self):
+    # no Wi-Fi at all, or stuck already: 30 s after the kernel's start at the most
+    log, uptime = self._reboot(wlan_after=None, uptime=9.3)
+    assert log == ["sleep 0.1"] * 21 + ["sudo reboot"] and float(uptime) < 31
+    assert self._reboot(wlan_after=None, uptime=400.)[0] == ["sudo reboot"]  # a flash came first
+
+  def test_every_reboot_of_the_launch_script(self):
+    reboots = [line for line in launch_text().splitlines() if "sudo reboot" in line and not line.lstrip().startswith("#")]
+    assert len(reboots) == 2 and reboots[0] in launch_function("agnos_reboot") and "wait_wifi_start && sudo reboot" in reboots[1]
+
+
+class TestBootText(OpenpilotTestCase):
+  """TOP: what the screen says before openpilot is built"""
+
+  def _run(self, spinner: str, script: str) -> tuple[str, str]:
+    with tempfile.TemporaryDirectory() as tmp:
+      ui = Path(tmp) / "openpilot/system/ui"
+      ui.mkdir(parents=True)
+      (ui / "spinner.py").write_text(f"#!/bin/bash\nlog={tmp}/log\n" + spinner)
+      (ui / "spinner.py").chmod(0o755)
+      proc = subprocess.run(["bash", "-c", launch_function("boot_text") + launch_function("boot_text_stop") + script + "\necho went on\n"],
+                            capture_output=True, text=True, env={**os.environ, "DIR": tmp}, timeout=30)
+      log = Path(tmp) / "log"
+      return log.read_text() if log.exists() else "", proc.stdout + proc.stderr
+
+  def test_one_spinner_shows_them_all(self):
+    log, out = self._run("trap 'echo restored >> $log; exit' TERM\necho start >> $log\nwhile true; do read -r -t 0.05 l && echo \"$l\" >> $log; done\n",
+                         "boot_text 'one text'; boot_text 'and another'; sleep 0.5; p=$BOOT_TEXT_PID; boot_text_stop; kill -0 $p 2> /dev/null && echo alive")
+    assert log.splitlines() == ["start", "one text", "and another", "restored"] and out == "went on\n", (log, out)
+
+  def test_a_spinner_that_died(self):
+    # a write to its closed pipe is a SIGPIPE, which would end the launch script
+    _, out = self._run("exit 1\n", "boot_text one; sleep 0.3; boot_text two; boot_text three; boot_text_stop")
+    assert out == "went on\n", out
+
+  def test_one_that_doesnt_stop(self):
+    _, out = self._run("trap '' TERM\nwhile true; do sleep 0.1; done\n",
+                       "boot_text one; sleep 0.3; p=$BOOT_TEXT_PID; boot_text_stop; sleep 0.1; kill -0 $p 2> /dev/null && echo alive")
+    assert out == "went on\n", out
+
+  def test_nothing_shown(self):
+    assert self._run("", "boot_text_stop")[1] == "went on\n"
 
 
 class TestLiteEnv(OpenpilotTestCase):

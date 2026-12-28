@@ -18,6 +18,7 @@ SYSTEM_UI_DIR = os.path.join(BASEDIR, "openpilot/system", "ui")
 UI_DIR = files("openpilot.selfdrive.ui")
 TRANSLATIONS_DIR = UI_DIR.joinpath("translations")
 LANGUAGES_FILE = TRANSLATIONS_DIR.joinpath("languages.json")
+LANGUAGE_PARAM_FILE = "/data/params/d/LanguageSetting"
 
 FONT_FALLBACK_LANGUAGES = [
   "th",
@@ -190,7 +191,15 @@ class Multilang:
   def saved_language(self, params: "Params | None" = None) -> str:
     """TOP: LanguageSetting as it is now: topview can have changed it (this process still shows self.language)"""
     params = params or self._params
-    lang = str(params.get("LanguageSetting") if params is not None else "").removeprefix("main_")
+    if params is not None:
+      lang = params.get("LanguageSetting")
+    else:  # Params isn't built yet: the screens before and during the first build
+      try:
+        with open(LANGUAGE_PARAM_FILE, encoding="utf-8") as f:
+          lang = f.read().strip()
+      except (OSError, UnicodeDecodeError):
+        lang = None
+    lang = str(lang or "").removeprefix("main_")
     return lang if lang in self.codes else "en"
 
   def tr(self, text: str) -> str:

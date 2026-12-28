@@ -14,6 +14,18 @@ msgstr ""
 msgid "registering device - serial: {}, waiting for the modem"
 msgstr ""
 
+#: openpilot/system/ui/spinner.py
+msgid "First start of this version: downloading its models and fonts, up to 1 GB"
+msgstr ""
+
+#: openpilot/system/ui/spinner.py
+msgid "No network. Turn on a Wi-Fi or phone hotspot this device knows, to download this version's models and fonts"
+msgstr ""
+
+#: openpilot/system/ui/spinner.py
+msgid "The Wi-Fi didn't start. Unplug the device, wait at least a minute, then plug it in again"
+msgstr ""
+
 #: openpilot/system/ui/text.py
 msgid "openpilot failed to build"
 msgstr ""

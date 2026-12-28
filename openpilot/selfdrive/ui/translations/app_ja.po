@@ -1147,6 +1147,10 @@ msgstr ""
 msgid "Firehose Mode maximizes your training data uploads to improve openpilot."
 msgstr ""
 
+#: openpilot/system/ui/spinner.py
+msgid "First start of this version: downloading its models and fonts, up to 1 GB"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Fix Toyota BSM Signal"
 msgstr ""
@@ -1781,6 +1785,10 @@ msgstr ""
 #: openpilot/selfdrive/ui/layouts/settings/osm.py
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "No internet connection"
+msgstr ""
+
+#: openpilot/system/ui/spinner.py
+msgid "No network. Turn on a Wi-Fi or phone hotspot this device knows, to download this version's models and fonts"
 msgstr ""
 
 #: openpilot/selfdrive/ui/widgets/offroad_alerts.py
@@ -2737,6 +2745,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
 msgid "The SM-DP+ server refused this request."
+msgstr ""
+
+#: openpilot/system/ui/spinner.py
+msgid "The Wi-Fi didn't start. Unplug the device, wait at least a minute, then plug it in again"
 msgstr ""
 
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json

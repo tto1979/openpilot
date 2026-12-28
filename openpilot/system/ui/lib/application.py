@@ -88,6 +88,16 @@ OPFONT_WEIGHTS = {
 OPFONT_SIZE = 64
 
 
+def font_path(directory: Path, name: str) -> Path:
+  """TOP: the font's file, or OpFont's, which comes with git, while it's still a Git LFS pointer (a first start that hasn't
+  downloaded them yet). Read as a font, a pointer is raylib's pixel font, and with some of the fonts there and others
+  not, an assertion in stb_truetype now and then: no boot or build error screen"""
+  path = directory / name
+  if path.is_file() and path.stat().st_size >= 1024:
+    return path
+  return directory / OPFONT_FILE.format(OPFONT_WEIGHTS.get(name, "Regular"))
+
+
 class FontWeight(StrEnum):
   NORMAL = "Inter-Regular.ttf" if BIG_UI else "Inter-Medium.ttf"
   MEDIUM = "Inter-Medium.ttf"
@@ -773,7 +783,7 @@ class GuiApplication:
       with as_file(FONT_DIR) as fspath:
         unifont = font_weight_file == FontWeight.UNIFONT
         codepoints = sorted(map(ord, unifont_chars if unifont else base_chars))
-        font = rl.load_font_ex((fspath / font_weight_file).as_posix(), 16 if unifont else 200,
+        font = rl.load_font_ex(font_path(fspath, font_weight_file.value).as_posix(), 16 if unifont else 200,
                                codepoints, len(codepoints))
         if font_weight_file != FontWeight.UNIFONT:
           rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)

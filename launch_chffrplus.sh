@@ -20,11 +20,23 @@ source "$DIR/launch_env.sh"
 # 10 s apart (agnos.py's flash_agnos_update, as upstream). So at worst, behind the boot logo: with no network, about 60
 # download tries and 6 x 100 + 10+20+40+80+160 = 910 s of waits (each try's own connection timeouts on top); with
 # downloads that work but don't verify, 6 downloads of the partitions (~1 GB each time for a whole AGNOS).
+
+# TOP: a reboot while the Wi-Fi chip starts, some 8 s after the kernel did, leaves it stuck: it keeps its power through
+# the reboot, and there's no Wi-Fi from then on until the device is unplugged. A switch to a branch with another AGNOS
+# reboots right about then. AGNOS waits for it itself from 21 on (agnos-builder #806, 15 s), not 20.8 and older ones,
+# whose Wi-Fi may start later: up to 30 s after the kernel, less where it's up already or a flash came first
+function wait_wifi_start {
+  while [ ! -e /sys/class/net/wlan0 ] && [ "$(cut -d. -f1 /proc/uptime)" -lt 30 ]; do
+    sleep 0.1
+  done
+}
+
 # Reboot into the AGNOS just flashed, or verified: its slot is the boot slot now. TOP (B-74): a reboot that fails is
 # tried twice more; still failing, openpilot starts on the AGNOS this boot has, and the next boot is on the new one. It
 # used to wait for good behind the boot logo (after a flash), or flash the whole AGNOS again (after --verify)
 function agnos_reboot {
   local i
+  wait_wifi_start
   for i in 1 2 3; do
     if sudo reboot; then
       while true; do sleep 60; done  # going down
@@ -375,12 +387,43 @@ function clock_floor {
 BUILD_MARKER=/data/top_build.interrupted
 SCONS_CACHE=/data/scons_cache
 
+# TOP: text on the screen before openpilot is built, by spinner.py, until boot_text_stop. In a subshell: one that's gone
+# (SIGPIPE) doesn't end this script. SIGTERM lets it restore the display, as Spinner.close() does. The texts are
+# translated in spinner.py (LAUNCH_TEXTS)
+function boot_text {
+  if [ -z "${BOOT_TEXT_PID:-}" ]; then
+    exec {BOOT_TEXT_FD}> >(cd "$DIR/openpilot/system/ui" && exec ./spinner.py > /dev/null 2>&1)
+    BOOT_TEXT_PID=$!
+  fi
+  (echo "$1" >&"$BOOT_TEXT_FD") 2> /dev/null
+  return 0
+}
+
+function boot_text_stop {
+  [ -n "${BOOT_TEXT_PID:-}" ] || return 0
+  kill "$BOOT_TEXT_PID" 2> /dev/null
+  local i
+  for i in $(seq 20); do
+    kill -0 "$BOOT_TEXT_PID" 2> /dev/null || break
+    sleep 0.1
+  done
+  kill -0 "$BOOT_TEXT_PID" 2> /dev/null && kill -KILL "$BOOT_TEXT_PID" 2> /dev/null
+  exec {BOOT_TEXT_FD}>&-
+  unset BOOT_TEXT_PID BOOT_TEXT_FD
+}
+
 # TOP: .lfsconfig's fetchexclude = * (as upstream's) has stock git-lfs leave every LFS file as a pointer, so a switch
 # to this branch by an updater that checks out with it (TOP01120's and older) comes up without the models, fonts and
 # sounds, and the build fails. Before building, whatever is still a pointer is fetched from comma's bucket with this
-# branch's own client, as updated.py does after its own checkouts. On the first boot after an install this runs before
-# the Wi-Fi is up: it waits up to a minute for the bucket's host to resolve, and a failed pull shows its last line,
-# not lfs.py's whole traceback.
+# branch's own client, as updated.py does after its own checkouts, and the screen says so.
+# Without a network it waits for one, however long, and says what to do: it went on after a minute to a build that
+# can't work, which looked like a device that doesn't start (AGNOS turns the device off after an hour nobody touched
+# it). Files kept from before (.git/lfs) need none: tried once, 15 s in. No wlan0 after a minute is the Wi-Fi chip
+# stuck (wait_wifi_start): only unplugging helps, for a minute at least: plugged in again after 10 s, on a wall
+# adapter, the device doesn't start and its LED keeps blinking.
+# With a network, a pull that keeps failing (a file that's gone from the bucket) is given up after LFS_TRIES, for the
+# build to say what's missing. A failed pull shows its last line, not lfs.py's whole traceback.
+LFS_TRIES=10
 LFS_HOST=huggingface.co
 function lfs_pointers_left {
   # LFS files under 1 KiB whose first line is a pointer's (only small files are read: a model is hundreds of MB).
@@ -391,22 +434,43 @@ function lfs_pointers_left {
     xargs -0 -r grep -l -m1 -x 'version https://git-lfs.github.com/spec/v1' 2>/dev/null | grep -q .)
 }
 
+function lfs_pull {
+  # its stdout as it comes, its stderr's last line
+  { "$DIR/tools/lfs.sh" pull 2>&1 1>&3 3>&- | tail -n 1 >&2; return "${PIPESTATUS[0]}"; } 3>&1
+}
+
 function fetch_lfs {
   lfs_pointers_left || return 0
-  local i rc
-  for i in $(seq 60); do
-    getent hosts "$LFS_HOST" > /dev/null && break
-    [ "$i" -eq 1 ] && echo "LFS files left as pointers, waiting for the network to fetch them"
-    sleep 1
-  done
-  for i in 1 2 3; do
-    echo "LFS files left as pointers, fetching them ($i/3)"
-    # its stdout as it comes, its stderr's last line
-    { "$DIR/tools/lfs.sh" pull 2>&1 1>&3 3>&- | tail -n 1 >&2; rc=${PIPESTATUS[0]}; } 3>&1
-    [ "$rc" -eq 0 ] && return 0
+  local tries=0 waited=0 fetched=0
+  echo "LFS files left as pointers, fetching them"
+  boot_text "First start of this version: downloading its models and fonts, up to 1 GB"
+  while [ "$tries" -lt "$LFS_TRIES" ]; do
+    if ! getent hosts "$LFS_HOST" > /dev/null; then
+      waited=$((waited + 1))
+      [ "$waited" -eq 1 ] && echo "waiting for the network to fetch the LFS files"
+      if [ "$waited" -eq 15 ] && lfs_pull; then
+        fetched=1
+        break
+      elif [ "$waited" -ge 60 ] && [ ! -e /sys/class/net/wlan0 ]; then
+        boot_text "The Wi-Fi didn't start. Unplug the device, wait at least a minute, then plug it in again"
+      elif [ "$waited" -ge 15 ]; then
+        boot_text "No network. Turn on a Wi-Fi or phone hotspot this device knows, to download this version's models and fonts"
+      fi
+      sleep 1
+      continue
+    fi
+    [ "$waited" -ge 15 ] && boot_text "First start of this version: downloading its models and fonts, up to 1 GB"
+    waited=0
+    tries=$((tries + 1))
+    echo "fetching the LFS files ($tries/$LFS_TRIES)"
+    if lfs_pull; then
+      fetched=1
+      break
+    fi
     sleep 10
   done
-  echo "couldn't fetch the LFS files, the build will fail without them"
+  boot_text_stop
+  [ "$fetched" -eq 1 ] || echo "couldn't fetch the LFS files, the build will fail without them"
 }
 
 function build_openpilot {
@@ -469,7 +533,7 @@ function launch {
           mv "${STAGING_ROOT}/finalized" "$DIR"
           cd "$DIR"
           # releases before the openpilot/ move can't swap AGNOS on newer AGNOS, use ours
-          [ ! -L system/hardware/tici/agnos.json ] && /data/safe_staging/old_openpilot/openpilot/common/hardware/comma/agnos.py --verify system/hardware/tici/agnos.json && sudo reboot
+          [ ! -L system/hardware/tici/agnos.json ] && /data/safe_staging/old_openpilot/openpilot/common/hardware/comma/agnos.py --verify system/hardware/tici/agnos.json && wait_wifi_start && sudo reboot
 
           echo "Restarting launch script ${LAUNCHER_LOCATION}"
           unset AGNOS_VERSION

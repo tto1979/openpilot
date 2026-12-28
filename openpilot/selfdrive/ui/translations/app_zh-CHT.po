@@ -1160,6 +1160,10 @@ msgstr "若連上熱點或吃到飽的 SIM 卡，Firehose 模式在行駛時也�
 msgid "Firehose Mode maximizes your training data uploads to improve openpilot."
 msgstr "Firehose 模式會盡量上傳訓練資料，以改善 openpilot。"
 
+#: openpilot/system/ui/spinner.py
+msgid "First start of this version: downloading its models and fonts, up to 1 GB"
+msgstr "這個版本第一次開機：正在下載模型和字型，最多約 1 GB"
+
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Fix Toyota BSM Signal"
 msgstr "修正Toyota盲點偵測訊號"
@@ -1828,6 +1832,10 @@ msgstr "沒有錯誤日誌。"
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "No internet connection"
 msgstr "沒有網路連線"
+
+#: openpilot/system/ui/spinner.py
+msgid "No network. Turn on a Wi-Fi or phone hotspot this device knows, to download this version's models and fonts"
+msgstr "沒有網路，無法下載這個版本的模型和字型。請開啟裝置連過的 Wi-Fi 或手機熱點"
 
 #: openpilot/selfdrive/ui/widgets/offroad_alerts.py
 msgid "No release notes available."
@@ -2803,6 +2811,10 @@ msgstr "電信商的 eSIM 伺服器暫時無法使用，請稍後再試。"
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
 msgid "The SM-DP+ server refused this request."
 msgstr "電信商的 eSIM 伺服器拒絕了這個請求。"
+
+#: openpilot/system/ui/spinner.py
+msgid "The Wi-Fi didn't start. Unplug the device, wait at least a minute, then plug it in again"
+msgstr "Wi-Fi 沒有啟動。請拔掉裝置電源，至少等 1 分鐘再插回去"
 
 #: openpilot/selfdrive/selfdrived/alerts_offroad.json
 msgid "The car model forced in TOP's settings isn't the car this one's firmware says it is (%1). openpilot drove with the forced model's tuning and limits. Pick the right model, or [-Not selected-] to let openpilot recognize the car, then reboot."

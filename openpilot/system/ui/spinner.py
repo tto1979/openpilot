@@ -7,7 +7,7 @@ from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr_noop
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.lib.tr_filled import tr_filled
-from openpilot.system.ui.text import wrap_text
+from openpilot.system.ui.lib.wrap_text import wrap_text
 from openpilot.system.ui.widgets import Widget
 
 # Constants
@@ -17,22 +17,32 @@ if gui_app.big_ui():
   TEXTURE_SIZE = 360
   WRAPPED_SPACING = 50
   CENTERED_SPACING = 150
+  MARGIN_H = 100
+  FONT_SIZE = 96
+  LINE_HEIGHT = 104
 else:
   PROGRESS_BAR_WIDTH = 268
   PROGRESS_BAR_HEIGHT = 10
   TEXTURE_SIZE = 140
   WRAPPED_SPACING = 10
   CENTERED_SPACING = 20
+  # TOP: 3 lines below the logo in the comma four's 240 px, the comma 3/3X's sizes showed a word or two
+  MARGIN_H = 20
+  FONT_SIZE = 24
+  LINE_HEIGHT = 27
 DEGREES_PER_SECOND = 360.0  # one full rotation per second
-MARGIN_H = 100
-FONT_SIZE = 96
-LINE_HEIGHT = 104
 DARKGRAY = rl.Color(55, 55, 55, 255)
 # TOP: what registration.py shows, translated here
 SPINNER_TEXTS = (
   tr_noop("registering device"),
   tr_noop("registering device - serial: {}, IMEI: {}"),
   tr_noop("registering device - serial: {}, waiting for the modem"),
+)
+# and launch_chffrplus.sh's (fetch_lfs), before openpilot is built
+LAUNCH_TEXTS = (
+  tr_noop("First start of this version: downloading its models and fonts, up to 1 GB"),
+  tr_noop("No network. Turn on a Wi-Fi or phone hotspot this device knows, to download this version's models and fonts"),
+  tr_noop("The Wi-Fi didn't start. Unplug the device, wait at least a minute, then plug it in again"),
 )
 
 
@@ -55,7 +65,7 @@ class Spinner(Widget):
       self._wrapped_lines = []
     else:
       self._progress = None
-      self._wrapped_lines = wrap_text(tr_filled(text, SPINNER_TEXTS), FONT_SIZE, gui_app.width - MARGIN_H)
+      self._wrapped_lines = wrap_text(gui_app.font(), tr_filled(text, SPINNER_TEXTS), FONT_SIZE, gui_app.width - MARGIN_H)
 
   def _render(self, rect: rl.Rectangle):
     if self._wrapped_lines:
