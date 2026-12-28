@@ -1,4 +1,6 @@
 """TOP: navigation on the comma 3 / 3X driving screen (selfdrive/ui/onroad/top_navigation.py) and its toggle"""
+import os
+import time
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest import mock
@@ -6,6 +8,8 @@ from unittest import mock
 import numpy as np
 import raylib_nb as rl
 
+from msgq.visionipc import VisionIpcClient, VisionIpcServer
+from openpilot.cereal.visionipc import VisionStreamType
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.ui.layouts.settings.top_common import DISENGAGED_ONLY, NAVIGATION_TOGGLE, TOP_TOGGLES
 from openpilot.selfdrive.ui.mici.layouts.settings.top import MICI_TITLES
@@ -173,6 +177,32 @@ class TestTopNavigation(OpenpilotTestCase):
       panel._map_copy, connected = cast(Any, 'drawn'), False
       update(60.0, frame(3), 8)
       assert client.connect.called and (np.asarray(panel._display_pixels) == 3).all() and panel._map_copy is None and not panel._display_held
+
+  def test_navmapd_started_again(self):
+    # the real thing: another server of the same name, its first picture with the number of the one shown
+    name, stream = f'navmapd_test_{os.getpid()}', VisionStreamType.VISION_STREAM_MAP
+    block = display_map.pack_labels([])
+
+    def serve():
+      server = VisionIpcServer(name)
+      server.create_buffers_with_sizes(stream, 4, display_map.PANEL_WIDTH, display_map.PANEL_HEIGHT, display_map.PIXEL_BYTES + len(block),
+                                       display_map.PANEL_WIDTH * 4, display_map.PIXEL_BYTES)
+      server.start_listener()
+      return server
+    panel = cast(tn.TopNavigationPanel, SimpleNamespace(_display_client=VisionIpcClient(name, stream, True), _display_pixels=None, _display_picture=None,
+                                                        _labels=[], _display_time=0.0, _display_last_connect=0.0, _map_copy=None))
+    with mock.patch.object(tn, "rl") as raylib:
+      raylib.get_time.side_effect = time.monotonic
+      for value in (11, 22):
+        server = serve()
+        data, end = bytes([value]) * display_map.PIXEL_BYTES + block, time.monotonic() + 10.
+        while panel._display_pixels is None or panel._display_pixels[0, 0, 0] != value:
+          assert time.monotonic() < end, value
+          server.send(stream, data, 1, 0, time.monotonic_ns())
+          time.sleep(0.02)
+          tn.TopNavigationPanel._update_state(panel)
+        assert panel._display_picture == 1
+        del server
 
   def test_map_always_on(self):
     # TOP (MapAlwaysOn): the panel without a destination too, as last left; without it, navigation's destination as before
