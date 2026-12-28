@@ -18,7 +18,8 @@ class FakeSM(dict):
   def __init__(self, v_ego: float = 18., service: str = 'gpsLocationExternal', t: int = 1, alive: bool = True, valid: bool = True, **fix):
     super().__init__(carState=SimpleNamespace(vEgo=v_ego))
     for s in ('gpsLocation', 'gpsLocationExternal'):
-      self[s] = SimpleNamespace(**{'hasFix': s == service, 'speed': 18., 'latitude': 25.05, 'longitude': 121.5, 'bearingDeg': 90., 'horizontalAccuracy': 0. if s == 'gpsLocation' else 3., 'verticalAccuracy': 1.5,
+      self[s] = SimpleNamespace(**{'hasFix': s == service, 'speed': 18., 'latitude': 25.05, 'longitude': 121.5, 'bearingDeg': 90.,
+                                   'horizontalAccuracy': 0. if s == 'gpsLocation' else 3., 'verticalAccuracy': 1.5,
                                    'speedAccuracy': 0.5} | fix)
     self.alive, self.valid = {'carState': alive}, {'carState': valid, 'gpsLocation': True, 'gpsLocationExternal': True}
     self.recv_time, self.logMonoTime = dict.fromkeys(self.valid, time.monotonic()), dict.fromkeys(self.valid, t)
