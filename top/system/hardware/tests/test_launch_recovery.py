@@ -197,8 +197,8 @@ head -c 2048 /dev/urandom > {self.model}
     curl.write_text(f'#!/bin/bash\necho "$*" >> {asked}\n[ "$(grep -c . {asked})" -gt {no_answer} ] || {{ /bin/sleep {answer_s}; exit 28; }}\n')
     curl.chmod(0o755)
     text = launch_text()
-    limits = re.findall(r"^LFS_(?:HOST|TRIES)=.*\n", text, re.M)
-    assert len(limits) == 2
+    limits = re.findall(r"^LFS_(?:HOST|TRIES|ANYWAY_S)=.*\n", text, re.M)
+    assert len(limits) == 3
     wlan0 = Path(self.tmp.name) / "wlan0"
     if wlan:
       wlan0.touch()
@@ -249,8 +249,9 @@ fetch_lfs
   def test_no_network_for_long(self):
     # it went on to a build that can't work after a minute: it says what to do, and goes on when there's a network
     self.model.write_text(POINTER)
-    log = self._fetch(offline=300, fails=1)
-    assert log.count("sleep 1") == 300 and log.count("lfs.sh pull") == 2 and log.index("lfs.sh pull") == 14 * 2 + 1
+    log = self._fetch(offline=300, fails=3)
+    pulls = [log[:i].count("sleep 1") + 1 for i, line in enumerate(log) if line == "lfs.sh pull"]
+    assert log.count("sleep 1") == 300 and pulls == [15, 135, 255, 301]  # anyway, now and then
     assert self.screen == [DOWNLOADING, NO_NETWORK, DOWNLOADING, "stop"]
     assert self.model.stat().st_size == 2048 and "the build will fail" not in self.out
 
@@ -267,6 +268,13 @@ fetch_lfs
       f.unlink()
     log = self._fetch(no_answer=6, fails=1, answer_s=2)
     assert 4 <= log.index("lfs.sh pull") // 2 <= 5 and self.screen == [DOWNLOADING, NO_NETWORK, DOWNLOADING, "stop"], log
+
+  def test_only_curl_fails(self):
+    # its server doesn't answer curl (a proxy, its certificates), the pull works: it waited for good
+    self.model.write_text(POINTER)
+    log = self._fetch(no_answer=9999, fails=1)
+    assert log.count("sleep 1") == 134 and log.count("lfs.sh pull") == 2 and self.screen == [DOWNLOADING, NO_NETWORK, "stop"]
+    assert self.model.stat().st_size == 2048 and "the build will fail" not in self.out
 
   def test_no_curl(self):
     # as before then: a name that resolves is a network
