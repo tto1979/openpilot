@@ -413,7 +413,10 @@ class NavMapD:
   def _place_on_road(sm) -> tuple[float, float, float] | None:
     """(lon, lat, bearing) without a fix, on the freeway or in the tunnel mapd_manager has the car: by the distance driven, whatever route"""
     live = sm['liveMapDataTOP']
-    return (live.placeLongitude, live.placeLatitude, live.placeBearing) if sm.alive.get('liveMapDataTOP') and live.placeKnown else None
+    if not (sm.alive.get('liveMapDataTOP') and live.placeKnown):
+      return None
+    place = live.placeLongitude, live.placeLatitude, live.placeBearing
+    return place if all(map(math.isfinite, place)) else None
 
   def _save_pose(self, now: float):
     self.pose_saved_t = now

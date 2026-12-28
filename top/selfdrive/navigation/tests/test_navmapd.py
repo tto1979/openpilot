@@ -366,6 +366,19 @@ class TestNavMapD(OpenpilotTestCase):
       assert nav.shown == (lon, lat, 5.0) and not result[0].held, len(route)
       nav.close()
 
+  def test_a_place_that_isnt_one(self):
+    # nor is one with anything but numbers: the map stays where the last fix left it, as without one
+    place = {'placeLongitude': LON, 'placeLatitude': LAT, 'placeBearing': 5.0}
+    sm = FakeSM([], LON, LAT)
+    for field, value in (('placeKnown', True), *((field, value) for field in place for value in (math.nan, math.inf, -math.inf))):
+      sm['liveMapDataTOP'] = SimpleNamespace(**{'placeKnown': True} | place | {field: value})
+      assert navmapd.NavMapD._place_on_road(cast(Any, sm)) == ((LON, LAT, 5.0) if field == 'placeKnown' else None), (field, value)
+    nav = navmapd.NavMapD(loader(FakeArchive()))
+    nav.free, nav.last_pose = True, (LON, LAT, 90.0)
+    sm['liveMapDataTOP'] = SimpleNamespace(**{'placeKnown': True} | place | {'placeLatitude': math.nan})
+    assert nav._free_pose(sm, None) == (LON, LAT, 90.0, None, 555, True)
+    nav.close()
+
   @staticmethod
   def _lost(route, here):
     sm = FakeSM(route, *here, route_time=3000)
