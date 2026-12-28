@@ -167,7 +167,8 @@ class TestNavMapD(OpenpilotTestCase):
     assert not no_map.step() and no_map.zoom is None and not no_map.step() and no_map.sources.opened == 1
 
   def test_mapds_roads_without_a_network(self):
-    # Mapbox not answering: mapd's roads (Offline maps) until it does. mapsd's map was there then, on the comma 3/3X it no longer runs
+    # Mapbox not answering: mapd's roads (Offline maps) until it does. The map went black once the car left the tiles there were
+    # (0000004a, a C3 without a network, the map always on)
     class FakeMapbox(FakeArchive, MapboxTiles):
       def __init__(self):
         FakeArchive.__init__(self)
