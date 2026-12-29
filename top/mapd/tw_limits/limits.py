@@ -318,12 +318,15 @@ class Road:
       s = m if up else -m
       if stretch[1] > stretch[0]:
         start, end = sorted((stretch[0] if up else -stretch[0], stretch[1] if up else -stretch[1]))
-        # a sign with a lower limit in the stretch isn't the road's (a ramp's), nor is it just before it, or on to the next sign
+        # a sign with a lower limit in the stretch isn't the road's (a ramp's), nor is it just before it, or on to the next sign if
+        # that's higher again. If that's as low, or there's none, it is the road's after the stretch: 60 went on for up to 1 km on 台2's 50
         before, after = self.at(start, up)[0], self.at(end, up)[0]
         if before is not None and before.limit < limit and start - before.start <= CAMERA_HIGHER_REACH:
           start = before.start
         if after is not None and after.limit < limit and after.start >= start:
-          end = min(after.end, end + CAMERA_LOWER_REACH)
+          following = self.at(after.end, up)[0]
+          if following is not None and following.limit > after.limit:
+            end = min(after.end, end + CAMERA_LOWER_REACH)
         self.put(up, start, end, limit, "camera")
         continue
       sign, _ = self.at(s, up)

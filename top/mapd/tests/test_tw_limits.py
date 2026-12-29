@@ -325,6 +325,20 @@ class TestCameras(OpenpilotTestCase):
     row = [camera(5000, 80, 0, "台3", (5000, 8000), "台3線5K至8K(區間測速)")]
     drive = Drive(data({"台3": road(up=signs)}, cameras=row))
     assert [drive.at(m, way=way)[0] for m in (4790, 4810, 5010, 7600, 8010, 8590, 8610)] == [90, 80, 80, 80, 80, 80, 90]
+    # the next one after it as low (台2 at 84K), or none: it's the road's from the stretch's end on, as is what's ahead there
+    for after in ([(8600, 60, 0), (12000, 90, 0)], [(8600, 50, 0), (12000, 90, 0)], []):
+      drive = Drive(data({"台3": road(up=signs[:4] + after)}, cameras=row))
+      assert [drive.at(m, way=way)[0] for m in (4810, 5010, 7600, 7990, 8010, 8590)] == [80, 80, 80, 80, 60, 60], after
+      drive.limits.reset()
+      assert drive.at(7500, way=way) == (80, 60, 500, "camera"), after
+    # higher again, but far on: a km of it
+    drive = Drive(data({"台3": road(up=signs[:4] + [(9500, 90, 0)])}, cameras=row))
+    assert [drive.at(m, way=way)[0] for m in (8010, 8990, 9010, 9490, 9510)] == [80, 80, 60, 60, 90]
+    # two stretches 100 m apart with a lower sign over both ends: no lower limit between them, whichever is first in the data
+    two = [camera(5000, 80, 0, "台3", (5000, 7900), "台3線5K至7.9K(區間測速)"), camera(8000, 80, 0, "台3", (8000, 9500), "台3線8K至9.5K(區間測速)")]
+    for rows in (two, two[::-1]):
+      drive = Drive(data({"台3": road(up=[(0, 90, 0), (7500, 60, 0), (8300, 60, 0), (9800, 60, 0)])}, cameras=rows))
+      assert [drive.at(m, way=way)[0] for m in (7600, 7890, 7950, 8010, 8400, 9490, 9510)] == [80, 80, 80, 80, 80, 80, 60]
     # a lower sign from long before it is the road's until there; and a higher one, right before it and after it, too
     drive = Drive(data({"台3": road(up=[(0, 90, 0), (4000, 60, 0), (9000, 90, 0)])}, cameras=row))
     assert [drive.at(m, way=way)[0] for m in (3990, 4010, 4990, 5010)] == [90, 60, 60, 80]
