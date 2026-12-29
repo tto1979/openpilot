@@ -30,6 +30,8 @@ KPH = 1 / 3.6
 # apart, on a mountain road's bends too
 ROAD_MAX_OFFSET = 300.
 LOOKAHEAD = 2000.  # m
+OSM_LOOKAHEAD = 500.  # m mapd looks for OSM's next other limit (its MinWayDist): with none told there, OSM's here goes on so far
+OSM_APART = 100.  # m past a sign OSM's limit may change for the same: its ways end at a crossing or a bridge, not at the sign
 # m a sign counts for without another after it: a stretch with no sign for longer isn't one known (9 of 10 are within 2 km)
 SIGN_REACH, SIGN_REACH_EXPRESSWAY = 5000., 10000.
 # the road's kilometre goes on from the last one: another part of the road next to it (a mountain road's turns) isn't taken
@@ -115,13 +117,27 @@ _ROADS_IN = re.compile(rf"台\d{{1,2}}[{SUFFIXES}]?(?=線)|(?<=國道)\d{{1,2}}"
 _TWO_ROADS = re.compile(r"^([\u4e00-\u9fff]{2})(?=、[\u4e00-\u9fff]{2}路口)")  # 信二、義一路口: 信二路's
 
 
+NONE_AHEAD = (0., math.inf)
+
+
 @dataclass(frozen=True)
 class Way:
-  """where mapd has the car: its OSM way's number, class (mapdOut.highwayClass), name and limit (m/s, 0 for none)"""
+  """where mapd has the car: its OSM way's number, class (mapdOut.highwayClass), name and limit (m/s, 0 for none). ahead: OSM's next
+  other limit on the way there and the m to it, NONE_AHEAD for none in OSM_LOOKAHEAD, None if mapd can't tell"""
   ref: str = ""
   highway: str = "unknown"
   name: str = ""
   limit: float = 0.
+  ahead: tuple[float, float] | None = None
+
+  def limit_ahead(self, distance: float) -> float:
+    """OSM's limit so many m ahead (m/s), 0 if it isn't known"""
+    if self.ahead is None:
+      return 0.
+    limit, change = self.ahead
+    if distance < change:
+      return self.limit if distance <= OSM_LOOKAHEAD else 0.
+    return limit if distance <= max(OSM_LOOKAHEAD, change + OSM_APART) else 0.  # it may be another one again further on
 
 
 @dataclass(frozen=True)
@@ -781,26 +797,42 @@ class TwLimits:
   def _limit_at(self, place: RoadPlace) -> Limit:
     road, s, up, way, _ = place
     segment, following = road.at(s, up)
-    limit, source = self._value(segment, way), segment.source if segment is not None else "none"
+    limit, source = self._value(segment, way.limit), segment.source if segment is not None else "none"
     if limit > FAST_LIMIT and way.highway not in ("motorway", "trunk", "unknown"):
       return NO_LIMIT
-    end = segment.end if segment is not None else math.inf
-    for after in road.segments[up][following:]:
-      # a sign of two limits: its first one. Which it is goes by OSM's there (_value), not known before the car's there
-      if after.start - s > LOOKAHEAD or after.start > end + 1.:
+    # a sign of two limits: the one it will be when the car's there, by OSM's there, and its first one where mapd can't tell yet. Always that on
+    # an expressway: the other one is a ramp's there (all of 392), and the car would slow down for it if mapd thinks it leaves
+    if is_expressway(road.name):
+      way = replace(way, ahead=None)
+    changes, taken = way.ahead[1] if way.ahead is not None else math.inf, 0.  # m to where OSM's limit is another; m it's been looked at up to
+    for after in (*road.segments[up][following:], None):
+      start = after.start - s if after is not None else math.inf
+      if segment is not None and taken < changes < segment.end - s:  # on it, before the next sign
+        value = self._value_ahead(segment, way.limit_ahead(changes))
+        if value != limit:
+          return Limit(limit * KPH, value * KPH, changes, source)
+      if after is None or start > LOOKAHEAD or (segment is not None and after.start > segment.end + 1.):
         break  # too far, or a stretch without a limit between
-      if after.limit != limit:
-        return Limit(limit * KPH, after.limit * KPH, max(after.start - s, 0.1), source)
-      end = after.end
+      taken = max(start, 0.) + OSM_APART
+      value = self._value_ahead(after, way.limit_ahead(taken))
+      if value != limit:
+        return Limit(limit * KPH, value * KPH, max(start, 0.1), source)
+      segment = after
     return Limit(limit * KPH, source=source)
 
   @staticmethod
-  def _value(segment: Segment | None, way: Way) -> int:
-    """the segment's limit; the other one it may be if OSM's here is that, or nearer to it"""
+  def _value(segment: Segment | None, osm_limit: float) -> int:
+    """the segment's limit; the other one it may be if OSM's there (m/s) is that, or nearer to it"""
     if segment is None:
       return 0
-    osm = round(way.limit / KPH)
+    osm = round(osm_limit / KPH)
     return segment.other if segment.other and osm and abs(osm - segment.other) < abs(osm - segment.limit) else segment.limit
+
+  @classmethod
+  def _value_ahead(cls, segment: Segment, osm_limit: float) -> int:
+    """_value, to be told of and slowed down for before the car's there: a lower one only if OSM has the very same"""
+    value = cls._value(segment, osm_limit)
+    return value if value >= segment.limit or value == round(osm_limit / KPH) else segment.limit
 
   def _street_camera(self, lat: float, lon: float, heading: float, way: Way) -> Limit | None:
     """a camera's limit on its street: from STREET_CAMERA_AHEAD before it, and after it while nothing says it changed"""
@@ -882,6 +914,7 @@ class TwLimits:
       self.lost_way = self.here, LostWay(moved, (lat, lon), on_road)
     elif not self.lost_way[1].on_road(moved, (lat, lon), on_road):
       return None
+    way = replace(way, ahead=None)
     if road.at(s + moved, up)[0] is not road.at(s, up)[0]:
       way = replace(way, limit=0.)  # OSM's, of where the position went: it chooses between a segment's two there only
     return self._limit_at(RoadPlace(road, s + moved, up, way))

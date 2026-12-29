@@ -452,6 +452,22 @@ class TestTwLimits(OpenpilotTestCase):
     self.out.speedLimit = 0.
     assert self._kph(self._at(data, 100.6, 3009.)) == (0, "none", (30, 200))
 
+  def test_which_of_a_signs_two_ahead(self):
+    # OSM's next limit is only for which of the government's it will be
+    data = self._data()
+    next(s for s in data.tw_limits.roads["台3"].segments[True] if s.limit == 50).other = 40
+    self.out.speedLimit, self.out.nextSpeedLimit, self.out.nextSpeedLimitDistance = 60 / 3.6, 40 / 3.6, 300.
+    assert self._kph(self._start(data, 100., 2700.)) == (60, "sign", (40, 300))
+    for wrong in (math.nan, 0., -5.):  # mapd has none
+      self.out.nextSpeedLimitDistance = wrong
+      assert self._kph(self._at(data, 100.2, 2703.)) == (60, "sign", (50, 297)), wrong
+    self.out.nextSpeedLimitDistance = 295.
+    with mock.patch.object(osm_map_data, "Way", wraps=osm_map_data.Way) as way:
+      assert self._kph(self._at(data, 100.4, 2705.))[2] == (40, 295) and way.call_args[0][4] == (40 / 3.6, 295.)
+      self.out.nextSpeedLimit = 0.
+      self._at(data, 100.6, 2708.)
+      assert way.call_args[0][4] == osm_map_data.NONE_AHEAD
+
   def test_direction(self):
     data = self._data()
     assert self._kph(self._start(data, 100., 6000., north=-15.))[0] == 70

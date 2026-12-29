@@ -15,7 +15,7 @@ from openpilot.top.mapd.live_map_data.base_map_data import BaseMapData
 from openpilot.top.mapd.tw_limits.cameras import KPH, CameraWatch, Found, ticket_distance
 from openpilot.top.mapd.tw_limits.check import in_taiwan
 from openpilot.top.mapd.tw_limits.enforcement import names_of
-from openpilot.top.mapd.tw_limits.limits import NO_LIMIT, TUNNEL, Limit, TwLimits, Way
+from openpilot.top.mapd.tw_limits.limits import NO_LIMIT, NONE_AHEAD, TUNNEL, Limit, TwLimits, Way
 from openpilot.top.navd.helpers import Coordinate
 from openpilot.top.selfdrive.car_ratio import CarRatio
 
@@ -140,7 +140,7 @@ class OsmMapData(BaseMapData):
       dt = min(max(now - self.tw_limits_t, 0.), SPEED_MAX_DT) if self.tw_limits_t is not None else 0.
       self.tw_limits_t = now
       out = self.sm['mapdOut']
-      way = Way(str(out.wayRef or ""), str(out.highwayClass), str(out.wayName or ""), self._osm_speed_limit())
+      way = Way(str(out.wayRef or ""), str(out.highwayClass), str(out.wayName or ""), self._osm_speed_limit(), self._osm_next_limit() or NONE_AHEAD)
       place = self.last_position.latitude, self.last_position.longitude, self.heading
       here = self.tw_limits.here
       limit = self.tw_limits.update(now, *place, (self.speed or 0.) * dt, way)
@@ -400,8 +400,12 @@ class OsmMapData(BaseMapData):
       return self.tw_limit.ahead, self.tw_limit.ahead_distance
     if self.tw_limit.source in ("sign", "freeway") or not self.osm_limits:
       return 0., 0.
+    return self._osm_next_limit() or (0., 0.)
+
+  def _osm_next_limit(self) -> tuple[float, float] | None:
+    """OSM's next other limit and the m to it"""
     out = self.sm['mapdOut']
     limit, distance = finite_number(out.nextSpeedLimit), finite_number(out.nextSpeedLimitDistance)
     if not out.tileLoaded or limit is None or limit <= 0. or distance is None or distance <= 0.:
-      return 0., 0.
+      return None
     return limit, distance

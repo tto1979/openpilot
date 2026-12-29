@@ -182,6 +182,60 @@ class TestAlongARoad(OpenpilotTestCase):
       assert drive.at(3500, way=Way("64", "trunk", limit=osm * KPH))[0] == want, osm
     assert drive.at(2500, way=Way("64", "trunk", limit=40 * KPH)) == (80, 0, 0, "sign")
 
+  def test_other_ahead(self):
+    # which of a sign's two it will be: OSM's there, that mapd looks 500 m ahead for. It was always the first one: 50 for 臺北大橋's 40, that came
+    # without a word, and slowing down for a 30 where the car then has 50
+    def way(osm, ahead=0., distance=math.inf):
+      return Way("3", "primary", limit=osm * KPH, ahead=(ahead * KPH, distance))
+
+    drive = Drive(data({"台3": road(up=[(0, 60, 0), (3000, 50, 40), (4000, 60, 0), (6000, 30, 50), (6400, 60, 0)])}))
+    for m, on, want in (
+      (2000, way(60), (60, 50, 1000, "sign")),  # further than mapd looks: the first one
+      (2000, way(60, 40, 300.), (60, 50, 1000, "sign")),
+      (2600, way(60, 40, 400.), (60, 40, 400, "sign")),
+      (2600, way(60, 40, 460.), (60, 40, 400, "sign")),  # OSM's way ends a little after the sign
+      (2600, way(60, 40, 300.), (60, 40, 400, "sign")),  # and before it: the sign before has one limit
+      (2600, way(60, 40, 560.), (60, 50, 400, "sign")),  # further on: first that one
+      (2600, way(60, 50, 400.), (60, 50, 400, "sign")),
+      (2600, way(60, 45, 400.), (60, 50, 400, "sign")),  # neither: not slowed down for
+      (2600, way(60, 30, 400.), (60, 50, 400, "sign")),  # another road's, maybe
+      (2600, way(60), (60, 50, 400, "sign")),
+      (2600, way(0), (60, 50, 400, "sign")),
+      (2600, Way("3", "primary", limit=60 * KPH), (60, 50, 400, "sign")),  # mapd can't tell
+      (3010, way(50, 40, 150.), (50, 40, 150, "sign")),  # on it: where OSM has the other one
+      (3010, way(40, 50, 150.), (40, 50, 150, "sign")),
+      (3700, way(40, 60, 310.), (40, 60, 300, "sign")),
+      (3700, way(50, 40, 400.), (50, 60, 300, "sign")),  # after the next sign: that one's
+      (5600, way(60, 50, 400.), (60, 50, 400, "sign")),  # not 30
+      (5600, way(60, 30, 400.), (60, 30, 400, "sign")),
+      (5600, way(60), (60, 50, 400, "sign")),
+      (4500, way(60), (60, 30, 1500, "sign")),
+      (6010, way(50, 60, 400.), (50, 60, 390, "sign")),
+    ):
+      drive.limits.reset()
+      assert drive.at(m, way=on) == want, (m, on)
+
+  def test_other_all_the_way(self):
+    # a sign's other limit the same as the one before: no other limit ahead. Then the one after both
+    drive = Drive(data({"台3": road(up=[(0, 40, 0), (300, 50, 40), (450, 50, 40), (900, 70, 0)])}))
+    assert drive.at(100, way=Way("3", "primary", limit=40 * KPH, ahead=limits.NONE_AHEAD)) == (40, 70, 800, "sign")
+    assert drive.at(100, way=Way("3", "primary", limit=40 * KPH)) == (40, 50, 200, "sign")
+    # OSM's change before a sign isn't on it
+    drive = Drive(data({"台3": road(up=[(0, 50, 0), (3000, 50, 40)])}))
+    assert drive.at(2550, way=Way("3", "primary", limit=50 * KPH, ahead=(40 * KPH, 300.))) == (50, 0, 0, "sign")
+    assert drive.at(2650, way=Way("3", "primary", limit=50 * KPH, ahead=(40 * KPH, 200.))) == (50, 40, 350, "sign")
+    # nor after its stretch, on one without a limit
+    drive.limits.roads["台3"].segments[True][1].end = 3300.
+    drive.limits.reset()
+    assert drive.at(3010, way=Way("3", "primary", limit=50 * KPH, ahead=(40 * KPH, 400.))) == (50, 0, 0, "sign")
+    assert drive.at(3014, way=Way("3", "primary", limit=50 * KPH, ahead=(40 * KPH, 200.))) == (50, 40, 200, "sign")
+
+  def test_other_ahead_on_an_expressway(self):
+    # a ramp's: the car doesn't slow down on the expressway because mapd thinks it leaves
+    drive = Drive(data({"台64": road(up=[(0, 80, 0), (3000, 80, 40), (4000, 80, 0)])}))
+    for m in (2600, 3010):
+      assert drive.at(m, way=Way("64", "trunk", limit=80 * KPH, ahead=(40 * KPH, 200.))) == (80, 0, 0, "sign")
+
   def test_side_road_of_an_expressway(self):
     drive = Drive(data({"台61": road(up=[(0, 90, 0), (5000, 70, 0)])}))
     for highway, want in (("trunk", 90), ("motorway", 90), ("unknown", 90), ("primary", 0)):
@@ -282,6 +336,11 @@ class TestAlongARoad(OpenpilotTestCase):
     assert drive.at(2500, way=Way("64", "trunk", limit=50 * KPH)) == (60, 80, 500, "sign")
     limits = [drive.limits.limit_on(moved, *at(2500 + moved)) for moved in (400., 600., 1600.)]
     assert [round(found.limit / KPH) for found in limits if found is not None] == [60, 80, 70]
+    # nor its next limit ahead: that was from where the position went
+    drive = Drive(data({"台3": road(up=[(0, 60, 0), (3000, 50, 40)])}))
+    assert drive.at(2700, way=Way("3", "primary", limit=60 * KPH, ahead=(40 * KPH, 250.))) == (60, 40, 300, "sign")
+    lost = drive.limits.limit_on(100., *at(2800))
+    assert lost is not None and (round(lost.ahead / KPH), round(lost.ahead_distance)) == (50, 200)
 
   def test_noise(self):
     rng = random.Random(3)
@@ -1008,6 +1067,29 @@ class TestShipped(OpenpilotTestCase):
         limit = found.update(100., lat, lon, heading if up else heading + 180., 4., Way(route, "primary", "", osm * KPH))
         assert round(limit.limit / KPH) == want or (route, up) == ("台1甲", True), (route, m, up, limit)
         assert not limit.ahead or round(limit.ahead / KPH) != 40 or route == "台2甲", (route, m, up, limit)
+
+  def test_taipei_bridge(self):
+    # 臺北大橋 from 三重: its 40 is told of before the car's on it
+    found = TwLimits()
+    found.load(tw_limits.read_data(tw_limits.SHIPPED_PATH) or {})
+    lat, lon, heading = found.roads["台1甲"].nearest_place(3600)
+    limit = found.update(100., lat, lon, heading + 180., 4., Way("1甲", "primary", "臺北大橋", 50 * KPH, (40 * KPH, 300.)))
+    assert (round(limit.limit / KPH), round(limit.ahead / KPH)) == (50, 40) and 200. < limit.ahead_distance < 260.
+
+  def test_taipei_past_its_border(self):
+    # a sign's own other limit has no room beside the city's 50 there (_taipei_signs): none has one. If this fails, see that the 50 is still
+    # taken where OSM has it
+    past = []
+    for road in (tw_limits.read_data(tw_limits.SHIPPED_PATH) or {})["provincial"]["routes"].items():
+      name = road[0]
+      if name in limits.TAIPEI_ROADS:
+        first, last = limits.TAIPEI_ROADS[name]
+        line = limits.Road(*road, limits.SIGN_REACH, "sign")
+        for up in (True, False):
+          signs = road[1]["up" if up else "down"]
+          past += [(name, up, *sign) for sign in line._taipei_signs(signs, up) if sign[0] in (first, last) and sign[1] < limits.TAIPEI_LIMIT]
+    assert [(name, up, limit) for name, up, _, limit, _ in past] == [("台2甲", True, 40), ("台2甲", False, 40), ("台3", True, 40)], past
+    assert all(other in (0, limits.TAIPEI_LIMIT) for *_, other in past), past
 
   def test_places(self):
     # 台61 at 觀音 (90), 台64 at 八里 (80), the 台3's 60 and 台7乙's 40 (區間測速) in 桃園 and 三峽
