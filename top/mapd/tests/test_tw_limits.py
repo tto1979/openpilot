@@ -331,6 +331,10 @@ class TestCameras(OpenpilotTestCase):
       assert [drive.at(m, way=way)[0] for m in (4810, 5010, 7600, 7990, 8010, 8590)] == [80, 80, 80, 80, 60, 60], after
       drive.limits.reset()
       assert drive.at(7500, way=way) == (80, 60, 500, "camera"), after
+    # as low before it, or none: the road's until the stretch begins (台2 at 73.7K)
+    for before in ([(0, 90, 0), (4000, 60, 0)], [(0, 90, 0), (4000, 50, 0)], []):
+      drive = Drive(data({"台3": road(up=before + signs[1:])}, cameras=row))
+      assert [drive.at(m, way=way)[0] for m in (4810, 4990, 5010, 7600, 8010, 8610)] == [60, 60, 80, 80, 80, 90], before
     # higher again, but far on: a km of it
     drive = Drive(data({"台3": road(up=signs[:4] + [(9500, 90, 0)])}, cameras=row))
     assert [drive.at(m, way=way)[0] for m in (8010, 8990, 9010, 9490, 9510)] == [80, 80, 60, 60, 90]
