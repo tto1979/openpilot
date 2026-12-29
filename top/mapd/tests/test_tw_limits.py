@@ -417,6 +417,25 @@ class TestTaipei(OpenpilotTestCase):
     found.load(data(provincial={"台9": road(up=[(886, 40, 0)])}))
     assert found.roads["台9"].segments[True][0].limit == 40
 
+  def test_over_the_river(self):
+    # from the city's border on to the next sign: 50 still if that's higher again (台1 on 忠孝橋), the sign's if it's as low (台3 on 華江橋), or
+    # there's none, but for where OSM has 50
+    line = [[[0, 25_045_000, 121_545_000], [9_000, 24_964_000, 121_545_000]]]
+    for after, want in (([[4500, 50, 0]], (50, 50)), ([[4500, 60, 0]], (50, 60)), ([[4500, 40, 0]], (40, 40)), ([[4500, 30, 0]], (40, 30)), ([], (40, 40))):
+      found = TwLimits()
+      found.load(data(provincial={"台3": {"line": line, "up": [[55, 50, 0], [2000, 40, 0], *after], "down": []}}))
+      signs = found.roads["台3"]
+      there = [segment.limit if (segment := signs.at(m, True)[0]) is not None else 0 for m in (2010, 3490, 3510, 4490, 4510)]
+      assert there == [50, 50, want[0], want[0], want[1]], after
+      lat, lon, _ = signs.nearest_place(4000)
+      for osm, limit in ((50, 50), (40, 40)):
+        found.reset()
+        result = found.update(100., lat, lon, SOUTH, 4., Way("台3", "primary", "", osm * KPH))
+        assert round(result.limit / KPH) == limit, (after, osm)
+    # one of its signs further on in the city, whatever it says: that one's
+    found.load(data(provincial={"台3": {"line": line, "up": [[2000, 40, 0], [3000, 40, 0], [4500, 60, 0]], "down": []}}))
+    assert [(round(s.start), round(s.end), s.limit) for s in found.roads["台3"].segments[True]] == [(2000, 3000, 50), (3000, 4500, 50), (4500, 9000, 60)]
+
   def test_up_to_yangmingshan(self):
     # 台2甲: 50 on 中山北路 and 福林路 whatever their slow lanes', 40 from the foot of 仰德大道 on, that has no sign for a km
     line = [[[30_000, 25_110_000, 121_545_000], [36_500, 25_065_000, 121_523_000]]]

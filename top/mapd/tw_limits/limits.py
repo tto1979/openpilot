@@ -263,6 +263,10 @@ class Road:
       out.append([m, TAIPEI_LIMIT, limit])
       if not up and first and (i + 1 == len(signs) or signs[i + 1][0] < first):
         out.append([first, limit, other])  # up 仰德大道 it's the road's
+      # out of the city, over the river, on to the next sign: the road's too if that's as low (台3 on 華江橋: 40 and 40), and 50 where OSM has
+      # that. Not if it's higher: 台1 on 忠孝橋 keeps 50 for 856 m past the city, between a 30 from the works of 2016 and a 50 (60 the other way)
+      elif up and (i + 1 == len(signs) or (signs[i + 1][0] > last and signs[i + 1][1] <= limit)):
+        out.append([last, limit, other or TAIPEI_LIMIT])
     return out
 
   def locate(self, lat: float, lon: float, last_m: float | None = None, moved: float = 0.) -> tuple[float, float, float]:
@@ -782,6 +786,7 @@ class TwLimits:
       return NO_LIMIT
     end = segment.end if segment is not None else math.inf
     for after in road.segments[up][following:]:
+      # a sign of two limits: its first one. Which it is goes by OSM's there (_value), not known before the car's there
       if after.start - s > LOOKAHEAD or after.start > end + 1.:
         break  # too far, or a stretch without a limit between
       if after.limit != limit:
