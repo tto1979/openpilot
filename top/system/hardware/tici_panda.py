@@ -1,6 +1,5 @@
 """TOP: the comma three's internal panda (dos: F4, on USB behind a hub), flashed by pandad.py. Only for the comma three:
-here rather than in panda, whose version is in every device's firmware, so a change for the comma three there had the
-comma 3X and four reflash theirs too"""
+here rather than in panda, which every device loads"""
 import os
 import time
 
