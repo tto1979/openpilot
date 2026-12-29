@@ -95,8 +95,8 @@ jobs:
     - name: Static analysis
       timeout-minutes: 10
       run: scripts/lint/lint.sh
-    # TOP: panda's own CI only runs on its master and pull requests. Among these: work on the comma three's panda doesn't change the comma
-    # 3X's and four's firmware, which would have them flashed
+    # TOP: with the panda and the opendbc of this commit: panda's own CI (its every push) has the opendbc of its pyproject.toml, comma's. Among
+    # these: work on the comma three's panda doesn't change the comma 3X's and four's firmware, which would have them flashed
     - name: Test panda's firmware
       timeout-minutes: 10
       working-directory: panda
