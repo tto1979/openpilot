@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """TOP: how fast the navigation panel's map (display_map.py) renders on this device, with flat buildings (navmapd's) and
-in 3D, scaled up to the panel as sent, on a made-up dense city block grid (streets every 110 x 85 m, a building every 12-30 m along them, a river, a
+in 3D, as sent, on a made-up dense city block grid (streets every 110 x 85 m, a building every 12-30 m along them, a river, a
 park, an elevated motorway).
 
   cd /data/openpilot && python3 -m openpilot.top.selfdrive.navigation.benchmark_display_map

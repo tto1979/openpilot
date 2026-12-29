@@ -192,7 +192,7 @@ class TopNavigationPanel(Widget):
     self._road_font = RuntimeFont("OpFont-SemiBold.otf")
     self._remaining_label = UnifiedLabel('', 44, FontWeight.BOLD, rl.WHITE, scroll=True)
     # TOP: the map, its haze and road names as drawn, kept until navmapd's next frame (5 a second, the UI draws 20):
-    # the UI draws in software, and drawing them each frame (the frame scaled up, now navmapd's to do, each name 9 times for
+    # the UI draws in software, and drawing them each frame (the frame scaled up, now drawn at the panel's size, each name 9 times for
     # its halo) kept its core busy (20 fps fell to 15 while driving, C3X)
     self._map_copy: tuple[tuple, np.ndarray] | None = None
     self._map_copy_failed = False

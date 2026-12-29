@@ -53,7 +53,7 @@ class TestRaster(OpenpilotTestCase):
       raster.fill(image, *edges([rings]), raster.pack(1, 2, 3))
       np.testing.assert_array_equal(image != 0, inside_even_odd(rings))
 
-  def test_convex_same_as_general(self):
+  def test_many_polygons(self):
     rng = np.random.default_rng(3)
     quads = []
     for _ in range(40):
@@ -61,16 +61,17 @@ class TestRaster(OpenpilotTestCase):
       corners = np.array([(-1, -1), (1, -1), (1, 1), (-1, 1)]) * size
       rotation = np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
       quads.append([center + corners @ rotation.T])
-    general = raster.spans(*edges(quads), WIDTH, HEIGHT)
-    convex = raster.spans(*edges(quads), WIDTH, HEIGHT, convex=True)
-    def ordered(columns):
-      return sorted(zip(*(c.tolist() for c in columns), strict=True))
-    assert ordered(general) == ordered(convex) and len(general[0]) > 100
-    # a concave polygon by mistake: still right (the general way)
-    arrow = [np.array([(10, 10), (60, 40), (10, 70), (30, 40)], dtype=float)]
-    image = np.zeros((HEIGHT, WIDTH), dtype=np.uint32)
-    raster.fill(image, *edges([arrow]), 5, convex=True)
-    np.testing.assert_array_equal(image != 0, inside_even_odd(arrow))
+    # overlapping, each in its own color: the later ones on top
+    image, expected = np.zeros((HEIGHT, WIDTH), dtype=np.uint32), np.zeros((HEIGHT, WIDTH), dtype=np.uint32)
+    raster.fill(image, *edges(quads), np.arange(1, len(quads) + 1))
+    for i, quad in enumerate(quads):
+      expected[inside_even_odd(quad)] = i + 1
+    np.testing.assert_array_equal(image, expected)
+    assert len(np.unique(image)) > 20
+    # one color: as many as given
+    image[:] = 0
+    raster.fill(image, *edges(quads), 5)
+    np.testing.assert_array_equal(image, np.where(expected, 5, 0))
 
   def test_painter_order(self):
     back = [np.array([(10, 10), (70, 10), (70, 60), (10, 60)], dtype=float)]
@@ -79,12 +80,12 @@ class TestRaster(OpenpilotTestCase):
     x0, y0, x1, y1, polygon = edges([back, front])
     convex = polygon == 0
     # the front polygon given first, in its own batch: the order decides, not the drawing order
-    raster.fill_ordered(image, [(x0[~convex], y0[~convex], x1[~convex], y1[~convex], polygon[~convex], False),
-                                (x0[convex], y0[convex], x1[convex], y1[convex], polygon[convex], True)],
+    raster.fill_ordered(image, [(x0[~convex], y0[~convex], x1[~convex], y1[~convex], polygon[~convex]),
+                                (x0[convex], y0[convex], x1[convex], y1[convex], polygon[convex])],
                         np.array([11, 22], dtype=np.uint32), np.array([5, 9]))
     assert image[50, 50] == 22 and image[20, 20] == 11 and image[70, 90] == 22 and image[5, 5] == 0
     image[:] = 0
-    raster.fill_ordered(image, [(x0, y0, x1, y1, polygon, False)], np.array([11, 22], dtype=np.uint32), np.array([9, 5]))
+    raster.fill_ordered(image, [(x0, y0, x1, y1, polygon)], np.array([11, 22], dtype=np.uint32), np.array([9, 5]))
     assert image[50, 50] == 11 and image[70, 90] == 22
 
   def test_open_rings_cut_below(self):
@@ -100,7 +101,7 @@ class TestRaster(OpenpilotTestCase):
     image = np.zeros((HEIGHT, WIDTH), dtype=np.uint32)
     empty = np.empty(0)
     raster.fill(image, empty, empty, empty, empty, np.empty(0, dtype=np.int64), 1)
-    raster.fill_ordered(image, [(empty, empty, empty, empty, np.empty(0, dtype=np.int64), True)], np.empty(0, dtype=np.uint32),
+    raster.fill_ordered(image, [(empty, empty, empty, empty, np.empty(0, dtype=np.int64))], np.empty(0, dtype=np.uint32),
                         np.empty(0))
     far = [np.array([(500, 500), (600, 500), (600, 600)], dtype=float)]
     nan = [np.array([(np.nan, 10), (50, 20), (40, 60)], dtype=float)]

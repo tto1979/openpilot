@@ -1,11 +1,14 @@
 """TOP: the navigation panel's map in Google Maps' style (display_map.py)"""
+import itertools
 import math
+from unittest import mock
 
 import numpy as np
 
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.top.selfdrive.navigation import display_map as dm
 from openpilot.top.selfdrive.navigation import raster
+from openpilot.top.selfdrive.navigation.benchmark_display_map import city
 
 LON, LAT = 121.5170, 25.0478
 METERS = dm.EARTH_CIRCUMFERENCE * math.cos(math.radians(LAT))
@@ -36,7 +39,7 @@ def scene(areas=(), lines=(), buildings=()) -> dm.Scene:
 
 
 def rgb(frame: dm.Frame, x: float, y: float) -> tuple[int, ...]:
-  assert 0 <= round(x) < dm.FRAME_WIDTH and 0 <= round(y) < dm.FRAME_HEIGHT, (x, y)
+  assert 0 <= round(x) < dm.WIDTH and 0 <= round(y) < dm.HEIGHT, (x, y)
   return tuple(int(v) for v in frame.rgba[int(round(y)), int(round(x)), :3])
 
 
@@ -51,16 +54,19 @@ SCALE = 0.4  # meters per pixel at the car
 class TestDisplayMap(OpenpilotTestCase):
   def test_camera(self):
     camera = dm.Camera(LON, LAT, 0.0, SCALE)
-    assert camera.width == dm.FRAME_WIDTH and camera.scale == dm.RENDER_SCALE  # drawn smaller, scaled up by the panel
-    assert np.allclose(pixel(camera, 0, 0), (dm.FRAME_WIDTH / 2, dm.CAR_ROW * dm.FRAME_HEIGHT))
+    assert camera.width == dm.WIDTH and camera.scale == 1.0  # a pixel of the panel each
+    assert np.allclose(pixel(camera, 0, 0), (dm.WIDTH / 2, dm.CAR_ROW * dm.HEIGHT))
     x1, _ = pixel(camera, 1.0, 0)
-    assert abs((x1 - dm.FRAME_WIDTH / 2) / camera.scale * SCALE - 1.0) < 0.02  # meters per panel pixel at the car
-    full = dm.Camera(LON, LAT, 0.0, SCALE, dm.WIDTH, dm.HEIGHT)  # the same view at the panel's size
-    assert np.allclose(np.array(pixel(full, 30, 80, 10)) * camera.scale, pixel(camera, 30, 80, 10))
-    assert abs(full.far - camera.far) < 1e-6 and abs(full.cut - camera.cut) < 1e-6
+    assert abs((x1 - dm.WIDTH / 2) / camera.scale * SCALE - 1.0) < 0.02  # meters per panel pixel at the car
+    small = dm.Camera(LON, LAT, 0.0, SCALE, dm.WIDTH // 2, dm.HEIGHT // 2)  # the same view, drawn at half the size
+    assert small.scale == 0.5 and np.allclose(np.array(pixel(small, 30, 80, 10)) * 2, pixel(camera, 30, 80, 10))
+    assert abs(small.far - camera.far) < 1e-6 and abs(small.cut - camera.cut) < 1e-6
+    # as far to the side as the frame shows, near and far
+    for ahead in (camera.cut, 0.0, 300.0):
+      assert abs(pixel(camera, camera.side(ahead), ahead)[0] - dm.WIDTH) < 1e-6
     for ahead in (0.0, 50.0, 300.0):
       assert abs(camera.ground_ahead(camera.ground_row(np.array([ahead]))[0]) - ahead) < 1e-6
-    assert abs(camera.ground_row(np.array([camera.cut]))[0] - (dm.FRAME_HEIGHT + dm.CUT_MARGIN * camera.scale)) < 1e-6  # below the frame
+    assert abs(camera.ground_row(np.array([camera.cut]))[0] - (dm.HEIGHT + dm.CUT_MARGIN * camera.scale)) < 1e-6  # below the frame
     assert camera.cut < 0 < camera.fog_start < camera.far <= dm.FAR  # cut behind the car, the haze ahead
     assert camera.building_range <= dm.BUILDING_RANGE and camera.fog_start < camera.far
     # bearing: heading east, a point 100 m east is straight ahead
@@ -104,7 +110,7 @@ class TestDisplayMap(OpenpilotTestCase):
     destination = tuple(lon_lat([(0, 260.0)])[0])
     frame = view.render(LON, LAT, 0.0, SCALE, route, destination)
     camera = dm.Camera(LON, LAT, 0.0, SCALE)
-    assert frame.image.shape == (dm.FRAME_HEIGHT, dm.FRAME_WIDTH) and frame.rgba.shape == (dm.FRAME_HEIGHT, dm.FRAME_WIDTH, 4)
+    assert frame.image.shape == (dm.HEIGHT, dm.WIDTH) and frame.rgba.shape == (dm.HEIGHT, dm.WIDTH, 4)
     assert rgb(frame, *pixel(camera, 0, 20)) == tuple(dm.ROUTE)  # the route ahead of the car
     assert rgb(frame, *pixel(camera, 0, 210)) == tuple(dm.ROUTE)  # over the building it passes behind
     assert rgb(frame, *pixel(camera, -70, 120)) == dm.LINE_STYLES[dm.STREET].fill  # the street
@@ -114,7 +120,7 @@ class TestDisplayMap(OpenpilotTestCase):
     wall = rgb(frame, *pixel(camera, 40, 60, 12))  # its south wall faces the camera
     assert wall not in (tuple(dm.ROOF), tuple(dm.LAND)) and all(d <= v <= li for d, v, li in zip(dm.WALL_DARK, wall, dm.WALL_LIT, strict=True))
     assert rgb(frame, *pixel(camera, 80, 20)) == tuple(dm.LAND) and rgb(frame, *pixel(camera, -60, -20)) == tuple(dm.LAND)
-    assert rgb(frame, dm.FRAME_WIDTH / 2, dm.CAR_ROW * dm.FRAME_HEIGHT) == tuple(dm.CAR)  # the car's arrow
+    assert rgb(frame, dm.WIDTH / 2, dm.CAR_ROW * dm.HEIGHT) == tuple(dm.CAR)  # the car's arrow
     pin_x, pin_y = pixel(camera, 0, 260)
     assert rgb(frame, pin_x, pin_y - (34 + 9) * camera.scale) == tuple(dm.PIN)
     # far ahead the haze, the panel's to draw: thick above its first row, gone below its second (panel rows)
@@ -230,7 +236,7 @@ class TestDisplayMap(OpenpilotTestCase):
     assert len(s) == 12 and owner.tolist() == [0] * 4 + [1] * 4 + [2] * 4
     assert np.allclose(merged.building_centers[1], (np.array([11.55, 20.6])) / (1 << 15))
     assert merged.area_kinds.tolist() == [dm.WATER] and not merged.empty
-    assert merged.building_convex.tolist() == [True, True, True] and np.allclose(merged.building_first, [0, 4, 8])
+    assert np.allclose(merged.building_first, [0, 4, 8])
     assert dm.Scene([]).empty
     # rings closed with a repeated point, too short to be rings, buildings with none: tidied, the others' indices kept
     odd = dm.TileFeatures()
@@ -240,14 +246,71 @@ class TestDisplayMap(OpenpilotTestCase):
     part = dm.TilePart(15, 0, 0, odd)
     assert part.building_heights.tolist() == [5.0, 7.0] and part.building_starts.tolist() == [0, 4] and len(part.building_points) == 10
     tidy = dm.Scene([part])
-    assert tidy.building_convex.tolist() == [True, False]  # the L isn't convex: its roof is sorted
     meters = dm.EARTH_CIRCUMFERENCE * np.cos(np.arctan(np.sinh(np.pi * (1 - 2 * tidy.building_centers[:, 1])))) / (1 << 15)
     assert np.allclose(tidy.building_area, [0.01, 0.05] * meters ** 2)
+
+  def test_ground_as_projected(self):
+    # map_raster.cc's edges and quads on the ground: as Camera.project and clip_ahead, which the labels go by
+    rng = np.random.default_rng(5)
+    camera = dm.Camera(LON, LAT, 0.0, SCALE)
+    count = 500
+    r, a = rng.uniform(-900, 900, count), rng.uniform(-400, 2500, count)
+    starts, ends, polygon = rng.integers(0, count, 2000), rng.integers(0, count, 2000), np.sort(rng.integers(0, 300, 2000))
+    def expected(r0, a0, r1, a1):
+      r0, a0, r1, a1, kept = dm.clip_ahead(r0, a0, r1, a1, camera.cut, camera.far)
+      return *camera.project(r0, a0)[:2], *camera.project(r1, a1)[:2], kept
+    *points, kept = expected(r[starts], a[starts], r[ends], a[ends])
+    *drawn, owner = raster.edges(camera.numbers, r, a, starts, ends, polygon)
+    assert 100 < kept.sum() < 1950 and owner.tolist() == polygon[kept].tolist()
+    np.testing.assert_allclose(np.array(drawn), np.array(points), rtol=1e-9, atol=1e-6)
+    # quads: width meters wide, at least min_pixels of the panel's, square ends
+    width, pixels = rng.uniform(1, 20, count - 1), rng.uniform(1, 9, count - 1)
+    r0, a0, r1, a1 = r[:-1], a[:-1], r[1:], a[1:]
+    along = np.stack([r1 - r0, a1 - a0]) / np.hypot(r1 - r0, a1 - a0)
+    across = np.stack([-along[1], along[0]])
+    depth = camera.project((r0 + r1) / 2, (a0 + a1) / 2)[2]
+    half = np.maximum(width, pixels * np.maximum(depth, 1.0) / dm.FOCAL) / 2
+    assert 0 < (half > width / 2).sum() < count - 1  # both decide
+    corners = [np.stack([r0, a0]) + (across - along) * half, np.stack([r1, a1]) + (across + along) * half,
+               np.stack([r1, a1]) + (along - across) * half, np.stack([r0, a0]) - (across + along) * half]
+    sides = np.stack([np.concatenate([corners[i], corners[(i + 1) % 4]]) for i in range(4)], axis=2).reshape(4, -1)  # segment by segment
+    *points, kept = expected(*sides)
+    *drawn, owner = raster.strokes(camera.numbers, dm.FOCAL, r0, a0, r1, a1, width, pixels)
+    assert owner.tolist() == np.repeat(np.arange(count - 1), 4)[kept].tolist()
+    np.testing.assert_allclose(np.array(drawn), np.array(points), rtol=1e-9, atol=1e-6)
+
+  def test_nothing_in_view_left_out(self):
+    # what's beside the frame isn't drawn: the same picture as with all of it (buildings in the lower corners were missing at
+    # highway zoom, as a rule of thumb left them out)
+    scene = city(700.0)
+    everything = mock.patch.object(dm.Camera, 'side', lambda self, ahead: 1e9), mock.patch.object(dm, 'ROAD_MARGIN', 1e9)
+    for full, buildings in itertools.product((False, True), (dm.FLAT, dm.SOLID)):
+      view = dm.DisplayMap(*dm.sent_size(full), buildings=buildings)
+      view.set_scene(scene)
+      for i in range(30):
+        where = (LON + i * 1e-4, LAT, 31.0 * i, dm.zoom_for_speed(1.0 * i))
+        frame = view.render(*where)
+        with everything[0], everything[1]:
+          whole = view.render(*where)
+        np.testing.assert_array_equal(frame.image, whole.image)
+        assert frame.labels == whole.labels and len(np.unique(frame.image)) > 5
+    # a building with only a corner in the frame's own lower corner
+    view = dm.DisplayMap(*dm.sent_size(True))
+    camera = view.camera(LON, LAT, 0.0, dm.ZOOM_SCALES[-1])
+    ahead = camera.ground_ahead(camera.height - 1)
+    corner = np.array([camera.side(ahead) - 6, ahead])
+    view.set_scene(dm.Scene.from_tiles({(0, 0, 0): dm.TileFeatures(buildings=[([mercator(corner + [(0, 0), (30, -30), (60, 0), (30, 30)])], 9.0, 0.0)])}))
+    assert view.render(LON, LAT, 0.0, dm.ZOOM_SCALES[-1]).rgba[-2, -1, :3].tolist() == dm.FOOTPRINT.tolist()
+    # a road's square corners reach no farther from its points than the margin, at any distance
+    camera = dm.Camera(LON, LAT, 0.0, dm.ZOOM_SCALES[-1])
+    depth = camera.project(0.0, camera.far)[2]
+    widest = np.maximum(dm.STYLE_WIDTH + 2 * dm.STYLE_CASING, (dm.STYLE_MIN_PIXELS + 2.0) * depth / dm.FOCAL).max()
+    assert widest / 2 * np.sqrt(2) < dm.ROAD_MARGIN
 
   def test_no_scene(self):
     view = dm.DisplayMap()
     frame = view.render(LON, LAT, 0.0, SCALE, None, None)
-    assert rgb(frame, 10, dm.FRAME_HEIGHT - 10) == tuple(dm.LAND) and rgb(frame, dm.FRAME_WIDTH / 2, dm.CAR_ROW * dm.FRAME_HEIGHT) == tuple(dm.CAR)
+    assert rgb(frame, 10, dm.HEIGHT - 10) == tuple(dm.LAND) and rgb(frame, dm.WIDTH / 2, dm.CAR_ROW * dm.HEIGHT) == tuple(dm.CAR)
     assert frame.labels == []
 
   def test_labels_block(self):

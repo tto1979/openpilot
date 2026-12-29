@@ -325,7 +325,7 @@ class NavMapD:
     self.loader = loader or TileLoader()
     self.map = dm.DisplayMap()
     # TOP: the map always on without a route fills the whole panel: its frames taller (as many pixels), the same scene
-    self.full_map = dm.DisplayMap(dm.FULL_FRAME_WIDTH, dm.FULL_FRAME_HEIGHT)
+    self.full_map = dm.DisplayMap(*dm.sent_size(True))
     self.route = np.empty((0, 2))
     self.route_time = None  # logMonoTime of the navRoute read last
     self.distance = np.zeros(0)
@@ -514,7 +514,7 @@ class NavMapD:
 
   def sent(self, frame: dm.Frame) -> tuple[bytes, int]:
     """a frame as it's sent (display_map.frame_bytes) and its picture's number. The last frame again (the car standing still):
-    neither scaled up again here, nor drawn again by the panel, which goes by the number"""
+    neither packed again here, nor drawn again by the panel, which goes by the number"""
     if self.buffer is None or self.buffer[0] is not frame:
       self.buffer = (frame, dm.frame_bytes(frame))
       self.picture += 1

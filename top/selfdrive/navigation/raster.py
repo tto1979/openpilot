@@ -1,12 +1,33 @@
-"""TOP: polygon filling with numpy for the navigation display map (display_map.py). The device has neither OpenCV nor
-Pillow, and a Python loop per polygon is too slow for thousands of building faces, so every polygon of a batch is
-filled at once: the edges cross the pixel rows (even-odd rule, pixel centers), the crossings sorted per polygon and
-row give spans, the spans pixels.
+"""TOP: polygon filling for the navigation display map (display_map.py). The device has neither OpenCV nor Pillow: the
+loops are in map_raster.cc (numpy's took 110 to 260 ms a frame on a comma 3 in the city). The pixel rows cross a
+polygon's edges (even-odd rule, pixel centers), and what's between the crossings, two by two, is filled.
 
-Polygons come as edges: start and end points in pixels (x right, y down) and the polygon each edge belongs to. Edges
-needn't be in ring order, and a ring may be left open by a horizontal piece (clip_edges cuts every edge at the same
-screen row below the frame, so its missing piece is horizontal and crosses no row)."""
+Polygons come as edges: start and end points in pixels (x right, y down) and the polygon each edge belongs to, a
+polygon's edges following each other. They needn't be in ring order, and a ring may be left open by a horizontal piece
+(clip_ahead cuts every edge at the same screen row below the frame, so its missing piece is horizontal and crosses no
+row)."""
+import ctypes
+import sys
+from functools import cache
+from pathlib import Path
+
 import numpy as np
+
+_array, _int, _int64, _double = ctypes.c_void_p, ctypes.c_int32, ctypes.c_int64, ctypes.c_double
+
+
+@cache
+def _lib() -> ctypes.CDLL:
+  """map_raster.cc, opened when something is drawn: the UI only takes the panel's sizes from here (display_map)"""
+  lib = ctypes.CDLL(str(Path(__file__).with_name(f"libmap_raster{'.dylib' if sys.platform == 'darwin' else '.so'}")))
+  lib.map_local.argtypes = [_array, _int64] + [_double] * 5 + [_array] * 2
+  lib.map_edges.argtypes = [_array] * 6 + [_int64] + [_array] * 5
+  lib.map_strokes.argtypes = [_array, _double] + [_array] * 6 + [_int64] + [_array] * 5
+  lib.map_segments.argtypes = [_array, _double] + [_array] * 5 + [_int64, _array]
+  lib.map_fill.argtypes = [_array, _int, _int] + [_array] * 5 + [_int64, _array, _int, _array]
+  lib.map_local.restype = lib.map_fill.restype = None
+  lib.map_edges.restype = lib.map_strokes.restype = lib.map_segments.restype = _int64
+  return lib
 
 
 def edges_of_rings(points: np.ndarray, ring_starts: np.ndarray, ring_polygon: np.ndarray):
@@ -24,93 +45,90 @@ def edges_of_rings(points: np.ndarray, ring_starts: np.ndarray, ring_polygon: np
   return starts, ends, ring_polygon[ring_of]
 
 
-def spans(x0, y0, x1, y1, polygon, width: int, height: int, convex: bool = False):
-  """The pixel spans filled by polygons given as edges: (polygon, row, first column, column past the last).
-  A pixel is filled when its center is inside by the even-odd rule. Convex polygons (quads of road strokes and
-  walls) cross each row twice at most: no need to sort the crossings by x."""
-  dy = y1 - y0
-  keep = (dy != 0) & np.isfinite(x0) & np.isfinite(x1) & np.isfinite(dy)  # an unprojectable point: its edges dropped
-  if not keep.all():
-    x0, y0, x1, y1, polygon, dy = x0[keep], y0[keep], x1[keep], y1[keep], polygon[keep], dy[keep]
-  low, high = np.minimum(y0, y1), np.maximum(y0, y1)
-  first = np.clip(np.ceil(low - 0.5), 0, height).astype(np.int64)
-  last = np.clip(np.ceil(high - 0.5), 0, height).astype(np.int64)
-  rows_per_edge = last - first
-  total = int(rows_per_edge.sum())
-  empty = np.empty(0, dtype=np.int64)
-  if total == 0:
-    return empty, empty, empty, empty
-  edge = np.repeat(np.arange(len(first)), rows_per_edge)
-  offsets = np.cumsum(rows_per_edge) - rows_per_edge
-  row = first[edge] + (np.arange(total) - offsets[edge])
-  slope = (x1 - x0) / dy
-  x = x0[edge] + (row + 0.5 - y0[edge]) * slope[edge]
-  key = polygon[edge].astype(np.int64) * height + row
-  if convex:
-    order = np.argsort(key, kind='stable')
-    sorted_key, sorted_x = key[order], x[order]
-    if len(sorted_key) % 2 == 0 and np.array_equal(sorted_key[0::2], sorted_key[1::2]):
-      left, right = sorted_x[0::2], sorted_x[1::2]
-      start = np.clip(np.ceil(np.minimum(left, right) - 0.5), 0, width).astype(np.int64)
-      stop = np.clip(np.ceil(np.maximum(left, right) - 0.5), 0, width).astype(np.int64)
-      filled = stop > start
-      key = sorted_key[0::2][filled]
-      return key // height, key % height, start[filled], stop[filled]
-    # not convex after all (rounding at a vertex): the general way
-  order = np.lexsort((x, key))
-  key, x = key[order], x[order]
-  # crossings pair up within each (polygon, row): the 1st with the 2nd, the 3rd with the 4th...
-  index = np.arange(len(key))
-  group_start = np.maximum.accumulate(np.where(np.r_[True, key[1:] != key[:-1]], index, 0))
-  opens = np.flatnonzero((((index - group_start) & 1) == 0) & np.r_[key[1:] == key[:-1], False])
-  key = key[opens]
-  start = np.clip(np.ceil(x[opens] - 0.5), 0, width).astype(np.int64)
-  stop = np.clip(np.ceil(x[opens + 1] - 0.5), 0, width).astype(np.int64)
-  filled = stop > start
-  key = key[filled]
-  return key // height, key % height, start[filled], stop[filled]
+def _doubles(*arrays):
+  return [np.ascontiguousarray(a, dtype=np.float64) for a in arrays]
 
 
-def span_pixels(polygon, row, start, stop, width: int):
-  """Flat pixel indices of spans and the polygon of each pixel."""
-  lengths = stop - start
-  total = int(lengths.sum())
-  if total == 0:
-    empty = np.empty(0, dtype=np.int32)
-    return empty, empty
-  # each span's first pixel, less the pixels before it, then counted up; int32 (a frame has fewer than 2**31 pixels):
-  # half the bytes to move per pixel, which is what a comma 3 spends its time on here
-  base = (row * width + start - (np.cumsum(lengths) - lengths)).astype(np.int32)
-  return np.repeat(base, lengths) + np.arange(total, dtype=np.int32), np.repeat(polygon.astype(np.int32), lengths)
+def _integers(*arrays):
+  return [np.ascontiguousarray(a, dtype=np.int64) for a in arrays]
 
 
-def fill(image: np.ndarray, x0, y0, x1, y1, polygon, colors, convex: bool = False):
-  """Fill polygons that don't overlap, or overlap with the same color. image: (height, width) packed RGBA (uint32,
-  writing a pixel at a time is much faster than 3 bytes); colors: one, or one per polygon."""
+def _at(array: np.ndarray) -> int:
+  return array.ctypes.data
+
+
+def _fill(image: np.ndarray, x0, y0, x1, y1, polygon, colors, rank: np.ndarray | None):
+  assert image.dtype == np.uint32 and image.flags.c_contiguous and image.flags.writeable
+  points = _doubles(x0, y0, x1, y1)
+  polygon, colors = np.ascontiguousarray(polygon, dtype=np.int64), np.ascontiguousarray(colors, dtype=np.uint32)
+  count = len(polygon)
+  one_color = colors.size == 1 and rank is None
+  if not count:
+    return
+  assert all(len(p) == count for p in points)
+  assert one_color or (polygon.min() >= 0 and polygon.max() < min(colors.size, colors.size if rank is None else rank.size))
   height, width = image.shape
-  pixels, of = span_pixels(*spans(x0, y0, x1, y1, polygon, width, height, convex), width)
-  colors = np.asarray(colors, dtype=np.uint32)
-  image.reshape(-1)[pixels] = colors if colors.ndim == 0 else colors[of]
+  _lib().map_fill(_at(image), width, height, *(_at(p) for p in points), _at(polygon), count, _at(colors), one_color,
+               None if rank is None else _at(rank))
+
+
+def fill(image: np.ndarray, x0, y0, x1, y1, polygon, colors):
+  """Fill polygons that don't overlap, or overlap with the same color. image: (height, width) packed RGBA (uint32);
+  colors: one, or one per polygon."""
+  _fill(image, x0, y0, x1, y1, polygon, colors, None)
 
 
 def fill_ordered(image: np.ndarray, batches, colors: np.ndarray, order: np.ndarray):
-  """Fill overlapping polygons, the one with the highest order on top (the painter's algorithm, all at once).
-  batches: (x0, y0, x1, y1, polygon, convex) edge sets, polygon numbers shared by all of them."""
-  height, width = image.shape
-  parts = [spans(x0, y0, x1, y1, polygon, width, height, convex) for x0, y0, x1, y1, polygon, convex in batches]
-  if not parts:
-    return
-  pixels, of = span_pixels(*(np.concatenate(column) for column in zip(*parts, strict=True)), width)
-  if not len(pixels):
-    return
-  # the polygons' places in the order (int32: fewer bytes to move), the top one per pixel
-  places = np.empty(len(order), dtype=np.int32)
-  places[np.argsort(order, kind='stable')] = np.arange(len(order), dtype=np.int32)
-  rank = places[of]
-  top = np.full(height * width, -1, dtype=np.int32)
-  np.maximum.at(top, pixels, rank)
-  shown = top[pixels] == rank
-  image.reshape(-1)[pixels[shown]] = np.asarray(colors, dtype=np.uint32)[of[shown]]
+  """Fill overlapping polygons, the one with the highest order on top (the painter's algorithm).
+  batches: (x0, y0, x1, y1, polygon) edge sets, polygon numbers shared by all of them."""
+  if batches:
+    _fill(image, *(np.concatenate(column) for column in zip(*batches, strict=True)), colors, np.ascontiguousarray(order, dtype=np.int64))
+
+
+def local(points: np.ndarray, origin: np.ndarray, meters: float, sin_b: float, cos_b: float) -> tuple[np.ndarray, np.ndarray]:
+  """Web Mercator points to meters to the right and ahead of the origin, along a heading; meters: per unit there"""
+  points, = _doubles(points)
+  right, ahead = np.empty(len(points)), np.empty(len(points))
+  _lib().map_local(_at(points), len(points), origin[0], origin[1], meters, sin_b, cos_b, _at(right), _at(ahead))
+  return right, ahead
+
+
+def edges(camera: ctypes.Array, right: np.ndarray, ahead: np.ndarray, starts: np.ndarray, ends: np.ndarray, polygon: np.ndarray):
+  """Edges between points on the ground (their numbers: starts, ends) in the frame's pixels, what's nearer or farther than
+  the view cut off: (x0, y0, x1, y1, polygon) of what's left. camera: display_map.Camera.numbers"""
+  right, ahead = _doubles(right, ahead)
+  starts, ends, polygon = _integers(starts, ends, polygon)
+  count = len(starts)
+  assert len(ends) == len(polygon) == count and len(right) == len(ahead)
+  assert not count or (min(starts.min(), ends.min()) >= 0 and max(starts.max(), ends.max()) < len(right))
+  out, owner = np.empty((4, count)), np.empty(count, dtype=np.int64)
+  kept = _lib().map_edges(camera, _at(right), _at(ahead), _at(starts), _at(ends), _at(polygon), count, *(_at(o) for o in out), _at(owner))
+  return *out[:, :kept], owner[:kept]
+
+
+def strokes(camera: ctypes.Array, panel_focal: float, r0, a0, r1, a1, width, min_pixels):
+  """Segments on the ground (meters) as quads: their edges in the frame's pixels as edges gives them, polygon: the
+  segment's number. width: meters, min_pixels: the narrowest they're drawn, in the panel's pixels"""
+  count = len(r0)
+  points = _doubles(r0, a0, r1, a1, np.broadcast_to(width, count), np.broadcast_to(min_pixels, count))
+  assert all(len(p) == count for p in points)
+  out, owner = np.empty((4, 4 * count)), np.empty(4 * count, dtype=np.int64)
+  kept = _lib().map_strokes(camera, panel_focal, *(_at(p) for p in points), count, *(_at(o) for o in out), _at(owner))
+  return *out[:, :kept], owner[:kept]
+
+
+def segments_in_view(camera: ctypes.Array, margin: float, right: np.ndarray, ahead: np.ndarray, starts: np.ndarray, line: np.ndarray,
+                     reach: np.ndarray) -> np.ndarray:
+  """The numbers of the segments, each from the point starts[i] to the next and of the line line[i], that can be in view:
+  none of all behind it or beside it (they're drawn at most margin meters beside their points), nor farther ahead than the
+  line's reach"""
+  right, ahead, reach = _doubles(right, ahead, reach)
+  starts, line = _integers(starts, line)
+  count = len(starts)
+  assert len(line) == count and len(right) == len(ahead)
+  assert not count or (min(starts.min(), line.min()) >= 0 and starts.max() + 1 < len(right) and line.max() < len(reach))
+  visible = np.empty(count, dtype=np.int64)
+  return visible[:_lib().map_segments(camera, margin, _at(right), _at(ahead), _at(starts), _at(line), _at(reach), count, _at(visible))]
 
 
 def pack(r: int, g: int, b: int, a: int = 255) -> int:
