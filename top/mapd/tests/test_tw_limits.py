@@ -319,40 +319,51 @@ class TestCameras(OpenpilotTestCase):
     assert [drive.at(m)[0] for m in (1500, 4500)] == [50, 60]
 
   def test_stretch_and_the_signs(self):
-    # a ramp's lower sign in the stretch: not the road's, nor just before it, or after it to the next one
-    way = Way("3", "trunk")
-    signs = [(0, 90, 0), (4800, 60, 0), (6000, 90, 0), (7500, 60, 0), (8600, 90, 0)]
-    row = [camera(5000, 80, 0, "台3", (5000, 8000), "台3線5K至8K(區間測速)")]
-    drive = Drive(data({"台3": road(up=signs)}, cameras=row))
-    assert [drive.at(m, way=way)[0] for m in (4790, 4810, 5010, 7600, 8010, 8590, 8610)] == [90, 80, 80, 80, 80, 80, 90]
-    # the next one after it as low (台2 at 84K), or none: it's the road's from the stretch's end on, as is what's ahead there
-    for after in ([(8600, 60, 0), (12000, 90, 0)], [(8600, 50, 0), (12000, 90, 0)], []):
-      drive = Drive(data({"台3": road(up=signs[:4] + after)}, cameras=row))
-      assert [drive.at(m, way=way)[0] for m in (4810, 5010, 7600, 7990, 8010, 8590)] == [80, 80, 80, 80, 60, 60], after
-      drive.limits.reset()
-      assert drive.at(7500, way=way) == (80, 60, 500, "camera"), after
-    # as low before it, or none: the road's until the stretch begins (台2 at 73.7K)
-    for before in ([(0, 90, 0), (4000, 60, 0)], [(0, 90, 0), (4000, 50, 0)], []):
-      drive = Drive(data({"台3": road(up=before + signs[1:])}, cameras=row))
-      assert [drive.at(m, way=way)[0] for m in (4810, 4990, 5010, 7600, 8010, 8610)] == [60, 60, 80, 80, 80, 90], before
-    # higher again, but far on: a km of it
-    drive = Drive(data({"台3": road(up=signs[:4] + [(9500, 90, 0)])}, cameras=row))
-    assert [drive.at(m, way=way)[0] for m in (8010, 8990, 9010, 9490, 9510)] == [80, 80, 60, 60, 90]
-    # two stretches 100 m apart with a lower sign over both ends: no lower limit between them, whichever is first in the data
-    two = [camera(5000, 80, 0, "台3", (5000, 7900), "台3線5K至7.9K(區間測速)"), camera(8000, 80, 0, "台3", (8000, 9500), "台3線8K至9.5K(區間測速)")]
-    for rows in (two, two[::-1]):
-      drive = Drive(data({"台3": road(up=[(0, 90, 0), (7500, 60, 0), (8300, 60, 0), (9800, 60, 0)])}, cameras=rows))
-      assert [drive.at(m, way=way)[0] for m in (7600, 7890, 7950, 8010, 8400, 9490, 9510)] == [80, 80, 80, 80, 80, 80, 60]
-    # a lower sign from long before it is the road's until there; and a higher one, right before it and after it, too
-    drive = Drive(data({"台3": road(up=[(0, 90, 0), (4000, 60, 0), (9000, 90, 0)])}, cameras=row))
-    assert [drive.at(m, way=way)[0] for m in (3990, 4010, 4990, 5010)] == [90, 60, 60, 80]
-    drive = Drive(data({"台3": road(up=[(0, 60, 0), (4800, 90, 0)])}, cameras=row))
-    assert [drive.at(m, way=way)[0] for m in (4790, 4810, 4990, 5010, 8010)] == [60, 90, 90, 80, 90]
-    # an address' other stretch, as if there were two rows
-    address = "台3線5K至6K及8K至9K(區間測速)"
-    drive = Drive(data({"台3": road(up=[(0, 60, 0), (4000, 60, 0), (7000, 60, 0)])}, cameras=[camera(5000, 40, 0, "台3", (5000, 6000), address)],
-                       more=[camera(5000, 40, 0, "台3", (8000, 9000), address)]))
-    assert [drive.at(m)[0] for m in (4990, 5010, 6010, 7990, 8010, 8990, 9010)] == [60, 40, 60, 60, 40, 40, 60]
+    # up the road, and down it with the signs, the stretches and the places all the other way round
+    way, end = Way("3", "trunk"), 20000
+    for up in (True, False):
+      def turned(m, up=up):
+        return m if up else end - m
+
+      def drive_by(signs, *stretches, limit=80, address="", more=(), up=up, turned=turned):
+        def rows(stretches):
+          for first, last in stretches:
+            ends = sorted((turned(first), turned(last)))
+            yield camera(turned(first), limit, NORTH if up else SOUTH, "台3", ends, address or f"台3線{ends[0] / 1000}K至{ends[1] / 1000}K(區間測速)")
+        signs = [(turned(m), sign, other) for m, sign, other in signs]
+        return Drive(data({"台3": road(up=signs) if up else road(down=signs)}, cameras=rows(stretches), more=rows(more)))
+
+      def at_places(drive, *places, up=up, turned=turned):
+        return [drive.at(turned(m), NORTH if up else SOUTH, way)[0] for m in places]
+
+      # a ramp's lower sign in the stretch: not the road's, nor just before it, or after it to the next one
+      signs, stretch = [(0, 90, 0), (4800, 60, 0), (6000, 90, 0), (7500, 60, 0), (8600, 90, 0)], (5000, 8000)
+      assert at_places(drive_by(signs, stretch), 4790, 4810, 5010, 7600, 8010, 8590, 8610) == [90, 80, 80, 80, 80, 80, 90], up
+      # the next one after it as low (台2 at 84K), or none: it's the road's from the stretch's end on, as is what's ahead there
+      for after in ([(8600, 60, 0), (12000, 90, 0)], [(8600, 50, 0), (12000, 90, 0)], []):
+        drive = drive_by(signs[:4] + after, stretch)
+        assert at_places(drive, 4810, 5010, 7600, 7990, 8010, 8590) == [80, 80, 80, 80, 60, 60], (up, after)
+        drive.limits.reset()
+        assert drive.at(turned(7500), NORTH if up else SOUTH, way) == (80, 60, 500, "camera"), (up, after)
+      # as low before it, or none: the road's until the stretch begins (台2 at 73.7K)
+      for before in ([(0, 90, 0), (4000, 60, 0)], [(0, 90, 0), (4000, 50, 0)], []):
+        drive = drive_by(before + signs[1:], stretch)
+        assert at_places(drive, 4810, 4990, 5010, 7600, 8010, 8610) == [60, 60, 80, 80, 80, 90], (up, before)
+        drive.limits.reset()
+        assert drive.at(turned(4900), NORTH if up else SOUTH, way) == (60, 80, 100, "sign"), (up, before)
+      # higher again, but far on: a km of it
+      assert at_places(drive_by(signs[:4] + [(9500, 90, 0)], stretch), 8010, 8990, 9010, 9490, 9510) == [80, 80, 60, 60, 90], up
+      # two stretches 100 m apart with a lower sign over both ends: no lower limit between them, whichever is first in the data
+      two = [(5000, 7900), (8000, 9500)]
+      for stretches in (two, two[::-1]):
+        drive = drive_by([(0, 90, 0), (7500, 60, 0), (8300, 60, 0), (9800, 60, 0)], *stretches)
+        assert at_places(drive, 7600, 7890, 7950, 8010, 8400, 9490, 9510) == [80, 80, 80, 80, 80, 80, 60], (up, stretches)
+      # a lower sign from long before it is the road's until there; and a higher one, right before it and after it, too
+      assert at_places(drive_by([(0, 90, 0), (4000, 60, 0), (9000, 90, 0)], stretch), 3990, 4010, 4990, 5010) == [90, 60, 60, 80], up
+      assert at_places(drive_by([(0, 60, 0), (4800, 90, 0)], stretch), 4790, 4810, 4990, 5010, 8010) == [60, 90, 90, 80, 90], up
+      # an address' other stretch, as if there were two rows
+      drive = drive_by([(0, 60, 0), (4000, 60, 0), (7000, 60, 0)], (5000, 6000), more=[(8000, 9000)], limit=40, address="台3線5K至6K及8K至9K(區間測速)")
+      assert at_places(drive, 4990, 5010, 6010, 7990, 8010, 8990, 9010) == [60, 40, 60, 60, 40, 40, 60], up
 
   def test_on_a_street(self):
     drive = Drive(data(cameras=[camera(1000, 60, 0, address="大溪區介壽路941號前")]))
