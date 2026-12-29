@@ -384,7 +384,7 @@ class TestTaipei(OpenpilotTestCase):
     line = [[[0, 25_045_000, 121_545_000], [9_000, 24_964_000, 121_545_000]]]
     found = TwLimits()
     def limit(route, m, up, osm=0):
-      place = found.roads[route].place(m)
+      place = found.roads[route].nearest_place(m)[:2]
       found.reset()
       result = found.update(100., *place, SOUTH if up else NORTH, 4., Way(route, "primary", "", osm * KPH))
       return round(result.limit / KPH), round(result.ahead / KPH)
