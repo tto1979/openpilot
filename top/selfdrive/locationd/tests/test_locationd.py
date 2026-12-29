@@ -55,6 +55,16 @@ class TestLocationdProc(OpenpilotTestCase):
     # started once per test: a restart leaves the old one's readers on the sockets, and every send waited for them
     self.params.put_bool("UbloxAvailable", ublox, block=True)
     managed_processes['locationd_llk'].start()
+    # sent before it reads, a message is lost, and which was the first decided how it started: a fix before the first carState has a heading
+    # that isn't known, on a slow runner now and then
+    self.reads = [self.LLD_MSGS[0] if ublox else self.QCOM_MSGS[0]] + self.LLD_MSGS[1:]
+    self.wait_until_read(self.reads)
+
+  def wait_until_read(self, names):
+    end = time.monotonic() + 10.0
+    while not all(self.pm.all_readers_updated(name) for name in names):
+      assert time.monotonic() < end, f"locationd doesn't read {names}"
+      time.sleep(1e-4)
 
   def teardown_method(self):
     managed_processes['locationd_llk'].stop()
@@ -132,8 +142,8 @@ class TestLocationdProc(OpenpilotTestCase):
     return [float(-d[2]), float(-d[1]), float(-d[0])]  # locationd takes the sensor's (-v2, -v1, -v0) as the device's (x, y, z)
 
   def send(self, start, end, names):
-    """fake messages of the services named from second `start` to `end`, at their frequencies in services.py; what
-    locationd answers to them in self.llk_msg"""
+    """fake messages of the services named from second `start` to `end`, at their frequencies in services.py, each once
+    locationd has read the one before (of those that come faster it reads only the last); what it answers to them in self.llk_msg"""
     self.llk_msg = None
     msgs = []
     for sec in range(start, end):
@@ -145,8 +155,9 @@ class TestLocationdProc(OpenpilotTestCase):
 
     for msg in sorted(msgs, key=lambda x: x.logMonoTime):
       self.pm.send(msg.which(), msg)
+      if msg.which() in self.reads:
+        self.wait_until_read([msg.which()])
       if msg.which() == "cameraOdometry":
-        self.pm.wait_for_readers_to_update(msg.which(), 0.1, dt=0.005)
         # read as it goes: locationd's publisher, starting, unregisters the readers there are (msgq), and one
         # registers again only when it reads, from the messages after. Read once at the end it had none
         self.recv_llk()
