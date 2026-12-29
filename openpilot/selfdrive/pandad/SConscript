@@ -11,3 +11,5 @@ if arch != "Darwin":
     env.Program('tests/test_pandad_canprotocol', ['tests/test_pandad_canprotocol.cc'], LIBS=[panda] + libs)
     # TOP (B-51): how USB transfers are tried again, no libusb
     env.Program('tests/test_usb_retry', ['tests/test_usb_retry.cc'])
+    # TOP: the comma three's voltage from its INA231
+    env.Program('tests/test_ina231', ['tests/test_ina231.cc'])

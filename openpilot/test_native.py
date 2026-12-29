@@ -10,6 +10,7 @@ NATIVE_TESTS = (
   "openpilot/common/tests/test_swaglog",
   "openpilot/selfdrive/pandad/tests/test_pandad_canprotocol",
   "openpilot/selfdrive/pandad/tests/test_usb_retry",  # TOP (B-51)
+  "openpilot/selfdrive/pandad/tests/test_ina231",  # TOP
   "openpilot/tools/cabana/tests/test_dbc_core",
 )
 

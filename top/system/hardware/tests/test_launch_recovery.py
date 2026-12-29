@@ -664,3 +664,71 @@ class TestLiteEnv(OpenpilotTestCase):
     src = LAUNCH.read_text()
     main = src[src.index("  lite_env\n"):]
     assert main.index("lite_env") < main.index("set_tici_hw") < main.index("set_lite_hw")
+
+
+class TestTiciGpios(OpenpilotTestCase):
+  """TOP: the pins AGNOS 20 doesn't set up on a comma three: its USB hub's reset, the u-blox's, and the power alert"""
+
+  def setup_method(self):
+    self.tmp = tempfile.TemporaryDirectory()
+    t = Path(self.tmp.name)
+    self.bin, self.sys, self.log = t / "bin", t / "sys", t / "log"
+    self.gpio, self.usb = self.sys / "class/gpio", self.sys / "bus/usb/devices/usb1/power/control"
+    self.bin.mkdir()
+    self.gpio.mkdir(parents=True)
+    self.usb.parent.mkdir(parents=True)
+    self.usb.write_text("auto\n")
+    # sudo tee: what's written where, and a pin exported shows up (not the ones in NO_PIN)
+    (self.bin / "sudo").write_text(f"""#!/bin/bash
+if [ "$1" = tee ]; then
+  v="$(cat)"
+  echo "${{2#{self.sys}/}} $v" >> {self.log}
+  if [ "$2" != {self.gpio}/export ]; then echo "$v" > "$2"
+  elif [[ " $NO_PIN " != *" $v "* ]]; then mkdir {self.gpio}/gpio$v && touch {self.gpio}/gpio$v/{{active_low,direction,edge,value}}; fi
+elif [ "$1" = systemctl ]; then
+  echo "$*" >> {self.log}
+fi
+""")
+    (self.bin / "systemctl").write_text("""#!/bin/bash
+case "$1" in
+  cat) [ -z "$NO_SERVICE" ] ;;
+  is-active) [ -n "$ACTIVE" ] ;;
+  *) exit 1 ;;
+esac
+""")
+    (self.bin / "sleep").write_text("#!/bin/bash\n")
+    for f in self.bin.iterdir():
+      f.chmod(0o755)
+
+  def teardown_method(self):
+    self.tmp.cleanup()
+
+  def _run(self, **env: str) -> list[str]:
+    script = "function tici_modem_service { echo modem >> " + str(self.log) + "; }\n" + launch_function("tici_power_drop") + \
+             launch_function("set_tici_gpios") + "set_tici_gpios\n"
+    self.log.write_text("")
+    subprocess.run(["bash", "-c", script.replace("/sys/", f"{self.sys}/")], check=True, capture_output=True,
+                   env={**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", **env})
+    return self.log.read_text().splitlines()
+
+  RESTART = ["systemctl reset-failed power_drop_monitor.service", "systemctl restart --no-block power_drop_monitor.service"]
+  # the hub is let out last, with the modem's service set up and the root hub awake
+  HUB = ["modem", "bus/usb/devices/usb1/power/control on", "class/gpio/gpio30/direction high"]
+
+  def test_agnos_20(self):
+    pins = ["30", "32", "33", "1264"]  # HUB_RST_N, the u-blox's reset and safeboot, POWER ALERT
+    assert self._run() == [f"class/gpio/export {p}" for p in pins] + self.RESTART + self.HUB
+    # openpilot started again: all there, the service running
+    assert self._run(ACTIVE="1") == self.HUB
+
+  def test_power_drop_monitor_not_there(self):
+    assert not set(self._run(NO_SERVICE="1")) & set(self.RESTART)
+
+  def test_no_power_alert_pin(self):
+    # it'd fail again without the pin
+    log = self._run(NO_PIN="1264")
+    assert not set(log) & set(self.RESTART) and log[-3:] == self.HUB
+
+  def test_no_root_hub(self):
+    self.usb.unlink()
+    assert self._run()[-2:] == [self.HUB[0], self.HUB[2]]

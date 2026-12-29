@@ -14,9 +14,10 @@ from openpilot.top.system import flash_panda as flash_button
 
 
 class FakePanda:
-  def __init__(self, serial, bootstub=False, up_to_date=False, boots_after_flash=True, recovers=True, internal=True):
+  def __init__(self, serial, bootstub=False, up_to_date=False, boots_after_flash=True, recovers=True, internal=True, untyped=False):
     self.serial = serial
     self.internal = internal
+    self.untyped = untyped
     self.bootstub = bootstub
     self._up_to_date = up_to_date
     self._boots_after_flash = boots_after_flash
@@ -32,6 +33,9 @@ class FakePanda:
 
   def is_internal(self):
     return self.internal
+
+  def is_untyped_bootstub(self):
+    return self.untyped
 
   def get_version(self):
     return "bootstub" if self.bootstub else "DEV-0e1eb455-DEBUG"
@@ -55,21 +59,36 @@ class FakePanda:
 class TestFlashPanda(unittest.TestCase):
   """TOP: the comma three's dos panda (F4, USB) doesn't enter DFU from the GPIOs with the car on, so it's updated from its bootstub"""
 
-  def _flash(self, device_type, pandas, force=False):
+  def _flash(self, device_type, pandas, force=False, hub=True, behind_hub=(), dfu_on=("usb", "spi")):
+    """hub: the comma three's USB hub is there; behind_hub: the pandas that show up once it's reset; dfu_on: where the
+    panda's DFU shows up"""
     by_serial = {p.serial: p for p in pandas}
     dfu_panda = FakePanda("dfu")
+    self.calls = []
+
+    def reset_usb_hub():
+      if hub:
+        return False
+      self.calls.append("reset hub")
+      by_serial.update({p.serial: p for p in behind_hub})
+      return True
+
+    def wait_for_dfu(serial, timeout=None, spi=True):
+      self.calls.append("DFU on USB or SPI" if spi else "DFU on USB")
+      return "usb" in dfu_on or (spi and "spi" in dfu_on)
 
     def make_panda(serial, cli=True):
       assert cli is False
       return by_serial[serial] if serial in by_serial else dfu_panda
 
     with mock.patch.object(pandad, "HARDWARE") as hw, mock.patch.object(pandad, "Panda") as panda_cls, \
-         mock.patch.object(pandad, "PandaDFU") as dfu_cls:
+         mock.patch.object(pandad, "PandaDFU") as dfu_cls, mock.patch.object(pandad, "reset_usb_hub", side_effect=reset_usb_hub), \
+         mock.patch.object(pandad, "TICI_USB_TIMEOUT", 0.):
       hw.get_device_type.return_value = device_type
       panda_cls.side_effect = make_panda
       panda_cls.usb_list.side_effect = lambda: list(by_serial)
       panda_cls.spi_list.side_effect = lambda: ["dfu"]  # as DFU leaves it, in its bootstub
-      panda_cls.wait_for_dfu.return_value = True
+      panda_cls.wait_for_dfu.side_effect = wait_for_dfu
       try:
         pandad.flash_panda(force)
       finally:
@@ -139,6 +158,34 @@ class TestFlashPanda(unittest.TestCase):
     # e.g. a panda that doesn't come up on USB at all
     self._flash("tici", [])
     self.assert_dfu()
+    self.assertEqual(self.calls, ["DFU on USB"])  # an SPI probe before its USB is up would keep it off USB
+
+  def test_dfu_on_spi_only_after_usb(self):
+    self._flash("tici", [], dfu_on=("spi",))
+    self.assert_dfu()
+    self.assertEqual(self.calls, ["DFU on USB", "DFU on USB or SPI"])
+    with self.assertRaisesRegex(AssertionError, "didn't enter DFU"):
+      self._flash("tici", [], dfu_on=())
+
+  def test_missing_hub_reset_first(self):
+    # the panda is behind it: DFU can't show up on USB either
+    p, up_to_date = FakePanda("dos"), FakePanda("dos", up_to_date=True)
+    self._flash("tici", [], hub=False, behind_hub=[p])
+    self.assertEqual((p.flashed, self.calls), (1, ["reset hub"]))
+    self.assert_no_dfu()
+    self._flash("tici", [], hub=False, behind_hub=[up_to_date])  # nothing wrong with the panda
+    self.assertEqual(up_to_date.flashed, 0)
+    self.assert_no_dfu()
+
+  def test_no_panda_behind_the_hub(self):
+    # or a device without the hub, its panda elsewhere: DFU as before
+    self._flash("tici", [], hub=False)
+    self.assert_dfu()
+    self.assertEqual(self.calls, ["reset hub", "DFU on USB"])
+
+  def test_hub_left_alone_with_a_panda_there(self):
+    self._flash("tici", [FakePanda("dos")], hub=False)
+    self.assertEqual(self.calls, [])
 
   def test_other_devices_go_through_dfu(self):
     for device_type in ("tizi", "mici"):
@@ -148,18 +195,40 @@ class TestFlashPanda(unittest.TestCase):
         self.assertEqual(p.flashed, 0)
         self.panda_cls.usb_list.assert_not_called()
         self.assert_dfu()
+        self.assertEqual(self.calls, ["DFU on USB or SPI"])
+
+
+class TestResetUsbHub(unittest.TestCase):
+  """TOP: the comma three's USB hub, with its panda and modem behind it"""
+
+  def _reset(self, *paths):
+    calls = mock.Mock()
+    with mock.patch.object(pandad.os.path, "exists", side_effect=lambda p: p in paths), mock.patch.object(pandad, "sudo_write", calls.write), \
+         mock.patch.object(pandad, "gpio_init", calls.init), mock.patch.object(pandad, "gpio_set", calls.set), \
+         mock.patch.object(pandad.time, "sleep", calls.sleep):
+      return pandad.reset_usb_hub(), calls.mock_calls
+
+  def test_there(self):
+    self.assertEqual(self._reset(pandad.TICI_USB_ROOT, pandad.TICI_USB_HUB), (False, []))
+
+  def test_missing(self):
+    pulse = [mock.call.init(30, True), mock.call.set(30, False), mock.call.sleep(0.2), mock.call.set(30, True)]
+    awake = mock.call.write("on", "/sys/bus/usb/devices/usb1/power/control")
+    self.assertEqual(self._reset(pandad.TICI_USB_ROOT), (True, [awake] + pulse))
+    self.assertEqual(self._reset(), (True, pulse))
 
 
 class TestOwnPanda(unittest.TestCase):
   """TOP: the comma 3X's and four's own panda is on SPI, the comma three's on USB; another one on the USB port isn't it"""
 
   def _run(self, device_type, usb, spi, func, timeout=0.):
-    """usb, spi: {serial: is it a comma device's own type}"""
+    """usb, spi: {serial: is it a comma device's own type, None in a bootstub that doesn't say}"""
     opened = []
 
     def make_panda(serial, cli=True):
       opened.append(serial)
-      return FakePanda(serial, up_to_date=True, internal={**usb, **spi}[serial])
+      internal = {**usb, **spi}[serial]
+      return FakePanda(serial, up_to_date=True, internal=internal is True, untyped=internal is None)
 
     with mock.patch.object(pandad, "HARDWARE") as hw, mock.patch.object(pandad, "Panda", side_effect=make_panda) as panda_cls, \
          mock.patch.object(pandad, "PANDA_WAIT_TIMEOUT", timeout):
@@ -184,6 +253,10 @@ class TestOwnPanda(unittest.TestCase):
     self.assertEqual(self.wait("tici", {"aux": False, "aux2": False}, {}), "aux")
     self.assertIsNone(self.wait("tici", {}, {}))
     self.assertEqual(self.wait("pc", {"red": False}, {}), "red")
+    # in one of the first bootstubs, which don't say their type
+    self.assertEqual(self.wait("tici", {"own": None}, {}), "own")
+    self.assertEqual(self.wait("tici", {"aux": False, "own": None}, {}), "own")
+    self.assertEqual(self.wait("tici", {"aux": None, "own": True}, {}), "own")
 
   def test_waits(self):
     start = time.monotonic()

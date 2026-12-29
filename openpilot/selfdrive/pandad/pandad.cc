@@ -5,6 +5,7 @@
 #include <cassert>
 #include <cerrno>
 #include <memory>
+#include <optional>
 #include <thread>
 #include <utility>
 
@@ -16,6 +17,7 @@
 #include "common/timing.h"
 #include "common/util.h"
 #include "common/hardware/hw.h"
+#include "selfdrive/pandad/ina231.h"
 
 #define MAX_IR_PANDA_VAL 50
 #define CUTOFF_IL 400
@@ -249,8 +251,14 @@ void send_peripheral_state(Panda *panda, PubMaster *pm) {
   ps.setPandaType(panda->hw_type);
 
   health_t health = *health_opt;
-  ps.setVoltage(health.voltage_pkt);
-  ps.setCurrent(health.current_pkt);
+  // TOP: the comma three's from the device's INA231, its panda can't measure the voltage (ina231.h)
+  std::optional<ina231::Reading> input;
+  if (panda->hw_type == cereal::PandaState::PandaType::DOS) {
+    static ina231::Ina231 device_input;
+    input = device_input.read();
+  }
+  ps.setVoltage(input ? input->voltage_mV : health.voltage_pkt);
+  ps.setCurrent(input ? input->current_mA : health.current_pkt);
 
   uint16_t fan_speed_rpm = panda->get_fan_speed();
   ps.setFanSpeedRpm(fan_speed_rpm);

@@ -7,19 +7,28 @@ import time
 
 from panda import Panda, PandaDFU
 from openpilot.common.basedir import BASEDIR
+from openpilot.common.gpio import gpio_init, gpio_set
 from openpilot.common.params import Params
 from openpilot.common.hardware import HARDWARE
+from openpilot.common.hardware.comma.pins import GPIO
 from openpilot.common.swaglog import cloudlog
+from openpilot.common.utils import sudo_write
 
 
 PANDA_WAIT_TIMEOUT = 5 if HARDWARE.get_device_type() == "tici" else 1
 
+# TOP: the comma three's internal panda and modem sit behind a USB hub, 1-1 on this root hub
+TICI_USB_ROOT = "/sys/bus/usb/devices/usb1"
+TICI_USB_HUB = "/sys/bus/usb/devices/1-1"
+TICI_USB_TIMEOUT = 10  # s, for the panda (or its DFU) to show up on USB after a hub reset, on entering DFU, on leaving it
 
-def device_panda(serial: str) -> bool:
-  """TOP: one of the types a comma device has inside, not a panda on a cable"""
+
+def device_panda(serial: str, untyped: bool = False) -> bool:
+  """TOP: one of the types a comma device has inside, not a panda on a cable. untyped: one in a bootstub from before
+  August 2021 instead, which doesn't say its type: the first comma threes'"""
   try:
     with Panda(serial, cli=False) as p:
-      return bool(p.is_internal())
+      return bool(p.is_untyped_bootstub() if untyped else p.is_internal())
   except Exception:
     cloudlog.exception(f"pandad: couldn't ask panda {serial} for its type")
     return False
@@ -28,7 +37,7 @@ def device_panda(serial: str) -> bool:
 def own_panda(serials: list[str]) -> str | None:
   """TOP: this device's panda of those there, the same one ./pandad takes (Panda::own)"""
   if len(serials) > 1:
-    return next((s for s in serials if device_panda(s)), serials[0])
+    return next((s for untyped in (False, True) for s in serials if device_panda(s, untyped)), serials[0])
   return serials[0] if serials else None
 
 
@@ -42,6 +51,16 @@ def wait_for_own_panda(timeout: float) -> str | None:
     if serials or time.monotonic() >= end:
       return own_panda(serials)
     time.sleep(0.1)
+
+
+def wait_for_usb_panda(timeout: float) -> bool:
+  """TOP: is there a panda on USB, within timeout s"""
+  end = time.monotonic() + timeout
+  while not Panda.usb_list():
+    if time.monotonic() >= end:
+      return False
+    time.sleep(0.1)
+  return True
 
 
 def panda_ready() -> bool:
@@ -91,19 +110,48 @@ def flash_usb_pandas(force: bool = False) -> bool:
   return True
 
 
+def reset_usb_hub() -> bool:
+  """TOP: without its USB hub a comma three has neither its panda nor the panda's DFU on USB (nor its modem): reset the hub,
+  and keep the root hub awake, asleep it can miss the hub showing up (as sunnypilot does). False with the hub there"""
+  if os.path.exists(TICI_USB_HUB):
+    return False
+  cloudlog.warning("USB hub not found, resetting it")
+  if os.path.exists(TICI_USB_ROOT):
+    sudo_write("on", f"{TICI_USB_ROOT}/power/control")
+  gpio_init(GPIO.HUB_RST_N, True)
+  gpio_set(GPIO.HUB_RST_N, False)
+  time.sleep(0.2)
+  gpio_set(GPIO.HUB_RST_N, True)
+  return True
+
+
+def wait_for_dfu() -> bool:
+  """TOP: on a comma three, on USB alone first. ST's bootloader stays on the first interface it hears from: looking on SPI
+  too before its USB is up (we did 0.5 s after entering DFU) keeps the dos panda's off USB, "panda didn't enter DFU" (found
+  by sunnypilot, which waits 3 s). Then on SPI as well, in case the panda is there"""
+  if HARDWARE.get_device_type() == "tici" and Panda.wait_for_dfu(None, timeout=TICI_USB_TIMEOUT, spi=False):
+    return True
+  return Panda.wait_for_dfu(None, timeout=5)
+
+
 def flash_panda(force: bool = False) -> None:
   """Reflash bootstub + app from the ST bootloader. Works from any state the panda can be in."""
   cloudlog.warning("flashing panda")
   # TOP: keep through upstream merges, the comma three's dos panda can't enter DFU with the car on (see flash_usb_pandas)
-  if HARDWARE.get_device_type() == "tici" and flash_usb_pandas(force):
-    cloudlog.warning("done flashing panda")
-    return
+  tici = HARDWARE.get_device_type() == "tici"
+  if tici:
+    flashed = flash_usb_pandas(force)
+    if not flashed and reset_usb_hub() and wait_for_usb_panda(TICI_USB_TIMEOUT):
+      flashed = flash_usb_pandas(force)
+    if flashed:
+      cloudlog.warning("done flashing panda")
+      return
   HARDWARE.recover_internal_panda()
-  assert Panda.wait_for_dfu(None, timeout=5), "panda didn't enter DFU"
+  assert wait_for_dfu(), "panda didn't enter DFU"
   with PandaDFU(None) as dfu:
     dfu.recover()
 
-  serial = wait_for_own_panda(5)
+  serial = wait_for_own_panda(TICI_USB_TIMEOUT if tici else 5)
   assert serial is not None, "panda didn't boot into bootstub"
   with Panda(serial, cli=False) as p:
     p.flash()

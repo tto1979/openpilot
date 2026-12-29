@@ -219,10 +219,11 @@ function set_tici_hw {
 # AGNOS 20 set up its GPIOs for the comma 3X/four only (boot.sh's setup_gpios). On a comma three the internal
 # panda and the modem sit behind a USB hub that AGNOS 12.x took out of reset at boot (gpio.sh: HUB_RST_N=30 high);
 # without it neither shows up ("panda didn't enter DFU", no IMEI so no registration). pigeond also drives the
-# u-blox's reset and safeboot pins (32, 33), which AGNOS 20 exports on the comma four only.
+# u-blox's reset and safeboot pins (32, 33), which AGNOS 20 exports on the comma four only. 1264 is the INA231's power
+# alert (tici_power_drop).
 function set_tici_gpios {
   local p d i
-  for p in 30 32 33; do
+  for p in 30 32 33 1264; do
     d=/sys/class/gpio/gpio$p
     [ -d "$d" ] || echo "$p" | sudo tee /sys/class/gpio/export > /dev/null
     for i in $(seq 1 20); do
@@ -232,10 +233,25 @@ function set_tici_gpios {
     sudo chgrp -f gpio "$d" "$d"/{active_low,direction,edge,value}
     sudo chmod -f 770 "$d" "$d"/{active_low,direction,edge,value}
   done
+  tici_power_drop
   # before the hub lets the modem show up
   tici_modem_service
+  # awake: asleep, the root hub can miss the hub showing up, and the panda and modem with it (as sunnypilot does)
+  d=/sys/bus/usb/devices/usb1/power/control
+  if [ -e "$d" ]; then echo on | sudo tee "$d" > /dev/null; fi
   # an output that starts high: a hub that's already up isn't reset
   echo high | sudo tee /sys/class/gpio/gpio30/direction > /dev/null
+}
+
+# AGNOS halts cleanly when the input voltage drops (power_drop_monitor.service, on the comma three too): it waits on the
+# INA231's power alert, GPIO 1264, which AGNOS 12.x exported on the comma three and AGNOS 20 only does on the comma 3X.
+# Without it the service failed at boot until systemd gave up on it: started again now that the pin is there.
+function tici_power_drop {
+  [ -d /sys/class/gpio/gpio1264 ] || return 0
+  systemctl cat power_drop_monitor.service > /dev/null 2>&1 || return 0
+  systemctl is-active --quiet power_drop_monitor.service && return 0
+  sudo systemctl reset-failed power_drop_monitor.service
+  sudo systemctl restart --no-block power_drop_monitor.service
 }
 
 # AGNOS 20's modem service is written for the comma 3X/four. On a comma three's EG25 it turns on SIM detection, which

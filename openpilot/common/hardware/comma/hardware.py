@@ -439,6 +439,10 @@ class HardwareComma(HardwareBase):
     if "tici" in self.get_device_type():
       affine_irq(3, "xhci-hcd:usb3")  # aux panda USB (or potentially anything else on USB)
       affine_irq(3, "xhci-hcd:usb1")  # internal panda USB (also modem)
+      # TOP: asleep, the root hub can miss the hub that has the panda and the modem behind it showing up (sunnypilot).
+      # launch_chffrplus.sh does it before letting the hub out of reset (set_tici_gpios), if it's there by then
+      if os.path.exists("/sys/bus/usb/devices/usb1"):
+        sudo_write("on", "/sys/bus/usb/devices/usb1/power/control")
     try:
       pid = subprocess.check_output(["pgrep", "-f", "spi0"], encoding='utf8').strip()
       subprocess.call(["sudo", "chrt", "-f", "-p", "1", pid])
