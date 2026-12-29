@@ -10,7 +10,7 @@ from fontTools.ttLib import TTFont
 
 from openpilot.system.ui.lib import runtime_font
 from openpilot.system.ui.lib.application import FONT_DIR
-from openpilot.system.ui.lib.runtime_font import RuntimeFont, SharedRuntimeFont
+from openpilot.system.ui.lib.runtime_font import NameFont, RuntimeFont, SharedRuntimeFont, name_font
 
 ROAD_FONT = "OpFont-SemiBold.otf"
 HANZI = range(0x4E00, 0xA000)
@@ -119,6 +119,42 @@ class TestRuntimeFont(unittest.TestCase):
     with mock.patch.multiple(runtime_font.rl, load_font_ex=lambda *a: SimpleNamespace(texture=SimpleNamespace(id=0)), unload_font=unloaded.append):
       font = RuntimeFont()
       assert font.get("石碇", fallback) is fallback and font.get("中山路", fallback) is fallback and not unloaded
+
+  def test_a_font_of_its_own_for_each_name(self):
+    # TOP: a new road's name loaded some 130 characters again, twice (the HUD's and the panel's): the UI's frame 14 to 23 ms late (C3)
+    loaded, unloaded = [], []
+
+    def load(path, size, codepoints, count):
+      loaded.append((Path(path).name, codepoints))
+      assert count == len(codepoints)
+      return SimpleNamespace(texture=SimpleNamespace(id=len(loaded)))
+
+    font, fallback = NameFont(), cast(Any, object())
+    with mock.patch.multiple(runtime_font.rl, load_font_ex=load, set_texture_filter=lambda *a: None, unload_font=unloaded.append):
+      first = font.get("中山北路", fallback)
+      assert loaded == [(ROAD_FONT, sorted({ord(c) for c in "中山北路."}))]  # and it may be cut at the end: "中山..."
+      for _ in range(10):  # back and forth at a junction, the panel's and the HUD's
+        assert font.get("中山北路", fallback) is first and font.get("Main St", fallback) is not first
+      assert len(loaded) == 2 and not unloaded
+      assert font.get("中山北路", fallback) is first
+      other = font.get("Main St", fallback)
+      assert font.get("中山北路", fallback) is first
+      kept = [font.get(c, fallback) for c in "一二三四五六七"]
+      assert len(loaded) == 9 and font.get("中山北路", fallback) is first  # the one used longest ago went
+      assert unloaded == [other] and all(font.get(c, fallback) is f for c, f in zip("一二三四五六七", kept, strict=True)) and len(loaded) == 9
+      font._unload()
+      assert len(unloaded) == 9
+    # not loaded: the app's font, and not tried again each frame
+    none = mock.Mock(return_value=SimpleNamespace(texture=SimpleNamespace(id=0)))
+    with mock.patch.multiple(runtime_font.rl, load_font_ex=none, unload_font=unloaded.append):
+      font = NameFont()
+      assert font.get("石碇", fallback) is fallback and font.get("石碇", fallback) is fallback
+      assert none.call_count == 1
+      for c in "一二三四五六七八九":
+        assert font.get(c, fallback) is fallback
+      font._unload()
+      assert len(unloaded) == 9
+    assert name_font() is name_font()
 
   def test_shared_in_one_frame(self):
     # a list of Wi-Fi networks: raylib draws at the frame's end, a font unloaded in it would leave the names before it

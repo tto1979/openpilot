@@ -1,7 +1,7 @@
 """TOP: the navigation panel's map in the style of Google Maps (top_navigation.py on the comma 3 / 3X), rendered by
 navmapd. Seen from behind and above the car, headed along the route: land, parks and water, the buildings' footprints,
-the roads in their colors, the route in blue, the car's arrow and the destination's pin. The road names are given as
-labels, and the haze far ahead as rows, for the UI to draw (it has the fonts and the GPU).
+the roads in their colors, the route in blue, the car's arrow, the destination's pin, a haze far ahead and the road names
+(lettering.py). The UI only copies the picture onto the screen: it draws in software, 20 frames a second, with no time to spare.
 
 Buildings can also be drawn in 3D (SOLID, with their heights) or not at all. In 3D it takes about half as long again.
 
@@ -11,7 +11,6 @@ the loops it's slow at in C++ (raster.py, map_raster.cc): no OpenCV or Pillow on
 Coordinates: tiles in normalized Web Mercator (x east, y south, 0..1), the car's surroundings in meters (right,
 ahead, up), the frame in pixels (x right, y down)."""
 import ctypes
-import json
 import math
 import struct
 from dataclasses import dataclass, field
@@ -19,6 +18,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from openpilot.top.selfdrive.navigation import raster
+from openpilot.top.selfdrive.navigation.lettering import Lettering
 
 # TOP: navmapd's map, in NavMapState for the panel's status: opened, being opened, or none of the sources opens (no
 # token for Mapbox, no offline maps): the panel says why it has no map
@@ -121,7 +121,7 @@ STYLE_EDGE = np.array([raster.pack(*(st.edge or st.fill)) for st in LINE_STYLES]
 STYLE_RANK = np.argsort(np.array(DRAW_ORDER))  # place in DRAW_ORDER of each style
 ROAD_MARGIN = 20.0  # meters: farther from its points than any road is drawn, to the corners of its square ends
 LABEL_LIMIT = 7
-LABEL_FONT_SIZE = 46  # the panel draws the labels this size (top_navigation.py); 34, then 40, were small to read at a glance
+LABEL_FONT_SIZE = 46  # in the panel's pixels, as the UI's sizes (lettering.FONT_SCALE); 34, then 40, were small to read at a glance
 # pixels per CJK / other character at that size (OpFont-SemiBold: a CJK one is the size, others ~0.53 of it), for
 # spacing labels apart, and a label's height
 LABEL_CHAR = (LABEL_FONT_SIZE, round(LABEL_FONT_SIZE * 0.53))
@@ -130,46 +130,22 @@ LABEL_SPOTS = (0.5, 0.3, 0.7, 0.15, 0.85)  # where along a road's piece on scree
 # TOP: drawn and sent as the panel shows it, a pixel of the screen each: the map area's, or all of the panel. The UI only
 # copies it onto the screen: scaling a smaller one up took it about 15 ms (C3X), and that frame of its was late
 PIXEL_BYTES = PANEL_WIDTH * PANEL_HEIGHT * 4  # RGBA: a whole panel's, the map area's are fewer
-LABEL_BYTES = 4096  # after the pixels: the length (uint32) and JSON of the labels and the haze
+STATE = struct.Struct('<4s??2x')  # after the pixels: pack_state
+STATE_MARK = b'TOPm'
+STATE_BYTES = STATE.size
 
 
-def pack_labels(labels: list[tuple[float, float, str]], haze: tuple[float, float] | None = None, full: bool = False,
-                held: bool = False) -> bytes:
-  """the block after a frame's pixels: as many labels as fit, the haze's rows, whether it's the full panel's, and whether it's held"""
-  labels = list(labels)
-  while True:
-    content: dict = {'l': [[x, y, text] for x, y, text in labels]}
-    if haze is not None:
-      content['h'] = [round(haze[0], 1), round(haze[1], 1)]
-    if full:
-      content['f'] = 1
-    if held:
-      content['w'] = 1
-    data = json.dumps(content, ensure_ascii=False).encode('utf-8')
-    if len(data) <= LABEL_BYTES - 4:
-      return struct.pack('<I', len(data)) + data + bytes(LABEL_BYTES - 4 - len(data))
-    labels.pop()
+def pack_state(full: bool = False, held: bool = False) -> bytes:
+  """what follows a frame's pixels: whether it's the full panel's and whether it's held (Frame)"""
+  return STATE.pack(STATE_MARK, full, held)
 
 
-def unpack_frame(block) -> tuple[list[tuple[float, float, str]], tuple[float, float] | None, bool, bool]:
-  """the labels, the haze's rows, whether the frame is the full panel's and whether it's held (Frame) from the block after
-  its pixels; none (and neither) if it's malformed"""
-  try:
-    length = struct.unpack_from('<I', block, 0)[0]
-    if not 0 < length <= LABEL_BYTES - 4:
-      return [], None, False, False
-    content = json.loads(bytes(block[4:4 + length]).decode('utf-8'))
-    labels = [(float(x), float(y), str(text)) for x, y, text in content['l']][:LABEL_LIMIT]
-    haze = content.get('h')
-    return labels, (float(haze[0]), float(haze[1])) if haze is not None else None, content.get('f') == 1, content.get('w') == 1
-  except (ValueError, TypeError, KeyError, IndexError, AttributeError, struct.error):
-    return [], None, False, False
-
-
-def unpack_labels(block) -> tuple[list[tuple[float, float, str]], tuple[float, float] | None]:
-  """the labels and the haze's rows from the block after a frame's pixels; none if it's malformed"""
-  labels, haze, _, _ = unpack_frame(block)
-  return labels, haze
+def unpack_state(block) -> tuple[bool, bool]:
+  """pack_state's two; neither if it isn't that"""
+  if len(block) < STATE_BYTES:
+    return False, False
+  mark, full, held = STATE.unpack_from(block, 0)
+  return (full, held) if mark == STATE_MARK else (False, False)
 
 
 def sent_size(full: bool) -> tuple[int, int]:
@@ -178,12 +154,12 @@ def sent_size(full: bool) -> tuple[int, int]:
 
 
 def frame_bytes(frame: "Frame") -> bytes:
-  """a frame's buffer: its pixels (sent_size, the map area's padded to a whole panel's), then its labels' block"""
+  """a frame's buffer: its pixels (sent_size, the map area's padded to a whole panel's), then unpack_state's"""
   rows, cols = frame.image.shape
   full = (cols, rows) == sent_size(True)
   assert full or (cols, rows) == sent_size(False)
   image = np.ascontiguousarray(frame.image)
-  return b''.join((image.data, bytes(PIXEL_BYTES - image.nbytes), pack_labels(frame.labels, frame.haze, full, frame.held)))
+  return b''.join((image.data, bytes(PIXEL_BYTES - image.nbytes), pack_state(full, frame.held)))
 
 
 @dataclass
@@ -500,8 +476,8 @@ def clip_ahead(r0, a0, r1, a1, low: float, high: float):
 @dataclass
 class Frame:
   image: np.ndarray  # (height, width: sent_size) packed RGBA: raster.pack
-  labels: list[tuple[float, float, str]]  # (x, y, road name): each label's center, in the panel's pixels
-  haze: tuple[float, float] | None = None  # panel rows: the haze is thick above the first, gone below the second
+  labels: list[tuple[float, float, str]]  # (x, y, road name): each label's center, in the panel's pixels, on the image already
+  haze: tuple[float, float] | None = None  # panel rows: the haze is thick above the first, gone below the second; on the image already
   held: bool = False  # where the car was seen last: no fix, and no estimate either
 
   @property
@@ -529,11 +505,11 @@ def ranges(first: np.ndarray, counts: np.ndarray) -> np.ndarray:
 
 
 class DisplayMap:
-  """Renders frames of a scene; the scene is swapped as the car moves on (set_scene). The haze far ahead is the panel's
-  to draw (a gradient over the frame costs the GPU nothing, blending it here a twentieth of a second on a comma 3)."""
+  """Renders frames of a scene; the scene is swapped as the car moves on (set_scene)"""
 
-  def __init__(self, width: int = WIDTH, height: int = HEIGHT, buildings: str = FLAT):
+  def __init__(self, width: int = WIDTH, height: int = HEIGHT, buildings: str = FLAT, lettering: Lettering | None = None):
     self.width, self.height = width, height
+    self.lettering = lettering or Lettering()
     self.buildings = buildings
     self.scene: Scene | None = None
     self._car_pixels: tuple[np.ndarray, np.ndarray] | None = None
@@ -569,8 +545,12 @@ class DisplayMap:
     self._car(image, camera)
     if scene is not None and segments is not None:
       labels = self._labels(camera, scene, *segments, route_lines=route_lines)
-    rows = camera.ground_row(np.array([camera.far, camera.fog_start])) / camera.scale
-    return Frame(image, labels, (float(rows[0]), float(rows[1])))
+    # far ahead the map fades into a pale haze, as Google's; the names on top
+    thick, clear = (float(row) for row in camera.ground_row(np.array([camera.far, camera.fog_start])))
+    raster.haze(image, packed(HAZE), round(thick), round(clear))
+    for x, y, text in labels:
+      self.lettering.draw(image, text, x * camera.scale, y * camera.scale, LABEL_FONT_SIZE * camera.scale)
+    return Frame(image, labels, (thick / camera.scale, clear / camera.scale))
 
   # ground
   def _areas(self, image: np.ndarray, camera: Camera, scene: Scene):

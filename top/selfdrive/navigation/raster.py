@@ -18,14 +18,20 @@ _array, _int, _int64, _double = ctypes.c_void_p, ctypes.c_int32, ctypes.c_int64,
 
 @cache
 def _lib() -> ctypes.CDLL:
-  """map_raster.cc, opened when something is drawn: the UI only takes the panel's sizes from here (display_map)"""
+  """map_raster.cc and map_text.cc, opened when something is drawn: the UI only takes the panel's sizes from here (display_map)"""
   lib = ctypes.CDLL(str(Path(__file__).with_name(f"libmap_raster{'.dylib' if sys.platform == 'darwin' else '.so'}")))
   lib.map_local.argtypes = [_array, _int64] + [_double] * 5 + [_array] * 2
   lib.map_edges.argtypes = [_array] * 6 + [_int64] + [_array] * 5
   lib.map_strokes.argtypes = [_array, _double] + [_array] * 6 + [_int64] + [_array] * 5
   lib.map_segments.argtypes = [_array, _double] + [_array] * 5 + [_int64, _array]
   lib.map_fill.argtypes = [_array, _int, _int] + [_array] * 5 + [_int64, _array, _int, _array]
-  lib.map_local.restype = None
+  # map_text.cc
+  lib.map_text_width.argtypes = [_array, _double, _array, _int]
+  lib.map_text.argtypes = [_array, _double, _array, _int, _double, _int, _array, _int, _int]
+  lib.map_lay.argtypes = [_array, _int, _int, _array, _int, _int, _int, _int]
+  lib.map_haze.argtypes = [_array, _int, _int, ctypes.c_uint32, _int, _int]
+  lib.map_text_width.restype, lib.map_text.restype = _double, _int
+  lib.map_local.restype = lib.map_lay.restype = lib.map_haze.restype = None
   lib.map_fill.restype = ctypes.c_bool
   lib.map_edges.restype = lib.map_strokes.restype = lib.map_segments.restype = _int64
   return lib
@@ -59,7 +65,6 @@ def _at(array: np.ndarray) -> int:
 
 
 def _fill(image: np.ndarray, x0, y0, x1, y1, polygon, colors, rank: np.ndarray | None):
-  assert image.dtype == np.uint32 and image.flags.c_contiguous and image.flags.writeable
   points = _doubles(x0, y0, x1, y1)
   polygon, colors = np.ascontiguousarray(polygon, dtype=np.int64), np.ascontiguousarray(colors, dtype=np.uint32)
   count = len(polygon)
@@ -68,8 +73,7 @@ def _fill(image: np.ndarray, x0, y0, x1, y1, polygon, colors, rank: np.ndarray |
     return
   assert all(len(p) == count for p in points)
   assert one_color or (polygon.min() >= 0 and polygon.max() < min(colors.size, colors.size if rank is None else rank.size))
-  height, width = image.shape
-  if not _lib().map_fill(_at(image), width, height, *(_at(p) for p in points), _at(polygon), count, _at(colors), one_color,
+  if not _lib().map_fill(*_drawn_on(image), *(_at(p) for p in points), _at(polygon), count, _at(colors), one_color,
                          None if rank is None else _at(rank)):
     raise MemoryError
 
@@ -132,6 +136,45 @@ def segments_in_view(camera: ctypes.Array, margin: float, right: np.ndarray, ahe
   assert not count or (min(starts.min(), line.min()) >= 0 and starts.max() < len(right) - 1 and line.max() < len(reach))
   visible = np.empty(count, dtype=np.int64)
   return visible[:_lib().map_segments(camera, margin, _at(right), _at(ahead), _at(starts), _at(line), _at(reach), count, _at(visible))]
+
+
+def _codepoints(text: str) -> np.ndarray:
+  return np.array([ord(c) for c in text], dtype=np.int32)
+
+
+def text_width(font: bytes, size: float, text: str) -> float:
+  """how wide a text is in pixels, size: its height; less than 0 if the file isn't a font"""
+  letters = _codepoints(text)
+  return _lib().map_text_width(font, size, _at(letters), len(letters))
+
+
+def text_ink(font: bytes, size: float, text: str, margin: int, width: int, height: int) -> np.ndarray:
+  """a text (height, width) as its ink, 0 to 255, its top left corner this many pixels in"""
+  letters, ink = _codepoints(text), np.zeros((height, width), dtype=np.uint8)
+  drawn = _lib().map_text(font, size, _at(letters), len(letters), margin, margin, _at(ink), width, height)
+  if drawn < 0:
+    raise MemoryError
+  if not drawn:
+    raise ValueError("not a font")
+  return ink
+
+
+def _drawn_on(image: np.ndarray) -> tuple[int, int, int]:
+  assert image.dtype == np.uint32 and image.flags.c_contiguous and image.flags.writeable
+  height, width = image.shape
+  return _at(image), width, height
+
+
+def lay(image: np.ndarray, picture: np.ndarray, x: int, y: int):
+  """a picture (packed RGBA, its colors times its alpha) over the image, its top left corner at (x, y)"""
+  picture = np.ascontiguousarray(picture, dtype=np.uint32)
+  rows, columns = picture.shape
+  _lib().map_lay(*_drawn_on(image), _at(picture), columns, rows, x, y)
+
+
+def haze(image: np.ndarray, color: int, thick: int, clear: int):
+  """a packed color over the image's rows above `thick`, less and less of it down to `clear`"""
+  _lib().map_haze(*_drawn_on(image), color, thick, clear)
 
 
 def pack(r: int, g: int, b: int, a: int = 255) -> int:

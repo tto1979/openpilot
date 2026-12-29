@@ -1,6 +1,7 @@
 """TOP: the navigation panel's map in Google Maps' style (display_map.py)"""
 import itertools
 import math
+from contextlib import contextmanager
 from unittest import mock
 
 import numpy as np
@@ -9,6 +10,7 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.top.selfdrive.navigation import display_map as dm
 from openpilot.top.selfdrive.navigation import raster
 from openpilot.top.selfdrive.navigation.benchmark_display_map import city
+from openpilot.top.selfdrive.navigation.lettering import TEXT_COLOR
 
 LON, LAT = 121.5170, 25.0478
 METERS = dm.EARTH_CIRCUMFERENCE * math.cos(math.radians(LAT))
@@ -24,6 +26,13 @@ def mercator(points) -> np.ndarray:
 def lon_lat(points) -> np.ndarray:
   m = mercator(points)
   return np.column_stack([m[:, 0] * 360 - 180, np.degrees(np.arctan(np.sinh(np.pi * (1 - 2 * m[:, 1]))))])
+
+
+@contextmanager
+def bare(view):
+  """without the haze and the names on it: the map's own colors"""
+  with mock.patch.object(raster, 'haze'), mock.patch.object(view, 'lettering'):
+    yield
 
 
 def box(x0, y0, x1, y1) -> np.ndarray:
@@ -108,7 +117,8 @@ class TestDisplayMap(OpenpilotTestCase):
     view.set_scene(scene([park, water], [road, cross], [tower, on_route]))
     route = lon_lat([(0, 0), (0, 260.0)])
     destination = tuple(lon_lat([(0, 260.0)])[0])
-    frame = view.render(LON, LAT, 0.0, SCALE, route, destination)
+    with bare(view):
+      frame = view.render(LON, LAT, 0.0, SCALE, route, destination)
     camera = dm.Camera(LON, LAT, 0.0, SCALE)
     assert frame.image.shape == (dm.HEIGHT, dm.WIDTH) and frame.rgba.shape == (dm.HEIGHT, dm.WIDTH, 4)
     assert rgb(frame, *pixel(camera, 0, 20)) == tuple(dm.ROUTE)  # the route ahead of the car
@@ -123,7 +133,7 @@ class TestDisplayMap(OpenpilotTestCase):
     assert rgb(frame, dm.WIDTH / 2, dm.CAR_ROW * dm.HEIGHT) == tuple(dm.CAR)  # the car's arrow
     pin_x, pin_y = pixel(camera, 0, 260)
     assert rgb(frame, pin_x, pin_y - (34 + 9) * camera.scale) == tuple(dm.PIN)
-    # far ahead the haze, the panel's to draw: thick above its first row, gone below its second (panel rows)
+    # far ahead the haze: thick above its first row, gone below its second (panel rows)
     assert frame.haze is not None
     thick, clear = frame.haze
     assert dm.FAR_ROW * dm.HEIGHT - 1 <= thick < clear < dm.CAR_ROW * dm.HEIGHT
@@ -196,7 +206,8 @@ class TestDisplayMap(OpenpilotTestCase):
     tunnel = (dm.MOTORWAY, np.array([(60, -200.0), (60, 600.0)]), -1, '')
     view.set_scene(scene(lines=[bridge, road, tunnel]))
     camera = dm.Camera(LON, LAT, 0.0, SCALE)
-    frame = view.render(LON, LAT, 0.0, SCALE)
+    with bare(view):
+      frame = view.render(LON, LAT, 0.0, SCALE)
     assert rgb(frame, *pixel(camera, 0, 100)) == dm.LINE_STYLES[dm.MOTORWAY].fill  # the bridge over the street
     assert rgb(frame, *pixel(camera, 60, 100)) == dm.LINE_STYLES[dm.STREET].fill  # the street over the tunnel
     assert rgb(frame, *pixel(camera, 60, 50)) == (232, 234, 238)  # the tunnel: pale
@@ -313,18 +324,42 @@ class TestDisplayMap(OpenpilotTestCase):
     assert rgb(frame, 10, dm.HEIGHT - 10) == tuple(dm.LAND) and rgb(frame, dm.WIDTH / 2, dm.CAR_ROW * dm.HEIGHT) == tuple(dm.CAR)
     assert frame.labels == []
 
-  def test_labels_block(self):
-    labels = [(10.5, 20.25, '中山北路'), (300.0, 400.0, 'Main St')]
-    block = dm.pack_labels(labels, (61.04, 243.0))
-    assert len(block) == dm.LABEL_BYTES and dm.unpack_labels(block) == (labels, (61.0, 243.0))
-    assert dm.unpack_labels(np.frombuffer(block, dtype=np.uint8)) == (labels, (61.0, 243.0))  # as the UI reads it
-    assert dm.unpack_labels(dm.pack_labels(labels)) == (labels, None)
-    many = [(1.0, 2.0, '路' * 300)] * 10
-    unpacked, haze = dm.unpack_labels(dm.pack_labels(many, (1.0, 2.0)))
-    assert len(dm.pack_labels(many)) == dm.LABEL_BYTES and len(unpacked) < 10 and haze == (1.0, 2.0)
-    for bad in (bytes(dm.LABEL_BYTES), b'\x05\x00\x00\x00{bad' + bytes(100), b'\xff\xff\xff\x7f', b'\x02\x00\x00\x00[]', b'\x09\x00\x00\x00{"h": [1]}'):
-      assert dm.unpack_labels(bad) == ([], None) and dm.unpack_frame(bad) == ([], None, False, False), bad
-    assert dm.unpack_frame(dm.pack_labels(labels, (1.0, 2.0), full=True)) == (labels, (1.0, 2.0), True, False)
-    assert dm.unpack_frame(dm.pack_labels(labels, held=True)) == (labels, None, False, True)
-    assert dm.unpack_frame(dm.pack_labels(labels)) == (labels, None, False, False)
+  def test_haze_and_names(self):
+    # the picture is all of the map: the UI only copies it. The haze over the map, the names over both, neither anywhere else
+    road = (dm.PRIMARY, np.array([(0, -200.0), (0, 900.0)]), 0, '中山北路')
+    cross = (dm.STREET, np.array([(-300.0, 60.0), (300.0, 60.0)]), 0, 'Main St')
+    for full in (False, True):
+      view = dm.DisplayMap(*dm.sent_size(full))
+      view.set_scene(scene(lines=[road, cross]))
+      with bare(view):
+        plain = view.render(LON, LAT, 0.0, SCALE)
+      frame = view.render(LON, LAT, 0.0, SCALE)
+      k = view.width / dm.WIDTH
+      assert frame.haze is not None and frame.haze == plain.haze and frame.labels == plain.labels and len(frame.labels) == 2
+      thick, clear = (round(row * k) for row in frame.haze)
+      named = np.zeros(frame.image.shape, dtype=bool)
+      for x, y, text in frame.labels:
+        half = (sum(dm.LABEL_CHAR[0] if ord(c) > 0x2e7f else dm.LABEL_CHAR[1] for c in text) / 2 + 12) * k  # as they're kept apart
+        rows, columns = slice(round((y - dm.LABEL_HEIGHT / 2) * k), round((y + dm.LABEL_HEIGHT / 2) * k)), slice(round(x * k - half), round(x * k + half))
+        inside = frame.rgba[rows, columns, :3].astype(int)
+        dark = (np.abs(inside - TEXT_COLOR).max(axis=2) < 8).nonzero()
+        assert len(dark[0]) > 100  # its letters, in the middle of it, as wide as they're taken to be (LABEL_CHAR)
+        assert 0.9 < (dark[1].max() - dark[1].min()) / (2 * half - 24 * k) < 0.99, text
+        assert abs((dark[0].min() + dark[0].max()) / 2 - inside.shape[0] / 2) < 6 * k and abs((dark[1].min() + dark[1].max()) / 2 - inside.shape[1] / 2) < 6 * k
+        named[rows, columns] = True
+      changed = frame.image != plain.image
+      assert changed[named].any() and not changed[clear:][~named[clear:]].any()
+      share = np.clip(1 - (np.arange(view.height) - thick + 0.5) / (clear - thick), 0, 1)[:, None, None]
+      expected = plain.rgba[..., :3] * (1 - share) + dm.HAZE * share
+      assert np.abs(frame.rgba[..., :3] - expected)[~named].max() <= 1.5 and (frame.rgba[..., 3] == 255).all()
+      assert (frame.rgba[:thick, :, :3] == dm.HAZE).all()
+
+  def test_state(self):
+    for full in (False, True):
+      for held in (False, True):
+        block = dm.pack_state(full, held)
+        assert len(block) == dm.STATE_BYTES and dm.unpack_state(block) == (full, held)
+        assert dm.unpack_state(np.frombuffer(block + bytes(4096), dtype=np.uint8)) == (full, held)  # as the UI reads it: a page's end
+    for bad in (b'', dm.pack_state(True, True)[:-1], bytes(dm.STATE_BYTES), b'\xff' * 100):
+      assert dm.unpack_state(bad) == (False, False), bad
     assert dm.PIXEL_BYTES == dm.PANEL_WIDTH * dm.PANEL_HEIGHT * 4 and raster.pack(1, 2, 3) == 0xFF030201

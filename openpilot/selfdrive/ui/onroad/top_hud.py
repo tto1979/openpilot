@@ -24,7 +24,7 @@ from openpilot.selfdrive.ui.onroad.top_state import TopOnroadState, AssistState,
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr, tr_noop
-from openpilot.system.ui.lib.runtime_font import RuntimeFont
+from openpilot.system.ui.lib.runtime_font import name_font
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 
 SIGN_Y = 45
@@ -79,7 +79,7 @@ class TopHudRenderer(TopOnroadState, HudRenderer):
 
     self._init_top_state()
     # road names have characters the prebuilt atlases don't (they only hold the translations' characters)
-    self._road_font = RuntimeFont("OpFont-SemiBold.otf")
+    self._road_font = name_font()
 
     # personality name fade
     self._last_personality: int | None = None

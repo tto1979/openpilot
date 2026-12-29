@@ -422,7 +422,7 @@ class TestNavMapD(OpenpilotTestCase):
         lost.alive['carState'] = alive
         kept = nav.update(lost)
         assert kept is not None and kept[1] == 555 and nav.shown == there and nav.bearing == 90.0
-        assert dm.unpack_frame(dm.frame_bytes(kept[0])[dm.PIXEL_BYTES:])[2:] == (False, True)
+        assert dm.unpack_state(dm.frame_bytes(kept[0])[dm.PIXEL_BYTES:]) == (False, True)
       back = nav.update(FakeSM(route, *east, speed=0.5, bearing=180.0))
       assert back is not None and not back[0].held and back[1] == 123456789
       # with another route by then: that one drawn, from there
@@ -746,17 +746,14 @@ class TestNavMapD(OpenpilotTestCase):
     nav.close()
 
   def test_frame_bytes(self):
-    assert navmapd.BUFFER_BYTES == dm.PANEL_WIDTH * dm.PANEL_HEIGHT * 4 + dm.LABEL_BYTES
+    assert navmapd.BUFFER_BYTES == dm.PANEL_WIDTH * dm.PANEL_HEIGHT * 4 + dm.STATE_BYTES
     frame = dm.DisplayMap().render(LON, LAT, 0.0, 0.5)
     data = dm.frame_bytes(frame)
-    assert len(data) == navmapd.BUFFER_BYTES and dm.unpack_frame(data[dm.PIXEL_BYTES:])[2] is False
-    # TOP: the full panel's (the map always on without a route): more pixels, its labels where a frame's are
+    assert len(data) == navmapd.BUFFER_BYTES and dm.unpack_state(data[dm.PIXEL_BYTES:]) == (False, False)
+    # TOP: the full panel's (the map always on without a route): more pixels, what it is where a frame's is
     full = dm.DisplayMap(*dm.sent_size(True)).render(LON, LAT, 0.0, 0.5)
     data = dm.frame_bytes(full)
-    assert len(data) == navmapd.BUFFER_BYTES
-    labels, haze, is_full, _ = dm.unpack_frame(data[dm.PIXEL_BYTES:])
-    assert labels == full.labels and is_full and haze is not None and full.haze is not None
-    assert all(abs(a - b) <= 0.05 for a, b in zip(haze, full.haze, strict=True))  # rows to a tenth
+    assert len(data) == navmapd.BUFFER_BYTES and dm.unpack_state(data[dm.PIXEL_BYTES:]) == (True, False)
     with self.assertRaises(AssertionError):  # a size the panel doesn't know
       dm.frame_bytes(dm.DisplayMap(dm.WIDTH // 2, dm.HEIGHT // 2).render(LON, LAT, 0.0, 0.5))
 
@@ -794,7 +791,7 @@ class TestNavMapD(OpenpilotTestCase):
       frame.image = np.array([[raster.pack(x % 256, y % 256, x // 256 + 8 * (y // 256)) for x in range(width)] for y in range(height)], dtype=np.uint32)
       data = np.frombuffer(dm.frame_bytes(frame), dtype=np.uint8)
       pixels = data[:width * height * 4].reshape(height, width, 4).astype(int)
-      assert dm.unpack_frame(data[dm.PIXEL_BYTES:])[2] is full
+      assert dm.unpack_state(data[dm.PIXEL_BYTES:])[0] is full
       x, y = np.meshgrid(np.arange(width), np.arange(height))
       np.testing.assert_array_equal(pixels, np.stack([x % 256, y % 256, x // 256 + 8 * (y // 256), np.full_like(x, 255)], axis=-1))
       assert not data[width * height * 4:dm.PIXEL_BYTES].any()

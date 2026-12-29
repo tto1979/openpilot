@@ -11,6 +11,8 @@ One font for all of them: OpFont-SemiBold.otf has 16453 hanzi (all of Big5's), t
 own text (top/system/ui/make_opfont.py). Also for the UI's texts only known at runtime (SharedRuntimeFont).
 """
 import time
+from collections import OrderedDict
+from functools import cache
 from importlib.resources import as_file
 
 import raylib_nb as rl
@@ -72,6 +74,41 @@ class RuntimeFont:
       self._unload()
     except Exception:
       pass
+
+
+class NameFont(RuntimeFont):
+  """For the names of the road the car is on and of the one it turns into (name_font), one or two in a frame. Each has a small font of
+  its own, the last KEPT are kept. A new road's name loaded all names' characters again, twice (the HUD's and the panel's): one
+  frame of the UI's 14 to 23 ms late (C3)"""
+  KEPT = 8
+
+  def __init__(self):
+    super().__init__()
+    self._fonts: OrderedDict[frozenset[int], rl.Font | None] = OrderedDict()
+
+  def get(self, text: str, fallback: rl.Font) -> rl.Font:
+    needed = frozenset(map(ord, text + "..."))  # it may be cut at the end
+    if needed in self._fonts:
+      self._fonts.move_to_end(needed)
+    else:
+      self._fonts[needed] = self._load(sorted(needed))
+      while len(self._fonts) > self.KEPT:
+        font = self._fonts.popitem(last=False)[1]
+        if font is not None:
+          rl.unload_font(font)
+    font = self._fonts[needed]
+    return font if font is not None else fallback
+
+  def _unload(self):
+    while self._fonts:
+      font = self._fonts.popitem()[1]
+      if font is not None:
+        rl.unload_font(font)
+
+
+@cache
+def name_font() -> NameFont:
+  return NameFont()
 
 
 class SharedRuntimeFont(RuntimeFont):

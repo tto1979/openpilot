@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """TOP: the comma 3 / 3X navigation panel's map in the style of Google Maps (display_map.py), the buildings flat.
 
-Publishes RGBA frames over VisionIpc (server 'navmapd', VISION_STREAM_MAP) with the road labels and the haze's rows
-after the pixels (display_map.pack_labels), as often as it can without taking more than DUTY of a core, at most
+Publishes RGBA frames over VisionIpc (server 'navmapd', VISION_STREAM_MAP), after the pixels which of the panel's two maps
+it is (display_map.unpack_state), as often as it can without taking more than DUTY of a core, at most
 MAX_RATE a second.
 Only frames of a map: without one (no tiles yet, no GPS fix, no route) nothing is sent and the panel says what it waits for.
 With the map always on (MapAlwaysOn) frames without a route too: the map where the GPS fix is, no route drawn.
@@ -36,7 +36,7 @@ from openpilot.top.selfdrive.navigation.mapd_offline import MapdTiles, mapd_maps
 from openpilot.top.selfdrive.navigation.sources import MapboxRefused, MapboxTiles, MapSources, NotOnDisk, disk_only
 
 SERVER = 'navmapd'
-BUFFER_BYTES = dm.PIXEL_BYTES + dm.LABEL_BYTES
+BUFFER_BYTES = dm.PIXEL_BYTES + dm.STATE_BYTES
 MAX_RATE = 5.0  # frames a second
 DUTY = 0.3  # of a core at most
 OFF_ROUTE = 40.0  # meters from the route past which the map follows the GPS fix instead
@@ -325,7 +325,7 @@ class NavMapD:
     self.loader = loader or TileLoader()
     self.map = dm.DisplayMap()
     # TOP: the map always on without a route fills the whole panel: its frames that size (1.5 times the pixels), the same scene
-    self.full_map = dm.DisplayMap(*dm.sent_size(True))
+    self.full_map = dm.DisplayMap(*dm.sent_size(True), lettering=self.map.lettering)
     self.route = np.empty((0, 2))
     self.route_time = None  # logMonoTime of the navRoute read last
     self.distance = np.zeros(0)
