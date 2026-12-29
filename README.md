@@ -26,3 +26,9 @@ build stops: make it again on the new source.
   TOP's copies of it have to be this one. In `way_select.go` besides: roads that end at one node don't take turns past it
   until the one that goes on fits. `way_level_test.go`, and `way_level_routes_test.go` as `way_select_routes_test.go`,
   with a driver who sees the button.
+- `0003-ways-near.patch`: the same roads found, without going over all of a tile's (`maps/near.go`). mapd looked at each of
+  them for every road along the 500 m ahead, and `WaySelector` for the ones near the car, 10 times a second with u-blox:
+  17000 in Taipei's tile, 24 to 60 % of a core on a comma 3 along 羅斯福路 (its short ways make many ahead), 10 % in the
+  next tile. The ways that end at a node are indexed once per tile, those near the car looked for again every 400 m.
+  7849 fixes of two drives: the same road, roads ahead and curvatures at each, 4.4 ms a fix at the worst before, 0.1 now
+  (on a PC). `maps/near_test.go` compares both with going over all of them.

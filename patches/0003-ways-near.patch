@@ -1,0 +1,226 @@
+diff --git a/maps/near.go b/maps/near.go
+new file mode 100644
+index 0000000..0b60095
+--- /dev/null
++++ b/maps/near.go
+@@ -0,0 +1,58 @@
++package maps
++
++import (
++	m "pfeifer.dev/mapd/math"
++)
++
++// TOP: a tile's ways at a place, found without going over all of them. A city's tile has 17000, and that was done at every
++// GPS fix (10 a second), and once more for each road along the 500 m ahead: 40 to 60 % of a core in Taipei on a comma 3.
++
++const (
++	// NearReach is the farthest from a way's box, in degrees, that Near has it.
++	NearReach = 0.003
++	nearMoved = 0.004 // degrees: the ways near are looked for again once the place is this far from where they were
++	nearSlack = 1e-6  // of the sums
++)
++
++type nearIndex struct {
++	ends  map[m.Position][]int32 // the ways that start or end at a node, in the tile's order
++	from  m.Position             // where near was looked for
++	near  []int32                // the ways it can be of there and around, in the tile's order
++	known bool
++}
++
++// endingAt are the ways that start or end at the node.
++func (o *Offline) endingAt(node m.Position) []int32 {
++	if o.index.ends == nil {
++		o.index.ends = make(map[m.Position][]int32, o.Ways.Len())
++		for i := range o.Ways.Len() {
++			way := o.Ways.AtPtr(i)
++			if way.Nodes.Len() < 2 {
++				continue
++			}
++			first, last := way.Nodes.At(0), way.Nodes.At(way.Nodes.Len()-1)
++			o.index.ends[first] = append(o.index.ends[first], int32(i))
++			if !last.Equals(first) {
++				o.index.ends[last] = append(o.index.ends[last], int32(i))
++			}
++		}
++	}
++	return o.index.ends[node]
++}
++
++// Near are the indices of the ways whose box is within NearReach of the place, and of some more: the caller looks at the box.
++func (o *Offline) Near(pos m.Position) []int32 {
++	moved := m.Box{MinPos: o.index.from, MaxPos: o.index.from}
++	moved = moved.Overlap(nearMoved)
++	if !o.index.known || !moved.PosInside(pos) {
++		o.index.from, o.index.known, o.index.near = pos, true, nil
++		for i := range o.Ways.Len() {
++			box := o.Ways.AtPtr(i).Box()
++			box = box.Overlap(NearReach + nearMoved + nearSlack)
++			if box.PosInside(pos) {
++				o.index.near = append(o.index.near, int32(i))
++			}
++		}
++	}
++	return o.index.near
++}
+diff --git a/maps/near_test.go b/maps/near_test.go
+new file mode 100644
+index 0000000..65aa574
+--- /dev/null
++++ b/maps/near_test.go
+@@ -0,0 +1,71 @@
++package maps
++
++import (
++	"math/rand"
++	"slices"
++	"testing"
++
++	m "pfeifer.dev/mapd/math"
++)
++
++// TOP: what Near and endingAt find is what going over all of the tile's ways did.
++func TestNearIsAllOfThem(t *testing.T) {
++	r := rand.New(rand.NewSource(5))
++	// nodes on a grid of 100 m: many ways meet at one
++	node := func(lat, lon float64) m.Position {
++		return m.NewPosition(25+float64(int(lat*100))*0.001, 121.5+float64(int(lon*100))*0.001)
++	}
++	ways := []Way{}
++	for range 3000 {
++		lat, lon := r.Float64(), r.Float64()
++		nodes := []m.Position{}
++		for range r.Intn(6) { // some without nodes, or with one
++			nodes = append(nodes, node(lat, lon))
++			lat, lon = lat+(r.Float64()-0.5)*0.06, lon+(r.Float64()-0.5)*0.06
++		}
++		if len(nodes) > 2 && r.Intn(20) == 0 {
++			nodes[len(nodes)-1] = nodes[0] // a roundabout
++		}
++		ways = append(ways, NewWay(roadRecord(t, int64(len(ways)+1), "", "", nodes...)))
++	}
++	tile := junctionTile(ways...)
++	looked := 0
++	lat, lon := 25.05, 121.55
++	for range 4000 {
++		if r.Intn(200) == 0 { // elsewhere
++			lat, lon = 25+r.Float64()*0.1, 121.5+r.Float64()*0.1
++		}
++		lat, lon = lat+(r.Float64()-0.5)*0.0008, lon+(r.Float64()-0.5)*0.0008
++		pos, before := m.NewPosition(lat, lon), tile.index.from
++		near := tile.Near(pos)
++		if tile.index.from != before {
++			looked++
++		}
++		if !slices.IsSorted(near) {
++			t.Fatal("not in the tile's order")
++		}
++		for i := range tile.Ways.Len() {
++			box := tile.Ways.AtPtr(i).Box()
++			box = box.Overlap(NearReach)
++			if box.PosInside(pos) && !slices.Contains(near, int32(i)) {
++				t.Fatalf("way %d is near %v, not found", i, pos)
++			}
++		}
++	}
++	if looked > 1500 {
++		t.Errorf("went over all of them %d times of 4000", looked)
++	}
++	for range 2000 {
++		at, want := node(r.Float64(), r.Float64()), []int32{}
++		for i, way := range ways {
++			if n := way.Nodes.Len(); n >= 2 {
++				if first, last := way.Nodes.At(0), way.Nodes.At(n-1); first.Equals(at) || last.Equals(at) {
++					want = append(want, int32(i))
++				}
++			}
++		}
++		if got := tile.endingAt(at); !slices.Equal(got, want) {
++			t.Fatalf("at %v: %v, not %v", at, got, want)
++		}
++	}
++}
+diff --git a/maps/offline.go b/maps/offline.go
+index c273964..09aa2e0 100644
+--- a/maps/offline.go
++++ b/maps/offline.go
+@@ -49,6 +49,7 @@ type Offline struct {
+ 	Ways       u.CurryList[Way]
+ 	waysRaw    offline.Way_List
+ 	overlap    u.Curry[float64]
++	index      nearIndex // TOP
+ }
+ 
+ func (o *Offline) _box() m.Box {
+diff --git a/maps/way.go b/maps/way.go
+index ad15efb..bed5874 100644
+--- a/maps/way.go
++++ b/maps/way.go
+@@ -514,15 +514,9 @@ func (w *Way) GetStartEnd(isForward bool) (m.Position, m.Position) {
+ func (w *Way) MatchingWays(offlineMaps *Offline, matchNode m.Position) ([]Way, error) {
+ 	matchingWays := []Way{}
+ 
+-	for i := range offlineMaps.Ways.Len() {
+-		way := offlineMaps.Ways.AtPtr(i)
+-		if way.Nodes.Len() < 2 || way.ID() == w.ID() {
+-			continue
+-		}
+-
+-		fNode := way.Nodes.At(0)
+-		lNode := way.Nodes.At(way.Nodes.Len() - 1)
+-		if fNode.Equals(matchNode) || lNode.Equals(matchNode) {
++	for _, i := range offlineMaps.endingAt(matchNode) { // TOP: not over all of the tile's
++		way := offlineMaps.Ways.AtPtr(int(i))
++		if way.ID() != w.ID() {
+ 			matchingWays = append(matchingWays, *way)
+ 		}
+ 	}
+diff --git a/way_level.go b/way_level.go
+index 77508c8..6ff5edb 100644
+--- a/way_level.go
++++ b/way_level.go
+@@ -78,8 +78,8 @@ func otherLevels(way *maps.Way, on maps.OnWayResult, offline *maps.Offline, fix
+ 		bearing += 180
+ 	}
+ 	found := []candidate{}
+-	for i := range offline.Ways.Len() {
+-		other := offline.Ways.AtPtr(i)
++	for _, i := range offline.Near(fix.pos) {
++		other := offline.Ways.AtPtr(int(i))
+ 		box := other.Box()
+ 		box = box.Overlap(nearMargin)
+ 		if !box.PosInside(fix.pos) || isLink(other) || sameWay(other, way) {
+diff --git a/way_select.go b/way_select.go
+index 52b2732..9a4152f 100644
+--- a/way_select.go
++++ b/way_select.go
+@@ -39,7 +39,7 @@ const (
+ 	apartPrior      = 0.05  // of a road the last one doesn't lead to, to one it does
+ 	otherNamePrior  = 0.6   // of a road with another name than the last one's
+ 	leavingPrior    = 0.03  // of leaving a road where it goes on by the same name
+-	nearMargin      = 0.001 // degrees around a road's box, about 100 m
++	nearMargin      = 0.001 // degrees around a road's box, about 100 m (3 times it is maps.NearReach at most)
+ )
+ 
+ // WaySelector takes the road the car is on, and keeps it until it's left. TOP: GetCurrentWay kept a road by the distance
+@@ -336,8 +336,8 @@ func (s *WaySelector) extend(current CurrentWay, fix *gpsFix) (CurrentWay, error
+ // candidates are the roads the car may be on: near it, along its heading and in a direction they allow.
+ func candidates(offline *maps.Offline, fix *gpsFix, multiplier float32) []candidate {
+ 	found := []candidate{}
+-	for i := range offline.Ways.Len() {
+-		way := offline.Ways.AtPtr(i)
++	for _, i := range offline.Near(fix.pos) {
++		way := offline.Ways.AtPtr(int(i))
+ 		box := way.Box()
+ 		box = box.Overlap(nearMargin)
+ 		if !box.PosInside(fix.pos) {
+@@ -512,8 +512,8 @@ func (s *WaySelector) reachable(way, other *maps.Way, offline *maps.Offline, fix
+ 			return true
+ 		}
+ 	}
+-	for i := range offline.Ways.Len() {
+-		link := offline.Ways.AtPtr(i)
++	for _, i := range offline.Near(fix.pos) {
++		link := offline.Ways.AtPtr(int(i))
+ 		box := link.Box()
+ 		box = box.Overlap(3 * nearMargin)
+ 		if !box.PosInside(fix.pos) || link.Distance() > maxLinkLength || !shareNode(link, other) {
