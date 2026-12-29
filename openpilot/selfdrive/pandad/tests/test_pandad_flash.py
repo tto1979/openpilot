@@ -2,6 +2,8 @@ import ast
 import inspect
 import os
 import re
+import subprocess
+import sys
 import threading
 import time
 import unittest
@@ -11,6 +13,7 @@ from openpilot.cereal import log
 from openpilot.common.basedir import BASEDIR
 from openpilot.selfdrive.pandad import pandad
 from openpilot.top.system import flash_panda as flash_button
+from openpilot.top.system.hardware import tici_panda
 
 
 class FakePanda:
@@ -86,9 +89,9 @@ class TestFlashPanda(unittest.TestCase):
       return by_serial[serial] if serial in by_serial else dfu_panda
 
     with mock.patch.object(pandad, "HARDWARE") as hw, mock.patch.object(pandad, "Panda") as panda_cls, \
-         mock.patch.object(pandad, "PandaDFU") as dfu_cls, mock.patch.object(pandad, "TiciPanda") as tici_cls, \
-         mock.patch.object(pandad, "reset_usb_hub", side_effect=reset_usb_hub) as hub_reset, \
-         mock.patch.object(pandad, "wait_for_usb_panda", side_effect=lambda timeout: bool(by_serial)):
+         mock.patch.object(pandad, "PandaDFU") as dfu_cls, mock.patch.object(tici_panda, "TiciPanda") as tici_cls, \
+         mock.patch.object(tici_panda, "reset_usb_hub", side_effect=reset_usb_hub) as hub_reset, \
+         mock.patch.object(tici_panda, "wait_for_usb_panda", side_effect=lambda timeout: bool(by_serial)):
       hw.get_device_type.return_value = device_type
       panda_cls.side_effect = tici_cls.side_effect = make_panda
       tici_cls.wait_for_dfu.side_effect = wait_for_dfu_on_usb
@@ -217,6 +220,31 @@ class TestFlashPanda(unittest.TestCase):
             self.assertEqual(self.tici_cls.mock_calls, [])
             self.hub_reset.assert_not_called()
 
+  def test_tici_panda_loaded_on_a_comma_three_only(self):
+    # whatever is wrong with it, a comma 3X's and four's pandad starts, checks its panda and flashes it
+    code = """
+import sys
+from unittest import mock
+sys.modules["openpilot.top.system.hardware.tici_panda"] = None  # importing it raises
+from openpilot.selfdrive.pandad import pandad
+with mock.patch.object(pandad, "HARDWARE") as hw, mock.patch.object(pandad, "Panda") as panda, mock.patch.object(pandad, "PandaDFU"):
+  hw.get_device_type.return_value = sys.argv[1]
+  panda.return_value.__enter__.return_value.bootstub = False
+  panda.return_value.__enter__.return_value.is_internal.return_value = False
+  panda.usb_list.return_value = panda.spi_list.return_value = ["one", "two"]  # neither is known as its own
+  if sys.argv[2] == "own":
+    assert pandad.panda_ready()
+  else:
+    pandad.flash_panda()
+"""
+    for device_type in ("tizi", "mici", "tici"):
+      for what in ("own", "flash"):
+        with self.subTest(device_type=device_type, what=what):
+          ran = subprocess.run([sys.executable, "-c", code, device_type, what], capture_output=True, text=True, cwd=BASEDIR,
+                               env={**os.environ, "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)})
+          self.assertEqual(ran.returncode != 0, device_type == "tici", ran.stderr)  # a comma three needs it
+          self.assertEqual("tici_panda" in ran.stderr, device_type == "tici", ran.stderr)
+
 
 class TestOwnPanda(unittest.TestCase):
   """TOP: the comma 3X's and four's own panda is on SPI, the comma three's on USB; another one on the USB port isn't it"""
@@ -231,7 +259,7 @@ class TestOwnPanda(unittest.TestCase):
       return FakePanda(serial, up_to_date=True, internal=internal is True, untyped=internal is None)
 
     with mock.patch.object(pandad, "HARDWARE") as hw, mock.patch.object(pandad, "Panda", side_effect=make_panda) as panda_cls, \
-         mock.patch.object(pandad, "TiciPanda", side_effect=make_panda), mock.patch.object(pandad, "PANDA_WAIT_TIMEOUT", timeout):
+         mock.patch.object(tici_panda, "TiciPanda", side_effect=make_panda), mock.patch.object(pandad, "PANDA_WAIT_TIMEOUT", timeout):
       hw.get_device_type.return_value = device_type
       panda_cls.usb_list.side_effect = lambda: list(usb)
       panda_cls.spi_list.side_effect = lambda: list(spi)

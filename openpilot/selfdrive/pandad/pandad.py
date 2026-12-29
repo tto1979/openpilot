@@ -10,19 +10,23 @@ from openpilot.common.basedir import BASEDIR
 from openpilot.common.params import Params
 from openpilot.common.hardware import HARDWARE
 from openpilot.common.swaglog import cloudlog
-from openpilot.top.system.hardware.tici_panda import USB_TIMEOUT, TiciPanda, reset_usb_hub, wait_for_usb_panda
 
 
 PANDA_WAIT_TIMEOUT = 5 if HARDWARE.get_device_type() == "tici" else 1
 
 
-def device_panda(serial: str, untyped: bool = False) -> bool:
-  """TOP: one of the types a comma device has inside, not a panda on a cable. untyped: on a comma three, one in a bootstub
-  that doesn't say its type instead (TiciPanda)"""
+def tici_flashing():
+  """TOP: the comma three's part of flashing (top/system/hardware/tici_panda.py), None on other devices. Loaded on a comma
+  three only: whatever is wrong with it, a comma 3X's and four's pandad runs"""
+  if HARDWARE.get_device_type() != "tici":
+    return None
+  from openpilot.top.system.hardware import tici_panda
+  return tici_panda
+
+
+def device_panda(serial: str) -> bool:
+  """TOP: one of the types a comma device has inside, not a panda on a cable"""
   try:
-    if untyped:
-      with TiciPanda(serial, cli=False) as p:
-        return p.is_untyped_bootstub()
     with Panda(serial, cli=False) as p:
       return bool(p.is_internal())
   except Exception:
@@ -33,8 +37,10 @@ def device_panda(serial: str, untyped: bool = False) -> bool:
 def own_panda(serials: list[str]) -> str | None:
   """TOP: this device's panda of those there, the same one ./pandad takes (Panda::own)"""
   if len(serials) > 1:
-    kinds = (False, True) if HARDWARE.get_device_type() == "tici" else (False,)
-    return next((s for untyped in kinds for s in serials if device_panda(s, untyped)), serials[0])
+    own = next((s for s in serials if device_panda(s)), None)
+    if own is None and (tici := tici_flashing()) is not None:
+      own = next((s for s in serials if tici.untyped_bootstub(s)), None)
+    return own or serials[0]
   return serials[0] if serials else None
 
 
@@ -84,6 +90,7 @@ def flash_usb_pandas(force: bool = False) -> bool:
   no USB panda, e.g. it doesn't come up at all. force: flash an up-to-date panda too ("Flash Panda" in settings).
   Only this device's own: with another one on the USB-C port, that one was flashed too.
   """
+  from openpilot.top.system.hardware.tici_panda import TiciPanda  # only here, see tici_flashing
   serial = own_panda(Panda.usb_list())
   if serial is None:
     return False
@@ -101,22 +108,23 @@ def flash_panda(force: bool = False) -> None:
   """Reflash bootstub + app from the ST bootloader. Works from any state the panda can be in."""
   cloudlog.warning("flashing panda")
   # TOP: keep through upstream merges, the comma three's dos panda can't enter DFU with the car on (see flash_usb_pandas)
-  tici = HARDWARE.get_device_type() == "tici"
-  if tici:
+  tici = tici_flashing()
+  if tici is not None:
     flashed = flash_usb_pandas(force)
     # nothing on USB: maybe the hub that the panda (and its DFU) is behind isn't there
-    if not flashed and reset_usb_hub() and wait_for_usb_panda(USB_TIMEOUT):
+    if not flashed and tici.reset_usb_hub() and tici.wait_for_usb_panda(tici.USB_TIMEOUT):
       flashed = flash_usb_pandas(force)
     if flashed:
       cloudlog.warning("done flashing panda")
       return
   HARDWARE.recover_internal_panda()
   # TOP: the comma three's on USB alone first (TiciPanda.wait_for_dfu)
-  assert (tici and TiciPanda.wait_for_dfu(None, timeout=USB_TIMEOUT)) or Panda.wait_for_dfu(None, timeout=5), "panda didn't enter DFU"
+  dfu_on_usb = tici is not None and tici.TiciPanda.wait_for_dfu(None, timeout=tici.USB_TIMEOUT)
+  assert dfu_on_usb or Panda.wait_for_dfu(None, timeout=5), "panda didn't enter DFU"
   with PandaDFU(None) as dfu:
     dfu.recover()
 
-  serial = wait_for_own_panda(USB_TIMEOUT if tici else 5)
+  serial = wait_for_own_panda(tici.USB_TIMEOUT if tici is not None else 5)
   assert serial is not None, "panda didn't boot into bootstub"
   with Panda(serial, cli=False) as p:
     p.flash()

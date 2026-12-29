@@ -45,6 +45,16 @@ class TiciPanda(Panda):
       time.sleep(0.1)
 
 
+def untyped_bootstub(serial: str) -> bool:
+  """is this one in a bootstub that doesn't say its type"""
+  try:
+    with TiciPanda(serial, cli=False) as p:
+      return p.is_untyped_bootstub()
+  except Exception:
+    cloudlog.exception(f"pandad: couldn't ask panda {serial} for its bootstub")
+    return False
+
+
 def wait_for_usb_panda(timeout: float) -> bool:
   end = time.monotonic() + timeout
   while not Panda.usb_list():
@@ -56,12 +66,16 @@ def wait_for_usb_panda(timeout: float) -> bool:
 
 def reset_usb_hub() -> bool:
   """without its USB hub there's neither the panda nor its DFU on USB (nor the modem): reset the hub, and keep the root hub
-  awake, asleep it can miss the hub showing up (as sunnypilot does). False with the hub there"""
+  awake, asleep it can miss the hub showing up (as sunnypilot does). False with the hub there. It doesn't raise: DFU is
+  still to be tried after it"""
   if os.path.exists(USB_HUB):
     return False
   cloudlog.warning("USB hub not found, resetting it")
-  if os.path.exists(USB_ROOT):
+  try:
     sudo_write("on", f"{USB_ROOT}/power/control")
+  except OSError:
+    # not there, or it doesn't take it: the hub may show up all the same
+    cloudlog.exception("couldn't keep the USB root hub awake")
   gpio_init(GPIO.HUB_RST_N, True)
   gpio_set(GPIO.HUB_RST_N, False)
   time.sleep(0.2)

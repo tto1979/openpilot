@@ -441,8 +441,11 @@ class HardwareComma(HardwareBase):
       affine_irq(3, "xhci-hcd:usb1")  # internal panda USB (also modem)
       # TOP: asleep, the root hub can miss the hub that has the panda and the modem behind it showing up (sunnypilot).
       # launch_chffrplus.sh does it before letting the hub out of reset (set_tici_gpios), if it's there by then
-      if os.path.exists("/sys/bus/usb/devices/usb1"):
+      try:
         sudo_write("on", "/sys/bus/usb/devices/usb1/power/control")
+      except OSError as e:
+        # hardwared starts with this: without it there's no deviceState, and openpilot doesn't start
+        print(f"Failed to keep the USB root hub awake: {e}")
     try:
       pid = subprocess.check_output(["pgrep", "-f", "spi0"], encoding='utf8').strip()
       subprocess.call(["sudo", "chrt", "-f", "-p", "1", pid])

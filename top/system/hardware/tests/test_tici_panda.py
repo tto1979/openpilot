@@ -1,10 +1,14 @@
 """TOP: the comma three's internal panda (dos, F4, on USB behind a hub): its first bootstubs, DFU, the hub"""
 import struct
+import tempfile
 import unittest
 from unittest import mock
 
 from panda import McuType, Panda, PandaDFU
 from panda.python.usb import PandaUsbHandle
+from openpilot.common.hardware.comma import hardware as comma_hardware
+from openpilot.common.hardware.comma.hardware import HardwareComma
+from openpilot.selfdrive.pandad import pandad
 from openpilot.top.system.hardware import tici_panda
 from openpilot.top.system.hardware.tici_panda import TiciPanda
 
@@ -109,21 +113,63 @@ class TestDfuOnUsb(unittest.TestCase):
 
 
 class TestUsbHub(unittest.TestCase):
-  def _reset(self, *paths):
+  AWAKE = mock.call.write("on", "/sys/bus/usb/devices/usb1/power/control")
+
+  def _reset(self, hub: bool, write_error: Exception | None = None):
     calls = mock.Mock()
-    with mock.patch.object(tici_panda.os.path, "exists", side_effect=lambda p: p in paths), mock.patch.object(tici_panda, "sudo_write", calls.write), \
+    calls.write.side_effect = write_error
+    with mock.patch.object(tici_panda.os.path, "exists", side_effect=lambda p: hub and p == tici_panda.USB_HUB), \
+         mock.patch.object(tici_panda, "sudo_write", calls.write), \
          mock.patch.object(tici_panda, "gpio_init", calls.init), mock.patch.object(tici_panda, "gpio_set", calls.set), \
          mock.patch.object(tici_panda.time, "sleep", calls.sleep):
       return tici_panda.reset_usb_hub(), calls.mock_calls
 
   def test_there(self):
-    self.assertEqual(self._reset(tici_panda.USB_ROOT, tici_panda.USB_HUB), (False, []))
+    self.assertEqual(self._reset(hub=True), (False, []))
 
   def test_missing(self):
     pulse = [mock.call.init(30, True), mock.call.set(30, False), mock.call.sleep(0.2), mock.call.set(30, True)]
-    awake = mock.call.write("on", "/sys/bus/usb/devices/usb1/power/control")
-    self.assertEqual(self._reset(tici_panda.USB_ROOT), (True, [awake] + pulse))
-    self.assertEqual(self._reset(), (True, pulse))
+    # no root hub or none of its power management, or a write it doesn't take: still reset, and DFU tried after it
+    for error in (None, FileNotFoundError(2, "No such file or directory"), PermissionError(13, "Permission denied"), OSError(5, "Input/output error")):
+      with self.subTest(error=error):
+        self.assertEqual(self._reset(hub=False, write_error=error), (True, [self.AWAKE] + pulse))
+
+  def test_flash_reaches_dfu_without_the_root_hubs_file(self):
+    # sudo_write itself, with the root hub there but not its power directory: it raised past DFU, on every try
+    with tempfile.TemporaryDirectory() as root, mock.patch.object(pandad, "HARDWARE") as hw, mock.patch.object(tici_panda, "USB_ROOT", root), \
+         mock.patch.object(tici_panda, "USB_HUB", f"{root}/1-1"), mock.patch.object(tici_panda, "USB_TIMEOUT", 0), \
+         mock.patch.object(tici_panda, "gpio_init"), mock.patch.object(tici_panda, "gpio_set"), \
+         mock.patch.object(Panda, "usb_list", return_value=[]), mock.patch.object(PandaDFU, "usb_list", return_value=["dfu"]), \
+         mock.patch.object(pandad, "PandaDFU") as dfu, mock.patch.object(pandad, "wait_for_own_panda", return_value=None):
+      hw.get_device_type.return_value = "tici"
+      with self.assertRaisesRegex(AssertionError, "didn't boot into bootstub"):  # as far as there's a panda here
+        pandad.flash_panda()
+      hw.recover_internal_panda.assert_called_once()
+      dfu.return_value.__enter__.return_value.recover.assert_called_once()
+
+  def test_hardware_setup(self):
+    # hardwared starts with it: a missing file mustn't stop it, and other devices' root hub is left as it is
+    for device_type, error in (("tici", None), ("tici", FileNotFoundError(2, "No such file or directory")), ("tizi", None), ("mici", None)):
+      def write(val, path, error=error):
+        if error is not None and "usb1" in path:
+          raise error
+
+      with self.subTest(device_type=device_type, error=error), mock.patch.object(HardwareComma, "get_device_type", return_value=device_type), \
+           mock.patch.object(HardwareComma, "amplifier", None), mock.patch.object(comma_hardware, "sudo_write", side_effect=write) as sudo_write, \
+           mock.patch.object(comma_hardware, "affine_irq"), mock.patch.object(comma_hardware, "gpio_init"), \
+           mock.patch.object(comma_hardware, "gpio_set"), mock.patch.object(comma_hardware, "subprocess") as subprocess:
+        HardwareComma().initialize_hardware()
+        self.assertEqual(self.AWAKE.args in [c.args for c in sudo_write.call_args_list], device_type == "tici")
+        subprocess.check_output.assert_called_once_with(["pgrep", "-f", "spi0"], encoding="utf8")  # the last of it, after the root hub
+
+  def test_untyped_bootstub(self):
+    for untyped in (True, False):
+      with mock.patch.object(tici_panda, "TiciPanda") as panda_cls:
+        panda_cls.return_value.__enter__.return_value.is_untyped_bootstub.return_value = untyped
+        self.assertEqual(tici_panda.untyped_bootstub(SERIAL), untyped)
+        panda_cls.assert_called_once_with(SERIAL, cli=False)
+    with mock.patch.object(tici_panda, "TiciPanda", side_effect=Exception("gone")):
+      self.assertFalse(tici_panda.untyped_bootstub(SERIAL))
 
   def test_wait_for_usb_panda(self):
     with mock.patch.object(Panda, "usb_list", side_effect=[[], ["dos"]]):
