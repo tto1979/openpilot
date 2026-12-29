@@ -1,0 +1,69 @@
+"""TOP: the comma three's internal panda (dos: F4, on USB behind a hub), flashed by pandad.py. Only for the comma three:
+here rather than in panda, whose version is in every device's firmware, so a change for the comma three there had the
+comma 3X and four reflash theirs too"""
+import os
+import time
+
+from panda import Panda, PandaDFU
+from panda.python.usb import PandaUsbHandle
+
+from openpilot.common.gpio import gpio_init, gpio_set
+from openpilot.common.hardware.comma.pins import GPIO
+from openpilot.common.swaglog import cloudlog
+from openpilot.common.utils import sudo_write
+
+# the internal panda and the modem sit behind a USB hub, 1-1 on this root hub
+USB_ROOT = "/sys/bus/usb/devices/usb1"
+USB_HUB = "/sys/bus/usb/devices/1-1"
+USB_TIMEOUT = 10  # s, for the panda (or its DFU) to show up on USB after a hub reset, on entering DFU, on leaving it
+
+NO_HW_TYPE = b"\xff\x00\xc1\x3e\xde\xad\xd0\x0d"  # what a bootstub without the hw type request (0xc1, March 2023) answers
+
+
+class TiciPanda(Panda):
+  def is_untyped_bootstub(self) -> bool:
+    """a bootstub from before August 2021 has its hw type neither in 0xc1 nor in bcdDevice: the first comma threes'"""
+    return bool(self.bootstub and isinstance(self._handle, PandaUsbHandle) and self._handle.bootstub_hw_type is None and
+                bytes(super().get_type() or b"").startswith(NO_HW_TYPE))
+
+  def get_type(self):
+    # flash() updates the app over USB from such a bootstub then, without DFU
+    return self.HW_TYPE_DOS if self.is_untyped_bootstub() else super().get_type()
+
+  @staticmethod
+  def wait_for_dfu(dfu_serial: str | None, timeout: int | None = None) -> bool:
+    """on USB alone, for recover() too. ST's bootloader stays on the first interface it hears from: Panda's looks on SPI as
+    well, and before the panda's USB is up that keeps it off USB, "panda didn't enter DFU" (found by sunnypilot, which
+    waits 3 s)"""
+    end = None if timeout is None else time.monotonic() + timeout
+    while True:
+      dfu_list = PandaDFU.usb_list()
+      if dfu_serial in dfu_list or (dfu_serial is None and dfu_list):
+        return True
+      if end is not None and time.monotonic() >= end:
+        return False
+      time.sleep(0.1)
+
+
+def wait_for_usb_panda(timeout: float) -> bool:
+  end = time.monotonic() + timeout
+  while not Panda.usb_list():
+    if time.monotonic() >= end:
+      return False
+    time.sleep(0.1)
+  return True
+
+
+def reset_usb_hub() -> bool:
+  """without its USB hub there's neither the panda nor its DFU on USB (nor the modem): reset the hub, and keep the root hub
+  awake, asleep it can miss the hub showing up (as sunnypilot does). False with the hub there"""
+  if os.path.exists(USB_HUB):
+    return False
+  cloudlog.warning("USB hub not found, resetting it")
+  if os.path.exists(USB_ROOT):
+    sudo_write("on", f"{USB_ROOT}/power/control")
+  gpio_init(GPIO.HUB_RST_N, True)
+  gpio_set(GPIO.HUB_RST_N, False)
+  time.sleep(0.2)
+  gpio_set(GPIO.HUB_RST_N, True)
+  return True

@@ -732,3 +732,24 @@ esac
   def test_no_root_hub(self):
     self.usb.unlink()
     assert self._run()[-2:] == [self.HUB[0], self.HUB[2]]
+
+  def test_only_on_a_comma_three(self):
+    # none of the comma three's setup on a comma 3X or four
+    model = self.sys / "firmware/devicetree/base/model"
+    model.parent.mkdir(parents=True)
+    names = ("set_tici_hw", "set_lite_hw", "mount_nvme")
+    stubs = "".join(f"function {f} {{ echo {f} >> {self.log}; }}\n" for f in ("set_tici_gpios", "set_tici_display", "set_aux_panda", "python3", "sudo"))
+    script = (stubs + "".join(map(launch_function, names)) + "\n".join(names) + f'\necho "TICI_HW=$TICI_HW LITE=$LITE" >> {self.log}\n')
+    env = {k: v for k, v in os.environ.items() if k not in ("TICI_HW", "LITE")}
+
+    def run(name: str) -> list[str]:
+      model.write_text(f"{name}\0")
+      self.log.write_text("")
+      # no NVMe here: not waited for
+      subprocess.run(["bash", "-c", script.replace("/sys/", f"{self.sys}/")], check=True, capture_output=True,
+                     env={**env, "PATH": f"{self.bin}:{env['PATH']}"})
+      return self.log.read_text().splitlines()
+
+    for name in ("comma tizi", "comma mici"):
+      assert run(name) == ["TICI_HW= LITE="], name
+    assert run("comma tici") == ["set_tici_gpios", "set_tici_display", "set_aux_panda", "python3", "TICI_HW=1 LITE="]
