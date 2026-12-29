@@ -4,13 +4,13 @@ https://github.com/pfeiferj/mapd (MIT, `LICENSE`)
 
 ## TOP: which mapd this is
 
-- `mapd` here is pfeiferj's v2.5.0 with TOP's two patches (below), `v2.5.0-top2` on the settings page (tag `v2.5.0`, commit `427675e50cf69574bd6ed5697a2cc1d03c1496a9`), built from that
+- `mapd` here is pfeiferj's v2.5.0 with TOP's three patches (below), `v2.5.0-top3` on the settings page (tag `v2.5.0`, commit `427675e50cf69574bd6ed5697a2cc1d03c1496a9`), built from that
   source for linux-arm64 (static, its Makefile's `build`) by TOP's `mapd build` workflow, on the `mapd-build` branch of
   tto1979/openpilot (`.github/workflows/mapd_build.yml` there): pfeiferj publishes no v2 binaries. Before the binary
   is committed there, its `smoke_test.py` runs it on the arm64 runner as TOP does: over msgq at TOP's commit, a map
   download (`nation.TW`), and a road's limit and name from `mapdOut`. That branch's `manifest.json` has the version,
   source commit, Go version and sha256.
-- sha256 `65a6d16db19dda1cb80d15271252431e66a50e8fe02bd6de7dba317645e227ec`, pinned in two places: `top/mapd/tests/mapd_hash` (checked by
+- sha256 `2f3bd4ad63366be613332863bda157047a1889aeabac6d68ce9578b75ba5865d`, pinned in two places: `top/mapd/tests/mapd_hash` (checked by
   `top/mapd/tests/test_mapd_version.py`) and `MAPD_SHA256` in `top/mapd/mapd_installer.py`. The settings page shows
   the mapd version only while the binary has this hash.
 - Nothing downloads mapd: it comes with the branch.
@@ -39,6 +39,11 @@ which of the two it took (`mapdOut.roadLevel`), and takes the driver's choice (`
 - On random drives over Taiwan's maps with the wrong one taken at first, and a driver who presses the button after 2 s, it
   was wrong 2 to 3 % of the time (23 to 29 % without) where there are two; 8 of 578 presses didn't last (three of them on 國1
   at 大科路 in 汐止, back to a ramp).
+
+`patches/0003-ways-near.patch`: the same answers for less CPU. For each road within 500 m ahead mapd went over all roads of the tile
+(17,000 in Taipei) to find the ones it leads to, 10 times a second: 35 to 60 % of a core of a comma 3 in the city. Now it looks them
+up in an index by their end points, made when the tile is loaded, and TOP's road selector keeps the ones near the car. On the 7,849
+fixes of two recorded drives what it sends is the same, to the byte, in a fortieth of the time.
 
 ## TOP: how TOP talks to it (v2)
 
