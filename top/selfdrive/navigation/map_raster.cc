@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <new>
 #include <vector>
 
 extern "C" {
@@ -100,9 +101,10 @@ int64_t map_segments(const Camera *camera, double margin, const double *right, c
 }
 
 // Polygons given as edges, those of one following each other, filled by the even-odd rule at the pixels' centers: one after another,
-// or the lowest rank first. colors: one for all, or one per polygon's number, as rank.
-void map_fill(uint32_t *image, int32_t width, int32_t height, const double *x0, const double *y0, const double *x1, const double *y1,
-              const int64_t *polygon, int64_t edges, const uint32_t *colors, int32_t one_color, const int64_t *rank) {
+// or the lowest rank first. colors: one for all, or one per polygon's number, as rank. False out of memory: an exception mustn't
+// leave for ctypes.
+bool map_fill(uint32_t *image, int32_t width, int32_t height, const double *x0, const double *y0, const double *x1, const double *y1,
+              const int64_t *polygon, int64_t edges, const uint32_t *colors, int32_t one_color, const int64_t *rank) try {
   struct Run { int64_t first, last, rank; };
   std::vector<Run> runs;
   for (int64_t i = 0; i < edges;) {
@@ -128,7 +130,7 @@ void map_fill(uint32_t *image, int32_t width, int32_t height, const double *x0, 
       if (dy == 0 || !std::isfinite(dy) || !std::isfinite(x0[i]) || !std::isfinite(x1[i])) continue;  // nor one to where nothing can be seen
       const int32_t first = (int32_t)std::clamp(std::ceil(std::min(y0[i], y1[i]) - 0.5), 0.0, (double)height);
       const int32_t last = (int32_t)std::clamp(std::ceil(std::max(y0[i], y1[i]) - 0.5), 0.0, (double)height);
-      if (first >= last) continue;
+      if (first >= last || !std::isfinite((x1[i] - x0[i]) / dy)) continue;  // crossings that are NaN can't be sorted, nor be a pixel
       crossed.push_back({i, first, last});
       top = std::min(top, first);
       bottom = std::max(bottom, last);
@@ -163,6 +165,9 @@ void map_fill(uint32_t *image, int32_t width, int32_t height, const double *x0, 
       }
     }
   }
+  return true;
+} catch (const std::bad_alloc &) {
+  return false;
 }
 
 }

@@ -25,7 +25,8 @@ def _lib() -> ctypes.CDLL:
   lib.map_strokes.argtypes = [_array, _double] + [_array] * 6 + [_int64] + [_array] * 5
   lib.map_segments.argtypes = [_array, _double] + [_array] * 5 + [_int64, _array]
   lib.map_fill.argtypes = [_array, _int, _int] + [_array] * 5 + [_int64, _array, _int, _array]
-  lib.map_local.restype = lib.map_fill.restype = None
+  lib.map_local.restype = None
+  lib.map_fill.restype = ctypes.c_bool
   lib.map_edges.restype = lib.map_strokes.restype = lib.map_segments.restype = _int64
   return lib
 
@@ -68,8 +69,9 @@ def _fill(image: np.ndarray, x0, y0, x1, y1, polygon, colors, rank: np.ndarray |
   assert all(len(p) == count for p in points)
   assert one_color or (polygon.min() >= 0 and polygon.max() < min(colors.size, colors.size if rank is None else rank.size))
   height, width = image.shape
-  _lib().map_fill(_at(image), width, height, *(_at(p) for p in points), _at(polygon), count, _at(colors), one_color,
-               None if rank is None else _at(rank))
+  if not _lib().map_fill(_at(image), width, height, *(_at(p) for p in points), _at(polygon), count, _at(colors), one_color,
+                         None if rank is None else _at(rank)):
+    raise MemoryError
 
 
 def fill(image: np.ndarray, x0, y0, x1, y1, polygon, colors):
@@ -88,6 +90,7 @@ def fill_ordered(image: np.ndarray, batches, colors: np.ndarray, order: np.ndarr
 def local(points: np.ndarray, origin: np.ndarray, meters: float, sin_b: float, cos_b: float) -> tuple[np.ndarray, np.ndarray]:
   """Web Mercator points to meters to the right and ahead of the origin, along a heading; meters: per unit there"""
   points, = _doubles(points)
+  assert points.ndim == 2 and points.shape[1] == 2
   right, ahead = np.empty(len(points)), np.empty(len(points))
   _lib().map_local(_at(points), len(points), origin[0], origin[1], meters, sin_b, cos_b, _at(right), _at(ahead))
   return right, ahead
@@ -126,7 +129,7 @@ def segments_in_view(camera: ctypes.Array, margin: float, right: np.ndarray, ahe
   starts, line = _integers(starts, line)
   count = len(starts)
   assert len(line) == count and len(right) == len(ahead)
-  assert not count or (min(starts.min(), line.min()) >= 0 and starts.max() + 1 < len(right) and line.max() < len(reach))
+  assert not count or (min(starts.min(), line.min()) >= 0 and starts.max() < len(right) - 1 and line.max() < len(reach))
   visible = np.empty(count, dtype=np.int64)
   return visible[:_lib().map_segments(camera, margin, _at(right), _at(ahead), _at(starts), _at(line), _at(reach), count, _at(visible))]
 

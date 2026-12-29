@@ -114,25 +114,32 @@ class TestDfuOnUsb(unittest.TestCase):
 
 class TestUsbHub(unittest.TestCase):
   AWAKE = mock.call.write("on", "/sys/bus/usb/devices/usb1/power/control")
+  PULSE = [mock.call.init(30, True), mock.call.set(30, False), mock.call.sleep(0.2), mock.call.set(30, True)]
 
-  def _reset(self, hub: bool, write_error: Exception | None = None):
+  def _reset(self, hub: bool, write_error: Exception | None = None, reset=tici_panda.reset_usb_hub):
     calls = mock.Mock()
     calls.write.side_effect = write_error
     with mock.patch.object(tici_panda.os.path, "exists", side_effect=lambda p: hub and p == tici_panda.USB_HUB), \
          mock.patch.object(tici_panda, "sudo_write", calls.write), \
          mock.patch.object(tici_panda, "gpio_init", calls.init), mock.patch.object(tici_panda, "gpio_set", calls.set), \
          mock.patch.object(tici_panda.time, "sleep", calls.sleep):
-      return tici_panda.reset_usb_hub(), calls.mock_calls
+      return reset(), calls.mock_calls
 
   def test_there(self):
     self.assertEqual(self._reset(hub=True), (False, []))
 
   def test_missing(self):
-    pulse = [mock.call.init(30, True), mock.call.set(30, False), mock.call.sleep(0.2), mock.call.set(30, True)]
     # no root hub or none of its power management, or a write it doesn't take: still reset, and DFU tried after it
     for error in (None, FileNotFoundError(2, "No such file or directory"), PermissionError(13, "Permission denied"), OSError(5, "Input/output error")):
       with self.subTest(error=error):
-        self.assertEqual(self._reset(hub=False, write_error=error), (True, [self.AWAKE] + pulse))
+        self.assertEqual(self._reset(hub=False, write_error=error), (True, [self.AWAKE] + self.PULSE))
+
+  def test_stuck(self):
+    with mock.patch.object(tici_panda.StuckHub, "was_reset", False):
+      self.assertEqual(self._reset(hub=False, reset=tici_panda.StuckHub.reset), (False, []))  # reset_usb_hub's
+      self.assertEqual(self._reset(hub=True, reset=tici_panda.StuckHub.reset), (True, self.PULSE))
+      # the modem is behind it as well: not every 7 s
+      self.assertEqual(self._reset(hub=True, reset=tici_panda.StuckHub.reset), (False, []))
 
   def test_flash_reaches_dfu_without_the_root_hubs_file(self):
     # sudo_write itself, with the root hub there but not its power directory: it raised past DFU, on every try

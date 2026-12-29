@@ -104,6 +104,13 @@ def flash_usb_pandas(force: bool = False) -> bool:
   return True
 
 
+def enter_dfu(tici) -> bool:
+  """TOP: tici: tici_flashing(). The comma three's is looked for on USB alone first (TiciPanda.wait_for_dfu)"""
+  HARDWARE.recover_internal_panda()
+  dfu_on_usb = tici is not None and tici.TiciPanda.wait_for_dfu(None, timeout=tici.USB_TIMEOUT)
+  return dfu_on_usb or Panda.wait_for_dfu(None, timeout=5)
+
+
 def flash_panda(force: bool = False) -> None:
   """Reflash bootstub + app from the ST bootloader. Works from any state the panda can be in."""
   cloudlog.warning("flashing panda")
@@ -117,10 +124,9 @@ def flash_panda(force: bool = False) -> None:
     if flashed:
       cloudlog.warning("done flashing panda")
       return
-  HARDWARE.recover_internal_panda()
-  # TOP: the comma three's on USB alone first (TiciPanda.wait_for_dfu)
-  dfu_on_usb = tici is not None and tici.TiciPanda.wait_for_dfu(None, timeout=tici.USB_TIMEOUT)
-  assert dfu_on_usb or Panda.wait_for_dfu(None, timeout=5), "panda didn't enter DFU"
+  # TOP: enter_dfu, and on a comma three once more with its USB hub reset
+  entered = enter_dfu(tici) or (tici is not None and tici.StuckHub.reset() and enter_dfu(tici))
+  assert entered, "panda didn't enter DFU"
   with PandaDFU(None) as dfu:
     dfu.recover()
 

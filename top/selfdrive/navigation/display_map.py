@@ -27,6 +27,7 @@ MAP_STATE_READY, MAP_STATE_OPENING, MAP_STATE_NONE = "ready", "opening", "none"
 WIDTH, HEIGHT = 572, 760  # the panel's map area: (620 - 2 * 24) x (1080 - 230 - 90)
 # TOP: the map always on without a destination fills the whole panel (620 x 1080): the same view, as wide, and taller
 PANEL_WIDTH, PANEL_HEIGHT = 620, 1080
+# the view's size then, that the labels' places are in; the frame is drawn at the panel's (sent_size)
 FULL_WIDTH, FULL_HEIGHT = WIDTH, round(WIDTH * PANEL_HEIGHT / PANEL_WIDTH)
 EARTH_CIRCUMFERENCE = 40075016.68557849
 

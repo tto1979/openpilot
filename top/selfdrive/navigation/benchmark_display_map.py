@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""TOP: how fast the navigation panel's map (display_map.py) renders on this device, with flat buildings (navmapd's) and
-in 3D, as sent, on a made-up dense city block grid (streets every 110 x 85 m, a building every 12-30 m along them, a river, a
-park, an elevated motorway).
+"""TOP: how fast the navigation panel's map (display_map.py) renders on this device, for the map area (with a route) and for the
+whole panel (the map always on, without one), with flat buildings (navmapd's) and in 3D, as sent, on a made-up dense city block
+grid (streets every 110 x 85 m, a building every 12-30 m along them, a river, a park, an elevated motorway).
 
   cd /data/openpilot && python3 -m openpilot.top.selfdrive.navigation.benchmark_display_map
 """
@@ -55,9 +55,10 @@ def main():
   started = time.monotonic()
   scene = city()
   print(f"scene: {len(scene.building_heights)} buildings, {len(scene.segment_starts)} road segments, made in {time.monotonic() - started:.2f} s")
-  for buildings, title in ((dm.FLAT, "flat buildings (navmapd's)"), (dm.SOLID, "buildings in 3D")):
-    print(title)
-    view = dm.DisplayMap(buildings=buildings)
+  for (buildings, title), full in itertools.product(((dm.FLAT, "flat buildings (navmapd's)"), (dm.SOLID, "buildings in 3D")), (False, True)):
+    width, height = dm.sent_size(full)
+    print(f"{title}, {'the whole panel' if full else 'the map area'} ({width} x {height})")
+    view = dm.DisplayMap(width, height, buildings)
     view.set_scene(scene)
     for speed in (5.0, 15.0, 28.0):
       times = []

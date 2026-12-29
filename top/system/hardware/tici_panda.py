@@ -75,8 +75,28 @@ def reset_usb_hub() -> bool:
   except OSError:
     # not there, or it doesn't take it: the hub may show up all the same
     cloudlog.exception("couldn't keep the USB root hub awake")
+  _pulse_hub_reset()
+  return True
+
+
+def _pulse_hub_reset() -> None:
   gpio_init(GPIO.HUB_RST_N, True)
   gpio_set(GPIO.HUB_RST_N, False)
   time.sleep(0.2)
   gpio_set(GPIO.HUB_RST_N, True)
-  return True
+
+
+class StuckHub:
+  """the hub is there, but neither the panda nor its DFU showed up: its port to the panda may be stuck, which resetting the
+  panda again and again doesn't help. Only a reboot reset the hub then"""
+  was_reset = False
+
+  @classmethod
+  def reset(cls) -> bool:
+    """once for each start of pandad: the modem is behind it as well, and goes down with it"""
+    if cls.was_reset or not os.path.exists(USB_HUB):
+      return False
+    cls.was_reset = True
+    cloudlog.warning("no panda behind the USB hub, resetting the hub")
+    _pulse_hub_reset()
+    return True

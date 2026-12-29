@@ -62,9 +62,9 @@ class FakePanda:
 class TestFlashPanda(unittest.TestCase):
   """TOP: the comma three's dos panda (F4, USB) doesn't enter DFU from the GPIOs with the car on, so it's updated from its bootstub"""
 
-  def _flash(self, device_type, pandas, force=False, hub=True, behind_hub=(), dfu_on=("usb", "spi")):
+  def _flash(self, device_type, pandas, force=False, hub=True, behind_hub=(), dfu_on=("usb", "spi"), stuck=False):
     """hub: the comma three's USB hub is there; behind_hub: the pandas that show up once it's reset; dfu_on: where the
-    panda's DFU shows up"""
+    panda's DFU shows up; stuck: only once the hub, there, is reset"""
     by_serial = {p.serial: p for p in pandas}
     dfu_panda = FakePanda("dfu")
     self.calls = []
@@ -76,13 +76,20 @@ class TestFlashPanda(unittest.TestCase):
       by_serial.update({p.serial: p for p in behind_hub})
       return True
 
+    def reset_stuck_hub():
+      self.calls.append("reset stuck hub")
+      return stuck
+
+    def shows_up():
+      return not stuck or "reset stuck hub" in self.calls
+
     def wait_for_dfu(serial, timeout=None):
       self.calls.append("DFU on USB or SPI")
-      return bool(dfu_on)
+      return bool(dfu_on) and shows_up()
 
     def wait_for_dfu_on_usb(serial, timeout=None):
       self.calls.append("DFU on USB")
-      return "usb" in dfu_on
+      return "usb" in dfu_on and shows_up()
 
     def make_panda(serial, cli=True):
       assert cli is False
@@ -91,6 +98,7 @@ class TestFlashPanda(unittest.TestCase):
     with mock.patch.object(pandad, "HARDWARE") as hw, mock.patch.object(pandad, "Panda") as panda_cls, \
          mock.patch.object(pandad, "PandaDFU") as dfu_cls, mock.patch.object(tici_panda, "TiciPanda") as tici_cls, \
          mock.patch.object(tici_panda, "reset_usb_hub", side_effect=reset_usb_hub) as hub_reset, \
+         mock.patch.object(tici_panda.StuckHub, "reset", side_effect=reset_stuck_hub), \
          mock.patch.object(tici_panda, "wait_for_usb_panda", side_effect=lambda timeout: bool(by_serial)):
       hw.get_device_type.return_value = device_type
       panda_cls.side_effect = tici_cls.side_effect = make_panda
@@ -176,6 +184,26 @@ class TestFlashPanda(unittest.TestCase):
     self.assertEqual(self.calls, ["DFU on USB", "DFU on USB or SPI"])
     with self.assertRaisesRegex(AssertionError, "didn't enter DFU"):
       self._flash("tici", [], dfu_on=())
+
+  def test_stuck_hub_reset(self):
+    # nothing of the panda, with the hub there: the hub too, then DFU again, not the panda alone again and again
+    self._flash("tici", [], stuck=True)
+    self.assertEqual(self.calls, ["DFU on USB", "DFU on USB or SPI", "reset stuck hub", "DFU on USB"])
+    self.assertEqual((self.hw.recover_internal_panda.call_count, self.dfu_panda.flashed), (2, 1))
+    self.dfu_cls.return_value.__enter__.return_value.recover.assert_called_once()
+    # that didn't help
+    with self.assertRaisesRegex(AssertionError, "didn't enter DFU"):
+      self._flash("tici", [], dfu_on=(), stuck=True)
+    self.assertEqual(self.calls, ["DFU on USB", "DFU on USB or SPI", "reset stuck hub"] + ["DFU on USB", "DFU on USB or SPI"])
+    # done before, or no hub: once
+    with self.assertRaisesRegex(AssertionError, "didn't enter DFU"):
+      self._flash("tici", [], dfu_on=())
+    self.assertEqual((self.calls, self.hw.recover_internal_panda.call_count), (["DFU on USB", "DFU on USB or SPI", "reset stuck hub"], 1))
+    # the others' has no hub
+    for device_type in ("tizi", "mici"):
+      with self.assertRaisesRegex(AssertionError, "didn't enter DFU"):
+        self._flash(device_type, [], dfu_on=())
+      self.assertEqual((self.calls, self.hw.recover_internal_panda.call_count), (["DFU on USB or SPI"], 1))
 
   def test_missing_hub_reset_first(self):
     # the panda is behind it: DFU can't show up on USB either

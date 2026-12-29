@@ -324,7 +324,7 @@ class NavMapD:
   def __init__(self, loader: TileLoader | None = None):
     self.loader = loader or TileLoader()
     self.map = dm.DisplayMap()
-    # TOP: the map always on without a route fills the whole panel: its frames taller (as many pixels), the same scene
+    # TOP: the map always on without a route fills the whole panel: its frames that size (1.5 times the pixels), the same scene
     self.full_map = dm.DisplayMap(*dm.sent_size(True))
     self.route = np.empty((0, 2))
     self.route_time = None  # logMonoTime of the navRoute read last

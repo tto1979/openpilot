@@ -109,6 +109,32 @@ class TestRaster(OpenpilotTestCase):
     raster.fill(image, *edges([nan]), 1)  # an unprojectable point: no crash, nothing of it guessed
     assert not image.any()
 
+  def test_too_far(self):
+    # places a double can't tell the slope between: that edge is left out, and nothing is written beside the image
+    image = np.zeros((HEIGHT, WIDTH), dtype=np.uint32)
+    x0, y0, x1, y1 = np.array([(-1e308, 10.5, 1e308, 20.), (30, 0, 30, 90), (60, 90, 60, 0)]).T
+    raster.fill(image, x0, y0, x1, y1, np.zeros(3, dtype=np.int64), 1)
+    expected = np.zeros_like(image)
+    expected[:, 30:60] = 1
+    np.testing.assert_array_equal(image, expected)
+
+  def test_out_of_bounds_refused(self):
+    # before map_raster.cc reads or writes past an array
+    camera = (raster.ctypes.c_double * 9)()
+    ones, top = np.ones(4), np.iinfo(np.int64).max
+    for shape in ((4, 1), (4,), (2, 4)):
+      with self.assertRaises(AssertionError):
+        raster.local(np.zeros(shape), np.zeros(2), 1., 0., 1.)
+    for start in (3, 4, top, -1):
+      with self.assertRaises(AssertionError):
+        raster.segments_in_view(camera, 1., ones, ones, np.array([start]), np.zeros(1), ones)
+    for point in (4, top, -1):
+      with self.assertRaises(AssertionError):
+        raster.edges(camera, ones, ones, np.array([0]), np.array([point]), np.zeros(1))
+    for polygon in (4, top, -1):  # of 4 colors
+      with self.assertRaises(AssertionError):
+        raster.fill(np.zeros((HEIGHT, WIDTH), dtype=np.uint32), *np.ones((4, 1)), np.array([polygon]), ones)
+
   def test_pack(self):
     image = np.full((1, 1), raster.pack(10, 20, 30), dtype=np.uint32)
     assert image.view(np.uint8).reshape(-1).tolist() == [10, 20, 30, 255]  # the bytes of an RGBA texture
