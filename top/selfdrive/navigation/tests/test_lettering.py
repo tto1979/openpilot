@@ -1,4 +1,6 @@
 """TOP: the road names on the navigation display map (lettering.py, map_text.cc)"""
+import inspect
+import re
 from importlib.resources import as_file, files
 from unittest import mock
 
@@ -40,9 +42,10 @@ class TestLettering(OpenpilotTestCase):
       assert (raster.text_ink(file, 46.0, "中山", 4, width, height) == whole[:height, :width]).all()
 
   def test_as_big_as_the_uis(self):
-    # C3 and C3X's panel draws the road the car is on: a size is the same there, and what the names are kept apart by
-    if application.BIG_UI:
-      assert lettering.FONT_SCALE == application.FONT_SCALE
+    # C3 and C3X's panel draws the road the car is on: a size is the same there, and what the names are kept apart by. The UI's from its
+    # source: the tests run with C4's (BIG_UI is off)
+    scale = re.search(r"^FONT_SCALE = ([\d.]+) if BIG_UI ", inspect.getsource(application), re.MULTILINE)
+    assert scale is not None and float(scale[1]) == lettering.FONT_SCALE
     picture = Lettering().picture("中山北路", 46.0)
     assert picture is not None and abs(picture.shape[1] - 2 * (round(46 * HALO) + 1) - 4 * dm.LABEL_CHAR[0]) < 6
 
