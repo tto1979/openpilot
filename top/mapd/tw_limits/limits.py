@@ -90,6 +90,13 @@ TAIPEI = ((25.125, 121.458), (25.112, 121.470), (25.100, 121.505), (25.075, 121.
           (25.022, 121.518), (25.012, 121.535), (24.995, 121.541), (24.985, 121.540), (24.963, 121.560), (24.963, 121.625), (25.020, 121.625),
           (25.035, 121.665), (25.080, 121.665), (25.115, 121.600), (25.210, 121.620), (25.210, 121.500), (25.150, 121.475))
 TAIPEI_ALIASES = {"建國快速道路": "建國高架道路"}  # OSM's name: the table's
+# its streets that are 省道 too, m along them. The table has all streets with another limit than 50, and these aren't in it (Dec 2026) but for
+# 承德路五 to 七段, 大業路 and 大度路 (台2乙), that have more: a lower sign there is the bus lane's or the slow lane's, or was some works' in 2016, when
+# most were listed. Few say so: 羅斯福路 had 40 for 4 km each way by two of the bus lanes' (20 others say 公車速限) and a slow lane's, and cars have 50
+# there; the cameras on 中山北路, 中山南路, 中華路 and 和平西路 have 50 between signs of 40. 台2甲's part before (陽金公路 to 仰德大道) has 40 in the table
+TAIPEI_LIMIT = 50
+TAIPEI_ROADS = {"台1": (0, 1_400), "台1甲": (0, 3_550), "台2甲": (31_950, 36_510), "台2乙": (0, 10_950), "台3": (0, 3_500),
+                "台5": (0, 10_750), "台9": (0, 7_400)}
 
 _REF = re.compile(rf"(國道|國|台|省道)?(\d{{1,2}})([{SUFFIXES}]?)(?:號|線)*")
 _CROSSING = re.compile(r"[與及、/]")
@@ -230,6 +237,7 @@ class Road:
 
   def _segments(self, signs: list[list[int]], up: bool, reach: float, source: str) -> list[Segment]:
     """each sign's stretch: to the next one, not over a gap in the road's line"""
+    signs = self._taipei_signs(signs, up)
     out = []
     way = 1 if up else -1
     for i, (m, limit, other) in enumerate(signs):
@@ -241,6 +249,21 @@ class Road:
         if limit and max(start, low) < min(end, high) and (reach == math.inf or start >= low - 50.):
           out.append(Segment(max(start, low), min(end, high), limit, other, source))
     return sorted(out, key=lambda s: s.start)
+
+  def _taipei_signs(self, signs: list[list[int]], up: bool) -> list[list[int]]:
+    """with 臺北市's limit for the lower ones on its streets; the sign's where OSM has that too"""
+    if self.name not in TAIPEI_ROADS:
+      return signs
+    first, last = TAIPEI_ROADS[self.name]
+    out = []
+    for i, (m, limit, other) in enumerate(signs):
+      if limit >= TAIPEI_LIMIT or not first <= m <= last or not in_taipei(*self.nearest_place(m)[:2]):
+        out.append([m, limit, other])
+        continue
+      out.append([m, TAIPEI_LIMIT, limit])
+      if not up and first and (i + 1 == len(signs) or signs[i + 1][0] < first):
+        out.append([first, limit, other])  # up 仰德大道 it's the road's
+    return out
 
   def locate(self, lat: float, lon: float, last_m: float | None = None, moved: float = 0.) -> tuple[float, float, float]:
     """(m along the road, m from its line, the line's heading there going up, deg)"""
