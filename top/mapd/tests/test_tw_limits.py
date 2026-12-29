@@ -379,6 +379,38 @@ class TestTaipei(OpenpilotTestCase):
       limit = found.update(100., lat, 121.54, NORTH, 4., Way("", "secondary", name, osm * KPH))
       assert round(limit.limit / KPH) == want and limit.source == ("taipei" if want else "none"), (lat, name)
 
+  def test_lower_signs_on_its_streets(self):
+    # 台9 as 羅斯福路: a bus lane's or slow lane's 40 isn't the road's, which has the city's 50, unless OSM has 40 too
+    line = [[[0, 25_045_000, 121_545_000], [9_000, 24_964_000, 121_545_000]]]
+    found = TwLimits()
+    def limit(route, m, up, osm=0):
+      place = found.roads[route].place(m)
+      found.reset()
+      result = found.update(100., *place, SOUTH if up else NORTH, 4., Way(route, "primary", "", osm * KPH))
+      return round(result.limit / KPH), round(result.ahead / KPH)
+    found.load(data(provincial={name: {"line": line, "up": [[55, 50, 0], [886, 40, 0], [5090, 50, 0], [7600, 40, 0]],
+                                       "down": [[8900, 40, 0], [5248, 60, 0], [4980, 40, 30], [541, 50, 0]]} for name in ("台9", "台9乙")}))
+    assert [limit("台9", m, True) for m in (500, 1000, 3500, 5000, 5500)] == [(50, 0)] * 5
+    assert limit("台9", 6000, True) == (50, 40) and limit("台9", 7700, True) == (40, 0)  # 新店 is out of the city
+    assert [limit("台9", m, False) for m in (8000, 5100, 4900, 3000, 1000)] == [(40, 0), (60, 50), (50, 0), (50, 0), (50, 0)]
+    assert limit("台9", 3000, True, 40) == (40, 0) and limit("台9", 3000, True, 50) == limit("台9", 3000, True, 60) == (50, 0)
+    assert limit("台9乙", 3000, True) == (40, 0)  # not one of its streets
+    # the kilometres of somewhere else: another road's now
+    found.load(data(provincial={"台9": road(up=[(886, 40, 0)])}))
+    assert found.roads["台9"].segments[True][0].limit == 40
+
+  def test_up_to_yangmingshan(self):
+    # 台2甲: 50 on 中山北路 and 福林路 whatever their slow lanes', 40 from the foot of 仰德大道 on, that has no sign for a km
+    line = [[[30_000, 25_110_000, 121_545_000], [36_500, 25_065_000, 121_523_000]]]
+    found = TwLimits()
+    for signs, ends in (([[35671, 40, 0], [30802, 40, 0]], [(35671, 31950, 50), (31950, 30802, 40), (30802, 30000, 40)]),
+                        ([[36100, 40, 0], [35671, 40, 0]], [(36100, 35671, 50), (35671, 31950, 50), (31950, 30000, 40)]),
+                        ([[35671, 40, 0], [33000, 50, 0]], [(35671, 33000, 50), (33000, 30000, 50)])):
+      found.load(data(provincial={"台2甲": {"line": line, "up": [[30785, 40, 0], [31894, 50, 0], [34885, 40, 30]], "down": signs}}))
+      down = [(round(-s.start), round(-s.end), s.limit) for s in found.roads["台2甲"].segments[False]]
+      assert down == ends, down
+    assert [(round(s.start), s.limit, s.other) for s in found.roads["台2甲"].segments[True]] == [(30785, 40, 0), (31894, 50, 0), (34885, 50, 40)]
+
   def test_the_city(self):
     for name, lat, lon, inside in (("臺北車站", 25.0478, 121.5170, True), ("關渡", 25.1255, 121.4670, True), ("陽明山", 25.1667, 121.5500, True),
                                    ("木柵", 24.9880, 121.5700, True), ("南港", 25.0520, 121.6060, True), ("公館", 25.0140, 121.5370, True),
@@ -912,6 +944,22 @@ class TestShipped(OpenpilotTestCase):
       for up in (True, False):
         ends = [(s.start, s.end) for s in r.segments[up]]
         assert all(a[1] <= b[0] + 1e-6 for a, b in itertools.pairwise(ends)), r.name
+
+  def test_taipei(self):
+    # 羅斯福路 (二 to 五段: 50 by its signs for cars, Dec 2026), 中山北路五段, 忠孝西路 and 中華路 as the city's other streets, 承德路七段 and 大度路 more,
+    # 仰德大道 less; 臺北大橋 as OSM has it
+    found = TwLimits()
+    found.load(tw_limits.read_data(tw_limits.SHIPPED_PATH) or {})
+    for route, m, osm, want in (("台9", 2400, 0, 50), ("台9", 3300, 0, 50), ("台9", 4400, 60, 50), ("台9", 5300, 50, 50), ("台2甲", 34000, 0, 50),
+                                ("台1", 900, 0, 50), ("台3", 1450, 0, 50), ("台2乙", 6900, 60, 60), ("台2乙", 9500, 70, 70), ("台2甲", 31000, 0, 40),
+                                ("台2甲", 31800, 0, 40), ("台2甲", 27000, 0, 40), ("台1甲", 2900, 40, 40)):
+      line = found.roads[route]
+      lat, lon, heading = line.nearest_place(m)
+      for up in (True, False):
+        found.reset()
+        limit = found.update(100., lat, lon, heading if up else heading + 180., 4., Way(route, "primary", "", osm * KPH))
+        assert round(limit.limit / KPH) == want or (route, up) == ("台1甲", True), (route, m, up, limit)
+        assert not limit.ahead or round(limit.ahead / KPH) != 40 or route == "台2甲", (route, m, up, limit)
 
   def test_places(self):
     # 台61 at 觀音 (90), 台64 at 八里 (80), the 台3's 60 and 台7乙's 40 (區間測速) in 桃園 and 三峽
