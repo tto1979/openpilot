@@ -116,6 +116,11 @@ class HomeAPI:
       self.params.put_bool(OFFROAD_MODE, enabled, block=True)
     return self.status()
 
+  def may_start(self) -> bool:
+    """openpilot by itself, as after a restart: with the car off, or in P"""
+    with self._lock:
+      return not self.params.get_bool(OFFROAD_MODE) or self.ignition() is False or self._parked()
+
   def _parked(self) -> bool:
     try:
       return self.parked()

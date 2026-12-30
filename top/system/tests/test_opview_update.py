@@ -1,4 +1,5 @@
 """TOP: software updates from the phone (top/system/opview_api/update.py)"""
+import dataclasses
 import os
 import re
 import shutil
@@ -17,6 +18,7 @@ from openpilot.common.basedir import BASEDIR
 from openpilot.top.system.opview_api import update
 from openpilot.top.system.opview_api.errors import ApiError
 from openpilot.top.system.opview_api.update import Commit, UpdateAPI, commit_of, numbers, topview_of
+from openpilot.top.system.update_ahead import Ahead, Gone, NoSpace, Refused, Stopped
 
 GIT_ENV = {"GIT_AUTHOR_NAME": "x", "GIT_AUTHOR_EMAIL": "x@x", "GIT_COMMITTER_NAME": "x", "GIT_COMMITTER_EMAIL": "x@x", "GIT_CONFIG_GLOBAL": "/dev/null"}
 
@@ -327,6 +329,16 @@ class TestInstall(unittest.TestCase):
     self.assertEqual((status["state"], status["target"], status["target_commit"], status["failed"]), ("restarting", "TOP1002", "bbbbbbb", ""))
     self.assertEqual((self.updated.signals, self.params.values["UpdaterTargetBranch"]), (1, "TOP1002"))
 
+  def test_only_restarted_in_p(self):
+    # kept offroad with the car on, and the driver went on while it downloaded: openpilot would be back in the middle of the road
+    parked = {"is": False}
+    self.api._may_start = lambda: parked["is"]
+    self.updated.every = {2000.: lambda: parked.update({"is": True}), 2003.: lambda: parked.update({"is": False}), 3000.: lambda: parked.update({"is": True})}
+    self.start()
+    self.assertEqual(self.states, ["starting", "downloading", "finalizing", "parking", "restarting", "parking", "restarting"])
+    self.assertTrue(self.rebooted())
+    self.assertGreater(self.updated.now, 3100.)
+
   def test_downloaded_before(self):
     self.params.values.update(ready())
     self.start()
@@ -629,6 +641,423 @@ class TestSignal(unittest.TestCase):
       self.assertIn(f'params.put("UpdaterState", "{state}"', source)
     self.assertIn("signal.signal(signal.SIGHUP, self.update_now)", source)
     self.assertIn('return f"{version} / {branch} / {commit} / {commit_date}"', source)
+
+
+class Rebooted(BaseException):
+  pass
+
+
+class FakeAhead(Ahead):
+  """what's downloaded and got ready without doing it: it takes some seconds, and the internet for some of it"""
+  def __init__(self, root: str, later: "TestLater"):
+    super().__init__(root, "/nowhere")
+    self.later, self.internet, self.message, self.agnos = later, True, release_message("1.0.0.2 DEV. - 2026.12.31"), "20.8"
+    self.fails: dict[str, Exception] = {}
+    self.here: set[str] = set()
+    self.calls: list[str] = []
+
+  def _step(self, what: str, stop: Callable[[], bool], seconds: int = 20, internet: bool = True) -> None:
+    self.calls.append(what)
+    if what in self.fails:
+      raise self.fails[what]
+    if internet and not self.internet:
+      raise subprocess.CalledProcessError(128, "git", stderr="fatal: unable to access")
+    for _ in range(seconds):
+      self.later.sleep(1.)
+      if stop():
+        raise Stopped
+
+  def empty_trash(self):
+    shutil.rmtree(self.trash, ignore_errors=True)
+
+  def downloaded(self, wanted, installed):
+    return bool(wanted.full) and wanted.base == installed
+
+  def download(self, wanted, installed, stop):
+    self._step("release", stop)
+    return dataclasses.replace(wanted, full=wanted.commit + "0" * 33, message=self.message, date=5, agnos=self.agnos, base=installed, images=None,
+                               flashed=False)
+
+  def plan_images(self, wanted, stop):
+    self._step("plan", stop, 2)
+    return dataclasses.replace(wanted, images=[{"url": "https://x/system.img.xz", "size": 1000}])
+
+  def missing(self, wanted):
+    return [i for i in wanted.images or [] if i["url"] not in self.here]
+
+  def missing_bytes(self, wanted):
+    return sum(i["size"] for i in self.missing(wanted))
+
+  def get_images(self, wanted, stop):
+    self._step("images", stop, 100)
+    self.here |= {i["url"] for i in wanted.images}
+
+  def flash_images(self, stop):
+    if "flash" in self.fails:
+      self.here.clear()  # what isn't right is deleted
+    self._step("flash", stop, 200, False)
+
+  def prepare(self, wanted, stop):
+    self._step("prepare", stop, 60, False)
+
+
+class TestLater(unittest.TestCase):
+  """asked for while driving, got ready while driving, and there on the next boot"""
+  def setUp(self):
+    self.tmp = tempfile.mkdtemp()
+    self.addCleanup(shutil.rmtree, self.tmp, True)
+    for patch in (mock.patch.object(update, "cloudlog"), mock.patch.object(update, "known_hardware", return_value=True)):
+      patch.start()
+      self.addCleanup(patch.stop)
+    self.params = FakeParams(IsOffroad=False, Version="1.0.0.1 DEV. - 2026.12.24 (Scarab Model)", GitBranch="TOP1001", GitCommit="a" * 40,
+                             UpdaterTargetBranch="TOP1001", UpdaterState="idle")
+    self.ahead = FakeAhead(os.path.join(self.tmp, "ahead"), self)
+    self.device()
+
+  def device(self) -> None:
+    """as it starts"""
+    self.updated = Updated(self.params)
+    self.params.log.clear()
+    self.at: dict[float, Callable[[], None]] = {}  # by the clock
+    with mock.patch.object(threading, "Thread") as self.thread:
+      self.api = UpdateAPI(cast(Any, self.params), "/nowhere", self.updated.send, lambda: self.updated.now, self.sleep, mock.Mock(),
+                           lambda: self.params.values["IsOffroad"], self.ahead, lambda: "20.8")
+    self.api._asked_t = 1e9
+    self.states: list[tuple[str, bool]] = []
+
+  def boot(self) -> bool:
+    """the power was cut, and comes again. launch_chffrplus.sh first: whether it's the new one then"""
+    wanted, there = self.ahead.wanted(), os.path.join(self.ahead.root, "ready")
+    new = wanted is not None and self.ahead.ready(wanted, self.params.values["GitCommit"])
+    if os.path.exists(there):
+      os.unlink(there)
+    if new:
+      self.params.values.update(Version="1.0.0.2 DEV. - 2026.12.31", GitBranch=NEW.branch, GitCommit=NEW.commit)
+    self.device()
+    return new
+
+  def sleep(self, seconds: float) -> None:
+    last = self.updated.now
+    self.updated.sleep(seconds)
+    for at, do in list(self.at.items()):
+      if last < at <= self.updated.now:
+        do()
+    later = self.api.status()["later"]
+    if later is not None and (state := (later["state"], later["ready"])) != (self.states[-1] if self.states else None):
+      self.states.append(state)
+    if ("DoReboot", True) in self.params.log:
+      raise Rebooted
+
+  def ask(self, **more) -> dict:
+    with mock.patch.object(threading, "Thread"):
+      return self.api.later({"branch": NEW.branch, "commit": NEW.commit[:7], **more})["later"]
+
+  def later(self) -> dict:
+    return self.api.status()["later"]
+
+  def run_for(self, seconds: float) -> bool:
+    """whether it restarted"""
+    class Enough(BaseException):
+      pass
+
+    def enough():
+      raise Enough
+    end = self.updated.now + seconds
+    self.at[end] = enough
+    try:
+      self.api._later_run()
+    except Enough:
+      pass
+    except Rebooted:
+      return True
+    finally:
+      del self.at[end]
+    return False
+
+  def car(self, off: bool) -> None:
+    self.params.values["IsOffroad"] = off
+
+  def test_without_power_once_the_car_is_off(self):
+    later = self.ask()
+    self.assertEqual((later["branch"], later["commit"], later["version"], later["ready"], later["state"]), (NEW.branch, NEW.commit[:7], "", False, "waiting"))
+    self.assertFalse(self.run_for(600))  # a drive
+    self.assertEqual(self.states, [("downloading", False), ("waiting", False), ("preparing", False), ("waiting", True)])
+    later = self.later()
+    self.assertEqual((later["version"], later["model"], later["agnos"], later["ask"]), ("1.0.0.2 DEV. - 2026.12.31", "Scarab Model", False, False))
+    self.assertEqual((self.updated.signals, self.ahead.calls), (0, ["release", "prepare"]))  # nothing of updated's
+    self.assertTrue(self.boot())
+    self.assertTrue(self.thread.called)
+    self.assertFalse(self.run_for(600))
+    self.assertIsNone(self.later())
+    self.assertFalse(self.ahead.left())
+
+  def test_the_power_goes_at_any_time(self):
+    # a minute on each drive: it takes some of them, and comes to its end
+    self.ahead.agnos = "21.0"
+    self.ask()
+    for _ in range(40):
+      self.run_for(230)
+      if self.boot():
+        break
+    else:
+      self.fail("never installed")
+    self.assertEqual(self.ahead.calls.count("release"), 1)  # what was done isn't done again
+    self.assertEqual(self.ahead.calls[-1], "prepare")
+
+  def test_with_power_it_restarts_once_the_car_is_off(self):
+    self.ask()
+    self.run_for(600)
+    self.car(True)
+    self.assertFalse(self.run_for(5))  # the driver goes on right away
+    self.car(False)
+    self.assertFalse(self.run_for(600))
+    self.car(True)
+    self.at[self.updated.now + update.LATER_PARKED_S + 3] = lambda: self.car(False)  # or as it's about to
+    self.assertFalse(self.run_for(60))
+    self.assertEqual((self.api.status()["state"], self.api.status()["failed"], self.later()["ready"]), ("", "", True))
+    self.car(True)
+    self.assertTrue(self.run_for(60))
+    self.assertEqual(self.states[-1], ("installing", True))
+    self.assertTrue(self.boot())
+
+  def test_kept_offroad_is_not_parked(self):
+    # by the driver, with the car on: no restart by itself, which would have openpilot back while driving
+    self.ask()
+    self.car(True)
+    self.params.values["dp_device_offroad"] = True
+    parked = {"is": False}
+    self.api._may_start = lambda: parked["is"]
+    self.assertFalse(self.run_for(1000))
+    self.assertTrue(self.later()["ready"])
+    # asked for by hand: once it's in P
+    self.api.start({"branch": NEW.branch, "commit": NEW.commit[:7]})
+    self.assertFalse(self.run_for(300))
+    self.assertEqual(self.api.status()["state"], "parking")
+    parked["is"] = True
+    self.api._job = ""  # run_for() ended the loop in the middle of it
+    self.api._later_now = True
+    self.assertTrue(self.run_for(60))
+
+  def test_no_space(self):
+    # not "no internet": the driver can do something about it
+    self.ahead.fails["prepare"] = NoSpace("not enough space")
+    self.ask()
+    self.run_for(1000)
+    self.assertEqual((self.later()["error"], self.api.status()["failed"]), ("space", ""))
+    self.ahead.fails.clear()
+    self.run_for(200)
+    self.assertEqual((self.later()["error"], self.later()["ready"]), ("", True))
+
+  def test_goes_on_with_the_car_off(self):
+    self.ask()
+    self.car(True)
+    self.assertTrue(self.run_for(600))
+
+  def test_not_there_after_the_boot(self):
+    # something else is in /data/openpilot, or it couldn't be put in place: not a restart each time the car is off, for good
+    self.ask()
+    self.car(True)
+    restarts = 0
+    for _ in range(5):
+      restarts += self.run_for(600)
+      if self.ahead.wanted() is None:
+        break
+      os.unlink(os.path.join(self.ahead.root, "ready"))
+      self.device()
+    self.assertEqual(restarts, update.LATER_TRIES)
+    status = self.api.status()
+    self.assertEqual((status["later"], status["failed"]), (None, "update_failed"))
+
+  def test_another_openpilot_by_then(self):
+    # updated's, or by hand: what was made for the other one isn't used
+    self.ask()
+    self.run_for(600)
+    self.params.values["GitCommit"] = "e" * 40
+    self.assertFalse(self.later()["ready"])
+    self.assertFalse(self.boot())
+    self.run_for(600)
+    self.assertEqual((self.ahead.calls, self.later()["ready"]), (["release", "prepare"] * 2, True))
+
+  def test_no_internet_for_a_while(self):
+    self.ahead.internet = False
+    self.ask()
+    self.run_for(600)
+    self.assertTrue(5 < len(self.ahead.calls) < 15)  # not all the time
+    self.assertEqual((self.later()["state"], self.api.status()["failed"]), ("waiting", ""))
+    self.boot()  # the next day
+    self.ahead.internet = True
+    self.run_for(120)
+    self.assertTrue(self.later()["ready"])
+
+  def test_another_agnos(self):
+    self.ahead.agnos = "21.0"
+    self.ask()
+    self.run_for(600)
+    self.assertEqual(self.ahead.calls, ["release", "plan", "images", "flash", "prepare"])
+    later = self.later()
+    self.assertEqual((later["agnos"], later["bytes"], later["ready"], later["ask"]), (True, 0, True, False))
+
+  def test_another_agnos_over_a_hotspot(self):
+    self.ahead.agnos = "21.0"
+    self.params.values["NetworkMetered"] = True
+    self.ask()
+    self.run_for(600)
+    self.assertEqual(self.ahead.calls, ["release", "plan"])  # the driver's asked first
+    later = self.later()
+    self.assertEqual((later["ask"], later["bytes"], later["ready"], later["state"]), (True, 1000, False, "waiting"))
+    self.assertFalse(self.boot())  # not without its AGNOS
+    # the Wi-Fi at home needs no yes, and stops with it
+    self.params.values["NetworkMetered"] = False
+    self.at[self.updated.now + 30] = lambda: self.params.values.update(NetworkMetered=True)
+    self.run_for(60)
+    self.assertEqual((self.ahead.calls[-1], self.ahead.here, self.later()["ask"]), ("images", set(), True))
+    self.assertFalse(self.ask(metered=True)["ask"])
+    self.run_for(600)
+    self.assertTrue(self.later()["ready"])
+    wanted = self.ahead.wanted()
+    assert wanted is not None
+    self.assertTrue(wanted.metered)  # over a boot too
+
+  def test_an_agnos_for_another_device(self):
+    self.ahead.agnos = "21.0"
+    with mock.patch.object(update, "known_hardware", return_value=False):  # it keeps the one it has
+      self.ask()
+      self.run_for(100)
+      self.assertEqual((self.ahead.calls, self.later()["ready"]), (["release", "prepare"], True))
+    self.api.cancel({})
+    self.run_for(5)
+    self.ahead.fails["plan"] = Refused("abl would not boot a comma three")
+    self.ask()
+    self.run_for(100)
+    status = self.api.status()
+    self.assertEqual((status["later"], status["failed"], status["error"]), (None, "update_failed", "abl would not boot a comma three"))
+
+  def test_what_is_no_newer_release(self):
+    for message in (release_message("1.0.0.0 DEV."), "work", ""):
+      self.ahead.message = message
+      self.ahead.fails.clear()
+      if not message:
+        self.ahead.fails["release"] = Gone()
+      self.ask()
+      self.run_for(60)
+      status = self.api.status()
+      self.assertEqual((status["later"], status["failed"]), (None, "update_gone"), message)
+    self.ahead.fails = {}
+    # built again: the same version on the same branch
+    self.params.values["GitBranch"] = NEW.branch
+    self.ahead.message = release_message("1.0.0.1 DEV. - 2026.12.31")
+    self.ask()
+    self.run_for(200)
+    self.assertTrue(self.later()["ready"])
+
+  def test_refused(self):
+    for branch, commit in ((None, None), ("main-1.0.0.2", "bbbbbbb"), ("TOP1002", "x"), ("TOP1002;x", "bbbbbbb"), (5, "bbbbbbb"), ("TOP1002", "b" * 40)):
+      with self.assertRaises(ApiError) as e:
+        self.api.later({"branch": branch, "commit": commit})
+      self.assertEqual(e.exception.code, "update_gone", (branch, commit))
+    self.params.values["DisableUpdates"] = True
+    with self.assertRaises(ApiError) as e:
+      self.ask()
+    self.assertEqual(e.exception.code, "update_disabled")
+    self.assertIsNone(self.ahead.wanted())
+
+  def test_right_now(self):
+    # parked in P with openpilot kept offroad: the one that's ready, without waiting for a moment
+    self.ask()
+    self.run_for(300)
+    asked = {"branch": NEW.branch, "commit": NEW.commit[:7]}
+    with self.assertRaises(ApiError) as e:
+      self.api.start(asked)
+    self.assertEqual(e.exception.code, "onroad")
+    self.car(True)
+    self.assertEqual(self.api.start(asked)["state"], "starting")  # for the app to know at once
+    self.assertTrue(self.run_for(8))
+    with self.assertRaises(ApiError) as e:  # another one than that: only what the device found
+      self.api.start({"branch": NEW.branch, "commit": "ccccccc"})
+    self.assertEqual(e.exception.code, "update_gone")
+
+  def test_it_cannot_be_prepared(self):
+    # downloaded anew, it may be that. A few times, not on every drive for good
+    self.ahead.fails["prepare"] = subprocess.CalledProcessError(1, "python", stderr="Traceback\nOSError: big isn't there\n")
+    self.ask()
+    self.run_for(1000)
+    status = self.api.status()
+    self.assertEqual((status["later"], status["failed"], status["error"]), (None, "update_failed", "OSError: big isn't there"))
+    self.assertEqual(self.ahead.calls, ["release", "prepare"] * update.LATER_FAILS)
+
+  def test_an_image_that_is_not_right(self):
+    self.ahead.agnos = "21.0"
+    self.ahead.fails["flash"] = subprocess.CalledProcessError(1, "python", stderr="Exception: Raw hash mismatch")
+    self.ask()
+    self.at[self.updated.now + 200] = lambda: self.ahead.fails.clear()
+    self.run_for(1000)
+    self.assertEqual(self.ahead.calls, ["release", "plan", "images", "flash", "images", "flash", "prepare"])
+    self.assertTrue(self.later()["ready"])
+
+  def test_a_step_that_comes_to_nothing_is_not_repeated_at_once(self):
+    # it says it's there, and it isn't
+    self.ask()
+    with mock.patch.object(self.ahead, "downloaded", return_value=False):
+      self.run_for(600)
+    self.assertLess(len(self.ahead.calls), 10)
+
+  def test_called_off_as_it_is_done(self):
+    # between the last look at that and writing down that it's here
+    for step in ("download", "prepare"):
+      self.ask()
+      do = getattr(self.ahead, step)
+      with mock.patch.object(self.ahead, step, lambda *args, do=do: (do(*args), self.api.cancel({}))[0]):
+        self.run_for(200)
+      self.assertIsNone(self.ahead.wanted())
+      self.assertFalse(self.ahead.left(), step)
+
+  def test_called_off(self):
+    self.ask()
+    self.at[self.updated.now + 10] = lambda: [self.api.cancel({})].clear()
+    self.assertFalse(self.run_for(60))
+    self.assertFalse(self.ahead.left())
+    self.assertEqual((self.later(), self.api.status()["failed"]), (None, ""))
+    # once it's ready too: not with the next boot any more
+    self.ask()
+    self.run_for(300)
+    self.assertTrue(self.later()["ready"])
+    self.api.cancel({})
+    self.assertFalse(self.boot())
+    # updates turned off on the device
+    self.ask()
+    self.run_for(300)
+    self.params.values["DisableUpdates"] = True
+    self.run_for(5)
+    self.assertIsNone(self.later())
+    self.params.values["DisableUpdates"] = False
+    # not any more while it restarts
+    self.ask()
+    self.run_for(300)
+    self.car(True)
+    refused = []
+
+    def cancel():
+      with self.assertRaises(ApiError) as e:
+        self.api.cancel({})
+      refused.append(e.exception.code)
+    self.at[self.updated.now + update.LATER_PARKED_S + 2] = cancel
+    self.assertTrue(self.run_for(60))
+    self.assertEqual(refused, ["update_busy"])
+
+  def test_installed_by_hand_meanwhile(self):
+    self.ask()
+    self.at[self.updated.now + 5] = lambda: setattr(self.api, "_job", "downloading")
+    self.run_for(100)
+    self.assertEqual((self.ahead.calls, self.later()["ready"]), (["release"], False))  # stopped for it
+    self.assertEqual(self.updated.signals, 0)
+
+  def test_another_one_asked_for(self):
+    self.ask()
+    self.at[self.updated.now + 50] = lambda: [self.api.later({"branch": "TOP1003", "commit": "ccccccc"})].clear()
+    self.ahead.message = release_message("1.0.0.3 DEV.")
+    self.run_for(300)
+    later = self.later()
+    self.assertEqual((later["branch"], later["ready"], self.ahead.calls), ("TOP1003", True, ["release", "prepare"] * 2))
 
 
 if __name__ == "__main__":

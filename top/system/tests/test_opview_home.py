@@ -162,6 +162,18 @@ class TestOffroadMode(OpenpilotTestCase):
     with mock.patch.object(self.api, "parked", side_effect=ValueError):
       assert refused(pandas(True), can) == "not_parked"
 
+  def test_after_a_restart(self):
+    # the same for a restart, which ends it too: update.py's
+    CP, can = cans(CAR.TOYOTA_PRIUS_V, DRIVE, 60., "")
+    _, parked = cans(CAR.TOYOTA_PRIUS_V, PARK, 0., "")
+    self.params.put("CarParamsPersistent", CP.to_bytes(), block=True)
+    with mock.patch.object(home, "CAR_TIMEOUT", 0.5):
+      assert self.api.may_start()  # it isn't kept offroad
+      self.params.put_bool(home.OFFROAD_MODE, True, block=True)
+      for sent, may in (([pandas(False)], True), ([pandas(True), can], False), ([pandas(True), parked], True), ([], False)):
+        with sending(*sent):
+          assert self.api.may_start() == may
+
   def test_off_while_it_isnt_on(self):
     # changes nothing: nothing to ask
     with mock.patch.object(self.api, "ignition", side_effect=AssertionError):
