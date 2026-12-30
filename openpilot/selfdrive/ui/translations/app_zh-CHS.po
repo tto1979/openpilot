@@ -98,6 +98,10 @@ msgstr "添加"
 msgid "AHEAD"
 msgstr "前方"
 
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "ALLOW"
+msgstr "允许"
+
 #: openpilot/system/ui/widgets/network.py
 msgid "APN Setting"
 msgstr "APN 设置"
@@ -192,6 +196,18 @@ msgstr "警示、音量与屏幕"
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "All States (~4.8 GB)"
 msgstr "全部的州（约 4.8 GB）"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid ""
+"Allow SSH for {}?\n"
+"\n"
+"The topview app has to show this code:\n"
+"{}"
+msgstr ""
+"允许 {} 使用 SSH？\n"
+"\n"
+"topview App 上要显示同样的代码：\n"
+"{}"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/network_layout.py
 msgid "Allow cellular data roaming."
@@ -2178,6 +2194,7 @@ msgstr "闯红灯"
 msgid "REFRESH"
 msgstr "刷新"
 
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
 #: openpilot/selfdrive/ui/widgets/ssh_key.py
 msgid "REMOVE"
 msgstr "移除"
@@ -2301,6 +2318,10 @@ msgstr "请重新安装设备（俯仰：{}°，偏航：{}°）"
 msgid "Remount if your face is blocked, or driver monitoring has difficulty tracking your face."
 msgstr "若脸部被遮挡，或驾驶员监控难以追踪您的脸，请重新安装。"
 
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Remove SSH for all phones? Keys from GitHub stay."
+msgstr "移除所有手机的 SSH 权限？GitHub 的密钥会保留。"
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/software.py
 msgid "Remove openpilot from this device."
 msgstr "从此设备移除 openpilot。"
@@ -2388,6 +2409,10 @@ msgstr "时速"
 #: openpilot/selfdrive/ui/layouts/settings/developer.py
 msgid "SSH Keys"
 msgstr "SSH 密钥"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "SSH from the Phone"
+msgstr "手机 SSH"
 
 #: openpilot/selfdrive/ui/widgets/footage_dialog.py
 msgid "Scan the QR code with a phone on the same network as the device, or open:"
@@ -2896,6 +2921,10 @@ msgstr "依次打转向灯并轻推方向盘，openpilot 就会变换车道。"
 msgid "These are usually located on the steering wheel or on a control lever near the steering column."
 msgstr "这些按键通常位于方向盘上，或转向柱旁的控制杆上。"
 
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "These phones can use SSH with the topview app: {}"
+msgstr "这些手机可以用 topview App 使用 SSH：{}"
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
 msgid "This eSIM profile download has already been completed."
 msgstr "这个 eSIM 配置文件已经下载过了。"
@@ -3392,6 +3421,10 @@ msgstr "全部"
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "allow data uploading"
 msgstr "允许上传数据"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
+msgid "allow phone SSH"
+msgstr "允许手机 SSH"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "alpha longitudinal"
@@ -4461,6 +4494,10 @@ msgstr "从容"
 msgid "release"
 msgstr "release"
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
+msgid "remove phone SSH"
+msgstr "移除手机 SSH"
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "reset"
 msgstr "重置"
@@ -4586,6 +4623,14 @@ msgstr ""
 "滑动以\n"
 "{}"
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
+msgid ""
+"slide to allow\n"
+"{}"
+msgstr ""
+"滑动以允许\n"
+"{}"
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
 msgid "slide to delete"
 msgstr "滑动以删除"
@@ -4613,6 +4658,14 @@ msgstr ""
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/wifi_ui.py
 msgid "slide to forget"
 msgstr "滑动以忘记"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
+msgid ""
+"slide to remove\n"
+"SSH for phones"
+msgstr ""
+"滑动以移除\n"
+"手机 SSH"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid ""
@@ -4970,6 +5023,10 @@ msgstr[1] "{} 分钟前"
 #: openpilot/selfdrive/ui/onroad/freeway_traffic.py
 msgid "{} more"
 msgstr "还有{}"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "{} wants to use SSH: a terminal and all of the device's files. Allow it only if the topview app shows this code: {}. It turns SSH on."
+msgstr "{} 想使用 SSH，可以下指令和访问设备上的所有文件。topview App 上显示同样的代码才允许：{}。允许后会开启 SSH。"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "{} 分鐘後才能啟用"

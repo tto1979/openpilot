@@ -110,6 +110,22 @@ class TestOpviewAPI(OpenpilotTestCase):
     assert self.json("POST", "/api/road_level", auth=False, json={"level": "elevated"})[0] == 401
     assert self.params.get("MapRoadLevel")["level"] == "surface"
 
+  def test_home_and_ssh(self):
+    # TOP: topview's first page: with the code only (test_opview_ssh.py)
+    assert self.json("GET", "/api/init", auth=False)[1]["top"]["home"] is True
+    key = "ssh-ed25519 " + base64.b64encode(b"\0\0\0\x0bssh-ed25519\0\0\0 " + bytes(32)).decode()
+    asked = {"key": key, "name": "phone", "enabled": True, "nonce": "a" * 32}
+    paths = [("GET", "/api/home"), ("POST", "/api/home/offroad_mode"), ("GET", "/api/ssh")]
+    paths += [("POST", f"/api/ssh/{action}") for action in ("key", "request", "forget", "host")]
+    for method, path in paths:
+      assert self.json(method, path, auth=False, json=asked)[0] == 401, path
+    assert not self.params.get("OpviewSshRequest") and not self.params.get_bool("dp_device_offroad")
+    assert self.json("POST", "/api/home/offroad_mode", json=asked) == (200, {"offroad": True, "offroad_mode": True, "car_model": "", "car": ""})
+    status, body = self.json("POST", "/api/ssh/request", json=asked)
+    assert status == 200 and body["state"] == "waiting" and not self.params.get("GithubSshKeys")
+    assert self.json("POST", "/api/ssh/request", json={"key": "ssh-rsa AAAA"})[1]["code"] == "ssh_key"
+    assert self.json("POST", "/api/ssh/allow", json=asked)[0] == 404  # on the device only
+
   def test_update(self):
     # TOP: a newer TOP, from the phone. With the code only, parked only, and only what was found (test_opview_update.py)
     api = self.server.opview_api.update

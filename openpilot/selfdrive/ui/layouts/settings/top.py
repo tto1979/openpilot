@@ -9,7 +9,8 @@ from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISE
   load_car_list, CURVE_SPEED_RESET, \
   restart_locked, CURVE_SPEED_RESET_BUTTON, CURVE_SPEED_RESET_CONFIRM, CURVE_SPEED_RESET_CONFIRM_BUTTON, CURVE_SPEED_RESET_DESC, \
   CURVE_SPEED_RESET_TITLE, curve_speed_progress_text, reset_curve_speed, FLEETMANAGER_PAIRING_TEXT, OPVIEW_PAIRING_TEXT, \
-  PAIRING_RESET_CONFIRM, PAIRING_RESET_DESC, PAIRING_RESET_TITLE, \
+  PAIRING_RESET_CONFIRM, PAIRING_RESET_DESC, PAIRING_RESET_TITLE, PHONE_SSH_REMOVE, PHONE_SSH_REMOVE_CONFIRM, PHONE_SSH_ALLOW, \
+  PHONE_SSH_REQUEST_CONFIRM, PHONE_SSH_TITLE, PhoneSsh, \
   apply_toggle, lag_learning_locked, opview_description, opview_locked, driving_model_html, driving_model_options, driving_model_texts, \
   pick_driving_model
 from openpilot.selfdrive.ui.lib import sound_volume
@@ -71,6 +72,11 @@ class TopLayout(Widget):
     self._opview_reset_btn, self._fleet_reset_btn = (
       button_item(lambda: tr(PAIRING_RESET_TITLE), lambda: tr(CURVE_SPEED_RESET_BUTTON), lambda: tr(PAIRING_RESET_DESC),
                   callback=self._pairing_reset_prompt) for _ in range(2))
+    # TOP: a phone that asked for SSH in topview, on top of the page: allowed with the car off
+    self._phone_ssh = PhoneSsh(self._params)
+    self._phone_ssh_btn = button_item(lambda: tr(PHONE_SSH_TITLE), self._phone_ssh.button, self._phone_ssh.description,
+                                      callback=self._phone_ssh_prompt, enabled=lambda: ui_state.is_offroad())
+    self._phone_ssh_btn.set_visible(lambda: self._phone_ssh.shown)
     self._alert_volume = percent_slider_item(
       lambda: tr(sound_volume.ALERTS_TITLE), lambda: tr(sound_volume.ALERTS_DESC), lambda: sound_volume.percent(self._params, sound_volume.ALERTS),
       lambda value: self._params.put(sound_volume.ALERTS, value, block=True), sound_volume.STEP, icon="mute.png")
@@ -87,7 +93,7 @@ class TopLayout(Widget):
       option.set_visible(lambda p=parent: self._is_on(p))
     self._opview_reset_btn.set_visible(lambda: self._is_on("dp_dev_opview"))
     self._fleet_reset_btn.set_visible(lambda: self._is_on("fleetmanager") and not self._is_on("dp_dev_opview"))
-    self._scroller = Scroller([self._car_btn, self._model_btn, *items], line_separator=True, spacing=0)
+    self._scroller = Scroller([self._phone_ssh_btn, self._car_btn, self._model_btn, *items], line_separator=True, spacing=0)
 
   def show_event(self):
     self._scroller.show_event()
@@ -130,6 +136,19 @@ class TopLayout(Widget):
       if result == DialogResult.CONFIRM:
         reset_pairing_code(self._params)
     gui_app.push_widget(ConfirmDialog(tr(PAIRING_RESET_CONFIRM), tr(CURVE_SPEED_RESET_CONFIRM_BUTTON), callback=callback))
+
+  def _phone_ssh_prompt(self):
+    request = self._phone_ssh.request
+
+    def callback(result: DialogResult):
+      if result == DialogResult.CONFIRM and ui_state.is_offroad():
+        if request is not None:
+          self._phone_ssh.allow(request)
+        else:
+          self._phone_ssh.remove()
+    text, button = (tr(PHONE_SSH_REMOVE_CONFIRM), PHONE_SSH_REMOVE) if request is None else \
+                   (tr(PHONE_SSH_REQUEST_CONFIRM).format(request["name"], self._phone_ssh.code), PHONE_SSH_ALLOW)
+    gui_app.push_widget(ConfirmDialog(text, tr(button), callback=callback))
 
   def _toggle_callback(self, param: str, state: bool):
     apply_toggle(self._params, param, state)
@@ -197,6 +216,7 @@ class TopLayout(Widget):
     gui_app.push_widget(self._model_dialog)
 
   def _update_state(self):
+    self._phone_ssh.update()
     if time.monotonic() > self._model_texts_t:
       self._model_texts_t = time.monotonic() + 0.5
       self._model_texts = driving_model_texts(self._params)

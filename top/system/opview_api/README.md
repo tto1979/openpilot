@@ -67,7 +67,7 @@ fleetmanager（port 8082：行程、rlog、錯誤紀錄和導航頁）用的是�
 
 ```json
 {"isOffroad": true,
- "top": {"api": 1, "pairing": true, "stream_pairing": false, "camera_switch": true, "live_picture": true, "camera_voice": true, "device_type": "tici", "version": "0.11.1", "dongle_id": "...",
+ "top": {"api": 1, "pairing": true, "stream_pairing": false, "camera_switch": true, "live_picture": true, "camera_voice": true, "home": true, "device_type": "tici", "version": "0.11.1", "dongle_id": "...",
          "hud": {"is_metric": true, "speed_limit_mode": 1, "speed_limit_sign": "cameras", "tim_signals": true, "personality_wheel": true,
                  "long_control": true}}}
 ```
@@ -79,6 +79,8 @@ fleetmanager（port 8082：行程、rlog、錯誤紀錄和導航頁）用的是�
 `top.live_picture`：`true` 是即時畫面可以在同一條連線上停送和恢復影像（見 `POST /stream` 的「停送影像」）。沒有這個欄位是舊版 TOP。
 
 `top.camera_voice`：`true` 是測速點語音可以換成手機的聲音（見「測速點語音」）。沒有這個欄位是舊版 TOP。
+
+`top.home`：`true` 是有 App 首頁用的 `/api/home` 和 `/api/ssh`（見「首頁」和「SSH」）。沒有這個欄位是舊版 TOP。
 
 `top.hud` 是即時畫面畫 TOP HUD 用的裝置顯示設定：`is_metric`（公制）、`speed_limit_mode`（0 關／1 資訊／2 警告／3 輔助）、`speed_limit_sign`（`cameras`：即時畫面的 `liveMapDataTOP.speedCamera.known` 是 `true` 時，只在測速點前顯示速限牌；`always`：一直顯示。沒有這個欄位是舊版 TOP，當作 `always`）、`tim_signals`（方向燈動畫）、`personality_wheel`（駕駛風格圖示和加速油門錶）、`long_control`（openpilot 控制油門煞車；`false` 時不顯示加速油門錶。沒有這個欄位是舊版 TOP，當作 `true`）。
 
@@ -330,6 +332,29 @@ scp taiwan.pmtiles comma@<裝置 IP>:/data/navigation/offline.pmtiles
 發新版時，要換搭配的 topview 就改 `top/TOPVIEW`（`tools/release/build_release.sh` 把它原樣寫進發佈的 commit）。
 
 這版 TOP 有移動測速（`speedCamera.mobile`）和取締提示（`enforcement`）：topview 要是 `main` 的 3912435（2026-12-26）之後編的才會畫。已發佈的 0.2.1 和更早的不讀 `speedCamera`，測速點、移動測速和取締都不畫，也不會畫錯；車機自己的畫面和語音不受影響。只有自己從 `main` 編的 99e8416 到 d911a86 之前（2026-12-25 到 12-26）會把移動測速寫成「測速照相」、不知道速限時牌子畫 0。發佈時 topview 要一起出新版，`top/TOPVIEW` 改成那一版，發佈說明寫明兩邊一起更新。
+
+## 首頁（TOP）
+
+| 方法和路徑 | 說明 |
+|---|---|
+| `GET /api/home` | `{"offroad": true, "offroad_mode": false, "car_model": "TOYOTA_PRIUS_V", "car": "TOYOTA_PRIUS_V"}`。`offroad`：openpilot 沒在跑（熄火，或離線模式）。`offroad_mode`：離線模式開著（車子發動也不啟動 openpilot，重新開機後恢復）。`car_model`：指定的車型，空字串是自動辨識。`car`：上次辨識到的車，還沒辨識過是空字串 |
+| `POST /api/home/offroad_mode` | `{"enabled": true}`，跟裝置設定裡的「離線模式」一樣。openpilot 正在控制方向（包括只有 ALKA）時回 409 `engaged`，不會突然放掉方向盤。回新的狀態 |
+
+換車型用 `POST /api/settings/params/CarModel`。
+
+## SSH（TOP）
+
+給 App 的終端機和檔案管理器用。手機自己產生一組 ed25519 金鑰，私鑰留在手機，只送公鑰。**配對碼不能開放 SSH**：它只有 6 碼，傳送時沒有加密，而 SSH 能動裝置上的所有東西。要有人在裝置的「TOP」設定頁按「允許」（要熄火），並核對兩邊顯示的代碼一樣。
+
+| 方法和路徑 | 說明 |
+|---|---|
+| `GET /api/ssh` | `{"enabled": true, "user": "comma", "port": 22, "ready": true}`。`enabled`：SSH 開著。`ready`：有主機金鑰了 |
+| `POST /api/ssh/key` | `{"key": "ssh-ed25519 AAAA..."}` → 上面的再加 `state`（`none`／`waiting` 等人允許／`allowed`）和 `code`（要核對的代碼，由公鑰算出，例如 `MZAC-ZFDI-YWEU`） |
+| `POST /api/ssh/request` | `{"key": "...", "name": "Pixel 8"}`，請裝置允許，10 分鐘內有效。行駛中回 409 `onroad`；別的手機正在等回 409 `ssh_busy`。只收 ed25519 公鑰（400 `ssh_key`） |
+| `POST /api/ssh/forget` | `{"key": "..."}`，這支手機不再使用 |
+| `POST /api/ssh/host` | `{"nonce": "<32～128 個小寫十六進位字>"}` → `{"host_key": "ssh-ed25519 AAAA...", "proof": "..."}`。`proof` 是 HMAC-SHA256，金鑰是 `/api/device_key` 的那一把，內容是 `opview ssh <nonce> <host_key>`。App 驗過才連，而且只連這把主機金鑰的裝置。SSH 沒開過回 409 `ssh_off` |
+
+允許之後公鑰寫在 `GithubSshKeys`（sshd 讀的），註解是 `topview <手機名稱>`，並打開 SSH。在裝置上重新輸入 GitHub 帳號不會刪掉手機的公鑰；同一頁的「移除」刪掉全部手機的。程式：`top/system/opview_api/ssh.py`、`home.py`。
 
 ## 測速點語音（TOP）
 

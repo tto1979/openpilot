@@ -9,7 +9,7 @@ from openpilot.common.params import Params
 from openpilot.selfdrive.ui.lib import sound_volume
 from openpilot.selfdrive.ui.layouts.settings.top_common import PAIRING_RESET_DESC, curve_speed_progress_text, reset_curve_speed
 from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, SUB_SETTINGS, CURVE_SPEED_RESET, load_car_list, apply_toggle, \
-  lag_learning_locked, opview_locked, driving_model_options, driving_model_texts, pick_driving_model, NOT_SELECTED, restart_locked, CAR_MODEL_DESC
+  lag_learning_locked, opview_locked, PhoneSsh, driving_model_options, driving_model_texts, pick_driving_model, NOT_SELECTED, restart_locked, CAR_MODEL_DESC
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigParamControl
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog
@@ -128,6 +128,13 @@ class TopLayoutMici(NavScroller):
       option = self._curve_reset_btn if sub == CURVE_SPEED_RESET else self._toggles[sub]
       option.set_visible(lambda p=parent: self._is_on(p))
 
+    # TOP: a phone that asked for SSH in topview, first of the cards; its code is on it, to compare with the app's
+    self._phone_ssh = PhoneSsh(self._params)
+    self._phone_ssh_btn = BigButton(tr("allow phone SSH"), "", gui_app.texture("icons_mici/settings/developer/ssh.png", 56, 64))
+    self._phone_ssh_btn.set_click_callback(self._phone_ssh_prompt)
+    self._phone_ssh_btn.set_enabled(lambda: ui_state.is_offroad())
+    self._phone_ssh_btn.set_visible(lambda: self._phone_ssh.shown)
+
     self._alert_volume = VolumeButton(tr("alert volume"), sound_volume.ALERTS, tr(sound_volume.ALERTS_DESC))
     after = {"QuietDrive": self._alert_volume,
              "CurveSpeedLearning": self._curve_reset_btn, "fleetmanager": self._fleet_code_btn, "dp_dev_opview": self._opview_code_btn}
@@ -136,7 +143,7 @@ class TopLayoutMici(NavScroller):
       widgets.append(toggle)
       if param in after:
         widgets.append(after[param])
-    self._scroller.add_widgets([self._car_btn, self._model_btn, *widgets])
+    self._scroller.add_widgets([self._phone_ssh_btn, self._car_btn, self._model_btn, *widgets])
 
   def _is_on(self, param: str) -> bool:
     return self._toggles[param]._checked
@@ -173,6 +180,20 @@ class TopLayoutMici(NavScroller):
     def confirmed():
       self._show_code(reset_pairing_code(self._params))
     gui_app.push_widget(BigConfirmationDialog(tr("slide to reset\npairing code"), self._curve_reset_icon, confirmed, red=True))
+
+  def _phone_ssh_prompt(self):
+    request = self._phone_ssh.request
+
+    def confirmed():
+      if not ui_state.is_offroad():
+        return
+      if request is not None:
+        self._phone_ssh.allow(request)
+      else:
+        self._phone_ssh.remove()
+    icon = gui_app.texture("icons_mici/settings/developer/ssh.png", 56, 64)
+    text = tr("slide to remove\nSSH for phones") if request is None else tr("slide to allow\n{}").format(self._phone_ssh.code)
+    gui_app.push_widget(BigConfirmationDialog(text, icon, confirmed, red=request is None))
 
   def _lock_lag_toggle(self, locked: bool | None = None):
     lag = self._toggles["DisableLateralLagLearning"]
@@ -277,6 +298,11 @@ class TopLayoutMici(NavScroller):
 
   def _update_state(self):
     super()._update_state()
+    self._phone_ssh.update()
+    if self._phone_ssh.shown:
+      request = self._phone_ssh.request
+      self._phone_ssh_btn.set_text(tr("allow phone SSH") if request is not None else tr("remove phone SSH"))
+      self._phone_ssh_btn.set_value(self._phone_ssh.code if request is not None else elide_value(", ".join(self._phone_ssh.phones)))
     if time.monotonic() > self._model_texts_t:
       self._model_texts_t = time.monotonic() + 0.5
       self._model_texts = driving_model_texts(self._params)

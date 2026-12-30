@@ -159,6 +159,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"PandaFlashResult", {CLEAR_ON_MANAGER_START, STRING}},  // pandad.py's answer: "ok" or what failed
     {"OpviewDeviceKey", {PERSISTENT | DONT_LOG, STRING}},  // what the paired opview apps know this device by (opview_api/pairing.py)
     {"OpviewPairingCode", {PERSISTENT | DONT_LOG, STRING}},  // opview app API (top/system/opview_api)
+    {"OpviewSshRequest", {CLEAR_ON_MANAGER_START | DONT_LOG, JSON}},  // a phone's SSH key that waits to be allowed on the device (opview_api/ssh.py)
     {"OpviewWatching", {CLEAR_ON_MANAGER_START | DONT_LOG, BOOL}},  // an opview app has the live view open (webrtcd)
     {"OpviewStreamPairing", {PERSISTENT, BOOL, "1"}},  // the live view (/stream) needs that code from the LAN too
     {"NavMapboxToken", {PERSISTENT | DONT_LOG, STRING}},  // navigation without comma prime: the user's Mapbox public token (top/selfdrive/navigation)

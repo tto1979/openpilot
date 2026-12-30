@@ -15,6 +15,7 @@ from openpilot.common.params import Params
 from openpilot.top.selfdrive.controls.lib.curve_speed.learner import PARAM_LEARNED as CURVE_SPEED_LEARNED, learned_progress
 from openpilot.common.swaglog import cloudlog
 from openpilot.system.ui.lib.multilang import tr, tr_noop
+from openpilot.top.system.opview_api import ssh
 from openpilot.top.system.opview_api.pairing import pairing_code
 from openpilot.top.selfdrive.modeld.driving_models import ACTIVE_PARAM, ACTIVE_STOCK, SELECTED_PARAM, STATUS_PARAM, DrivingModel, \
   load_manifest, retry_given_up, selected_model
@@ -290,6 +291,57 @@ PAIRING_RESET_TITLE = tr_noop("Reset Pairing Code")
 PAIRING_RESET_DESC = tr_noop("Make a new pairing code, when someone who shouldn't have it has seen the old one. " +
                              "Every phone has to enter the new one: in the opview app, and on the device's web pages.")
 PAIRING_RESET_CONFIRM = tr_noop("Make a new pairing code? Every phone has to enter it again.")
+
+# TOP: a phone's own SSH key (opview_api/ssh.py), on both UIs: there while one waits to be allowed, or was
+PHONE_SSH_TITLE = tr_noop("SSH from the Phone")
+PHONE_SSH_REQUEST_DESC = tr_noop("{} wants to use SSH: a terminal and all of the device's files. " +
+                                 "Allow it only if the topview app shows this code: {}. It turns SSH on.")
+PHONE_SSH_REQUEST_CONFIRM = tr_noop("Allow SSH for {}?\n\nThe topview app has to show this code:\n{}")
+PHONE_SSH_ALLOWED_DESC = tr_noop("These phones can use SSH with the topview app: {}")
+PHONE_SSH_REMOVE_CONFIRM = tr_noop("Remove SSH for all phones? Keys from GitHub stay.")
+PHONE_SSH_ALLOW = tr_noop("ALLOW")
+PHONE_SSH_REMOVE = tr_noop("REMOVE")
+
+
+class PhoneSsh:
+  """what there's to do for it, read once a second, not every frame"""
+
+  def __init__(self, params: Params):
+    self._params = params
+    self._read_at = -math.inf
+    self.request: dict | None = None
+    self.phones: list[str] = []
+
+  def update(self, now: float | None = None) -> None:
+    now = time.monotonic() if now is None else now
+    if now - self._read_at >= PAIRING_READ_S:
+      self._read_at = now
+      self.request = ssh.pending(self._params)
+      self.phones = [" ".join(line.split()[3:]) or ssh.PHONE for line in ssh.phone_keys(self._params)]
+
+  @property
+  def shown(self) -> bool:
+    return self.request is not None or bool(self.phones)
+
+  @property
+  def code(self) -> str:
+    return ssh.check_code(self.request["key"]) if self.request is not None else ""
+
+  def button(self) -> str:
+    return tr(PHONE_SSH_ALLOW if self.request is not None else PHONE_SSH_REMOVE)
+
+  def description(self) -> str:
+    if self.request is not None:
+      return tr(PHONE_SSH_REQUEST_DESC).format(self.request["name"], self.code)
+    return tr(PHONE_SSH_ALLOWED_DESC).format(", ".join(self.phones))
+
+  def allow(self, request: dict) -> None:
+    ssh.allow(self._params, request["key"], request["name"])  # the one that was on the screen
+    self._read_at = -math.inf
+
+  def remove(self) -> None:
+    ssh.remove_phone_keys(self._params)
+    self._read_at = -math.inf
 
 
 def opview_description(params: Params, desc: str, code_text: str = OPVIEW_PAIRING_TEXT) -> Callable[[], str]:

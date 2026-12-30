@@ -20,6 +20,7 @@ from openpilot.system.ui.widgets.list_view import (
   BUTTON_FONT_SIZE,
   BUTTON_WIDTH,
 )
+from openpilot.top.system.opview_api.ssh import with_phone_keys
 
 VALUE_FONT_SIZE = 48
 
@@ -58,7 +59,7 @@ class SshKeyFetcher:
         raise requests.exceptions.HTTPError("No SSH keys found")
 
       self._params.put("GithubUsername", username, block=True)
-      self._params.put("GithubSshKeys", keys, block=True)
+      self._params.put("GithubSshKeys", with_phone_keys(self._params, keys), block=True)  # TOP: topview's phones stay allowed
     except requests.exceptions.Timeout:
       self._error = tr("Request timed out")
     except Exception:

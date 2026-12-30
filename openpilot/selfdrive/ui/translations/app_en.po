@@ -96,6 +96,10 @@ msgstr "ADD"
 msgid "AHEAD"
 msgstr ""
 
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "ALLOW"
+msgstr ""
+
 #: openpilot/system/ui/widgets/network.py
 msgid "APN Setting"
 msgstr "APN Setting"
@@ -189,6 +193,14 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "All States (~4.8 GB)"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid ""
+"Allow SSH for {}?\n"
+"\n"
+"The topview app has to show this code:\n"
+"{}"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/network_layout.py
@@ -2107,6 +2119,7 @@ msgstr ""
 msgid "REFRESH"
 msgstr ""
 
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
 #: openpilot/selfdrive/ui/widgets/ssh_key.py
 msgid "REMOVE"
 msgstr "REMOVE"
@@ -2228,6 +2241,10 @@ msgstr ""
 msgid "Remount if your face is blocked, or driver monitoring has difficulty tracking your face."
 msgstr ""
 
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Remove SSH for all phones? Keys from GitHub stay."
+msgstr ""
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/software.py
 msgid "Remove openpilot from this device."
 msgstr ""
@@ -2313,6 +2330,10 @@ msgstr ""
 #: openpilot/selfdrive/ui/layouts/settings/developer.py
 msgid "SSH Keys"
 msgstr "SSH Keys"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "SSH from the Phone"
+msgstr ""
 
 #: openpilot/selfdrive/ui/widgets/footage_dialog.py
 msgid "Scan the QR code with a phone on the same network as the device, or open:"
@@ -2807,6 +2828,10 @@ msgstr ""
 msgid "These are usually located on the steering wheel or on a control lever near the steering column."
 msgstr ""
 
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "These phones can use SSH with the topview app: {}"
+msgstr ""
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
 msgid "This eSIM profile download has already been completed."
 msgstr ""
@@ -3282,6 +3307,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "allow data uploading"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
+msgid "allow phone SSH"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
@@ -4301,6 +4330,10 @@ msgstr ""
 msgid "release"
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
+msgid "remove phone SSH"
+msgstr ""
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "reset"
 msgstr ""
@@ -4412,6 +4445,12 @@ msgid ""
 "{}"
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
+msgid ""
+"slide to allow\n"
+"{}"
+msgstr ""
+
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/esim_ui.py
 msgid "slide to delete"
 msgstr ""
@@ -4434,6 +4473,12 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/network/wifi_ui.py
 msgid "slide to forget"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
+msgid ""
+"slide to remove\n"
+"SSH for phones"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
@@ -4775,6 +4820,10 @@ msgstr[1] "{} minutes ago"
 
 #: openpilot/selfdrive/ui/onroad/freeway_traffic.py
 msgid "{} more"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "{} wants to use SSH: a terminal and all of the device's files. Allow it only if the topview app shows this code: {}. It turns SSH on."
 msgstr ""
 
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
