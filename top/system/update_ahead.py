@@ -21,6 +21,7 @@ driving (Pace). Nothing in /data/openpilot is touched. If the installed TOP chan
 - finalized: what will be /data/openpilot. The one it was, after that
 - ready: finalized is. The installed commit it's for, and its own
 """
+import fcntl
 import hashlib
 import json
 import os
@@ -77,6 +78,10 @@ class Gone(Exception):
 
 class Refused(Exception):
   """it isn't for this device"""
+
+
+class NoSpace(OSError):
+  pass
 
 
 @dataclass
@@ -154,6 +159,10 @@ class Ahead:
 
   # *** getting it ***
 
+  def _space(self, more: int = 0) -> None:
+    if shutil.disk_usage(self.root).free < MIN_FREE + more:
+      raise NoSpace("not enough space")
+
   @staticmethod
   def _git(*args: str, cwd: str) -> str:
     return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60).stdout
@@ -215,8 +224,7 @@ class Ahead:
     head = self._remote_git("ls-remote", "origin", ref, cwd=self.basedir, stop=stop).split()
     if not head or not head[0].startswith(wanted.commit):
       raise Gone
-    if shutil.disk_usage(self.root).free < MIN_FREE:
-      raise OSError("not enough space")
+    self._space()
 
     self._seen = ""
     shutil.rmtree(self.repo, ignore_errors=True)
@@ -259,8 +267,7 @@ class Ahead:
 
   def get_images(self, wanted: Wanted, stop: Callable[[], bool]) -> None:
     """goes on where the last one stopped"""
-    if shutil.disk_usage(self.root).free < self.missing_bytes(wanted) + MIN_FREE:
-      raise OSError("not enough space")
+    self._space(self.missing_bytes(wanted))
     self._own("--get", self.images, json.dumps(wanted.images), stop=stop)
 
   def flash_images(self, stop: Callable[[], bool]) -> None:
@@ -271,8 +278,7 @@ class Ahead:
 
   def prepare(self, wanted: Wanted, stop: Callable[[], bool]) -> None:
     """it's on the disk then, for mark_ready()"""
-    if shutil.disk_usage(self.root).free < MIN_FREE:
-      raise OSError("not enough space")
+    self._space()
     self._own("--prepare", self.basedir, self.root, wanted.branch, wanted.full, stop=stop)
     os.sync()
 
@@ -524,6 +530,9 @@ def prepare(basedir: str, root: str, branch: str, commit: str) -> None:
 
 def main(argv: list[str]) -> int:
   what, directory, *rest = argv
+  # one of them at a time: with webrtcd gone (it crashed, or opview was turned off and on) the last one goes on without it
+  lock = open(os.path.join(rest[0] if what == "--prepare" else os.path.dirname(directory), "lock"), "w")
+  fcntl.flock(lock, fcntl.LOCK_EX)
   try:
     match what:
       case "--plan":

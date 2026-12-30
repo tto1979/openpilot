@@ -18,7 +18,7 @@ from openpilot.common.basedir import BASEDIR
 from openpilot.top.system.opview_api import update
 from openpilot.top.system.opview_api.errors import ApiError
 from openpilot.top.system.opview_api.update import Commit, UpdateAPI, commit_of, numbers, topview_of
-from openpilot.top.system.update_ahead import Ahead, Gone, Refused, Stopped
+from openpilot.top.system.update_ahead import Ahead, Gone, NoSpace, Refused, Stopped
 
 GIT_ENV = {"GIT_AUTHOR_NAME": "x", "GIT_AUTHOR_EMAIL": "x@x", "GIT_COMMITTER_NAME": "x", "GIT_COMMITTER_EMAIL": "x@x", "GIT_CONFIG_GLOBAL": "/dev/null"}
 
@@ -328,6 +328,16 @@ class TestInstall(unittest.TestCase):
     self.assertTrue(self.rebooted())
     self.assertEqual((status["state"], status["target"], status["target_commit"], status["failed"]), ("restarting", "TOP1002", "bbbbbbb", ""))
     self.assertEqual((self.updated.signals, self.params.values["UpdaterTargetBranch"]), (1, "TOP1002"))
+
+  def test_only_restarted_in_p(self):
+    # kept offroad with the car on, and the driver went on while it downloaded: openpilot would be back in the middle of the road
+    parked = {"is": False}
+    self.api._may_start = lambda: parked["is"]
+    self.updated.every = {2000.: lambda: parked.update({"is": True}), 2003.: lambda: parked.update({"is": False}), 3000.: lambda: parked.update({"is": True})}
+    self.start()
+    self.assertEqual(self.states, ["starting", "downloading", "finalizing", "parking", "restarting", "parking", "restarting"])
+    self.assertTrue(self.rebooted())
+    self.assertGreater(self.updated.now, 3100.)
 
   def test_downloaded_before(self):
     self.params.values.update(ready())
@@ -809,6 +819,34 @@ class TestLater(unittest.TestCase):
     self.assertTrue(self.run_for(60))
     self.assertEqual(self.states[-1], ("installing", True))
     self.assertTrue(self.boot())
+
+  def test_kept_offroad_is_not_parked(self):
+    # by the driver, with the car on: no restart by itself, which would have openpilot back while driving
+    self.ask()
+    self.car(True)
+    self.params.values["dp_device_offroad"] = True
+    parked = {"is": False}
+    self.api._may_start = lambda: parked["is"]
+    self.assertFalse(self.run_for(1000))
+    self.assertTrue(self.later()["ready"])
+    # asked for by hand: once it's in P
+    self.api.start({"branch": NEW.branch, "commit": NEW.commit[:7]})
+    self.assertFalse(self.run_for(300))
+    self.assertEqual(self.api.status()["state"], "parking")
+    parked["is"] = True
+    self.api._job = ""  # run_for() ended the loop in the middle of it
+    self.api._later_now = True
+    self.assertTrue(self.run_for(60))
+
+  def test_no_space(self):
+    # not "no internet": the driver can do something about it
+    self.ahead.fails["prepare"] = NoSpace("not enough space")
+    self.ask()
+    self.run_for(1000)
+    self.assertEqual((self.later()["error"], self.api.status()["failed"]), ("space", ""))
+    self.ahead.fails.clear()
+    self.run_for(200)
+    self.assertEqual((self.later()["error"], self.later()["ready"]), ("", True))
 
   def test_goes_on_with_the_car_off(self):
     self.ask()

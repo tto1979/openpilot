@@ -35,6 +35,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.top.system import update_ahead
 from openpilot.top.system.opview_api.errors import ApiError
+from openpilot.top.system.opview_api.home import OFFROAD_MODE
 from openpilot.top.system.update_ahead import Ahead, Wanted
 
 UPDATER = "openpilot.system.updated.updated"
@@ -194,7 +195,7 @@ class UpdateAPI:
   def __init__(self, params: Params, basedir: str = BASEDIR, send: Callable[[signal.Signals], bool] = updater_signal,
                now: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep,
                drop: Callable[[], None] = not_with_the_next_boot, running: Callable[[], bool] = updater_running, ahead: Ahead | None = None,
-               agnos: Callable[[], str] = HARDWARE.get_os_version):
+               agnos: Callable[[], str] = HARDWARE.get_os_version, may_start: Callable[[], bool] = lambda: True):
     self.params = params
     self.basedir = basedir
     self._send = send
@@ -209,16 +210,18 @@ class UpdateAPI:
     self._checked_t: float | None = None  # the last time it worked
     self._asked_t: float | None = None
     self._check_failed = False
-    self._job = ""  # what an update asked for here is at: starting, downloading, finalizing, restarting. "" for none
+    self._job = ""  # what an update asked for here is at: starting, downloading, finalizing, parking, restarting. "" for none
     self._job_branch = ""
     self._job_commit = ""
     self._failed = ""  # the last one's: a code, and what git or AGNOS's flashing said
     self._error = ""
     self.ahead = ahead or Ahead(basedir=basedir)
     self._agnos = agnos
+    self._may_start = may_start  # HomeAPI's
     self._later_running = False
     self._later_state = ""  # downloading, preparing. "" while it waits: for the internet, a yes, or the next boot
     self._later_yes = False  # just said, to a metered connection: wanted.json is the thread's to write once it's there
+    self._later_error = ""  # what it waits for that doesn't come by itself: space
     self._later_now = False  # by hand, with the car off or openpilot kept offroad
     if self.ahead.left():  # of before the restart
       self._later_start()
@@ -473,14 +476,25 @@ class UpdateAPI:
     """asked_for: it was downloaded for this, not by updated itself or from the device's settings"""
     if self._stopped(branch, commit, asked_for):
       return
-    self._job = "restarting"
-    self._sleep(RESTART_IN_S)
-    if self._stopped(branch, commit, asked_for):  # before the car: what's left there is installed with the next boot
-      return
-    if not self.offroad:  # started just now: with that boot then
-      return self._end("update_onroad")
+    parked = False
+    while not parked:
+      self._wait_for_park()
+      self._job = "restarting"
+      self._sleep(RESTART_IN_S)
+      if self._stopped(branch, commit, asked_for):  # before the car: what's left there is installed with the next boot
+        return
+      if not self.offroad:  # started just now: with that boot then
+        return self._end("update_onroad")
+      parked = self._may_start()
     cloudlog.warning(f"opview: restarting to install {self._job_branch}")
     self.params.put_bool("DoReboot", True, block=True)
+
+  def _wait_for_park(self) -> None:
+    """kept offroad with the car on, openpilot is there again after the restart, and ALKA steers as soon as the car moves: only in P, as
+    topview's way back from offroad mode is (home.py). The driver may have gone on in the minutes the download took"""
+    while self.offroad and not self._may_start():
+      self._job = "parking"
+      self._sleep(STEP_S)
 
   # *** later: downloaded while driving, installed with the car off ***
 
@@ -500,6 +514,7 @@ class UpdateAPI:
         cloudlog.info(f"opview: {branch} {commit} asked for, later")
         self._failed = self._error = ""
         self._later_yes = self._later_now = False
+        self._later_error = ""
         self.ahead.want(Wanted(branch, commit, metered=body.get("metered") is True))
       elif body.get("metered") is True and not wanted.metered:
         self._later_yes = True
@@ -533,7 +548,7 @@ class UpdateAPI:
     state = "installing" if self._job and self._job_branch == wanted.branch else self._later_state or "waiting"
     return {"branch": wanted.branch, "commit": wanted.commit, "version": commit.version, "model": commit.model,
             "ready": self.ahead.ready(wanted, self._installed()), "state": state, "percent": self.ahead.percent, "agnos": agnos,
-            "bytes": self.ahead.missing_bytes(wanted) if agnos and wanted.images is not None else None, "ask": ask}
+            "bytes": self.ahead.missing_bytes(wanted) if agnos and wanted.images is not None else None, "ask": ask, "error": self._later_error}
 
   def _installed(self) -> str:
     return self.params.get("GitCommit") or ""
@@ -573,7 +588,7 @@ class UpdateAPI:
         if self._later_yes:
           self._later_yes, wanted.metered = False, True
           self._later_keep(wanted)
-        if not self.offroad:
+        if not self.offroad or self.params.get_bool(OFFROAD_MODE):  # kept offroad with the car on isn't parked
           parked_t, tried = None, False
         elif parked_t is None:
           parked_t = self._now()
@@ -582,7 +597,7 @@ class UpdateAPI:
         elif self._job:
           pass  # started by hand
         elif self.ahead.ready(wanted, self._installed()):
-          if parked_t is not None and (self._later_now or (not tried and self._now() - parked_t >= LATER_PARKED_S)):
+          if self._later_now or (parked_t is not None and not tried and self._now() - parked_t >= LATER_PARKED_S):
             tried = True
             self._later_restart(wanted)
             self._later_now = False
@@ -630,8 +645,12 @@ class UpdateAPI:
 
     try:
       do(wanted, stop)
+      self._later_error = ""
     except update_ahead.Stopped:
       pass
+    except update_ahead.NoSpace:
+      cloudlog.warning(f"opview: {wanted.branch} ahead, {what}: not enough space")
+      self._later_error = "space"
     except update_ahead.Gone:
       cloudlog.warning(f"opview: {wanted.branch} {wanted.commit} isn't there any more")
       self._later_failed("update_gone")
@@ -694,8 +713,13 @@ class UpdateAPI:
       self._begin("restarting", wanted.branch, wanted.commit)
     except ApiError:  # started right now, by the driver or by hand
       return
-    self._sleep(RESTART_IN_S)
-    if not self.offroad or self.params.get_bool("DisableUpdates") or not self.ahead.ready(wanted, self._installed()):
-      return self._end()
+    parked = False
+    while not parked:
+      self._wait_for_park()
+      self._job = "restarting"
+      self._sleep(RESTART_IN_S)
+      if not self.offroad or self.params.get_bool("DisableUpdates") or not self.ahead.ready(wanted, self._installed()):
+        return self._end()
+      parked = self._may_start()
     cloudlog.warning(f"opview: restarting to install {wanted.branch} {wanted.commit}")
     self.params.put_bool("DoReboot", True, block=True)

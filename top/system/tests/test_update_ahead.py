@@ -1,4 +1,6 @@
 """TOP: a release and its AGNOS downloaded and got ready while driving, put in place on the next boot (top/system/update_ahead.py)"""
+import ctypes
+import fcntl
 import hashlib
 import http.server
 import json
@@ -127,7 +129,7 @@ class TestRelease(Repositories):
     self.assertIn("origin", e.exception.stderr)
 
   def test_no_room(self):
-    with mock.patch.object(update_ahead, "MIN_FREE", 1 << 60), self.assertRaisesRegex(OSError, "space"):
+    with mock.patch.object(update_ahead, "MIN_FREE", 1 << 60), self.assertRaises(update_ahead.NoSpace):
       self.ahead.download(self.wanted, self.first, never)
 
   def test_stopped(self):
@@ -246,6 +248,21 @@ class TestPrepare(Repositories):
     self.assertFalse(self.ahead.ready(found, self.first))
 
 
+  def test_one_at_a_time(self):
+    # webrtcd is gone, and what it had started goes on: the next one waits for that
+    found = self.ahead.download(self.wanted, self.first, never)
+    done = []
+    with open(os.path.join(self.ahead.root, "lock"), "w") as lock, mock.patch.object(update_ahead, "prepare", lambda *args: done.append(args)):
+      fcntl.flock(lock, fcntl.LOCK_EX)
+      thread = threading.Thread(target=update_ahead.main, args=(["--prepare", self.device, self.ahead.root, found.branch, found.full],))
+      thread.start()
+      thread.join(0.3)
+      self.assertEqual((thread.is_alive(), done), (True, []))
+      fcntl.flock(lock, fcntl.LOCK_UN)
+      thread.join(5.)
+    self.assertEqual(done, [(self.device, self.ahead.root, found.branch, found.full)])
+
+
 class TestInstallAhead(Repositories):
   """launch_chffrplus.sh's part"""
   def setUp(self):
@@ -259,25 +276,20 @@ class TestInstallAhead(Repositories):
     assert m
     self.function = m.group(0)
 
-  def boot(self, exchange_works: bool = True, before: str = "") -> int:
+  def boot(self, exchange_works: bool = True) -> int:
     script = self.function.replace("$DIR/top/system/exchange.py", os.path.join(BASEDIR, "top/system/exchange.py") if exchange_works else "/nowhere")
-    return subprocess.run(["bash", "-c", f"{before}\n{script}\ninstall_ahead"], env={**os.environ, "DIR": self.device, "TOP_UPDATE_ROOT": self.ahead.root},
+    return subprocess.run(["bash", "-c", f"{script}\ninstall_ahead"], env={**os.environ, "DIR": self.device, "TOP_UPDATE_ROOT": self.ahead.root},
                           capture_output=True).returncode
 
   def head(self, root: str = "") -> str:
     return self.git("rev-parse", "HEAD", cwd=root or self.device)
 
   def test_takes_its_place_once(self):
-    for works in (True, False):  # and with two mv
-      with self.subTest(works):
-        self.assertEqual(self.boot(works), 0)
-        self.assertEqual((self.head(), self.git("status", "--porcelain", cwd=self.device)), (self.second, ""))
-        self.assertEqual(self.head(os.path.join(self.ahead.root, "finalized" if works else "old_openpilot")), self.first)
-        self.assertEqual(self.boot(works), 1)
-        self.assertEqual(self.head(), self.second)
-        if works:  # as it was, for the other way
-          exchange.exchange(self.device, os.path.join(self.ahead.root, "finalized"))
-          self.ahead.mark_ready(self.found)
+    self.assertEqual(self.boot(), 0)
+    self.assertEqual((self.head(), self.git("status", "--porcelain", cwd=self.device)), (self.second, ""))
+    self.assertEqual(self.head(os.path.join(self.ahead.root, "finalized")), self.first)
+    self.assertEqual(self.boot(), 1)
+    self.assertEqual(self.head(), self.second)
 
   def test_not_for_this_openpilot(self):
     # another one was installed since, by hand
@@ -294,10 +306,30 @@ class TestInstallAhead(Repositories):
       self.assertEqual(self.head(), self.first)
 
   def test_never_without_an_openpilot(self):
-    # the second mv fails: the one it was is put back
-    fake = "function mv { if [[ \"$1\" == */finalized ]]; then return 1; fi; command mv \"$@\"; }"
-    self.assertEqual(self.boot(False, fake), 1)
-    self.assertEqual(self.head(), self.first)
+    # it can't be done in one step: not at all, and not tried on every boot
+    self.assertEqual(self.boot(exchange_works=False), 1)
+    self.assertEqual((self.head(), self.head(os.path.join(self.ahead.root, "finalized"))), (self.first, self.second))
+    self.assertEqual(self.boot(), 1)
+    self.assertNotRegex(self.function, r"\bmv\b")  # two of them leave none, with a power cut in between
+
+  def test_in_one_step(self):
+    one, two = os.path.join(self.tmp, "one"), os.path.join(self.tmp, "two")
+    for path in (one, two):
+      os.makedirs(os.path.join(path, os.path.basename(path)))
+
+    class Libc:
+      """without a name for it"""
+      def __init__(self, libc):
+        self.syscall = libc.syscall
+    libc = ctypes.CDLL(None, use_errno=True)
+    exchange.exchange(one, two)
+    self.assertEqual((os.listdir(one), os.listdir(two)), (["two"], ["one"]))
+    with mock.patch.object(exchange.ctypes, "CDLL", return_value=Libc(libc)):
+      exchange.exchange(one, two)
+    self.assertEqual((os.listdir(one), os.listdir(two)), (["one"], ["two"]))
+    with self.assertRaises(FileNotFoundError):
+      exchange.exchange(one, os.path.join(self.tmp, "three"))
+    self.assertEqual(os.listdir(one), ["one"])
 
   def test_before_anything_else(self):
     launch = self.launch[self.launch.index("function launch {"):]

@@ -557,14 +557,10 @@ function install_ahead {
     echo "the update that was downloaded ahead isn't for this openpilot, not installed"
     return 1
   fi
-  # in one step, if it can be: the power can go here too, and without $DIR the device wouldn't start any more
+  # in one step or not at all: the power can go here too, and without $DIR the device wouldn't start any more
   if ! python3 "$DIR/top/system/exchange.py" "$root/finalized" "$DIR"; then
-    rm -rf "$root/old_openpilot"
-    mv "$DIR" "$root/old_openpilot" || return 1
-    if ! mv "$root/finalized" "$DIR"; then
-      mv "$root/old_openpilot" "$DIR"
-      return 1
-    fi
+    echo "the update that was downloaded ahead couldn't be put in place, not installed"
+    return 1
   fi
   sync
   echo "openpilot $commit, downloaded ahead, is installed"

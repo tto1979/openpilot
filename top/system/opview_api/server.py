@@ -134,9 +134,9 @@ class OpviewAPI:
     self.settings = SettingsAPI(self.params)
     # TOP: a state (GET /api/<name>), and what changes it (POST /api/<name>/<action>)
     self.nav = NavAPI(self.params)
-    self.update = UpdateAPI(self.params)
     self.camera_voice = CameraVoiceAPI(self.params)
     self.home = HomeAPI(self.params)
+    self.update = UpdateAPI(self.params, may_start=self.home.may_start)
     self.ssh = SshAPI(self.params)
 
   @staticmethod
