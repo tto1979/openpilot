@@ -263,7 +263,7 @@ class UpdateAPI:
 
   def status(self) -> dict:
     self._check_if_due()
-    state = self._job
+    state = self._job or ("starting" if self._later_now else "")
     if not state and self.offroad:  # what it's doing by itself, or asked on the device. Onroad it isn't running, whatever it said last
       state = STATES.get(self.params.get("UpdaterState") or "", "")
       if state and not self._running():  # nor once it's gone
@@ -583,8 +583,9 @@ class UpdateAPI:
           pass  # started by hand
         elif self.ahead.ready(wanted, self._installed()):
           if parked_t is not None and (self._later_now or (not tried and self._now() - parked_t >= LATER_PARKED_S)):
-            tried, self._later_now = True, False
+            tried = True
             self._later_restart(wanted)
+            self._later_now = False
         elif not self.ahead.downloaded(wanted, self._installed()):
           self._later_step("release", wanted, self._later_release, again_t)
         elif self._other_agnos(wanted) and not wanted.flashed:

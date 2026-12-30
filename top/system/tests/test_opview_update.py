@@ -932,7 +932,7 @@ class TestLater(unittest.TestCase):
       self.api.start(asked)
     self.assertEqual(e.exception.code, "onroad")
     self.car(True)
-    self.api.start(asked)
+    self.assertEqual(self.api.start(asked)["state"], "starting")  # for the app to know at once
     self.assertTrue(self.run_for(8))
     with self.assertRaises(ApiError) as e:  # another one than that: only what the device found
       self.api.start({"branch": NEW.branch, "commit": "ccccccc"})
