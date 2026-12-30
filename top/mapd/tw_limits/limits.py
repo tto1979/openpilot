@@ -78,6 +78,11 @@ TUNNEL = "隧道"  # what the name of a tunnel's way ends in
 # and with the GPS back, m more than the car was off the road's line (straight between its posts: 200 m on a mountain road's bends) and a share
 # of the way: the localizer isn't where the car is at once
 LOST_BACK_OFFSET, LOST_BACK_SHARE = 100., 0.1
+# with a position, but on no road mapd knows: between tall buildings the GPS is 20 to 40 m aside, and says it's 2 m off (0000005b, 羅斯福路:
+# 26 s without a limit). m along the road its limits go on for at most, m off its line, deg between the way the car goes and the line's, and
+# the m and share of what's driven that the place along it may be off by
+ASIDE_MAX, ASIDE_OFFSET, ASIDE_ANGLE = 500., 50., 30.
+ASIDE_SLACK, ASIDE_SHARE = 30., 0.1
 CELL = 0.005  # deg, 500 m at least
 CELLS_AROUND = range(-2, 3)  # of the car's own: as far as WARN_STREET_AHEAD
 # deg between the way a camera looks and the way the cars go, on the first street its address names, and on another: 中正路與中山路口
@@ -918,6 +923,21 @@ class TwLimits:
     if road.at(s + moved, up)[0] is not road.at(s, up)[0]:
       way = replace(way, limit=0.)  # OSM's, of where the position went: it chooses between a segment's two there only
     return self._limit_at(RoadPlace(road, s + moved, up, way))
+
+  def limit_aside(self, place: RoadPlace, moved: float, lat: float, lon: float, heading: float) -> Limit | None:
+    """the limits of the road the car was on at place, moved m ago, with a position now that mapd has no road at. None if that isn't where the
+    car would be on it by now. Not on 國道 and expressways: the GPS is good there, and what mapd has no road at may be a new ramp"""
+    road, s, up, way, _ = place
+    if moved > ASIDE_MAX or road.name.startswith("國") or is_expressway(road.name):
+      return None
+    m, off, line_heading = road.locate(lat, lon, s if up else -s, moved)
+    now = m if up else -m
+    angle = abs((heading - line_heading + (0. if up else 180.) + 180.) % 360. - 180.)
+    if off > ASIDE_OFFSET or angle > ASIDE_ANGLE or abs(now - s - moved) > ASIDE_SLACK + ASIDE_SHARE * moved:
+      return None
+    # OSM's limit is of where mapd had the car last: it chooses between a segment's two there only
+    way = replace(way, ahead=None, limit=way.limit if road.at(now, up)[0] is road.at(s, up)[0] else 0.)
+    return self._limit_at(RoadPlace(road, now, up, way, off))
 
   def lost_place(self, moved: float) -> tuple[float, float, float] | None:
     """(lat, lon, the way it goes, deg) there on the road's line, for the map. Not on a street, that has car parks"""

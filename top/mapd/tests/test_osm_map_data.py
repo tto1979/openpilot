@@ -486,6 +486,95 @@ class TestTwLimits(OpenpilotTestCase):
     self.out.nextSpeedLimit, self.out.nextSpeedLimitDistance = 30 / 3.6, 200.
     assert self._kph(self._start(data, 100., 2500.)) == (40, "osm", (30, 200))
 
+  def _no_road(self):
+    """mapd has none where the GPS is"""
+    vars(self.out).update(wayId=0, wayRef="", highwayClass="unknown", wayName="", roadName="", waySelectionType="fail", speedLimit=0.)
+
+  def _other_road(self):
+    """mapd has it on the street that crosses, by the GPS 20 m aside"""
+    vars(self.out).update(wayId=7, wayRef="", highwayClass="tertiary", wayName="金華街", roadName="金華街", waySelectionType="current", speedLimit=30 / 3.6)
+
+  def test_gps_aside_of_the_road(self):
+    # 0000005b, 羅斯福路 between tall buildings: the GPS 20 to 40 m aside, mapd on a crossing street for 6 s and then on no road for 26 s,
+    # and no limit
+    for source, limits in ((TW_LIMITS_GOVERNMENT_FIRST, ((60, "sign", (50, 340)), (50, "sign", (0, 0)))),
+                           (TW_LIMITS_GOVERNMENT_ONLY, ((60, "sign", (50, 340)), (50, "sign", (0, 0)))),
+                           (TW_LIMITS_OSM_ONLY, ((0, "none", (0, 0)), (0, "none", (0, 0))))):
+      data = self._data(source)
+      self._start(data, 100., 2600.)
+      self._other_road()
+      for n in range(1, 20):
+        live = self._at(data, 100. + 0.2 * n, 2600. + 3 * n)
+      assert self._kph(live) == ((0, "none", (0, 0)) if source == TW_LIMITS_GOVERNMENT_ONLY else (30, "osm", (0, 0))) and live.roadName == "金華街"
+      self._no_road()
+      live = self._at(data, 104., 2660.)
+      assert self._kph(live) == limits[0] and live.speedLimitValid == (limits[0][0] > 0), source
+      # the road isn't mapd's, nor its name known: only its limits, and nothing to say of the GPS
+      assert not live.roadKnown and live.roadName == "" and not live.goesOn and not live.placeKnown
+      for n in range(1, 146):
+        live = self._at(data, 104. + 0.2 * n, 2660. + 3 * n)
+      assert self._kph(live) == limits[1], source
+      # 500 m since it was known, that's all
+      assert self._kph(self._at(data, 133.2, 3098.))[0] == limits[1][0]
+      assert self._kph(self._at(data, 133.4, 3101.)) == (0, "none", (0, 0)) and data.numbered is None
+
+  def _aside(self):
+    data = self._data()
+    self._start(data, 100., 3500.)
+    self._no_road()
+    assert self._kph(self._at(data, 100.2, 3503.)) == (50, "sign", (0, 0))
+    return data
+
+  def test_not_on_the_road_any_more(self):
+    data = self._aside()
+    assert self._kph(self._at(data, 100.4, 3506., north=-15.))[0] == 0  # turned back
+    assert self._kph(self._at(data, 100.6, 3509.))[0] == 0  # and not again before mapd has it on the road
+    data = self._aside()
+    assert self._kph(self._at(data, 100.4, 3606.))[0] == 0  # not where it would be on it
+    # mapd without its maps can't tell
+    data = self._aside()
+    self.out.tileLoaded = False
+    assert self._kph(self._at(data, 100.4, 3506.))[0] == 0
+    self.out.tileLoaded = True
+    assert self._kph(self._at(data, 100.6, 3509.))[0] == 50
+    # a position gone, or this process held up
+    data = self._aside()
+    llk = location(False, speed=15.)
+    vars(data).update(sm=FakeSM(llk, out=self.out))
+    with mock.patch.object(osm_map_data.time, "monotonic", return_value=100.4):
+      data.update_location()
+    assert data.numbered is None and self._kph(self._at(data, 100.6, 3509.))[0] == 0
+    data = self._aside()
+    assert self._kph(self._at(data, 102.9, 3543.))[0] == 0
+    # without the localizer's speed what was driven isn't known
+    data = self._aside()
+    self._at(data, 100.4, 3506., known=False)
+    assert self._kph(self._at(data, 100.6, 3509.))[0] == 0
+
+  def test_on_another_road_for_longer(self):
+    for driven, limit in ((96, 50), (105, 0)):
+      data = self._data()
+      self._start(data, 100., 3500.)
+      self._other_road()
+      for n in range(1, driven // 3 + 1):
+        self._at(data, 100. + 0.2 * n, 3500. + 3 * n)
+      self._no_road()
+      t = 100. + 0.2 * (driven // 3 + 1)
+      assert self._kph(self._at(data, t, 3503. + driven))[0] == limit, driven
+      # mapd on the road again: from there
+      vars(self.out).update(wayId=1, wayRef="3", highwayClass="primary", waySelectionType="current")
+      assert self._kph(self._at(data, t + 0.2, 3506. + driven))[0] == 50
+      self._no_road()
+      assert self._kph(self._at(data, t + 0.4, 3509. + driven))[0] == 50
+
+  def test_stopped_aside_of_the_road(self):
+    # held as from moving, with the GPS' noise for a heading
+    data = self._aside()
+    for n in range(1, 100):
+      live = self._at(data, 100.2 + 0.2 * n, 3503., north=0.01 * (-1) ** n)
+    assert self._kph(live) == (50, "sign", (0, 0))
+    assert self._kph(self._at(data, 120.2, 3504.))[0] == 50
+
   def _camera_drive(self, source: int = TW_LIMITS_GOVERNMENT_FIRST, m: float = 1000.):
     """on 台3 at m, 15 m/s, a stretch from 2 km to 4 km ahead"""
     where = round((24.9 + 2000 / M_PER_DEG) * 1e6), 121200000
@@ -582,11 +671,13 @@ class TestTwLimits(OpenpilotTestCase):
 
   def test_road_not_known(self):
     # mapd has no road, or not one of this position yet: no limit, not the nearest road's
-    data = self._data()
-    self._start(data, 100., 2500.)
-    self.out.waySelectionType = "fail"
-    self.out.speedLimit = 0.
-    assert self._kph(self._at(data, 100.2, 2503.)) == (0, "none", (0, 0))
+    for before in (self._no_road, self._other_road):
+      data = self._data()
+      before()
+      self._start(data, 100., 2500.)
+      self._no_road()
+      for n in range(1, 20):
+        assert self._kph(self._at(data, 100. + 0.2 * n, 2500. + 3 * n)) == (0, "none", (0, 0))
     data = self._data()
     live = self._at(data, 100., 2500.)  # OUTPUTS_SETTLE_S
     assert not live.speedLimitValid and self._kph(live)[1] == "none"
@@ -879,14 +970,15 @@ class TestTwLimits(OpenpilotTestCase):
       assert told[-1].goesOn == goes_on and (not goes_on or self._kph(told[-1])[:2] == (60, "sign")), name
 
   def test_into_a_tunnel(self):
-    # mapd has no road as soon as the GPS has no fix, the localizer goes on for 2 s: no gap. With a fix it's no road mapd knows
+    # mapd has no road as soon as the GPS has no fix, the localizer goes on for 2 s: no gap. With a fix it's no road mapd knows, and the limit
+    # is of the numbered road the car goes along still (test_gps_aside_of_the_road)
     for fix, goes_on in ((False, True), (True, False)):
       data = self._to_the_tunnel()
       self.out.waySelectionType, self.out.speedLimit = "fail", 0.
       for n in range(1, 11):
         live = self._at(data, self.t + 0.2 * n, self.m + 3. * n, fix=fix)
-        assert live.goesOn == live.speedLimitValid == live.roadKnown == goes_on and live.roadName == "中豐路", (fix, n)
-        assert not goes_on or self._kph(live)[:2] == (60, "sign")
+        assert live.goesOn == live.roadKnown == goes_on and live.roadName == "中豐路", (fix, n)
+        assert live.speedLimitValid and self._kph(live)[:2] == (60, "sign")
       self.t, self.m = self.t + 2., self.m + 30.
       assert all(live.goesOn for _, _, live in self._tunnel(data, 2500.)), fix
 

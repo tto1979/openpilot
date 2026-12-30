@@ -236,6 +236,37 @@ class TestAlongARoad(OpenpilotTestCase):
     for m in (2600, 3010):
       assert drive.at(m, way=Way("64", "trunk", limit=80 * KPH, ahead=(40 * KPH, 200.))) == (80, 0, 0, "sign")
 
+  def test_limit_aside(self):
+    # mapd has no road where the GPS is: the numbered road's limits go on only while the car goes along it
+    contents = {name: road(up=[(0, 60, 0), (3000, 50, 40)], down=[(5000, 70, 0), (2000, 40, 0)]) for name in ("台3", "台64", "台9甲")}
+    found = TwLimits()
+    found.load(data(contents, {"國3": contents["台3"]}))
+    way = Way("3", "primary", limit=40 * KPH, ahead=(40 * KPH, 50.))
+
+    def aside(moved, m, off=0., heading=NORTH, name="台3", s=2900., up=True):
+      limit = found.limit_aside(limits.RoadPlace(found.roads[name], s, up, way, 5.), moved, *at(m, off), heading)
+      return limit and (round(limit.limit / KPH), round(limit.ahead / KPH), round(limit.ahead_distance), limit.source)
+
+    assert aside(50., 2950.) == (60, 50, 50, "sign")  # OSM's next one was from where mapd had it
+    assert aside(200., 3100.) == (50, 0, 0, "sign")  # and its limit of that stretch
+    assert aside(50., 3950., s=3900.) == (40, 0, 0, "sign")  # of the same one: it says which
+    assert aside(50., 2950., name="台9甲") == (60, 50, 50, "sign")
+    # aside of the road, either side, no further than 50 m
+    assert aside(50., 2950., 45.) == aside(50., 2950., -45.) == (60, 50, 50, "sign")
+    assert aside(50., 2950., 55.) is None and aside(50., 2950., -55.) is None
+    # the way it goes
+    for heading, on in ((25., True), (335., True), (35., False), (325., False), (90., False), (180., False)):
+      assert (aside(50., 2950., heading=heading) is not None) == on, heading
+    # as far along it as it drove: 30 m, and a tenth of that
+    for moved, m, on in ((50., 2982., True), (50., 2990., False), (50., 2918., True), (50., 2910., False), (400., 3365., True), (400., 3225., False),
+                         (495., 3395., True), (505., 3405., False)):
+      assert (aside(moved, m) is not None) == on, (moved, m)
+    # and down
+    assert aside(50., 2850., heading=180., s=-2900., up=False) == (70, 40, 850, "sign")
+    assert aside(50., 2850., heading=0., s=-2900., up=False) is None and aside(50., 2950., heading=180., s=-2900., up=False) is None
+    # not where a car leaves by a ramp
+    assert aside(50., 2950., name="台64") is None and aside(50., 2950., name="國3") is None
+
   def test_side_road_of_an_expressway(self):
     drive = Drive(data({"台61": road(up=[(0, 90, 0), (5000, 70, 0)])}))
     for highway, want in (("trunk", 90), ("motorway", 90), ("unknown", 90), ("primary", 0)):

@@ -15,7 +15,7 @@ from openpilot.top.mapd.live_map_data.base_map_data import BaseMapData
 from openpilot.top.mapd.tw_limits.cameras import KPH, CameraWatch, Found, ticket_distance
 from openpilot.top.mapd.tw_limits.check import in_taiwan
 from openpilot.top.mapd.tw_limits.enforcement import names_of
-from openpilot.top.mapd.tw_limits.limits import NO_LIMIT, NONE_AHEAD, TUNNEL, Limit, TwLimits, Way
+from openpilot.top.mapd.tw_limits.limits import NO_LIMIT, NONE_AHEAD, TUNNEL, Limit, RoadPlace, TwLimits, Way
 from openpilot.top.navd.helpers import Coordinate
 from openpilot.top.selfdrive.car_ratio import CarRatio
 
@@ -44,6 +44,7 @@ SPEED_MAX_DT = 2.5
 TW_LIMITS_GOVERNMENT_FIRST, TW_LIMITS_GOVERNMENT_ONLY, TW_LIMITS_OSM_ONLY = range(3)
 CAMERAS_KNOWN_S = 10.  # s mapd may be without its maps or start again
 UNKNOWN_MAX_M = 300.  # m driven with a position but on no road mapd knows: after them a tunnel isn't the last road's
+OTHER_ROAD_MAX_M = 100.  # m on another road mapd has the car on: after them, on none, it isn't still on the numbered road before
 TW_LIMITS_CHECK_S = 1.  # s between looking for new data, and at the setting
 TW_LIMITS_LOG_S = 60.  # s between logging that they fail
 
@@ -84,6 +85,10 @@ class OsmMapData(BaseMapData):
     self.tw_limits_source = TW_LIMITS_GOVERNMENT_FIRST
     self.tw_limits_checked = -math.inf
     self.tw_limits_t: float | None = None  # the last tw_limit's
+    # the last place on a numbered road: its limits go on where mapd has no road (TwLimits.limit_aside)
+    self.numbered: RoadPlace | None = None
+    self.numbered_m = self.other_road_m = 0.  # m driven since, and of them on another road mapd had the car on
+    self.numbered_t: float | None = None
     self.heading: float | None = None  # deg, the way the car moved last
     # TOP: the speed camera ahead (tw_limits.cameras), whatever limits are used
     self.camera_watch = CameraWatch()
@@ -130,12 +135,14 @@ class OsmMapData(BaseMapData):
       if north is not None and east is not None:
         self.heading = math.degrees(math.atan2(east, north)) % 360.
     self.tw_limit = NO_LIMIT
+    moved = self.drive_from_numbered(now)
     known = False
     cameras, tickets = None, None  # not where the car was: without a position now, by the distance driven
     if self.last_position is None or self.heading is None or not self.outputs_current or not self._road_known():
       self.tw_limits_t = None
       if self.localizer_valid:
         cameras, tickets = [], []  # on no road mapd knows, or none yet
+        self.limit_beside_the_road()
     else:
       dt = min(max(now - self.tw_limits_t, 0.), SPEED_MAX_DT) if self.tw_limits_t is not None else 0.
       self.tw_limits_t = now
@@ -153,8 +160,36 @@ class OsmMapData(BaseMapData):
         warned = self.camera_watch.ahead.spot.id if self.camera_watch.ahead is not None else 0
         cameras, tickets = self.tw_limits.cameras(*place, way, self.mobile_cameras, warned), self.tw_limits.tickets_near(*place, way)
         self.know_road_name()
+        if self.tw_limits.here is not None:
+          self.numbered, self.numbered_m, self.other_road_m = self.tw_limits.here, 0., 0.
+        else:
+          self.other_road_m += moved
     self.update_cameras(now, cameras, tickets, known)
     self.update_lost_limit(now, location)
+
+  def drive_from_numbered(self, now: float) -> float:
+    """m driven since the last tick. Not known, or without a position: the car may have left the numbered road"""
+    dt = now - self.numbered_t if self.numbered_t is not None else math.inf
+    self.numbered_t = now
+    if not self.localizer_valid or self.speed is None or not 0. <= dt <= SPEED_MAX_DT:
+      self.numbered = None
+      return 0.
+    moved = self.speed * dt
+    self.numbered_m += moved
+    return moved
+
+  def limit_beside_the_road(self) -> None:
+    """TOP: mapd looked and has no road where the GPS is, 20 to 40 m aside of the one the car's on: a numbered road's limits go on while the car
+    goes along it. Once it doesn't they're gone, till mapd has it on that road again"""
+    if self.numbered is None or self.last_position is None or self.heading is None or not self.outputs_current or not self.sm['mapdOut'].tileLoaded:
+      return
+    limit = None
+    if self.other_road_m <= OTHER_ROAD_MAX_M:
+      limit = self.tw_limits.limit_aside(self.numbered, self.numbered_m, self.last_position.latitude, self.last_position.longitude, self.heading)
+    if limit is None:
+      self.numbered = None
+    elif self.tw_limits_source != TW_LIMITS_OSM_ONLY:
+      self.tw_limit = limit
 
   def know_road_name(self) -> None:
     """of the numbered road the car is on, for its tunnels: 蔣渭水高速公路, not 石碇隧道, which 南港隧道 follows before the GPS is back"""
