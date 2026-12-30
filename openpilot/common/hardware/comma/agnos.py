@@ -7,7 +7,8 @@ import os
 import struct
 import subprocess
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator, Iterator
+from typing import IO
 
 import requests
 
@@ -121,12 +122,33 @@ def load_manifest(manifest_path: str) -> list[dict]:
   return update
 
 
+# TOP: images that were downloaded while driving (top/system/update_ahead.py), which flashes them too, and what flashes here finds them if
+# that didn't come to its end. Without the internet. Their content is checked as ever, by the manifest's hashes
+AHEAD_IMAGES = os.path.join(os.getenv("TOP_UPDATE_ROOT", "/data/top_update"), "agnos")
+
+
+def ahead_image(url: str) -> str | None:
+  path = os.path.join(AHEAD_IMAGES, os.path.basename(url))
+  return path if os.path.isfile(path) else None
+
+
+def file_chunks(path: str, size: int = 1024 * 1024) -> Generator[bytes, None, None]:
+  with open(path, "rb") as f:
+    while len(chunk := f.read(size)) > 0:
+      yield chunk
+
+
 class StreamingDecompressor:
   def __init__(self, url: str) -> None:
     self.buf = b""
 
-    self.req = requests.get(url, stream=True, headers={'Accept-Encoding': 'identity'}, timeout=60)
-    self.it = self.req.iter_content(chunk_size=1024 * 1024)
+    self.req: requests.Response | None = None
+    self.it: Iterator[bytes]
+    if (local := ahead_image(url)) is not None:
+      self.it = file_chunks(local)
+    else:
+      self.req = requests.get(url, stream=True, headers={'Accept-Encoding': 'identity'}, timeout=60)
+      self.it = self.req.iter_content(chunk_size=1024 * 1024)
     self.decompressor = lzma.LZMADecompressor(format=lzma.FORMAT_AUTO)
     self.eof = False
     self.sha256 = hashlib.sha256()
@@ -134,7 +156,8 @@ class StreamingDecompressor:
   def read(self, length: int) -> bytes:
     while len(self.buf) < length and not self.eof:
       if self.decompressor.needs_input:
-        self.req.raise_for_status()
+        if self.req is not None:
+          self.req.raise_for_status()
 
         try:
           compressed = next(self.it)
@@ -179,8 +202,11 @@ def unsparsify(f: StreamingDecompressor) -> Generator[bytes, None, None]:
     chunk_type, out_blocks = SPARSE_CHUNK_FMT.unpack(f.read(12))
 
     if chunk_type == 0xcac1:  # Raw
-      # TODO: yield in smaller chunks. Yielding only block_sz is too slow. Largest observed data chunk is 252 MB.
-      yield f.read(out_blocks * block_sz)
+      # TOP: in pieces of 4 MB. The largest observed chunk is 252 MB, which was all in the memory at once: it's flashed while driving too
+      left = out_blocks * block_sz
+      while left > 0 and (piece := f.read(min(left, 4 * 1024 * 1024))):
+        yield piece
+        left -= len(piece)
     elif chunk_type == 0xcac2:  # Fill
       filler = f.read(4) * (block_sz // 4)
       for _ in range(out_blocks):
@@ -261,7 +287,7 @@ def clear_partition_hash(target_slot_number: int, partition: dict) -> None:
     os.sync()
 
 
-def extract_compressed_image(target_slot_number: int, partition: dict, cloudlog):
+def extract_compressed_image(target_slot_number: int, partition: dict, cloudlog, pace: Callable[[IO[bytes], int], None] | None = None):
   path = get_partition_path(target_slot_number, partition)
   downloader = StreamingDecompressor(partition['url'])
 
@@ -273,6 +299,8 @@ def extract_compressed_image(target_slot_number: int, partition: dict, cloudlog)
     for chunk in f(downloader):
       raw_hash.update(chunk)
       out.write(chunk)
+      if pace is not None:
+        pace(out, len(chunk))
       p = int(out.tell() / partition['size'] * 100)
       if p != last_p:
         last_p = p
@@ -290,7 +318,7 @@ def extract_compressed_image(target_slot_number: int, partition: dict, cloudlog)
     os.sync()
 
 
-def flash_partition(target_slot_number: int, partition: dict, cloudlog, standalone=False):
+def flash_partition(target_slot_number: int, partition: dict, cloudlog, standalone=False, pace: Callable[[IO[bytes], int], None] | None = None):
   cloudlog.info(f"Downloading and writing {partition['name']}")
 
   if verify_partition(target_slot_number, partition):
@@ -304,7 +332,16 @@ def flash_partition(target_slot_number: int, partition: dict, cloudlog, standalo
 
   path = get_partition_path(target_slot_number, partition)
 
-  extract_compressed_image(target_slot_number, partition, cloudlog)
+  local = ahead_image(partition['url'])
+  try:
+    extract_compressed_image(target_slot_number, partition, cloudlog, pace)
+  except Exception:
+    if local is None or pace is not None:  # update_ahead.py's: it downloads it again itself
+      raise
+    # TOP: not what the manifest says, or cut short: from the internet, as without it
+    cloudlog.exception(f"the image of {partition['name']} that was downloaded ahead isn't right")
+    os.unlink(local)
+    extract_compressed_image(target_slot_number, partition, cloudlog)
 
   # Write hash after successful flash
   if not full_check:

@@ -11,6 +11,10 @@ Installing is updated's (openpilot/system/updated/updated.py), as from the devic
 SIGHUP to download it, and a reboot, on which launch_chffrplus.sh puts it in place. Only what was found here can be installed, and only
 while the car is off. updated runs only then: a car started meanwhile ends the download, and the TOP that's on it stays.
 
+"later" is for a device that's on with the car only: a release is downloaded and got ready while driving, its AGNOS too if that's another
+one, and it's put in place on the next boot (update_ahead.py), without updated. If the device stays on with the car off (comma power), it
+restarts for it then. Asked for once, it goes on over as many drives as it takes, until it's installed, called off, or failed.
+
 The topview it goes with (top/TOPVIEW) is told of the TOP that's installed, not of a newer one: the app asks for its own update
 once the device has its.
 """
@@ -25,9 +29,13 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 from openpilot.common.basedir import BASEDIR
+from openpilot.common.hardware import HARDWARE
+from openpilot.common.hardware.comma.agnos import known_hardware
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
+from openpilot.top.system import update_ahead
 from openpilot.top.system.opview_api.errors import ApiError
+from openpilot.top.system.update_ahead import Ahead, Wanted
 
 UPDATER = "openpilot.system.updated.updated"
 TOPVIEW_FILE = "top/TOPVIEW"  # as it is in the release's commit
@@ -51,6 +59,12 @@ FAILED_S = 5.  # it failed, and didn't begin again: it does at once if it was bu
 SIGNALS = 3
 STATES = {"downloading...": "downloading", "finalizing update...": "finalizing"}  # updated's UpdaterState, here
 RESTART_IN_S = 5.  # for the app to be told
+LATER_STEP_S = 1.
+LATER_PARKED_S = 10.  # the car off for as long
+LATER_AGAIN_S = 60.  # after a step that failed: no internet, most likely
+LATER_TRIES = 2  # it was ready for a boot, and isn't installed: not got ready, and the device restarted, for good
+LATER_FAILS = 3  # it couldn't be got ready
+COMMIT_RE = re.compile(r"[0-9a-f]{7}")
 
 
 @dataclass(frozen=True)
@@ -179,7 +193,8 @@ def not_with_the_next_boot() -> None:
 class UpdateAPI:
   def __init__(self, params: Params, basedir: str = BASEDIR, send: Callable[[signal.Signals], bool] = updater_signal,
                now: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep,
-               drop: Callable[[], None] = not_with_the_next_boot, running: Callable[[], bool] = updater_running):
+               drop: Callable[[], None] = not_with_the_next_boot, running: Callable[[], bool] = updater_running, ahead: Ahead | None = None,
+               agnos: Callable[[], str] = HARDWARE.get_os_version):
     self.params = params
     self.basedir = basedir
     self._send = send
@@ -199,6 +214,14 @@ class UpdateAPI:
     self._job_commit = ""
     self._failed = ""  # the last one's: a code, and what git or AGNOS's flashing said
     self._error = ""
+    self.ahead = ahead or Ahead(basedir=basedir)
+    self._agnos = agnos
+    self._later_running = False
+    self._later_state = ""  # downloading, preparing. "" while it waits: for the internet, a yes, or the next boot
+    self._later_yes = False  # just said, to a metered connection: wanted.json is the thread's to write once it's there
+    self._later_now = False  # by hand, with the car off or openpilot kept offroad
+    if self.ahead.left():  # of before the restart
+      self._later_start()
 
   # *** what there is ***
 
@@ -261,10 +284,11 @@ class UpdateAPI:
       "ready": self.ready(),
       "failed": self._failed,
       "error": self._error,
+      "later": self.later_status(),
     }
 
   def actions(self) -> dict[str, Callable[[dict], dict]]:
-    return {"check": self.check, "start": self.start, "install": self.install}
+    return {"check": self.check, "start": self.start, "install": self.install, "later": self.later, "cancel": self.cancel}
 
   # *** looking for one ***
 
@@ -321,7 +345,14 @@ class UpdateAPI:
     self._failed, self._error, self._job = failed, error, ""
 
   def start(self, body: dict) -> dict:
-    """{"branch", "commit"}, one of the updates found: downloaded, then the device restarts with it"""
+    """{"branch", "commit"}, one of the updates found: downloaded, then the device restarts with it. The one that's ready for the next boot:
+    right now"""
+    later = self.later_status()
+    if later is not None and later["ready"] and (later["branch"], later["commit"]) == (body.get("branch"), body.get("commit")):
+      if not self.offroad:
+        raise ApiError(409, "onroad", "not while driving")
+      self._later_now = True
+      return self.status()
     asked = next((c for _, c in self.updates() if c.branch == body.get("branch") and c.commit[:7] == body.get("commit")), None)
     if asked is None:
       raise ApiError(409, "update_gone", "not one of the updates found, look again")
@@ -449,4 +480,221 @@ class UpdateAPI:
     if not self.offroad:  # started just now: with that boot then
       return self._end("update_onroad")
     cloudlog.warning(f"opview: restarting to install {self._job_branch}")
+    self.params.put_bool("DoReboot", True, block=True)
+
+  # *** later: downloaded while driving, installed with the car off ***
+
+  def later(self, body: dict) -> dict:
+    """{"branch", "commit"} of a release, that the phone may have found itself. Whether it is one, and newer, is seen once it's here.
+    "metered": the driver says yes to AGNOS's images (1 GB) over a metered connection"""
+    branch, commit = body.get("branch"), body.get("commit")
+    if not isinstance(branch, str) or not isinstance(commit, str) or not RELEASE_RE.fullmatch(branch) or not COMMIT_RE.fullmatch(commit):
+      raise ApiError(409, "update_gone", "not a release")
+    if self.params.get_bool("DisableUpdates"):
+      raise ApiError(409, "update_disabled", "updates are turned off on this device")
+    if self._job:
+      raise ApiError(409, "update_busy", "an update is being installed")
+    with self._lock:
+      wanted = self.ahead.wanted()
+      if wanted is None or (wanted.branch, wanted.commit) != (branch, commit):
+        cloudlog.info(f"opview: {branch} {commit} asked for, later")
+        self._failed = self._error = ""
+        self._later_yes = self._later_now = False
+        self.ahead.want(Wanted(branch, commit, metered=body.get("metered") is True))
+      elif body.get("metered") is True and not wanted.metered:
+        self._later_yes = True
+    self._later_start()
+    return self.status()
+
+  def cancel(self, body: dict) -> dict:
+    """not once it's being installed"""
+    if self._job and self.ahead.wanted() is not None:
+      raise ApiError(409, "update_busy", "it is being installed")
+    with self._lock:
+      self.ahead.forget()
+    return self.status()
+
+  def _later_keep(self, wanted: Wanted) -> None:
+    """how far it is, unless it was called off, or another one asked for, meanwhile"""
+    with self._lock:
+      now = self.ahead.wanted()
+      if now is not None and (now.branch, now.commit) == (wanted.branch, wanted.commit):
+        self.ahead.want(wanted)
+
+  def later_status(self) -> dict | None:
+    """state: waiting, downloading, preparing, installing (it restarts). ready: installed with the next boot. agnos: AGNOS changes with it,
+    bytes: of its images still to come (None: not known yet), ask: they wait for a yes, the connection is metered"""
+    wanted = self.ahead.wanted()
+    if wanted is None:
+      return None
+    commit = commit_of(wanted.branch, wanted.full, wanted.date, wanted.message)
+    agnos = self._other_agnos(wanted)
+    ask = agnos and wanted.images is not None and not self._images_here(wanted) and not self._may_download(wanted)
+    state = "installing" if self._job and self._job_branch == wanted.branch else self._later_state or "waiting"
+    return {"branch": wanted.branch, "commit": wanted.commit, "version": commit.version, "model": commit.model,
+            "ready": self.ahead.ready(wanted, self._installed()), "state": state, "percent": self.ahead.percent, "agnos": agnos,
+            "bytes": self.ahead.missing_bytes(wanted) if agnos and wanted.images is not None else None, "ask": ask}
+
+  def _installed(self) -> str:
+    return self.params.get("GitCommit") or ""
+
+  def _other_agnos(self, wanted: Wanted) -> bool:
+    """another device keeps the AGNOS it has (launch_chffrplus.sh)"""
+    return bool(wanted.agnos) and wanted.agnos != self._agnos() and known_hardware()
+
+  def _images_here(self, wanted: Wanted) -> bool:
+    return wanted.flashed or (wanted.images is not None and not self.ahead.missing(wanted))
+
+  def _may_download(self, wanted: Wanted) -> bool:
+    return wanted.metered or self._later_yes or not self.params.get_bool("NetworkMetered")
+
+  def _later_start(self) -> None:
+    with self._lock:
+      if self._later_running:
+        return
+      self._later_running = True
+    threading.Thread(target=self._later_run, daemon=True, name="opview_update_later").start()
+
+  def _later_run(self) -> None:
+    parked_t: float | None = None  # since when the car is off
+    tried = False  # since then
+    again_t: dict[str, float] = {}  # not before that, each of the downloads: it failed, or didn't come to what it should have
+    asked: tuple[str, str] | None = None
+    while True:
+      with self._lock:  # one asked for right now has this go on
+        wanted = self.ahead.wanted()
+        if wanted is None:
+          self.ahead.discard()
+          self._later_running = False
+          break
+      try:
+        if (wanted.branch, wanted.commit) != asked:
+          asked, tried, again_t = (wanted.branch, wanted.commit), False, {}
+        if self._later_yes:
+          self._later_yes, wanted.metered = False, True
+          self._later_keep(wanted)
+        if not self.offroad:
+          parked_t, tried = None, False
+        elif parked_t is None:
+          parked_t = self._now()
+        if self._later_over(wanted):
+          self.ahead.forget()
+        elif self._job:
+          pass  # started by hand
+        elif self.ahead.ready(wanted, self._installed()):
+          if parked_t is not None and (self._later_now or (not tried and self._now() - parked_t >= LATER_PARKED_S)):
+            tried, self._later_now = True, False
+            self._later_restart(wanted)
+        elif not self.ahead.downloaded(wanted, self._installed()):
+          self._later_step("release", wanted, self._later_release, again_t)
+        elif self._other_agnos(wanted) and not wanted.flashed:
+          if wanted.images is None:
+            self._later_step("plan", wanted, self._later_plan, again_t)
+          elif self._images_here(wanted):
+            self._later_step("flash", wanted, self._later_flash, again_t)
+          elif self._may_download(wanted):
+            self._later_step("images", wanted, self._later_images, again_t)
+        elif wanted.tries >= LATER_TRIES:
+          self._later_failed("update_failed", "not installed after the restart")
+        else:
+          self._later_step("prepare", wanted, self._later_prepare, again_t)
+      except Exception:
+        cloudlog.exception("opview: update, later")
+      self._later_state = ""
+      self._sleep(LATER_STEP_S)
+    self.ahead.empty_trash()
+
+  def _later_over(self, wanted: Wanted) -> bool:
+    """installed, or it makes no sense any more"""
+    if (self.params.get("GitCommit") or "").startswith(wanted.commit) or self.params.get_bool("DisableUpdates"):
+      return True
+    commit = commit_of(wanted.branch, wanted.full, wanted.date, wanted.message)
+    return bool(wanted.full) and not (commit.release and self._is_newer(commit))
+
+  def _is_newer(self, commit: Commit) -> bool:
+    """by its version, or the same release built again"""
+    version, installed = numbers(commit.version), numbers(self.params.get("Version") or "")
+    return version > installed or (version == installed and commit.branch == self.params.get("GitBranch"))
+
+  def _later_step(self, what: str, wanted: Wanted, do: Callable[[Wanted, Callable[[], bool]], None], again_t: dict[str, float]) -> None:
+    """[what] at most once every LATER_AGAIN_S after the last one ended"""
+    if self._now() < again_t.get(what, 0.):
+      return
+    ours = what in ("flash", "prepare")
+    self._later_state = "preparing" if ours else "downloading"
+
+    def stop() -> bool:
+      now = self.ahead.wanted()
+      return now is None or (now.branch, now.commit) != (wanted.branch, wanted.commit) or bool(self._job) or self.params.get_bool("DisableUpdates")
+
+    try:
+      do(wanted, stop)
+    except update_ahead.Stopped:
+      pass
+    except update_ahead.Gone:
+      cloudlog.warning(f"opview: {wanted.branch} {wanted.commit} isn't there any more")
+      self._later_failed("update_gone")
+    except update_ahead.Refused as e:
+      cloudlog.warning(f"opview: {wanted.branch} isn't for this device: {e}")
+      self._later_failed("update_failed", str(e)[:200])
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+      error = (getattr(e, "stderr", "") or str(e)).strip().split("\n")[-1][:200]
+      cloudlog.warning(f"opview: {wanted.branch} ahead, {what} failed: {type(e).__name__} {error}")
+      if ours:  # not for want of the internet
+        wanted.fails += 1
+        if wanted.fails >= LATER_FAILS:
+          return self._later_failed("update_failed", error)
+        if what == "prepare":
+          wanted.full = ""  # it may be what was downloaded
+        self._later_keep(wanted)
+    finally:
+      again_t[what] = self._now() + LATER_AGAIN_S
+
+  def _later_release(self, wanted: Wanted, stop: Callable[[], bool]) -> None:
+    found = self.ahead.download(wanted, self._installed(), stop)
+    commit = commit_of(found.branch, found.full, found.date, found.message)
+    if not (commit.release and self._is_newer(commit)):
+      cloudlog.warning(f"opview: {commit.branch} {commit.commit[:7]} isn't a newer release: {commit.summary}")
+      return self._later_failed("update_gone")
+    cloudlog.info(f"opview: {commit.branch} {commit.commit[:7]} is downloaded")
+    self._later_keep(found)
+
+  def _later_plan(self, wanted: Wanted, stop: Callable[[], bool]) -> None:
+    self._later_keep(self.ahead.plan_images(wanted, stop))
+
+  def _later_images(self, wanted: Wanted, stop: Callable[[], bool]) -> None:
+    self.ahead.get_images(wanted, lambda: stop() or not self._may_download(wanted))  # from the Wi-Fi at home to the hotspot
+    cloudlog.info(f"opview: AGNOS {wanted.agnos} for {wanted.branch} is downloaded")
+
+  def _later_flash(self, wanted: Wanted, stop: Callable[[], bool]) -> None:
+    self.ahead.flash_images(stop)
+    cloudlog.info(f"opview: AGNOS {wanted.agnos} is in the other slot")
+    wanted.flashed = True
+    self._later_keep(wanted)
+
+  def _later_prepare(self, wanted: Wanted, stop: Callable[[], bool]) -> None:
+    self.ahead.prepare(wanted, stop)
+    with self._lock:
+      if stop():  # called off as it was done
+        return
+      wanted.tries += 1  # before it's ready: from then on the power may go, and it's installed
+      self.ahead.want(wanted)
+      self.ahead.mark_ready(wanted)
+    cloudlog.info(f"opview: {wanted.branch} {wanted.commit} is ready, installed with the next boot")
+
+  def _later_failed(self, code: str, error: str = "") -> None:
+    self._failed, self._error = code, error
+    with self._lock:
+      self.ahead.forget()
+
+  def _later_restart(self, wanted: Wanted) -> None:
+    """the car is off, and the device still on: right now, not on the next drive"""
+    try:
+      self._begin("restarting", wanted.branch, wanted.commit)
+    except ApiError:  # started right now, by the driver or by hand
+      return
+    self._sleep(RESTART_IN_S)
+    if not self.offroad or self.params.get_bool("DisableUpdates") or not self.ahead.ready(wanted, self._installed()):
+      return self._end()
+    cloudlog.warning(f"opview: restarting to install {wanted.branch} {wanted.commit}")
     self.params.put_bool("DoReboot", True, block=True)

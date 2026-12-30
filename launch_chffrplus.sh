@@ -544,9 +544,41 @@ function update_car_list {
   python ./force_car_recognition.py
 }
 
+# TOP: a release that was got ready while driving (top/system/update_ahead.py) takes $DIR's place: it's whole and checked, and nothing but the
+# two change places, so this takes no time. For the openpilot it was made for only. Once: what doesn't start isn't put in place again
+function install_ahead {
+  local root="${TOP_UPDATE_ROOT:-/data/top_update}" base="" commit=""
+  [ -f "$root/ready" ] || return 1
+  { read -r base; read -r commit; } < "$root/ready"
+  rm -f "$root/ready"
+  sync
+  if [ -z "$base" ] || [ -z "$commit" ] || [ "$(git -C "$DIR" rev-parse HEAD 2> /dev/null)" != "$base" ] ||
+     [ "$(git -C "$root/finalized" rev-parse HEAD 2> /dev/null)" != "$commit" ]; then
+    echo "the update that was downloaded ahead isn't for this openpilot, not installed"
+    return 1
+  fi
+  # in one step, if it can be: the power can go here too, and without $DIR the device wouldn't start any more
+  if ! python3 "$DIR/top/system/exchange.py" "$root/finalized" "$DIR"; then
+    rm -rf "$root/old_openpilot"
+    mv "$DIR" "$root/old_openpilot" || return 1
+    if ! mv "$root/finalized" "$DIR"; then
+      mv "$root/old_openpilot" "$DIR"
+      return 1
+    fi
+  fi
+  sync
+  echo "openpilot $commit, downloaded ahead, is installed"
+}
+
 function launch {
   # Remove orphaned git lock if it exists on boot
   [ -f "$DIR/.git/index.lock" ] && rm -f "$DIR/.git/index.lock"
+
+  if install_ahead; then
+    cd "$DIR"
+    unset AGNOS_VERSION
+    exec "${BASH_SOURCE[0]}"
+  fi
 
   # Check to see if there's a valid overlay-based update available. Conditions
   # are as follows:

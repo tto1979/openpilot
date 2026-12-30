@@ -298,7 +298,7 @@ scp taiwan.pmtiles comma@<裝置 IP>:/data/navigation/offline.pmtiles
 
 ## 軟體更新（TOP）
 
-手機上看有沒有新版 TOP、下載並安裝（`update.py`）。跟其他路徑一樣要配對碼；安裝只能在停車時。
+手機上看有沒有新版 TOP、下載並安裝（`update.py`）。跟其他路徑一樣要配對碼；安裝只能在停車時，下載可以在開車時先做（`later`）。
 
 | 端點 | 用途 |
 |---|---|
@@ -306,6 +306,8 @@ scp taiwan.pmtiles comma@<裝置 IP>:/data/navigation/offline.pmtiles
 | `POST /api/update/check` | 馬上再查一次（行駛中回 409 `onroad`；5 秒內問過、或正在更新時不重查，直接回目前狀態） |
 | `POST /api/update/start` | `{"branch": "TOP1002", "commit": "b1513ce"}`，下載這一版，好了就重開機換上。只接受 `updates` 裡有的 |
 | `POST /api/update/install` | `{"branch": "TOP1002", "commit": "b1513ce"}`，已經下載好的（`ready`），重開機換上。`ready` 已經是別的版本時回 409 `update_gone`；舊版 App 不帶，換上當時的 `ready` |
+| `POST /api/update/later` | `{"branch": "TOP1002", "commit": "b1513ce"}`，**開車時下載並準備好，下次開機換上**（見下面）。行駛中也可以；可以是手機自己查到、車機還沒查過的。`"metered": true`：同意用手機熱點或行動網路下載 AGNOS |
+| `POST /api/update/cancel` | 取消上面那一項（已經在安裝時回 409 `update_busy`） |
 
 ```json
 {
@@ -315,7 +317,7 @@ scp taiwan.pmtiles comma@<裝置 IP>:/data/navigation/offline.pmtiles
   "updates": [{"kind": "release", "branch": "TOP1002", "commit": "1a2b3c4", "version": "1.0.0.2 DEV. - 2026.12.30",
                "model": "Scarab Model", "date": 1798600000, "summary": "Update to T.O.P v1.0.0.2 DEV. - 2026.12.30", "release": true}],
   "checking": false, "checked_ago": 42, "check_failed": false,
-  "state": "", "target": "", "target_commit": "", "ready": null, "failed": "", "error": ""
+  "state": "", "target": "", "target_commit": "", "ready": null, "failed": "", "error": "", "later": null
 }
 ```
 
@@ -328,6 +330,29 @@ scp taiwan.pmtiles comma@<裝置 IP>:/data/navigation/offline.pmtiles
 - `installed.topview` 是這版 TOP 搭配的 topview，寫在 `top/TOPVIEW`；`topview_out` 是那一版發佈了沒有。`updates` 不帶搭配的 topview：**TOP 更新完，topview 才提示更新自己**。
 
 真正的下載和安裝是官方的 `updated.py`，跟車機「軟體」頁按下載、安裝一樣（包含 AGNOS）。
+
+**`later`：開車時下載並準備好，下次開機就是新版。** 很多人沒有接 comma power，熄火就斷電；有接的，熄火約 6 分鐘後也會關機，手機和熱點早就跟著人離開。`updated.py` 只在熄火時執行，等不到。所以這條路不靠熄火後的時間，也不經過 `updated.py`（`top/system/update_ahead.py`，放在 `/data/top_update`）：
+
+1. **下載**：只抓新版有、裝置沒有的部分（TOP1001 到 TOP1002 是 23 MB）。
+2. **AGNOS 不一樣時**：映像檔也在開車時下載（約 1 GB，斷了會接著抓，可以分幾趟車），再寫到沒在用的那一邊。連線是計量網路（手機熱點、行動網路）時先等駕駛同意（`ask`）。
+3. **準備**：在 `/data/openpilot` 旁邊做出完整的新版，跟 git 對過，才標記好了（`ready`）。
+4. **下次開機**：`launch_chffrplus.sh` 的 `install_ahead` 把兩個資料夾一步對調（`exchange.py`），不用等；AGNOS 不一樣時照原本的流程再重開機一次。熄火後裝置還有電的話，10 秒後自己重開機換上。
+
+- 隨時斷電都沒關係：沒做完的不會用，下次開車接著做。中途改裝了別的版本，做好的那一份也不會用。
+- 開車時：最低優先順序、只用小核心，寫入限制在 12 MB/s（`Pace`）。TOP 的部分約半分鐘。
+- 重開機後沒有換上最多試 2 次，做不出來最多試 3 次，之後 `failed` 是 `update_failed`。
+
+`later` 是 `null`，或：
+
+```json
+{"branch": "TOP1002", "commit": "04491f4", "version": "1.0.0.2 DEV. - 2026.12.31", "model": "Scarab Model",
+ "ready": true, "state": "waiting", "percent": null, "agnos": false, "bytes": null, "ask": false}
+```
+
+- `state`：`waiting`（等網路或等同意；`ready` 時是等下次開機）、`downloading`、`preparing`（這兩個有 `percent`）、`installing`（正要重開機）。
+- `agnos`：會一起換 AGNOS；`bytes` 是還要下載的量（還不知道時是 `null`）；`ask`：要駕駛同意用計量網路，用 `later` 帶 `"metered": true` 回答。
+- 裝好、取消、`DisableUpdates` 打開，或失敗（`failed`）時變回 `null`。`ready` 的那一版也可以用 `start` 馬上重開機換上（車子熄火，或在離線模式）。
+- 沒有 `later` 這個欄位的是更早的 TOP。
 
 發新版時，要換搭配的 topview 就改 `top/TOPVIEW`（`tools/release/build_release.sh` 把它原樣寫進發佈的 commit）。
 
