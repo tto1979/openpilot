@@ -47,7 +47,7 @@ fi
 # pushing its tizi build to release-mici), named after openpilot/common/version.h:
 #   "0.11.0.0 DEV. - 2026.11.26 (CH Model)" -> branch TOP01100, commit "Update to T.O.P v0.11.0.0 DEV. - 2026.11.26" / "CH Model"
 #   / "Install URL:" and https://bit.ly/ct921_top01100 (ct921_ and the branch in lower case, bit.ly/top1000 being
-#   taken; INSTALL_URL=... for another link) / "topview 0.2.1:" and where to get it
+#   taken; INSTALL_URL=... for another link) / "topview 0.3.0:" and where to get it
 #   a suffix in the version's second word names the branch too: "DEV._C3" -> TOP01100-C3
 VERSION=$(cat "$SOURCE_DIR/openpilot/common/version.h" | awk -F'"' '{print $2}' | awk -F'(' '{print $1}' | sed 's/ *$//')
 MODEL=$(cat "$SOURCE_DIR/openpilot/common/version.h" | awk -F'"' '{print $2}' | awk -F'[()]' '{print $2}')

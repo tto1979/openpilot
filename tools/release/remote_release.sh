@@ -9,8 +9,8 @@
 #     after openpilot/common/version.h: TOP01100 for "0.11.0.0 DEV. - ..." (set RELEASE_BRANCH to override).
 #     Its commit message ends with "Install URL:" and https://bit.ly/ct921_top01100 (set INSTALL_URL for another link),
 #     and the topview (phone app) it goes with: top/TOPVIEW.
-#     SRC_BRANCH defaults to this checkout's branch if SRC_REPO has it (main-1.0.0.1), else the one named
-#     after openpilot/common/version.h (main-1.0.0.1 for "1.0.0.1 DEV. - ...", main-0.11.0 for "0.11.0.0 DEV. - ...").
+#     SRC_BRANCH defaults to this checkout's branch if SRC_REPO has it (main-1.0.0.2), else the one named
+#     after openpilot/common/version.h (main-1.0.0.2 for "1.0.0.2 DEV. - ...", main-0.11.0 for "0.11.0.0 DEV. - ...").
 #     The device has to be on the AGNOS the branch runs on: install the branch on it first.
 #
 #   DEVICE=comma@192.168.1.50 ./tools/release/remote_release.sh push
@@ -43,7 +43,7 @@ PUBLIC_REMOTE="${PUBLIC_REMOTE:-git@github.com:ct921/openpilot.git}"
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
-# source branch: this checkout's, if SRC_REPO has it, else from its version: "1.0.0.1 DEV. - ..." -> main-1.0.0.1 if it has
+# source branch: this checkout's, if SRC_REPO has it, else from its version: "1.0.0.2 DEV. - ..." -> main-1.0.0.2 if it has
 # that, else its first three numbers, "0.11.0.0 DEV. - ..." -> main-0.11.0
 VERSION_BRANCH=$(awk -F'"' '/COMMA_VERSION/{split($2,a," "); print "main-" a[1]}' openpilot/common/version.h)
 if [ -z "${SRC_BRANCH:-}" ]; then
@@ -95,7 +95,7 @@ git "${NOLFS[@]}" submodule foreach --recursive "git reset --hard && git clean -
 # before openpilot is stopped. It got as far as the build, after stopping it (run from a checkout of a release branch,
 # SRC_BRANCH is that branch)
 if [ -f prebuilt ]; then
-  echo "$SRC_BRANCH is a prebuilt release, not a source branch: set SRC_BRANCH (main-1.0.0.1) or run from its checkout" >&2
+  echo "$SRC_BRANCH is a prebuilt release, not a source branch: set SRC_BRANCH (main-1.0.0.2) or run from its checkout" >&2
   exit 3
 fi
 if [ -f lfs.py ]; then

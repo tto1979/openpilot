@@ -80,7 +80,7 @@ fleetmanager（port 8082：行程、rlog、錯誤紀錄和導航頁）用的是�
 
 `top.camera_voice`：`true` 是測速點語音可以換成手機的聲音（見「測速點語音」）。沒有這個欄位是舊版 TOP。
 
-`top.home`：`true` 是有 App 首頁用的 `/api/home` 和 `/api/ssh`（見「首頁」和「SSH」）。沒有這個欄位是舊版 TOP。
+`top.home`：`true` 是有 App 首頁用的 `/api/home` 和 `/api/ssh`（見「首頁」和「SSH」；TOP 1.0.0.2、topview 0.3.0 起）。沒有這個欄位是舊版 TOP。
 
 `top.hud` 是即時畫面畫 TOP HUD 用的裝置顯示設定：`is_metric`（公制）、`speed_limit_mode`（0 關／1 資訊／2 警告／3 輔助）、`speed_limit_sign`（`cameras`：即時畫面的 `liveMapDataTOP.speedCamera.known` 是 `true` 時，只在測速點前顯示速限牌；`always`：一直顯示。沒有這個欄位是舊版 TOP，當作 `always`）、`tim_signals`（方向燈動畫）、`personality_wheel`（駕駛風格圖示和加速油門錶）、`long_control`（openpilot 控制油門煞車；`false` 時不顯示加速油門錶。沒有這個欄位是舊版 TOP，當作 `true`）。
 
@@ -331,7 +331,7 @@ scp taiwan.pmtiles comma@<裝置 IP>:/data/navigation/offline.pmtiles
 
 發新版時，要換搭配的 topview 就改 `top/TOPVIEW`（`tools/release/build_release.sh` 把它原樣寫進發佈的 commit）。
 
-這版 TOP 有移動測速（`speedCamera.mobile`）和取締提示（`enforcement`）：topview 要是 `main` 的 3912435（2026-12-26）之後編的才會畫。已發佈的 0.2.1 和更早的不讀 `speedCamera`，測速點、移動測速和取締都不畫，也不會畫錯；車機自己的畫面和語音不受影響。只有自己從 `main` 編的 99e8416 到 d911a86 之前（2026-12-25 到 12-26）會把移動測速寫成「測速照相」、不知道速限時牌子畫 0。發佈時 topview 要一起出新版，`top/TOPVIEW` 改成那一版，發佈說明寫明兩邊一起更新。
+這版 TOP 有移動測速（`speedCamera.mobile`）和取締提示（`enforcement`）：topview 0.3.0 起才會畫（`main` 的 3912435，2026-12-26 之後編的也會）。已發佈的 0.2.1 和更早的不讀 `speedCamera`，測速點、移動測速和取締都不畫，也不會畫錯；車機自己的畫面和語音不受影響。只有自己從 `main` 編的 99e8416 到 d911a86 之前（2026-12-25 到 12-26）會把移動測速寫成「測速照相」、不知道速限時牌子畫 0。TOP 1.0.0.2 的 `top/TOPVIEW` 是 0.3.0：topview v0.3.0 要一起發佈，發佈說明寫明兩邊一起更新。
 
 ## 首頁（TOP）
 

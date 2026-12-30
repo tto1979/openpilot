@@ -164,6 +164,7 @@ class TestBuildRelease(unittest.TestCase):
     for version, extra, branch, url in (
         ("1.0.0.0 DEV. - 2026.12.17 (Scarab Model)", {}, "TOP1000", "https://bit.ly/ct921_top1000"),
         ("1.0.0.1 DEV. - 2026.12.24 (Scarab Model)", {}, "TOP1001", "https://bit.ly/ct921_top1001"),
+        ("1.0.0.2 DEV. - 2026.12.30 (Scarab Model)", {}, "TOP1002", "https://bit.ly/ct921_top1002"),
         ("0.11.0.0 DEV._C3 - 2026.11.26 (CH Model)", {}, "TOP01100-C3", "https://bit.ly/ct921_top01100-c3"),
         ("1.0.0.0 DEV. - 2026.12.17 (Scarab Model)", {"INSTALL_URL": "https://example.com/top"}, "TOP1000", "https://example.com/top"),
     ):
