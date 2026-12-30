@@ -567,6 +567,44 @@ class TestTwLimits(OpenpilotTestCase):
       self._no_road()
       assert self._kph(self._at(data, t + 0.4, 3509. + driven))[0] == 50
 
+  def test_not_known_isnt_off_the_other_road(self):
+    # on another road for 60 m, then mapd can't tell for driven m: they count as on that one, and don't make OTHER_ROAD_MAX_M longer
+    for pause in ({"tileLoaded": False}, {"alive": False}):
+      for driven, limit in ((30, 50), (60, 0)):
+        data = self._data()
+        self._start(data, 100., 3500.)
+        self._other_road()
+        t, m = 100., 3500.
+        for n in range((60 + driven) // 3):
+          if n == 20:
+            self.out.tileLoaded = pause.get("tileLoaded", True)
+          t, m = t + 0.2, m + 3.
+          live = self._at(data, t, m, out_alive=n < 20 or pause.get("alive", True))
+        assert not live.speedLimitValid
+        self.out.tileLoaded = True
+        self._no_road()
+        assert self._kph(self._at(data, t + 0.2, m + 3.))[0] == limit, (pause, driven)
+      # not after mapd had it on none: then it's the numbered road it goes along
+      data = self._aside()
+      self.out.tileLoaded = False
+      t, m = 100.2, 3503.
+      for _ in range(50):
+        t, m = t + 0.2, m + 3.
+        self._at(data, t, m)
+      self.out.tileLoaded = True
+      assert self._kph(self._at(data, t + 0.2, m + 3.))[0] == 50
+
+  def test_new_data_beside_the_road(self):
+    # an update of the data while the car's beside the road: the new one's limits, and none if the road isn't in it any more
+    for up, limit in (([[1000, 60, 0], [3000, 40, 0]], 40), (None, 0)):
+      data = self._aside()
+      routes = {"台3": {**self.ROAD, "up": up}} if up is not None else {}
+      new = tw_limits.TwLimits()
+      new.load({"built": "2026-12-31", "provincial": {"routes": routes}, "cameras": {"list": []}})
+      with mock.patch.object(data.tw_limits, "refresh", side_effect=lambda data=data, new=new: data.tw_limits._take(new)):
+        assert self._kph(self._at(data, 101.2, 3518.))[0] == limit
+      assert (data.numbered is None) == (limit == 0) and (data.numbered is None or data.numbered.road is new.roads["台3"])
+
   def test_stopped_aside_of_the_road(self):
     # held as from moving, with the GPS' noise for a heading
     data = self._aside()

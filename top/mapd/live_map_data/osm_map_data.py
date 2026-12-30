@@ -124,6 +124,7 @@ class OsmMapData(BaseMapData):
     if now - self.tw_limits_checked >= TW_LIMITS_CHECK_S:
       self.tw_limits_checked = now
       self.tw_limits.refresh()
+      self.numbered = self.tw_limits.current(self.numbered)  # not on in the data before
       self.tw_limits_source = self.params.get("TwLimitsSource", return_default=True)
       self.mobile_cameras = self.params.get_bool("MobileCameraWarning")
       self.tickets = self.params.get_bool("EnforcementWarning")
@@ -142,7 +143,7 @@ class OsmMapData(BaseMapData):
       self.tw_limits_t = None
       if self.localizer_valid:
         cameras, tickets = [], []  # on no road mapd knows, or none yet
-        self.limit_beside_the_road()
+        self.limit_beside_the_road(moved)
     else:
       dt = min(max(now - self.tw_limits_t, 0.), SPEED_MAX_DT) if self.tw_limits_t is not None else 0.
       self.tw_limits_t = now
@@ -178,10 +179,15 @@ class OsmMapData(BaseMapData):
     self.numbered_m += moved
     return moved
 
-  def limit_beside_the_road(self) -> None:
+  def limit_beside_the_road(self, moved: float) -> None:
     """TOP: mapd looked and has no road where the GPS is, 20 to 40 m aside of the one the car's on: a numbered road's limits go on while the car
-    goes along it. Once it doesn't they're gone, till mapd has it on that road again"""
-    if self.numbered is None or self.last_position is None or self.heading is None or not self.outputs_current or not self.sm['mapdOut'].tileLoaded:
+    goes along it. Once it doesn't they're gone, till mapd has it on that road again. While it's not known what mapd has, there's none, and what's
+    driven after another road counts as on that one still: such a pause doesn't make OTHER_ROAD_MAX_M longer"""
+    if self.numbered is None:
+      return
+    if self.last_position is None or self.heading is None or not self.outputs_current or not self.sm['mapdOut'].tileLoaded:
+      if self.other_road_m > 0.:
+        self.other_road_m += moved
       return
     limit = None
     if self.other_road_m <= OTHER_ROAD_MAX_M:

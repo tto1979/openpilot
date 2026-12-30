@@ -622,9 +622,12 @@ class TwLimits:
       new.roads, new.cells, new.tickets, new.places, new.streets, new.has_cameras, new.built
     if self.road is not None:
       self.road = self.roads.get(self.road.name)
-    if self.here is not None:
-      road = self.roads.get(self.here.road.name)
-      self.here = self.here._replace(road=road) if road is not None else None
+    self.here = self.current(self.here)
+
+  def current(self, place: RoadPlace | None) -> RoadPlace | None:
+    """the place in the data there is now, None if its road is gone from it"""
+    road = self.roads.get(place.road.name) if place is not None else None
+    return place._replace(road=road) if place is not None and road is not None else None
 
   def read(self) -> None:
     for read in (newest_data, lambda: read_data(SHIPPED_PATH), dict):  # the one that comes with this branch rather than none

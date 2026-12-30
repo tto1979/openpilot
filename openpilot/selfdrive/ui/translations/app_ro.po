@@ -2242,7 +2242,10 @@ msgid "Remount if your face is blocked, or driver monitoring has difficulty trac
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "Remove SSH for all phones? Keys from GitHub stay."
+msgid ""
+"Remove SSH for all phones? GitHub keys stay.\n"
+"\n"
+"Open connections may last until a restart."
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/software.py
@@ -2865,6 +2868,10 @@ msgid "This means openpilot is designed to work with you, not without you."
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "This phone isn't asking for SSH any more. Ask for it again in the topview app."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid ""
 "This will allow you to play or download openpilot driving record files through your browser.\n"
 "Use web interface to control it: http://[device_ip]:8082\n"
@@ -3305,12 +3312,14 @@ msgstr ""
 msgid "all"
 msgstr ""
 
-#: openpilot/selfdrive/ui/mici/layouts/onboarding.py
-msgid "allow data uploading"
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
+msgid ""
+"allow SSH\n"
+"{}"
 msgstr ""
 
-#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
-msgid "allow phone SSH"
+#: openpilot/selfdrive/ui/mici/layouts/onboarding.py
+msgid "allow data uploading"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py

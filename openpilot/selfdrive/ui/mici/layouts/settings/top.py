@@ -9,7 +9,8 @@ from openpilot.common.params import Params
 from openpilot.selfdrive.ui.lib import sound_volume
 from openpilot.selfdrive.ui.layouts.settings.top_common import PAIRING_RESET_DESC, curve_speed_progress_text, reset_curve_speed
 from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, SUB_SETTINGS, CURVE_SPEED_RESET, load_car_list, apply_toggle, \
-  lag_learning_locked, opview_locked, PhoneSsh, driving_model_options, driving_model_texts, pick_driving_model, NOT_SELECTED, restart_locked, CAR_MODEL_DESC
+  lag_learning_locked, opview_locked, PHONE_SSH_ENDED, PhoneSsh, driving_model_options, driving_model_texts, pick_driving_model, NOT_SELECTED, \
+  restart_locked, CAR_MODEL_DESC
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigParamControl
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog
@@ -21,6 +22,7 @@ from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.widgets.scroller import NavScroller
 from openpilot.top.system.opview_api.pairing import pairing_code, reset_pairing_code
 
+PHONE_NAME_WIDTH = 180  # px in a value's size, a line of the title: the name of the phone that asks for SSH
 # short card titles in the mici style, same order as TOP_TOGGLES
 DESCRIBED_TOGGLES = ("CurveSpeedLearning", "FleetManagerPairing", "OpviewStreamPairing", "LaneCentering", "toyota_bsm")
 MICI_TITLES = {
@@ -130,7 +132,7 @@ class TopLayoutMici(NavScroller):
 
     # TOP: a phone that asked for SSH in topview, first of the cards; its code is on it, to compare with the app's
     self._phone_ssh = PhoneSsh(self._params)
-    self._phone_ssh_btn = BigButton(tr("allow phone SSH"), "", gui_app.texture("icons_mici/settings/developer/ssh.png", 56, 64))
+    self._phone_ssh_btn = BigButton(tr("remove phone SSH"), "", gui_app.texture("icons_mici/settings/developer/ssh.png", 56, 64))
     self._phone_ssh_btn.set_click_callback(self._phone_ssh_prompt)
     self._phone_ssh_btn.set_enabled(lambda: ui_state.is_offroad())
     self._phone_ssh_btn.set_visible(lambda: self._phone_ssh.shown)
@@ -188,7 +190,8 @@ class TopLayoutMici(NavScroller):
       if not ui_state.is_offroad():
         return
       if request is not None:
-        self._phone_ssh.allow(request)
+        if not self._phone_ssh.allow(request):
+          gui_app.push_widget(BigDialog("", tr(PHONE_SSH_ENDED)))
       else:
         self._phone_ssh.remove()
     icon = gui_app.texture("icons_mici/settings/developer/ssh.png", 56, 64)
@@ -301,7 +304,8 @@ class TopLayoutMici(NavScroller):
     self._phone_ssh.update()
     if self._phone_ssh.shown:
       request = self._phone_ssh.request
-      self._phone_ssh_btn.set_text(tr("allow phone SSH") if request is not None else tr("remove phone SSH"))
+      self._phone_ssh_btn.set_text(tr("allow SSH\n{}").format(elide_value(request["name"], PHONE_NAME_WIDTH)) if request is not None else
+                                   tr("remove phone SSH"))
       self._phone_ssh_btn.set_value(self._phone_ssh.code if request is not None else elide_value(", ".join(self._phone_ssh.phones)))
     if time.monotonic() > self._model_texts_t:
       self._model_texts_t = time.monotonic() + 0.5

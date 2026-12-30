@@ -2299,8 +2299,14 @@ msgid "Remount if your face is blocked, or driver monitoring has difficulty trac
 msgstr "若臉部被遮擋，或駕駛監控難以追蹤您的臉，請重新安裝。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
-msgid "Remove SSH for all phones? Keys from GitHub stay."
-msgstr "移除所有手機的 SSH 權限？GitHub 的金鑰會保留。"
+msgid ""
+"Remove SSH for all phones? GitHub keys stay.\n"
+"\n"
+"Open connections may last until a restart."
+msgstr ""
+"移除所有手機的 SSH 權限？GitHub 的金鑰會保留。\n"
+"\n"
+"正在使用的連線，可能要重新開機才會中斷。"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/software.py
 msgid "Remove openpilot from this device."
@@ -2934,6 +2940,10 @@ msgid "This means openpilot is designed to work with you, not without you."
 msgstr "也就是說，openpilot 是設計來與您一起駕駛，而不是取代您。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "This phone isn't asking for SSH any more. Ask for it again in the topview app."
+msgstr "這支手機的 SSH 要求已經結束，請在 topview App 重新要求。"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid ""
 "This will allow you to play or download openpilot driving record files through your browser.\n"
 "Use web interface to control it: http://[device_ip]:8082\n"
@@ -3394,13 +3404,17 @@ msgstr "警示音量"
 msgid "all"
 msgstr "全部"
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
+msgid ""
+"allow SSH\n"
+"{}"
+msgstr ""
+"允許 SSH\n"
+"{}"
+
 #: openpilot/selfdrive/ui/mici/layouts/onboarding.py
 msgid "allow data uploading"
 msgstr "允許上傳資料"
-
-#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
-msgid "allow phone SSH"
-msgstr "允許手機 SSH"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "alpha longitudinal"

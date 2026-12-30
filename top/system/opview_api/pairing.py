@@ -20,6 +20,7 @@ PAIRING_PARAM = "OpviewPairingCode"
 DEVICE_KEY_PARAM = "OpviewDeviceKey"
 DEVICE_KEY_RE = re.compile(r"[0-9a-f]{64}")
 NONCE_RE = re.compile(r"[0-9a-f]{32,128}")
+SSH_REQUEST_PARAM = "OpviewSshRequest"  # TOP: a phone's SSH key that waits to be allowed (ssh.py)
 STREAM_PAIRING_PARAM = "OpviewStreamPairing"  # TOP: whether /stream (the live view) needs it too from the LAN, on by default
 FLEETMANAGER_PAIRING_PARAM = "FleetManagerPairing"  # TOP: whether the fleet manager's pages (drives, rlogs) need it, on by default
 PAIRING_TOGGLES = (STREAM_PAIRING_PARAM, FLEETMANAGER_PAIRING_PARAM)  # turned off on the device only (settings.py)
@@ -69,6 +70,7 @@ def reset_pairing_code(params: Params) -> str:
   # who had the old code may have the key too, and could pass for the device with it. After the code: by now nobody gets the new one
   # with the old code
   params.put(DEVICE_KEY_PARAM, _new_device_key(), block=True)
+  params.remove(SSH_REQUEST_PARAM)  # asked for with the old code. Keys that were allowed stay: somebody at the device compared each
   return code
 
 

@@ -10,7 +10,7 @@ from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISE
   restart_locked, CURVE_SPEED_RESET_BUTTON, CURVE_SPEED_RESET_CONFIRM, CURVE_SPEED_RESET_CONFIRM_BUTTON, CURVE_SPEED_RESET_DESC, \
   CURVE_SPEED_RESET_TITLE, curve_speed_progress_text, reset_curve_speed, FLEETMANAGER_PAIRING_TEXT, OPVIEW_PAIRING_TEXT, \
   PAIRING_RESET_CONFIRM, PAIRING_RESET_DESC, PAIRING_RESET_TITLE, PHONE_SSH_REMOVE, PHONE_SSH_REMOVE_CONFIRM, PHONE_SSH_ALLOW, \
-  PHONE_SSH_REQUEST_CONFIRM, PHONE_SSH_TITLE, PhoneSsh, \
+  PHONE_SSH_ENDED, PHONE_SSH_REQUEST_CONFIRM, PHONE_SSH_TITLE, PhoneSsh, \
   apply_toggle, lag_learning_locked, opview_description, opview_locked, driving_model_html, driving_model_options, driving_model_texts, \
   pick_driving_model
 from openpilot.selfdrive.ui.lib import sound_volume
@@ -143,7 +143,8 @@ class TopLayout(Widget):
     def callback(result: DialogResult):
       if result == DialogResult.CONFIRM and ui_state.is_offroad():
         if request is not None:
-          self._phone_ssh.allow(request)
+          if not self._phone_ssh.allow(request):
+            gui_app.push_widget(alert_dialog(tr(PHONE_SSH_ENDED)))
         else:
           self._phone_ssh.remove()
     text, button = (tr(PHONE_SSH_REMOVE_CONFIRM), PHONE_SSH_REMOVE) if request is None else \

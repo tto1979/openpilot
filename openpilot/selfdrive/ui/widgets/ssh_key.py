@@ -20,7 +20,7 @@ from openpilot.system.ui.widgets.list_view import (
   BUTTON_FONT_SIZE,
   BUTTON_WIDTH,
 )
-from openpilot.top.system.opview_api.ssh import with_phone_keys
+from openpilot.top.system.opview_api.ssh import other_keys, remove_other_keys, with_phone_keys
 
 VALUE_FONT_SIZE = 48
 
@@ -48,7 +48,7 @@ class SshKeyFetcher:
 
   def clear(self):
     self._params.remove("GithubUsername")
-    self._params.remove("GithubSshKeys")
+    remove_other_keys(self._params)  # TOP: topview's phones stay allowed, they're removed on the TOP page
 
   def _fetch_thread(self, username: str):
     try:
@@ -95,7 +95,7 @@ class SshKeyAction(ItemAction):
 
   def _refresh_state(self):
     self._username = self._params.get("GithubUsername")
-    self._state = SshKeyActionState.REMOVE if self._params.get("GithubSshKeys") else SshKeyActionState.ADD
+    self._state = SshKeyActionState.REMOVE if other_keys(self._params) else SshKeyActionState.ADD  # TOP: not a phone's
 
   def _update_state(self):
     super()._update_state()

@@ -18,7 +18,7 @@ class TestPairingGuard(OpenpilotTestCase):
   def setUp(self):
     super().setUp()
     self.values = {"OpviewPairingCode": "123456"}
-    params = mock.Mock(get=self.values.get, put=lambda key, value, block: self.values.__setitem__(key, value), remove=self.values.pop)
+    params = mock.Mock(get=self.values.get, put=lambda key, value, block: self.values.__setitem__(key, value), remove=lambda key: self.values.pop(key, None))
     self.params = cast(Params, params)
     self.t = 1000.
     self.guard = PairingGuard(self.params, lambda: self.t)

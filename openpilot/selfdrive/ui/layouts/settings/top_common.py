@@ -298,7 +298,8 @@ PHONE_SSH_REQUEST_DESC = tr_noop("{} wants to use SSH: a terminal and all of the
                                  "Allow it only if the topview app shows this code: {}. It turns SSH on.")
 PHONE_SSH_REQUEST_CONFIRM = tr_noop("Allow SSH for {}?\n\nThe topview app has to show this code:\n{}")
 PHONE_SSH_ALLOWED_DESC = tr_noop("These phones can use SSH with the topview app: {}")
-PHONE_SSH_REMOVE_CONFIRM = tr_noop("Remove SSH for all phones? Keys from GitHub stay.")
+PHONE_SSH_REMOVE_CONFIRM = tr_noop("Remove SSH for all phones? GitHub keys stay.\n\nOpen connections may last until a restart.")
+PHONE_SSH_ENDED = tr_noop("This phone isn't asking for SSH any more. Ask for it again in the topview app.")
 PHONE_SSH_ALLOW = tr_noop("ALLOW")
 PHONE_SSH_REMOVE = tr_noop("REMOVE")
 
@@ -335,9 +336,10 @@ class PhoneSsh:
       return tr(PHONE_SSH_REQUEST_DESC).format(self.request["name"], self.code)
     return tr(PHONE_SSH_ALLOWED_DESC).format(", ".join(self.phones))
 
-  def allow(self, request: dict) -> None:
-    ssh.allow(self._params, request["key"], request["name"])  # the one that was on the screen
+  def allow(self, request: dict) -> bool:
+    """the one that was on the screen. False if it doesn't wait any more: PHONE_SSH_ENDED then"""
     self._read_at = -math.inf
+    return ssh.allow(self._params, request["key"])
 
   def remove(self) -> None:
     ssh.remove_phone_keys(self._params)

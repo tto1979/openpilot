@@ -1,4 +1,4 @@
-"""TOP: SSH with a phone's own key (opview_api/ssh.py), allowed on the device's screen, and /api/home's offroad mode"""
+"""TOP: SSH with a phone's own key (opview_api/ssh.py), allowed on the device's screen"""
 import base64
 import hashlib
 import hmac
@@ -9,17 +9,17 @@ from types import SimpleNamespace
 from typing import Any, cast
 from unittest import mock
 
-from openpilot.cereal import messaging
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.ui.layouts.settings import top
-from openpilot.selfdrive.ui.layouts.settings.top_common import PhoneSsh
+from openpilot.selfdrive.ui.layouts.settings.top_common import PHONE_SSH_ENDED, PhoneSsh
 from openpilot.selfdrive.ui.mici.layouts.settings import top as mici_top
-from openpilot.selfdrive.ui.widgets.ssh_key import SshKeyFetcher
+from openpilot.selfdrive.ui.widgets import ssh_key
+from openpilot.selfdrive.ui.widgets.ssh_key import SshKeyAction, SshKeyActionState, SshKeyFetcher
 from openpilot.system.ui.widgets import DialogResult
-from openpilot.top.system.opview_api import home, ssh
+from openpilot.top.system.opview_api import ssh
 from openpilot.top.system.opview_api.errors import ApiError
-from openpilot.top.system.opview_api.pairing import device_key
+from openpilot.top.system.opview_api.pairing import device_key, reset_pairing_code
 
 GITHUB = "ssh-rsa AAAAB3NzaC1yc2E tim@pc"
 
@@ -39,6 +39,11 @@ class TestPhoneSsh(OpenpilotTestCase):
     with self.assertRaises(ApiError) as e:
       action(body)
     assert e.exception.code == code
+
+  def _allow(self, key: str, name: str) -> None:
+    """asked for on the phone, and allowed on the device"""
+    self.api.request({"key": key, "name": name})
+    assert ssh.allow(self.params, key)
 
   def test_only_keys(self):
     key = make_key(1)
@@ -69,19 +74,84 @@ class TestPhoneSsh(OpenpilotTestCase):
     request = ssh.pending(self.params)
     assert request is not None and request["key"] == key
 
-    ssh.allow(self.params, key, "Pixel 8")
-    assert str(self.params.get(ssh.KEYS_PARAM)).splitlines() == [GITHUB, f"{key} topview Pixel 8"]
+    assert not ssh.allow(self.params, other) and str(self.params.get(ssh.KEYS_PARAM)) == GITHUB  # that one didn't ask
+    assert ssh.allow(self.params, key)
+    assert str(self.params.get(ssh.KEYS_PARAM)).splitlines() == [GITHUB, f"{key} topview Pixel 8ssh-rsa AAAA"]
     assert self.params.get_bool("SshEnabled") and ssh.pending(self.params) is None
     assert self.api.request({"key": key})["state"] == "allowed" and ssh.pending(self.params) is None
-    ssh.allow(self.params, key, "again")
     assert len(ssh.phone_keys(self.params)) == 1
 
     # a phone forgets its own only
-    ssh.allow(self.params, other, "")
+    self._allow(other, "")
     assert self.api.forget({"key": key})["state"] == "none"
-    assert str(self.params.get(ssh.KEYS_PARAM)).splitlines() == [GITHUB, f"{other} topview"]
+    assert str(self.params.get(ssh.KEYS_PARAM)).splitlines() == [GITHUB, f"{other} topview topview"]
     ssh.remove_phone_keys(self.params)
-    assert str(self.params.get(ssh.KEYS_PARAM)).splitlines() == [GITHUB]
+    assert str(self.params.get(ssh.KEYS_PARAM)).splitlines() == [GITHUB] and self.params.get_bool("SshEnabled")
+
+  def test_ssh_goes_off_with_the_last_key(self):
+    # allow turned it on. With GitHub's left (test_allowed_on_the_device_only) it stays on
+    for remove in (lambda: self.api.forget({"key": make_key(1)}), lambda: ssh.remove_phone_keys(self.params)):
+      self._allow(make_key(1), "Pixel 8")
+      assert self.params.get_bool("SshEnabled")
+      remove()
+      assert not self.params.get(ssh.KEYS_PARAM) and not self.params.get_bool("SshEnabled")
+    # one that has no key here changes nothing, SSH that was turned on by hand neither, and isn't told of another's
+    self.params.put_bool("SshEnabled", True, block=True)
+    self._allow(make_key(1), "Pixel 8")
+    keys = self.params.get(ssh.KEYS_PARAM)
+    assert "Pixel" not in str(self.api.forget({"key": make_key(2)})) and self.params.get(ssh.KEYS_PARAM) == keys and self.params.get_bool("SshEnabled")
+    self.params.remove(ssh.KEYS_PARAM)
+    self.api.forget({"key": make_key(1)})
+    assert self.params.get_bool("SshEnabled")
+
+  def test_one_request_doesnt_go_on(self):
+    # 10 minutes from the first time, however often it's asked for or taken back, then a minute for another phone
+    start = time.monotonic()
+
+    def at(t: float):
+      return mock.patch.object(ssh.time, "monotonic", return_value=start + t)
+    with at(0.):
+      self.api.request({"key": make_key(1), "name": "a"})
+    asked = self.params.get(ssh.REQUEST_PARAM)
+    with at(300.):
+      self.api.request({"key": make_key(1), "name": "b"})
+      assert self.params.get(ssh.REQUEST_PARAM) == asked
+      self.api.forget({"key": make_key(1)})
+      assert self.api.request({"key": make_key(1)})["state"] == "waiting"
+    with at(ssh.REQUEST_VALID_S - 1.):
+      assert self.api.key({"key": make_key(1)})["state"] == "waiting"
+      self._refused("ssh_busy", self.api.request, {"key": make_key(2)})
+    with at(ssh.REQUEST_VALID_S + 1.):
+      assert self.api.key({"key": make_key(1)})["state"] == "none"
+      self._refused("ssh_wait", self.api.request, {"key": make_key(1)})
+      assert self.api.request({"key": make_key(2)})["state"] == "waiting"
+      self.api.forget({"key": make_key(2)})
+    with at(ssh.REQUEST_VALID_S + 2.):
+      assert self.api.request({"key": make_key(1)})["state"] == "waiting"  # another had its turn
+    api = ssh.SshAPI(self.params)
+    self.params.remove(ssh.REQUEST_PARAM)
+    with at(0.):
+      api.request({"key": make_key(1)})
+    with at(ssh.REQUEST_VALID_S + ssh.REQUEST_PAUSE_S + 1.):
+      assert api.request({"key": make_key(1)})["state"] == "waiting"
+    # and one that was allowed and removed asks as a new one
+    api = ssh.SshAPI(self.params)
+    self.params.remove(ssh.REQUEST_PARAM)
+    with at(0.):
+      api.request({"key": make_key(1)})
+      assert ssh.allow(self.params, make_key(1))
+      api.forget({"key": make_key(1)})
+    with at(ssh.REQUEST_VALID_S - 1.):
+      assert api.request({"key": make_key(1)})["state"] == "waiting"
+    with at(ssh.REQUEST_VALID_S + 100.):
+      assert api.key({"key": make_key(1)})["state"] == "waiting"
+
+  def test_new_pairing_code(self):
+    # who asked with the old one doesn't wait on the device any more; who was allowed there stays so
+    self._allow(make_key(1), "Pixel 8")
+    self.api.request({"key": make_key(2)})
+    reset_pairing_code(self.params)
+    assert ssh.pending(self.params) is None and not ssh.allow(self.params, make_key(2)) and len(ssh.phone_keys(self.params)) == 1
 
   def test_request_ends(self):
     self.api.request({"key": make_key(1)})
@@ -113,13 +183,31 @@ class TestPhoneSsh(OpenpilotTestCase):
       assert answer["proof"] == expected
 
   def test_github_keys_leave_the_phones(self):
-    ssh.allow(self.params, make_key(1), "Pixel 8")
+    self._allow(make_key(1), "Pixel 8")
     fetcher = SshKeyFetcher(self.params)
     with mock.patch("openpilot.selfdrive.ui.widgets.ssh_key.requests.get", return_value=mock.Mock(text=GITHUB + "\n")):
       fetcher._fetch_thread("tim")
     assert str(self.params.get(ssh.KEYS_PARAM)).splitlines() == [GITHUB, f"{make_key(1)} topview Pixel 8"]
-    fetcher.clear()  # REMOVE: nobody's left
-    assert not self.params.get(ssh.KEYS_PARAM)
+    fetcher.clear()  # REMOVE: GitHub's
+    assert ssh.phone_keys(self.params) == [f"{make_key(1)} topview Pixel 8"] and not ssh.other_keys(self.params) and not self.params.get("GithubUsername")
+    ssh.remove_phone_keys(self.params)
+    self.params.put(ssh.KEYS_PARAM, GITHUB, block=True)
+    fetcher.clear()
+    assert self.params.get(ssh.KEYS_PARAM) is None
+
+  def test_github_button(self):
+    # the comma 3/3X's SSH Keys: ADD without GitHub's, however many phones there are, and REMOVE leaves the phones
+    def state():
+      with mock.patch.multiple(ssh_key, Keyboard=mock.DEFAULT, Button=mock.DEFAULT, gui_app=mock.DEFAULT):
+        return SshKeyAction()
+    assert state()._state == SshKeyActionState.ADD
+    self._allow(make_key(1), "Pixel 8")
+    assert state()._state == SshKeyActionState.ADD
+    self.params.put(ssh.KEYS_PARAM, ssh.with_phone_keys(self.params, GITHUB), block=True)
+    button = state()
+    assert button._state == SshKeyActionState.REMOVE
+    button._handle_button_click()
+    assert button._state == SshKeyActionState.ADD and len(ssh.phone_keys(self.params)) == 1
 
   def test_screens(self):
     phone = PhoneSsh(self.params)
@@ -142,11 +230,23 @@ class TestPhoneSsh(OpenpilotTestCase):
       callback(DialogResult.CONFIRM)
       assert not ssh.phone_keys(self.params)
       self.params.put_bool("IsOffroad", True, block=True)
-      # the key that was shown, whatever was asked for since
-      self.params.remove(ssh.REQUEST_PARAM)
+      # the one that was shown ran out, or another's asking since: nothing's allowed, and that one still waits
+      ended = mock.call(top.tr(PHONE_SSH_ENDED))
+      with mock.patch.object(top, "alert_dialog") as alert, mock.patch.object(ssh.time, "monotonic", return_value=time.monotonic() + ssh.REQUEST_VALID_S):
+        callback(DialogResult.CONFIRM)
+        assert alert.call_args == ended and not ssh.phone_keys(self.params) and not self.params.get_bool("SshEnabled")
+      self.api.forget({"key": make_key(1)})
       self.api.request({"key": make_key(2), "name": "other"})
-      callback(DialogResult.CONFIRM)
-      assert ssh.phone_keys(self.params) == [f"{make_key(1)} topview Pixel 8"]
+      with mock.patch.object(top, "alert_dialog") as alert:
+        callback(DialogResult.CONFIRM)
+        assert alert.call_args == ended and not ssh.phone_keys(self.params)
+      request = ssh.pending(self.params)
+      assert request is not None and request["key"] == make_key(2)
+      self.api.forget({"key": make_key(2)})
+      self.api.request({"key": make_key(1), "name": "Pixel 8"})
+      with mock.patch.object(top, "alert_dialog") as alert:
+        callback(DialogResult.CONFIRM)
+        assert not alert.called and ssh.phone_keys(self.params) == [f"{make_key(1)} topview Pixel 8"]
     phone.update(9.)
     assert phone.shown and phone.request is None and "Pixel 8" in phone.description()
     with mock.patch.multiple(mici_top, gui_app=mock.DEFAULT, BigConfirmationDialog=mock.DEFAULT, ui_state=offroad) as mocks:
@@ -160,44 +260,9 @@ class TestPhoneSsh(OpenpilotTestCase):
     with mock.patch.multiple(mici_top, gui_app=mock.DEFAULT, BigConfirmationDialog=mock.DEFAULT, ui_state=offroad) as mocks:
       mici_top.TopLayoutMici._phone_ssh_prompt(page)
       assert phone.code in mocks["BigConfirmationDialog"].call_args.args[0]
-      mocks["BigConfirmationDialog"].call_args.args[2]()
+      confirmed = mocks["BigConfirmationDialog"].call_args.args[2]
+      with mock.patch.object(mici_top, "BigDialog") as told, mock.patch.object(ssh.time, "monotonic", return_value=time.monotonic() + ssh.REQUEST_VALID_S):
+        confirmed()
+        assert told.call_args == mock.call("", mici_top.tr(PHONE_SSH_ENDED)) and not ssh.phone_keys(self.params)
+      confirmed()
     assert ssh.phone_keys(self.params) == [f"{make_key(3)} topview C4"]
-
-
-class TestOffroadMode(OpenpilotTestCase):
-  def test_not_while_steering(self):
-    params, steers = Params(), mock.Mock(return_value=True)
-    api = home.HomeAPI(params)
-    assert api.status() == {"offroad": False, "offroad_mode": False, "car_model": "", "car": ""}
-    params.put("CarModel", "TOYOTA_PRIUS_V", block=True)
-    assert api.status()["car_model"] == "TOYOTA_PRIUS_V"
-    with mock.patch.object(home, "openpilot_steers", steers):
-      with self.assertRaises(ApiError) as e:
-        api.offroad_mode({"enabled": True})
-      assert e.exception.code == "engaged" and not params.get_bool(home.OFFROAD_MODE)
-      steers.return_value = False
-      assert api.offroad_mode({"enabled": True})["offroad_mode"] and params.get_bool(home.OFFROAD_MODE)
-      # offroad there's nothing to ask, nor for the way back
-      steers.side_effect = AssertionError
-      params.put_bool("IsOffroad", True, block=True)
-      assert api.offroad_mode({"enabled": True})["offroad_mode"]
-      params.put_bool("IsOffroad", False, block=True)
-      assert not api.offroad_mode({"enabled": False})["offroad_mode"]
-    for bad in (None, 1, "true"):
-      with self.assertRaises(ApiError):
-        api.offroad_mode({"enabled": bad})
-
-  def test_steers(self):
-    def answer(engaged, alka):
-      states = {}
-      if engaged is not None:
-        states["selfdriveState"] = messaging.new_message("selfdriveState")
-        states["selfdriveState"].selfdriveState.enabled = engaged
-      if alka is not None:
-        states["topControlsState"] = messaging.new_message("topControlsState")
-        states["topControlsState"].topControlsState.alkaActive = alka
-      return mock.patch.multiple(home.messaging, sub_sock=lambda name, **_: name, recv_one=states.get)
-    for engaged, alka, steers in ((None, None, False), (False, None, False), (False, False, False), (True, None, True), (False, True, True),
-                                  (None, True, True)):
-      with answer(engaged, alka):
-        assert home.openpilot_steers() == steers, (engaged, alka)

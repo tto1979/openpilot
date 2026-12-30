@@ -7,18 +7,21 @@ import base64
 import binascii
 import hashlib
 import hmac
+import math
 import re
+import threading
 import time
 from collections.abc import Callable
 
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.top.system.opview_api.errors import ApiError
-from openpilot.top.system.opview_api.pairing import NONCE_RE, device_key
+from openpilot.top.system.opview_api.pairing import NONCE_RE, SSH_REQUEST_PARAM as REQUEST_PARAM, device_key
 
 KEYS_PARAM = "GithubSshKeys"  # what sshd reads (AuthorizedKeysFile), a key a line
-REQUEST_PARAM = "OpviewSshRequest"  # {"key", "name", "time"}, gone with a restart
-REQUEST_VALID_S = 600.
+# REQUEST_PARAM: {"key", "name", "time"}, gone with a restart and with a new pairing code
+REQUEST_VALID_S = 600.  # from when it was asked for first: asking again doesn't make it longer
+REQUEST_PAUSE_S = 60.  # and after them the same key waits, another phone's can have the place
 HOST_KEY_PATH = "/data/etc/ssh/ssh_host_ed25519_key.pub"  # made when sshd first starts
 USER = "comma"
 PORT = 22
@@ -85,22 +88,45 @@ def pending(params: Params) -> dict | None:
   return {"key": key, "name": clean_name(request.get("name")) or PHONE}
 
 
-def allow(params: Params, key: str, name: str) -> None:
-  """on the device's screen only, with the key that was shown there"""
+def allow(params: Params, key: str) -> bool:
+  """on the device's screen only, with the key that was shown there. False, and nothing changed, if that one doesn't wait any more: it ran
+  out while the screen was open, or the phone took it back. Another's that waits by now stays"""
+  request = pending(params)
+  if request is None or request["key"] != key:
+    return False
   if not allowed(params, key):
-    params.put(KEYS_PARAM, "\n".join([*_lines(params), f"{key} {PHONE} {name}".strip()]) + "\n", block=True)
+    params.put(KEYS_PARAM, "\n".join([*_lines(params), f"{key} {PHONE} {request['name']}"]) + "\n", block=True)
   params.put_bool("SshEnabled", True, block=True)
   params.remove(REQUEST_PARAM)
-  cloudlog.warning(f"opview: SSH allowed for {name}, {check_code(key)}")
+  cloudlog.warning(f"opview: SSH allowed for {request['name']}, {check_code(key)}")
+  return True
+
+
+def _keep(params: Params, lines: list[str]) -> None:
+  if lines:
+    params.put(KEYS_PARAM, "\n".join(lines) + "\n", block=True)
+  else:
+    params.remove(KEYS_PARAM)
 
 
 def remove_phone_keys(params: Params, key: str | None = None) -> None:
-  """all the phones', or one. The others (GitHub's) stay"""
-  kept = [line for line in _lines(params) if not (is_phone_key(line) and (key is None or line.split()[:2] == key.split()))]
-  if kept:
-    params.put(KEYS_PARAM, "\n".join(kept) + "\n", block=True)
-  else:
-    params.remove(KEYS_PARAM)
+  """all the phones', or one. The others (GitHub's) stay. With none left SSH goes off, as allow turned it on: nobody could log in"""
+  lines = _lines(params)
+  kept = [line for line in lines if not (is_phone_key(line) and (key is None or line.split()[:2] == key.split()))]
+  if kept == lines:
+    return
+  _keep(params, kept)
+  if not kept:
+    params.put_bool("SshEnabled", False, block=True)
+
+
+def other_keys(params: Params) -> list[str]:
+  """the ones that aren't a phone's: GitHub's"""
+  return [line for line in _lines(params) if not is_phone_key(line)]
+
+
+def remove_other_keys(params: Params) -> None:
+  _keep(params, phone_keys(params))
 
 
 def host_key() -> str | None:
@@ -114,6 +140,8 @@ def host_key() -> str | None:
 class SshAPI:
   def __init__(self, params: Params):
     self.params = params
+    self._lock = threading.Lock()  # a request a thread
+    self._last: tuple[str, float] | None = None  # the key asked for last, and when first
 
   def status(self) -> dict:
     return {"enabled": self.params.get_bool("SshEnabled"), "user": USER, "port": PORT, "ready": host_key() is not None}
@@ -138,24 +166,36 @@ class SshAPI:
   def request(self, body: dict) -> dict:
     """{"key", "name"}: asks for it on the device"""
     key = self._key(body)
-    if allowed(self.params, key):
+    with self._lock:
+      if allowed(self.params, key):
+        return self.key(body)
+      if not self.params.get_bool("IsOffroad"):
+        raise ApiError(409, "onroad", "not while driving")
+      request, now = pending(self.params), time.monotonic()
+      if request is not None and request["key"] != key:  # what's on the screen now doesn't change under somebody's finger
+        raise ApiError(409, "ssh_busy", "another phone is asking")
+      if request is None:
+        first = self._last[1] if self._last is not None and self._last[0] == key else -math.inf
+        if REQUEST_VALID_S <= now - first < REQUEST_VALID_S + REQUEST_PAUSE_S:
+          raise ApiError(409, "ssh_wait", "nobody allowed it: ask again in a minute")
+        if now - first >= REQUEST_VALID_S:  # else taken back and asked for again: the same 10 minutes
+          first = now
+        self._last = key, first
+        self.params.put(REQUEST_PARAM, {"key": key, "name": clean_name(body.get("name")), "time": first}, block=True)
       return self.key(body)
-    if not self.params.get_bool("IsOffroad"):
-      raise ApiError(409, "onroad", "not while driving")
-    request = pending(self.params)
-    if request is not None and request["key"] != key:  # what's on the screen now doesn't change under somebody's finger
-      raise ApiError(409, "ssh_busy", "another phone is asking")
-    self.params.put(REQUEST_PARAM, {"key": key, "name": clean_name(body.get("name")), "time": time.monotonic()}, block=True)
-    return self.key(body)
 
   def forget(self, body: dict) -> dict:
-    """{"key"}: the phone doesn't want it any more"""
+    """{"key"}: the phone doesn't want it any more. By the public key alone: it only takes access away, and nothing here tells one phone
+    another's"""
     key = self._key(body)
-    request = pending(self.params)
-    if request is not None and request["key"] == key:
-      self.params.remove(REQUEST_PARAM)
-    remove_phone_keys(self.params, key)
-    return self.key(body)
+    with self._lock:
+      request = pending(self.params)
+      if request is not None and request["key"] == key:
+        self.params.remove(REQUEST_PARAM)
+      if allowed(self.params, key):
+        self._last = None  # that one was answered
+        remove_phone_keys(self.params, key)
+      return self.key(body)
 
   def host(self, body: dict) -> dict:
     """{"nonce"}: the key sshd shows, and that it's this device's (as pairing.device_proof): the app connects to no other one"""

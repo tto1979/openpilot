@@ -338,7 +338,12 @@ scp taiwan.pmtiles comma@<裝置 IP>:/data/navigation/offline.pmtiles
 | 方法和路徑 | 說明 |
 |---|---|
 | `GET /api/home` | `{"offroad": true, "offroad_mode": false, "car_model": "TOYOTA_PRIUS_V", "car": "TOYOTA_PRIUS_V"}`。`offroad`：openpilot 沒在跑（熄火，或離線模式）。`offroad_mode`：離線模式開著（車子發動也不啟動 openpilot，重新開機後恢復）。`car_model`：指定的車型，空字串是自動辨識。`car`：上次辨識到的車，還沒辨識過是空字串 |
-| `POST /api/home/offroad_mode` | `{"enabled": true}`，跟裝置設定裡的「離線模式」一樣。openpilot 正在控制方向（包括只有 ALKA）時回 409 `engaged`，不會突然放掉方向盤。回新的狀態 |
+| `POST /api/home/offroad_mode` | `{"enabled": true}`，跟裝置設定裡的「離線模式」同一個設定。回新的狀態，不能切換時設定不變（見下面） |
+
+手機不一定在駕駛手上，所以這兩個方向都是確定安全才做，不知道就不做：
+
+- **打開**（openpilot 會停）：openpilot 正在控制方向（包括只有 ALKA）時回 409 `engaged`。`selfdriveState` 或 `topControlsState` 有一個沒送來（0.5 秒內沒有新的，例如正在啟動或當掉）就不知道有沒有在控制，回 409 `steering_unknown`。`IsOffroad` 時沒有東西會控制方向，直接打開。
+- **關閉**（openpilot 會啟動，ALKA 開著時車子一動就自己開始控制方向，不用再按什麼）：車子發動著就要在 P 檔而且停著，否則回 409 `not_parked`。openpilot 沒在跑時沒有 `carState`，所以直接讀車子送出的 CAN，用跟 `card` 一樣的解析；3 秒內讀不齊、不認得的車、熊貓沒回應都算不是。熄火時不檢查。行駛中要關閉，在裝置上按。
 
 換車型用 `POST /api/settings/params/CarModel`。
 
@@ -350,11 +355,17 @@ scp taiwan.pmtiles comma@<裝置 IP>:/data/navigation/offline.pmtiles
 |---|---|
 | `GET /api/ssh` | `{"enabled": true, "user": "comma", "port": 22, "ready": true}`。`enabled`：SSH 開著。`ready`：有主機金鑰了 |
 | `POST /api/ssh/key` | `{"key": "ssh-ed25519 AAAA..."}` → 上面的再加 `state`（`none`／`waiting` 等人允許／`allowed`）和 `code`（要核對的代碼，由公鑰算出，例如 `MZAC-ZFDI-YWEU`） |
-| `POST /api/ssh/request` | `{"key": "...", "name": "Pixel 8"}`，請裝置允許，10 分鐘內有效。行駛中回 409 `onroad`；別的手機正在等回 409 `ssh_busy`。只收 ed25519 公鑰（400 `ssh_key`） |
-| `POST /api/ssh/forget` | `{"key": "..."}`，這支手機不再使用 |
+| `POST /api/ssh/request` | `{"key": "...", "name": "Pixel 8"}`，請裝置允許，從第一次要求起 10 分鐘內有效，重複要求不會延長。openpilot 在跑時（`IsOffroad` 是 false）回 409 `onroad`；別的手機正在等回 409 `ssh_busy`；10 分鐘到了沒人允許，同一支手機要等 1 分鐘才能再要求，讓別的手機輪得到，回 409 `ssh_wait`。只收 ed25519 公鑰（400 `ssh_key`） |
+| `POST /api/ssh/forget` | `{"key": "..."}`，這支手機不再使用。只要公鑰，不驗私鑰：它只會移除，而且這裡不會告訴任何手機別人的公鑰 |
 | `POST /api/ssh/host` | `{"nonce": "<32～128 個小寫十六進位字>"}` → `{"host_key": "ssh-ed25519 AAAA...", "proof": "..."}`。`proof` 是 HMAC-SHA256，金鑰是 `/api/device_key` 的那一把，內容是 `opview ssh <nonce> <host_key>`。App 驗過才連，而且只連這把主機金鑰的裝置。SSH 沒開過回 409 `ssh_off` |
 
-允許之後公鑰寫在 `GithubSshKeys`（sshd 讀的），註解是 `topview <手機名稱>`，並打開 SSH。在裝置上重新輸入 GitHub 帳號不會刪掉手機的公鑰；同一頁的「移除」刪掉全部手機的。程式：`top/system/opview_api/ssh.py`、`home.py`。
+允許之後公鑰寫在 `GithubSshKeys`（sshd 讀的），註解是 `topview <手機名稱>`，並打開 SSH。在裝置上重新輸入或移除 GitHub 帳號不會動到手機的公鑰；「TOP」頁的「移除」刪掉全部手機的，不動 GitHub 的。按「允許」時會再看一次：畫面上那支手機的要求過期了、或自己取消了，就不允許，並提示重新要求。重設配對碼會取消正在等的要求，已經允許的手機不變。程式：`top/system/opview_api/ssh.py`、`home.py`。
+
+要知道的三件事：
+
+- **`onroad` 只擋「要求允許」**。已經允許的手機，行駛中照樣可以連 SSH，跟 GitHub 的金鑰一樣：AGNOS 只看 `SshEnabled`，不管有沒有在開車。
+- 最後一把公鑰移除時會關閉 SSH（還有 GitHub 的就不關）。但**正在使用的連線不會被切斷**，AGNOS 關 SSH 時也留著它們，要等它自己斷線或重新開機。
+- 能用 SSH 就能改裝置上的任何東西，包括再放一把公鑰進去。允許過不信任的手機，光按「移除」不夠，要重灌。
 
 ## 測速點語音（TOP）
 
