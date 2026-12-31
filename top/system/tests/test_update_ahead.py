@@ -206,10 +206,7 @@ class TestPrepare(Repositories):
     read, pieces = update_ahead.copy, []
 
     def copy(source, f, size, pace):
-      def paced(f, size):
-        pieces.append(size)
-        pace(f, size)
-      read(source, f, size, paced)
+      read(source, f, size, mock.Mock(side_effect=lambda f, size: (pieces.append(size), pace(f, size))))
     with mock.patch.object(update_ahead, "COPY_STEP", 1000), mock.patch.object(update_ahead, "copy", copy):
       self.prepare()
     fresh = os.path.join(self.tmp, "fresh")
