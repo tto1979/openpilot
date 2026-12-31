@@ -116,7 +116,6 @@ case "${1:-}" in
     [ "$(param IsOffroad)" = 1 ] || die "openpilot 正在運作：請先停好車，熄火或切到離線模式"
     [ ! -d "$BEFORE" ] || die "上次的編譯中斷了，請先執行 restore"
     need_space 3
-    may_start || die "沒有編譯：車子要停在 P 檔"
     get_tools "$BRANCH"
     SRC_BRANCH="$BRANCH" SRC_REPO="$REPO" bash "$TOOLS/tools/release/remote_release.sh" script > "$TOOLS/build.sh"
     sed -i "1!s#/data/#$DATA/#g" "$TOOLS/build.sh"  # the tests' /data
@@ -126,6 +125,7 @@ case "${1:-}" in
       sed -i '$ {/^sudo systemctl start comma$/d}' "$TOOLS/build.sh"
       ! tail -n 1 "$TOOLS/build.sh" | grep -q "systemctl start" || die "這個分支的編譯腳本不一樣，沒有編譯"
     fi
+    may_start || die "沒有編譯：車子要停在 P 檔"  # last, right before it: the tools can take a while to come
     if [ -d "$DATA/openpilot" ]; then
       sudo rm -rf "$BEFORE.new"
       sudo cp -al "$DATA/openpilot" "$BEFORE.new"  # hard links, no space. root's: only its owner may link a file
