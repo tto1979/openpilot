@@ -84,14 +84,16 @@ need_space() {
 }
 
 # openpilot may be stopped and started. Kept offroad with the car on it's as in topview's way back from that (home.py's may_start): only in
-# P, ALKA steers as soon as the car moves. Read from the car while openpilot is there to read it, else the driver has to say so
+# P, ALKA steers as soon as the car moves. Read from the car while openpilot is there to read it, else the driver has to say so.
+# Not by may_start itself: an openpilot that doesn't find that setting would say yes
 may_start() {
   [ "$(param dp_device_offroad)" = 1 ] || return 0
   if (cd "$DATA/openpilot" && PYTHONPATH="$PWD" timeout 30 python3 -c '
 import sys
 from openpilot.common.params import Params
 from openpilot.top.system.opview_api.home import HomeAPI
-sys.exit(0 if HomeAPI(Params()).may_start() else 1)') > /dev/null 2>&1; then
+home = HomeAPI(Params())
+sys.exit(0 if home.ignition() is False or home.parked() else 1)') > /dev/null 2>&1; then
     return 0
   fi
   local answer=""

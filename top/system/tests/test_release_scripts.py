@@ -812,14 +812,18 @@ class TestDeviceRelease(unittest.TestCase):
     with open(os.path.join(self.data, "params", "d", "dp_device_offroad"), "w") as f:
       f.write("1")
 
-  def in_park(self, parked: bool) -> None:
-    """as the installed openpilot reads it from the car"""
-    for name, text in (("common/params.py", "Params = dict\n"),
-                       ("top/system/opview_api/home.py", f"class HomeAPI:\n  def __init__(self, params): pass\n  def may_start(self): return {parked}\n")):
+  def reads(self, ignition: bool | None, parked: bool) -> None:
+    """the installed openpilot, from the car"""
+    home = "class HomeAPI:\n  def __init__(self, params): pass\n  def may_start(self): return True\n"
+    home += f"  def ignition(self): return {ignition}\n  def parked(self): return {parked}\n"
+    for name, text in (("common/params.py", "Params = dict\n"), ("top/system/opview_api/home.py", home)):
       path = os.path.join(self.data, "openpilot", "openpilot", name)
       os.makedirs(os.path.dirname(path), exist_ok=True)
       with open(path, "w") as f:
         f.write(text)
+    for d, _, _ in os.walk(os.path.join(self.data, "openpilot", "openpilot")):  # before the one the tests run from
+      with open(os.path.join(d, "__init__.py"), "w"):
+        pass
 
   def installed(self) -> str | None:
     path = os.path.join(self.data, "openpilot", "installed")
@@ -939,11 +943,12 @@ class TestDeviceRelease(unittest.TestCase):
   def test_kept_offroad_with_the_car_on(self):
     # ALKA steers as soon as it moves: openpilot is stopped only in P, and not started by itself minutes later
     self.keep_offroad()
-    self.in_park(False)
-    for says in ("", "n\n"):
-      self.assertEqual(self.run_script("build", self.SOURCE, says=says).returncode, 1)
+    for ignition in (True, None):
+      self.reads(ignition, False)
+      for says in ("", "n\n"):
+        self.assertEqual(self.run_script("build", self.SOURCE, says=says).returncode, 1)
     self.assertEqual((self.installed(), self.systemctl()), ("before", []))
-    self.in_park(True)
+    self.reads(True, True)
     proc = self.run_script("build", self.SOURCE)
     self.assertIn("TOP1003 ", proc.stdout.splitlines()[-1], proc.stderr)
     self.assertIn(" start", proc.stdout.splitlines()[-1])
