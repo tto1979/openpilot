@@ -800,8 +800,26 @@ class TestDeviceRelease(unittest.TestCase):
     with open(os.path.join(self.data, "params", "d", "IsOffroad"), "w") as f:
       f.write(str(int(offroad)))
 
-  def run_script(self, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["bash", self.script, *args], env=self.env, capture_output=True, text=True, timeout=60)
+  def run_script(self, *args: str, says: str = "") -> subprocess.CompletedProcess:
+    return subprocess.run(["bash", self.script, *args], env=self.env, capture_output=True, text=True, timeout=60, input=says)
+
+  def systemctl(self) -> list[str]:
+    path = os.path.join(self.tmp, "systemctl")
+    return read(path).splitlines() if os.path.exists(path) else []
+
+  def keep_offroad(self) -> None:
+    """with the car on"""
+    with open(os.path.join(self.data, "params", "d", "dp_device_offroad"), "w") as f:
+      f.write("1")
+
+  def in_park(self, parked: bool) -> None:
+    """as the installed openpilot reads it from the car"""
+    for name, text in (("common/params.py", "Params = dict\n"),
+                       ("top/system/opview_api/home.py", f"class HomeAPI:\n  def __init__(self, params): pass\n  def may_start(self): return {parked}\n")):
+      path = os.path.join(self.data, "openpilot", "openpilot", name)
+      os.makedirs(os.path.dirname(path), exist_ok=True)
+      with open(path, "w") as f:
+        f.write(text)
 
   def installed(self) -> str | None:
     path = os.path.join(self.data, "openpilot", "installed")
@@ -872,6 +890,7 @@ class TestDeviceRelease(unittest.TestCase):
       self.assertEqual((self.on_github(repo=self.public), self.on_github("TOP1001", self.public)), (commit, last))
       self.assertLess(self.size(self.public) - before, len(self.big) // 2)
       self.git("--git-dir", self.public, "fsck", "--connectivity-only")
+      self.assertFalse(os.path.exists(os.path.join(self.data, "top_release_tools")))  # 200 MB
       installer = subprocess.check_output(["git", "--git-dir", self.public, "cat-file", "blob", "gh-pages:TOP1003"], env=self.env)
       self.assertIn(b"https://github.com/everybody/openpilot.git?", installer)  # as anyone clones it, without an account or a key
     proc = self.run_script("publish", "TOP1003")  # again
@@ -917,6 +936,30 @@ class TestDeviceRelease(unittest.TestCase):
     self.assertEqual(self.run_script("push").returncode, 1)
     self.assertEqual(self.on_github(), "")
 
+  def test_kept_offroad_with_the_car_on(self):
+    # ALKA steers as soon as it moves: openpilot is stopped only in P, and not started by itself minutes later
+    self.keep_offroad()
+    self.in_park(False)
+    for says in ("", "n\n"):
+      self.assertEqual(self.run_script("build", self.SOURCE, says=says).returncode, 1)
+    self.assertEqual((self.installed(), self.systemctl()), ("before", []))
+    self.in_park(True)
+    proc = self.run_script("build", self.SOURCE)
+    self.assertIn("TOP1003 ", proc.stdout.splitlines()[-1], proc.stderr)
+    self.assertIn(" start", proc.stdout.splitlines()[-1])
+    self.assertEqual(self.systemctl(), ["stop comma"])
+    # nothing reads the car by now
+    self.assertEqual((self.run_script("start").returncode, self.systemctl()), (1, ["stop comma"]))
+    self.assertEqual((self.run_script("start", says="y\n").returncode, self.systemctl()), (0, ["stop comma", "start comma"]))
+
+  def test_kept_offroad_and_it_fails(self):
+    self.keep_offroad()
+    with open(os.path.join(self.data, "fails"), "w"):
+      pass
+    proc = self.run_script("build", self.SOURCE, says="y\n")  # an openpilot that can't read it: the driver says so
+    self.assertIn(" start", proc.stdout.splitlines()[-1])
+    self.assertEqual((self.installed(), self.systemctl()), ("before", ["stop comma"]))
+
   def test_cut_off(self):
     # the device lost its power halfway: openpilot isn't whole, the one from before is
     shutil.move(os.path.join(self.data, "openpilot"), os.path.join(self.data, "openpilot_before"))
@@ -926,7 +969,12 @@ class TestDeviceRelease(unittest.TestCase):
     self.assertIn("restore", self.run_script("log").stdout)
     proc = self.run_script("build", self.SOURCE)  # it would be taken for the one from before
     self.assertEqual((proc.returncode, "restore" in proc.stderr), (1, True))
-    proc = self.run_script("restore")
+    self.offroad(False)
+    self.assertEqual((self.run_script("restore").returncode, self.installed()), (1, None))
+    self.offroad(True)
+    self.keep_offroad()
+    self.assertEqual((self.run_script("restore").returncode, self.installed(), self.systemctl()), (1, None, []))
+    proc = self.run_script("restore", says="y\n")
     self.assertEqual((proc.returncode, self.installed()), (0, "before"), proc.stderr)
     self.assertEqual(self.run_script("restore").returncode, 1)
     self.assertEqual(self.installed(), "before")

@@ -4,8 +4,10 @@
 #
 #   curl -fsSLo /data/device_release.sh https://raw.githubusercontent.com/tto1979/openpilot/main-1.0.0.2/tools/release/device_release.sh
 #   bash /data/device_release.sh build main-1.0.0.2
-#     In the background: SSH may be lost meanwhile, the device's power not. openpilot is stopped, and there again with the build. After a
-#     build that failed it's the one from before.
+#     In the background: SSH may be lost meanwhile, the device's power not. With the car off, or in P with openpilot kept offroad.
+#     openpilot is stopped, and there again with the build. After a build that failed it's the one from before.
+#   bash /data/device_release.sh start
+#     After a build with the car on: openpilot isn't started by itself then, the car may have moved off meanwhile.
 #   bash /data/device_release.sh log
 #     How the build goes.
 #   bash /data/device_release.sh restore
@@ -51,7 +53,8 @@ get_repo() {
 }
 
 # how the repo in here pushes to $1: with the SSH key that's in the agent, the phone's own (ssh -A) or one that was only pasted into it
-# (eval "$(ssh-agent)"; ssh-add -). Else with a token of $1's account, which git asks for as the password and forgets
+# (eval "$(ssh-agent)"; ssh-add -t 3600 -). The device's other programs could use it as long as it's there: ssh-add -D once it's done, or
+# leave with a forwarded one. Else with a token of $1's account, which git asks for as the password and forgets
 sign_in() {
   if ssh-add -l > /dev/null 2>&1; then
     git config url.git@github.com:.pushInsteadOf https://github.com/
@@ -73,13 +76,34 @@ look_at() {
   git config --unset "remote.$1.partialclonefilter"  # only this one
 }
 
+param() { cat "$DATA/params/d/$1" 2> /dev/null || true; }
+
+# $1 GB are free
+need_space() {
+  [ "$(df --output=avail -k "$DATA" | tail -1)" -ge $(($1 * 1024 * 1024)) ] || die "裝置空間不足，要留 $1 GB。請刪除一些行程"
+}
+
+# openpilot may be stopped and started. Kept offroad with the car on it's as in topview's way back from that (home.py's may_start): only in
+# P, ALKA steers as soon as the car moves. Read from the car while openpilot is there to read it, else the driver has to say so
+may_start() {
+  [ "$(param dp_device_offroad)" = 1 ] || return 0
+  if (cd "$DATA/openpilot" && PYTHONPATH="$PWD" timeout 30 python3 -c '
+import sys
+from openpilot.common.params import Params
+from openpilot.top.system.opview_api.home import HomeAPI
+sys.exit(0 if HomeAPI(Params()).may_start() else 1)') > /dev/null 2>&1; then
+    return 0
+  fi
+  local answer=""
+  read -r -p "讀不到車子停在 P 檔。確定已經停好、排入 P 檔，做完之前都不會開車嗎？輸入 y 繼續：" answer || true
+  [ "$answer" = y ]
+}
+
 building() { ! flock -n "$DATA/top_release.lock" true; }
 
 restore() {
-  [ -d "$BEFORE" ] || die "沒有編譯前的版本可以還原"
   sudo rm -rf "$DATA/openpilot"
   mv "$BEFORE" "$DATA/openpilot"
-  sudo systemctl restart comma
 }
 
 case "${1:-}" in
@@ -87,17 +111,26 @@ case "${1:-}" in
     BRANCH="${2:-}"
     [ -n "$BRANCH" ] || die "要指定分支，例如：build main-1.0.0.2"
     if building; then die "已經在編譯了，用 log 看進度"; fi
-    [ "$(cat "$DATA/params/d/IsOffroad" 2> /dev/null)" = 1 ] || die "openpilot 正在運作：請先停好車，熄火或切到離線模式"
+    [ "$(param IsOffroad)" = 1 ] || die "openpilot 正在運作：請先停好車，熄火或切到離線模式"
     [ ! -d "$BEFORE" ] || die "上次的編譯中斷了，請先執行 restore"
+    need_space 3
+    may_start || die "沒有編譯：車子要停在 P 檔"
     get_tools "$BRANCH"
     SRC_BRANCH="$BRANCH" SRC_REPO="$REPO" bash "$TOOLS/tools/release/remote_release.sh" script > "$TOOLS/build.sh"
     sed -i "1!s#/data/#$DATA/#g" "$TOOLS/build.sh"  # the tests' /data
+    rm -f "$TOOLS/car_on"
+    if [ "$(param dp_device_offroad)" = 1 ]; then
+      touch "$TOOLS/car_on"
+      sed -i '$ {/^sudo systemctl start comma$/d}' "$TOOLS/build.sh"
+      ! tail -n 1 "$TOOLS/build.sh" | grep -q "systemctl start" || die "這個分支的編譯腳本不一樣，沒有編譯"
+    fi
     if [ -d "$DATA/openpilot" ]; then
       sudo rm -rf "$BEFORE.new"
       sudo cp -al "$DATA/openpilot" "$BEFORE.new"  # hard links, no space. root's: only its owner may link a file
       mv "$BEFORE.new" "$BEFORE"
     fi
-    setsid nohup bash "$0" _build < /dev/null > "$LOG" 2>&1 &
+    cp "$0" "$TOOLS/device_release.sh"  # a newer one may be downloaded over this one meanwhile
+    setsid nohup bash "$TOOLS/device_release.sh" _build < /dev/null > "$LOG" 2>&1 &
     echo "開始編譯 $BRANCH。可以關掉 SSH，但裝置不能斷電。之後用 log 看進度"
     sleep 1
     exec tail --pid=$! -n +1 -f "$LOG"
@@ -105,17 +138,27 @@ case "${1:-}" in
   _build)
     exec 9> "$DATA/top_release.lock"
     flock -n 9 || die "已經在編譯了"
-    status=0
+    status=0 next=""
+    if [ -f "$TOOLS/car_on" ]; then
+      next="。openpilot 還沒啟動：車子停在 P 檔時執行 start，或熄火重開機"
+    fi
     bash "$TOOLS/build.sh" 9>&- || status=$?
     if [ "$status" -eq 0 ]; then
       sudo rm -rf "$BEFORE"
-      echo "✓ 編譯完成：$(cat "$DATA/top_release_build")，裝置已換成這一版"
+      echo "✓ 編譯完成：$(cat "$DATA/top_release_build")，裝置已換成這一版$next"
     elif [ -d "$BEFORE" ]; then
-      restore 9>&-
-      echo "✗ 編譯失敗（$status），已還原成編譯前的版本。原因在上面"
+      restore
+      if [ -z "$next" ]; then sudo systemctl restart comma 9>&-; fi
+      echo "✗ 編譯失敗（$status），已還原成編譯前的版本，原因在上面$next"
     else
-      echo "✗ 編譯失敗（$status）。原因在上面"
+      echo "✗ 編譯失敗（$status），原因在上面$next"
     fi
+    ;;
+  start)
+    if building; then die "還在編譯"; fi
+    may_start || die "沒有啟動：車子要停在 P 檔"
+    sudo systemctl start comma
+    echo "✓ openpilot 已啟動"
     ;;
   log)
     [ -f "$LOG" ] || die "還沒有編譯過"
@@ -128,7 +171,11 @@ case "${1:-}" in
     ;;
   restore)
     if building; then die "還在編譯"; fi
+    [ -d "$BEFORE" ] || die "沒有編譯前的版本可以還原"
+    [ "$(param IsOffroad)" != 0 ] || die "openpilot 正在運作：請先停好車，熄火或切到離線模式"
+    may_start || die "沒有還原：車子要停在 P 檔"
     restore
+    sudo systemctl restart comma
     echo "✓ 已還原成編譯前的版本"
     ;;
   push)
@@ -167,6 +214,8 @@ case "${1:-}" in
     BRANCH="${2:-}"
     [ -n "$BRANCH" ] || die "要指定發佈版，例如：publish TOP1002"
     if building; then die "還在編譯"; fi
+    need_space 1
+    trap 'cd /; rm -rf "$TOOLS"' EXIT  # 200 MB
     # with the tools of the source it was built from
     get_tools "$BRANCH" top/SOURCE
     get_tools "$(cut -d ' ' -f 1 "$TOOLS/top/SOURCE" | head -1)" tools/release openpilot/common/version.h \
@@ -187,7 +236,7 @@ case "${1:-}" in
     echo "✓ 已發佈 $BRANCH"
     ;;
   *)
-    echo "用法：bash $0 build <分支>｜log｜push｜publish <發佈版>｜restore" >&2
+    echo "用法：bash $0 build <分支>｜log｜start｜push｜publish <發佈版>｜restore" >&2
     exit 1
     ;;
 esac
