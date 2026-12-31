@@ -3,6 +3,7 @@ import ctypes
 import fcntl
 import hashlib
 import http.server
+import io
 import json
 import lzma
 import os
@@ -199,6 +200,28 @@ class TestPrepare(Repositories):
     self.ahead = Ahead(os.path.join(self.tmp, "ahead"), alone)
     self.prepare(Wanted("TOP1003", third[:7]))
     self.assertEqual(self.git("rev-parse", "HEAD", cwd=self.finalized), third)
+
+  def test_piece_by_piece(self):
+    # the driving models are 80 MB: not all in the memory while they drive the car
+    read, pieces = update_ahead.copy, []
+
+    def copy(source, f, size, pace):
+      def paced(f, size):
+        pieces.append(size)
+        pace(f, size)
+      read(source, f, size, paced)
+    with mock.patch.object(update_ahead, "COPY_STEP", 1000), mock.patch.object(update_ahead, "copy", copy):
+      self.prepare()
+    fresh = os.path.join(self.tmp, "fresh")
+    subprocess.run(["git", "clone", "-q", "--depth=1", "-b", "TOP1002", "file://" + self.origin, fresh], check=True, capture_output=True)
+    self.assertEqual(self.files(self.finalized), self.files(fresh))
+    self.assertGreater(len(self.big), 1000)
+    self.assertEqual(max(pieces), 1000)
+    self.assertEqual(sum(pieces), sum(len(data) for link, _, data in self.files(fresh).values() if not link))
+
+  def test_cut_short(self):
+    with open(os.path.join(self.tmp, "out"), "wb") as f, self.assertRaisesRegex(OSError, "2 bytes are missing"):
+      update_ahead.copy(io.BytesIO(b"abc"), f, 5, mock.Mock())
 
   def test_what_the_driver_changed_is_not_taken_along(self):
     # nor is the installed one changed by what's written into the new one

@@ -49,6 +49,7 @@ MANIFEST_DIR = "openpilot/common/hardware/comma"
 CHUNK = 128 * 1024  # what's lost at most of a download that's cut off
 REFUSED = 3  # the exit status for one that isn't for this device: it won't be another time either
 PACE_STEP = 8 * 1024 ** 2  # bytes that are written before it waits for the disk
+COPY_STEP = 4 * 1024 ** 2  # bytes of a file in the memory at a time
 PACE_RATE = 12 * 1024 ** 2  # bytes/s while driving: loggerd writes some 4 MB/s to the same disk
 
 
@@ -449,16 +450,29 @@ def link_objects(objects: str, to: str) -> None:
         os.link(entry.path, target)
 
 
-def installed_file(path: str, sha: str, size: int) -> bytes | None:
-  """the file of the installed openpilot, if it's the same one"""
+def same_file(path: str, sha: str, size: int) -> bool:
+  """whether the installed openpilot has it already"""
   try:
     if os.path.islink(path) or os.path.getsize(path) != size:
-      return None
+      return False
+    digest = hashlib.sha1(b"blob %d\0" % size)
     with open(path, "rb") as f:
-      data = f.read()
+      while data := f.read(COPY_STEP):
+        digest.update(data)
   except OSError:
-    return None
-  return data if hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest() == sha else None
+    return False
+  return digest.hexdigest() == sha
+
+
+def copy(source: IO[bytes], f: IO[bytes], size: int, pace: Pace) -> None:
+  """piece by piece: the driving models are 80 MB, too much to have in the memory while they drive the car"""
+  while size > 0:
+    data = source.read(min(size, COPY_STEP))
+    if not data:
+      raise OSError(f"{f.name}: {size} bytes are missing")
+    f.write(data)
+    pace(f, len(data))
+    size -= len(data)
 
 
 def prepare(basedir: str, root: str, branch: str, commit: str) -> None:
@@ -500,23 +514,26 @@ def prepare(basedir: str, root: str, branch: str, commit: str) -> None:
   cat = subprocess.Popen(["git", "cat-file", "--batch"], cwd=new, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
   assert cat.stdin is not None and cat.stdout is not None
   for mode, sha, size, path in files:
-    data = installed_file(os.path.join(basedir, path), sha, size) if mode != "120000" else None
-    if data is None:
+    installed, target = os.path.join(basedir, path), os.path.join(new, path)
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    same = mode != "120000" and same_file(installed, sha, size)
+    if not same:
       cat.stdin.write(f"{sha}\n".encode())
       cat.stdin.flush()
       if cat.stdout.readline().split()[1:] != [b"blob", str(size).encode()]:
         raise OSError(f"{path} isn't there")
-      data = cat.stdout.read(size)
-      cat.stdout.read(1)
-    target = os.path.join(new, path)
-    os.makedirs(os.path.dirname(target), exist_ok=True)
     if mode == "120000":
-      os.symlink(os.fsdecode(data), target)
-      continue
-    with open(target, "wb") as f:
-      f.write(data)
-      os.fchmod(f.fileno(), 0o755 if mode == "100755" else 0o644)
-      pace(f, size)
+      os.symlink(os.fsdecode(cat.stdout.read(size)), target)
+    else:
+      with open(target, "wb") as f:
+        os.fchmod(f.fileno(), 0o755 if mode == "100755" else 0o644)
+        if same:
+          with open(installed, "rb") as source:
+            copy(source, f, size, pace)
+        else:
+          copy(cat.stdout, f, size, pace)
+    if not same:
+      cat.stdout.read(1)
   cat.stdin.close()
   if cat.wait() != 0:
     raise OSError("git cat-file")
