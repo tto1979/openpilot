@@ -703,6 +703,22 @@ class TestRemoteBuild(unittest.TestCase):
     self.assertEqual(self.git("-C", source, "log", "-1", "--format=%s"), "the pin fixed")
 
 
+# GitHub over SSH: the repo of that name in FAKE_GITHUB, and who came is written down
+FAKE_GITHUB_SSH = """#!/usr/bin/env python3
+import os, re, subprocess, sys
+github, args = os.environ["FAKE_GITHUB"], sys.argv[1:]
+options = [args[i + 1] for i, a in enumerate(args) if a == "-o"]
+at = args.index("git@github.com")
+assert "StrictHostKeyChecking=yes" in options
+with open(next(o for o in options if o.startswith("UserKnownHostsFile=")).split("=", 1)[1]) as f:
+  assert f.read().startswith("github.com ssh-ed25519 ")
+command = " ".join(args[at + 1:])
+with open(github + "/ssh.log", "a") as f:
+  f.write(command + "\\n")
+what, repo = re.fullmatch(r"(git-[a-z-]+) '(.*)'", command).groups()
+sys.exit(subprocess.call([what, github + "/" + repo]))
+"""
+
 # a finished release, or one that fails halfway, with openpilot gone already
 STUB_RELEASE = """#!/bin/sh
 set -e
@@ -730,22 +746,31 @@ class TestDeviceRelease(unittest.TestCase):
   def setUp(self):
     self.tmp = tempfile.mkdtemp()
     self.addCleanup(shutil.rmtree, self.tmp)
-    self.data, self.github, bin_dir = (os.path.join(self.tmp, name) for name in ("data", "github.git", "bin"))
+    self.data, bin_dir = (os.path.join(self.tmp, name) for name in ("data", "bin"))
+    self.bin_dir = bin_dir
+    self.github, self.public = (os.path.join(self.tmp, "github", owner, "openpilot.git") for owner in ("tester", "everybody"))
     os.makedirs(os.path.join(self.data, "params", "d"))
     os.makedirs(bin_dir)
     for name, text in (("sudo", '#!/bin/sh\nexec "$@"\n'), ("systemctl", f'#!/bin/sh\necho "$@" >> {self.tmp}/systemctl\n')):
       with open(os.path.join(bin_dir, name), "w") as f:
         f.write(text)
       os.chmod(os.path.join(bin_dir, name), 0o755)
-    self.env = {**os.environ, **GIT_ENV, "PATH": bin_dir + os.pathsep + os.environ["PATH"], "DATA": self.data, "REPO": "file://" + self.github}
-    for name in ("RELEASE_BRANCH", "SRC_BRANCH", "SRC_REPO", "INSTALL_URL", "DEVICE"):
+    config = os.path.join(self.tmp, "gitconfig")
+    with open(config, "w") as f:
+      f.write(f'[url "file://{self.tmp}/github/"]\n\tinsteadOf = https://github.com/\n')
+    self.env = {**os.environ, **GIT_ENV, "GIT_CONFIG_GLOBAL": config, "PATH": bin_dir + os.pathsep + os.environ["PATH"], "DATA": self.data,
+                "FAKE_GITHUB": os.path.join(self.tmp, "github"), "REPO": "https://github.com/tester/openpilot.git",
+                "PUBLIC": "https://github.com/everybody/openpilot.git"}
+    for name in ("RELEASE_BRANCH", "SRC_BRANCH", "SRC_REPO", "INSTALL_URL", "DEVICE", "SSH_AUTH_SOCK"):
       self.env.pop(name, None)
-    self.git("init", "-q", "--bare", self.github)
-    self.git("-C", self.github, "config", "uploadpack.allowFilter", "true")
-    self.git("-C", self.github, "config", "uploadpack.allowAnySHA1InWant", "true")
+    for repo in (self.github, self.public):
+      self.git("init", "-q", "--bare", repo)
+      self.git("-C", repo, "config", "uploadpack.allowFilter", "true")
+      self.git("-C", repo, "config", "uploadpack.allowAnySHA1InWant", "true")
     self.big = os.urandom(300000)
     tools = {f"tools/release/{name}": read(os.path.join(RELEASE, name)) for name in os.listdir(RELEASE) if name.endswith((".sh", ".py"))}
     self.source = self.branch(self.SOURCE, {**tools, "tools/release/build_release.sh": STUB_RELEASE, "lfs.py": "#!/bin/sh\n", "big": self.big,
+                                            "top/selfdrive/modeld/model_list.py": "", "top/mapd/tw_limits/check.py": "",
                                             "openpilot/common/version.h": '#define COMMA_VERSION "1.0.0.3 DEV. - 2026.12.31 (Scarab Model)"\n'})
     self.script = shutil.copy(os.path.join(RELEASE, "device_release.sh"), self.data)
     self.offroad(True)
@@ -757,7 +782,7 @@ class TestDeviceRelease(unittest.TestCase):
   def git(self, *args: str) -> str:
     return subprocess.check_output(["git", *args], env=self.env, text=True).strip()
 
-  def branch(self, name: str, files: dict) -> str:
+  def branch(self, name: str, files: dict, repo: str | None = None) -> str:
     """pushed to GitHub as it is, by itself"""
     work = tempfile.mkdtemp(dir=self.tmp)
     for path, data in files.items():
@@ -768,7 +793,7 @@ class TestDeviceRelease(unittest.TestCase):
     self.git("init", "-q", work)
     self.git("-C", work, "add", "-A")
     self.git("-C", work, "commit", "-q", "-m", "Update to T.O.P v1.0.0.3 DEV. - 2026.12.30" if "prebuilt" in files else name)
-    self.git("-C", work, "push", "-q", "-f", self.github, f"HEAD:refs/heads/{name}")
+    self.git("-C", work, "push", "-q", "-f", repo or self.github, f"HEAD:refs/heads/{name}")
     return self.git("-C", work, "rev-parse", "HEAD")
 
   def offroad(self, offroad: bool) -> None:
@@ -782,8 +807,18 @@ class TestDeviceRelease(unittest.TestCase):
     path = os.path.join(self.data, "openpilot", "installed")
     return read(path) if os.path.exists(path) else None
 
-  def on_github(self, branch: str = "TOP1003") -> str:
-    return self.git("--git-dir", self.github, "for-each-ref", "--format=%(objectname)", f"refs/heads/{branch}")
+  def on_github(self, branch: str = "TOP1003", repo: str | None = None) -> str:
+    return self.git("--git-dir", repo or self.github, "for-each-ref", "--format=%(objectname)", f"refs/heads/{branch}")
+
+  def size(self, repo: str) -> int:
+    return sum(os.path.getsize(os.path.join(d, f)) for d, _, files in os.walk(os.path.join(repo, "objects")) for f in files)
+
+  def ssh_key(self) -> None:
+    """one in the agent"""
+    for name, text in (("ssh-add", "#!/bin/sh\necho '256 SHA256:x (ED25519)'\n"), ("ssh", FAKE_GITHUB_SSH)):
+      with open(os.path.join(self.bin_dir, name), "w") as f:
+        f.write(text)
+      os.chmod(os.path.join(self.bin_dir, name), 0o755)
 
   def test_built_and_pushed_over_the_last_one(self):
     old = self.branch("TOP1003", {"prebuilt": "", "big": self.big, "old": os.urandom(300000)})
@@ -813,6 +848,62 @@ class TestDeviceRelease(unittest.TestCase):
     self.assertEqual(proc.returncode, 0, proc.stderr)
     self.assertEqual(self.on_github(), read(os.path.join(self.data, "top_release_build")).split()[1])
     self.assertIn("RELEASE_BRANCH=TOP1003 ./tools/release/remote_release.sh installer", proc.stdout)
+
+  def generic(self) -> bytes:
+    return b"\x7fELF\2\1\1" + bytes(9) + b"\3\0\xb7\0" + make_installer.placeholder(make_installer.GENERIC_REPO) + b"\0" + \
+      make_installer.placeholder(make_installer.GENERIC_BRANCH) + b"\0"
+
+  def test_published(self):
+    # with the build on the device, or anywhere else. The last one there is only looked at: what they have in common isn't sent
+    self.branch("gh-pages", {"installer_openpilot": self.generic()})
+    last = self.branch("TOP1001", {"prebuilt": "", "big": self.big}, self.public)
+    self.run_script("build", self.SOURCE)
+    self.run_script("push")
+    commit = self.on_github()
+    for here in (True, False):
+      if not here:
+        shutil.rmtree(os.path.join(self.data, "openpilot"))
+        for branch in ("TOP1003", "gh-pages"):
+          self.git("--git-dir", self.public, "update-ref", "-d", f"refs/heads/{branch}")
+        self.git("--git-dir", self.public, "gc", "-q", "--prune=now")
+      before = self.size(self.public)
+      proc = self.run_script("publish", "TOP1003")
+      self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+      self.assertEqual((self.on_github(repo=self.public), self.on_github("TOP1001", self.public)), (commit, last))
+      self.assertLess(self.size(self.public) - before, len(self.big) // 2)
+      self.git("--git-dir", self.public, "fsck", "--connectivity-only")
+      installer = subprocess.check_output(["git", "--git-dir", self.public, "cat-file", "blob", "gh-pages:TOP1003"], env=self.env)
+      self.assertIn(b"https://github.com/everybody/openpilot.git?", installer)  # as anyone clones it, without an account or a key
+    proc = self.run_script("publish", "TOP1003")  # again
+    self.assertEqual((proc.returncode, self.on_github(repo=self.public)), (0, commit), proc.stderr)
+
+  def test_not_published(self):
+    self.branch("gh-pages", {"installer_openpilot": self.generic()})
+    for args in ((), ("TOP1009",), (self.SOURCE,)):
+      self.assertEqual(self.run_script("publish", *args).returncode, 1, args)
+    # not over what isn't a release
+    self.run_script("build", self.SOURCE)
+    self.run_script("push")
+    there = self.branch("TOP1003", {"README": "a source"}, self.public)
+    self.assertEqual(self.run_script("publish", "TOP1003").returncode, 1)
+    self.assertEqual((self.on_github(repo=self.public), self.on_github("gh-pages", self.public)), (there, ""))
+
+  def test_with_an_ssh_key(self):
+    self.branch("gh-pages", {"installer_openpilot": self.generic()})
+    self.run_script("build", self.SOURCE)
+    self.assertIn("token", self.run_script("push").stdout)
+    self.git("--git-dir", self.github, "update-ref", "-d", "refs/heads/TOP1003")
+    self.ssh_key()
+    commit = read(os.path.join(self.data, "top_release_build")).split()[1]
+    for args, repo in ((("push",), self.github), (("publish", "TOP1003"), self.public)):
+      proc = self.run_script(*args)
+      self.assertEqual((proc.returncode, self.on_github(repo=repo)), (0, commit), proc.stdout + proc.stderr)
+      self.assertNotIn("token", proc.stdout)
+    # only what it's for: everything else is read as anyone does
+    self.assertEqual(read(os.path.join(self.tmp, "github", "ssh.log")).splitlines(),
+                     ["git-receive-pack 'tester/openpilot.git'", "git-receive-pack 'everybody/openpilot.git'"])
+    installer = subprocess.check_output(["git", "--git-dir", self.public, "cat-file", "blob", "gh-pages:TOP1003"], env=self.env)
+    self.assertIn(b"https://github.com/everybody/openpilot.git?", installer)
 
   def test_a_build_that_fails(self):
     with open(os.path.join(self.data, "fails"), "w"):

@@ -11,11 +11,16 @@
 #   bash /data/device_release.sh restore
 #     The openpilot from before the build, for one that was cut off (the device lost its power).
 #   bash /data/device_release.sh push
-#     The finished build, over the same branch on GitHub. It asks for a GitHub token, which isn't kept. Only what changed is sent.
+#     The finished build, over the same branch on GitHub. Only what changed is sent. With an SSH key in the agent, else it asks for a
+#     GitHub token (sign_in below): neither is kept.
+#   bash /data/device_release.sh publish TOP1002
+#     What was pushed, and tried, for everybody: from REPO to PUBLIC, as remote_release.sh publish does (mirror_release.sh: with the
+#     installers and the data branches, all of it or nothing).
 set -euo pipefail
 
 DATA="${DATA:-/data}"
 REPO="${REPO:-https://github.com/tto1979/openpilot.git}"
+PUBLIC="${PUBLIC:-https://github.com/ct921/openpilot.git}"
 TOOLS="$DATA/top_release_tools"
 LOG="$DATA/top_release.log"
 BEFORE="$DATA/openpilot_before"
@@ -23,11 +28,49 @@ NOLFS=(-c filter.lfs.process= -c filter.lfs.required=false)
 
 die() { echo "✗ $*" >&2; exit 1; }
 
-# the release tools of branch $1, apart from the source and from what's installed: both are changed underneath
+# files of branch $1, the release tools: apart from the source and from what's installed, both are changed underneath
 get_tools() {
+  local branch="$1"
+  shift
+  [ $# -gt 0 ] || set -- tools/release openpilot/common/version.h
   rm -rf "$TOOLS"
-  git "${NOLFS[@]}" clone -q --depth=1 --filter=blob:none --no-checkout -b "$1" "$REPO" "$TOOLS" || die "讀不到 $REPO 的 $1"
-  git -C "$TOOLS" "${NOLFS[@]}" checkout -q HEAD -- tools/release openpilot/common/version.h || die "$1 沒有發佈工具，不是原始碼分支"
+  git "${NOLFS[@]}" clone -q --depth=1 --filter=blob:none --no-checkout -b "$branch" "$REPO" "$TOOLS" || die "讀不到 $REPO 的 $branch"
+  git -C "$TOOLS" "${NOLFS[@]}" checkout -q HEAD -- "$@" || die "$branch 沒有 $*"
+  rm -rf "$TOOLS/.git"  # it lacks most of the files, and would get them one by one
+}
+
+# a repo to push from in $1, with what the device's openpilot has. REPO is its origin
+get_repo() {
+  git init -q "$1"
+  cd "$1"
+  git config gc.auto 0
+  git remote add origin "$REPO"
+  if [ -d "$DATA/openpilot/.git/objects" ]; then
+    echo "$DATA/openpilot/.git/objects" > .git/objects/info/alternates
+  fi
+}
+
+# how the repo in here pushes to $1: with the SSH key that's in the agent, the phone's own (ssh -A) or one that was only pasted into it
+# (eval "$(ssh-agent)"; ssh-add -). Else with a token of $1's account, which git asks for as the password and forgets
+sign_in() {
+  if ssh-add -l > /dev/null 2>&1; then
+    git config url.git@github.com:.pushInsteadOf https://github.com/
+    # https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints
+    echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "$DATA/top_release_hosts"
+    export GIT_SSH_COMMAND="ssh -o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$DATA/top_release_hosts"
+    echo "用 SSH 金鑰登入 GitHub"
+  elif [[ "$1" =~ ^https://github\.com/([^/]+)/ ]]; then
+    git config --replace-all credential.helper ""
+    git config credential.https://github.com.username "${BASH_REMATCH[1]}"
+    echo "Password 請貼上 ${BASH_REMATCH[1]} 的 GitHub 權杖（token），貼上時畫面不會顯示"
+  fi
+}
+
+# a commit and its folders, without the files: enough for git to send only what's new after it. With --depth, or git doesn't compare a
+# release with another one, which isn't one of its parents. What is pushed itself is never fetched so: GitHub refuses that
+look_at() {
+  git fetch -q --depth=1 --filter=blob:none "$1" "+refs/heads/$2:refs/remotes/$1/$2"
+  git config --unset "remote.$1.partialclonefilter"  # only this one
 }
 
 building() { ! flock -n "$DATA/top_release.lock" true; }
@@ -95,17 +138,13 @@ case "${1:-}" in
       die "裝置上的已經不是編好的 $BRANCH（更新或切換過），請重新 build"
     fi
     get_tools "$(cut -d ' ' -f 1 "$DATA/openpilot/top/SOURCE" | head -1)"
-    # what's there: its commit and folders are enough for git to send only what's new
     PUSH="$DATA/top_release_push"
     rm -rf "$PUSH"
-    git init -q --bare "$PUSH"
-    echo "$DATA/openpilot/.git/objects" > "$PUSH/objects/info/alternates"
-    cd "$PUSH"
-    git remote add origin "$REPO"
+    get_repo "$PUSH"
     THERE="$(git ls-remote --heads origin "refs/heads/$BRANCH")" || die "連不上 GitHub"
     THERE="${THERE%%[[:space:]]*}"
     if [ -n "$THERE" ]; then
-      git fetch -q --depth=1 --filter=blob:none origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
+      look_at origin "$BRANCH"
       [ "$(git rev-parse "refs/remotes/origin/$BRANCH")" = "$THERE" ] || die "GitHub 上的 $BRANCH 剛才又變了，請再試一次"
       [ -n "$(git ls-tree "$THERE" prebuilt)" ] || die "GitHub 上的 $BRANCH 不是發佈版，不能蓋掉"
     fi
@@ -114,23 +153,41 @@ case "${1:-}" in
       echo "✓ GitHub 上已經是這一版"
       exit 0
     fi
-    # the account in the address: git asks for the password only, which is the token
-    URL="$REPO"
-    if [[ "$REPO" =~ ^https://github\.com/([^/]+)/ ]]; then
-      URL="https://${BASH_REMATCH[1]}@${REPO#https://}"
-      echo "Password 請貼上 GitHub 權杖（token），貼上時畫面不會顯示"
-    fi
-    git -c credential.helper= push --force-with-lease="refs/heads/$BRANCH:$THERE" "$URL" "$COMMIT:refs/heads/$BRANCH" || die "沒有推上去"
+    sign_in "$REPO"
+    git push --force-with-lease="refs/heads/$BRANCH:$THERE" origin "$COMMIT:refs/heads/$BRANCH" || die "沒有推上去"
     echo "✓ 已推送 $BRANCH ${COMMIT:0:9}"
-    git fetch -q --depth=1 --filter=blob:none origin "+refs/heads/gh-pages:refs/remotes/origin/gh-pages" 2> /dev/null || true
+    look_at origin gh-pages 2> /dev/null || true
     if [ -z "$(git ls-tree refs/remotes/origin/gh-pages "$BRANCH" 2> /dev/null)" ]; then
       echo "  $BRANCH 還沒有安裝檔，之後在電腦上執行：RELEASE_BRANCH=$BRANCH ./tools/release/remote_release.sh installer"
     fi
     cd /
     rm -rf "$PUSH"
     ;;
+  publish)
+    BRANCH="${2:-}"
+    [ -n "$BRANCH" ] || die "要指定發佈版，例如：publish TOP1002"
+    if building; then die "還在編譯"; fi
+    # with the tools of the source it was built from
+    get_tools "$BRANCH" top/SOURCE
+    get_tools "$(cut -d ' ' -f 1 "$TOOLS/top/SOURCE" | head -1)" tools/release openpilot/common/version.h \
+      top/selfdrive/modeld/model_list.py top/mapd/tw_limits/check.py
+    get_repo "$TOOLS"
+    echo "讀取 $BRANCH…（裝置上不是這一版時，要下載約 200 MB）"
+    git fetch -q origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
+    git remote add public "$PUBLIC"
+    # the same branch there, else the newest of its kind: only what's new since that one is sent
+    THERE="$(git ls-remote --heads public | sed 's#.*refs/heads/##')" || die "連不上 GitHub"
+    LIKE="$(grep -E "^$(sed 's/[0-9]/[0-9]/g' <<< "$BRANCH")\$" <<< "$THERE" | sort | tail -1 || true)"
+    if grep -qxF "$BRANCH" <<< "$THERE"; then LIKE="$BRANCH"; fi
+    if [ -n "$LIKE" ]; then look_at public "$LIKE"; fi
+    source tools/release/identity.sh
+    echo "要把 $BRANCH 發佈到 $PUBLIC，使用者會收到更新。不發佈請按 Ctrl+C"
+    sign_in "$PUBLIC"
+    ./tools/release/mirror_release.sh origin public "$BRANCH" || die "沒有發佈，公開的版本沒有變"
+    echo "✓ 已發佈 $BRANCH"
+    ;;
   *)
-    echo "用法：bash $0 build <分支>｜log｜push｜restore" >&2
+    echo "用法：bash $0 build <分支>｜log｜push｜publish <發佈版>｜restore" >&2
     exit 1
     ;;
 esac
