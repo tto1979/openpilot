@@ -170,7 +170,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"CarModel", {PERSISTENT, STRING, "[-Not selected-]"}},
     {"ToyotaTune", {PERSISTENT, BOOL}},
     {"dp_device_offroad", {CLEAR_ON_MANAGER_START, BOOL}},
-    {"dp_dev_opview", {PERSISTENT, BOOL, "0"}},
+    {"dp_dev_opview", {PERSISTENT, BOOL, "1"}},
+    {"OpviewOnOnce", {PERSISTENT, BOOL}},  // it was turned on where the old default, off, was stored (top/system/opview_default.py)
     {"dp_atl", {PERSISTENT, BOOL}},
     {"DrivingPersonalitiesUIWheel", {PERSISTENT, BOOL, "1"}},
     // driving model picked in settings (top/selfdrive/modeld)

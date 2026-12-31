@@ -3,7 +3,7 @@
 opview App 除了即時畫面，也能看行程、下載影片、直接改設定。這些 API 掛在 webrtcd 的 HTTP 伺服器上（port **5001**，和 `/stream` 同一個）。
 路徑與 JSON 格式沿用 dragonpilot 的 dashy（port 5088），同一個 App 可以兩邊共用；TOP 多出來的部分標示「TOP」。
 
-- 啟用：TOP 設定頁打開「啟用 opview」（`dp_dev_opview`）。打開後 webrtcd 停車時也會執行，即時串流仍只在行駛中。
+- 啟用：TOP 設定頁的「啟用 opview」（`dp_dev_opview`），2026-12-31 起預設開啟。以前存下的「關」在更新後第一次開機時打開一次（`top/system/opview_default.py`，同時打開 `OpviewStreamPairing`），之後自己關掉就維持關閉。打開時 webrtcd 停車也會執行，即時串流仍只在行駛中。
 - 找裝置：mDNS `_ssh._tcp`（opview 現有做法），連 `http://<ip>:5001`。
 
 ## 配對
