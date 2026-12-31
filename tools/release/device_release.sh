@@ -34,7 +34,7 @@ building() { ! flock -n "$DATA/top_release.lock" true; }
 
 restore() {
   [ -d "$BEFORE" ] || die "沒有編譯前的版本可以還原"
-  rm -rf "$DATA/openpilot"
+  sudo rm -rf "$DATA/openpilot"
   mv "$BEFORE" "$DATA/openpilot"
   sudo systemctl restart comma
 }
@@ -50,7 +50,8 @@ case "${1:-}" in
     SRC_BRANCH="$BRANCH" SRC_REPO="$REPO" bash "$TOOLS/tools/release/remote_release.sh" script > "$TOOLS/build.sh"
     sed -i "1!s#/data/#$DATA/#g" "$TOOLS/build.sh"  # the tests' /data
     if [ -d "$DATA/openpilot" ]; then
-      cp -al "$DATA/openpilot" "$BEFORE.new"  # hard links, no space
+      sudo rm -rf "$BEFORE.new"
+      sudo cp -al "$DATA/openpilot" "$BEFORE.new"  # hard links, no space. root's: only its owner may link a file
       mv "$BEFORE.new" "$BEFORE"
     fi
     setsid nohup bash "$0" _build < /dev/null > "$LOG" 2>&1 &
@@ -64,7 +65,7 @@ case "${1:-}" in
     status=0
     bash "$TOOLS/build.sh" 9>&- || status=$?
     if [ "$status" -eq 0 ]; then
-      rm -rf "$BEFORE"
+      sudo rm -rf "$BEFORE"
       echo "✓ 編譯完成：$(cat "$DATA/top_release_build")，裝置已換成這一版"
     elif [ -d "$BEFORE" ]; then
       restore 9>&-
