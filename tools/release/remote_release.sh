@@ -26,6 +26,9 @@
 #   RELEASE_BRANCH=TOP01030 ./tools/release/remote_release.sh installer
 #     Publishes the installer of a branch already pushed, without building it again (no DEVICE needed).
 #
+#   ./tools/release/remote_release.sh script
+#     Prints what build runs on the device. device_release.sh runs it there itself, without a computer.
+#
 #   ./tools/release/remote_release.sh publish TOP01130 TOP01120
 #     After testing them from PUSH_REMOTE (tto1979), puts the branches on PUBLIC_REMOTE (ct921, the repo users
 #     install from) as they are, with their installers on its GitHub Pages: tools/release/mirror_release.sh.
@@ -53,21 +56,21 @@ if [ -z "${SRC_BRANCH:-}" ]; then
     fi
   done
 fi
-echo "source branch: $SRC_BRANCH"
+[ "${1:-}" = script ] || echo "source branch: $SRC_BRANCH"
 
-case "${1:-}" in
-  build)
-    need_device
-    # TOP (B-97): the values go to the device's bash in the script it reads, quoted for it (printf %q), not in the ssh
-    # command line between single quotes: one with a ' in it (a branch name may have one, and ; $( ) too) ended the
-    # quote, and the rest ran in the device's shell
-    git check-ref-format --branch "$SRC_BRANCH" > /dev/null || { echo "SRC_BRANCH: not a branch name" >&2; exit 1; }
-    if [ -n "$RELEASE_BRANCH" ]; then
-      python3 tools/release/release_names.py "$RELEASE_BRANCH"
-    fi
-    build_script() {
-      printf 'SRC_BRANCH=%q RELEASE_BRANCH=%q INSTALL_URL=%q SRC_REPO=%q\n' "$SRC_BRANCH" "$RELEASE_BRANCH" "${INSTALL_URL:-}" "$SRC_REPO"
-      cat <<'EOF'
+check_names() {
+  git check-ref-format --branch "$SRC_BRANCH" > /dev/null || { echo "SRC_BRANCH: not a branch name" >&2; exit 1; }
+  if [ -n "$RELEASE_BRANCH" ]; then
+    python3 tools/release/release_names.py "$RELEASE_BRANCH"
+  fi
+}
+
+# TOP (B-97): the values go to the device's bash in the script it reads, quoted for it (printf %q), not in the ssh
+# command line between single quotes: one with a ' in it (a branch name may have one, and ; $( ) too) ended the
+# quote, and the rest ran in the device's shell
+build_script() {
+  printf 'SRC_BRANCH=%q RELEASE_BRANCH=%q INSTALL_URL=%q SRC_REPO=%q\n' "$SRC_BRANCH" "$RELEASE_BRANCH" "${INSTALL_URL:-}" "$SRC_REPO"
+  cat <<'EOF'
 source /etc/profile
 set -ex
 
@@ -117,7 +120,12 @@ BUILT_COMMIT="$(git -C /data/openpilot rev-parse HEAD)"
 echo "$BUILT_BRANCH $BUILT_COMMIT" > /data/top_release_build
 sudo systemctl start comma
 EOF
-    }
+}
+
+case "${1:-}" in
+  build)
+    need_device
+    check_names
     BUILD_STATUS=0
     build_script | ssh "$DEVICE" "bash -s" || BUILD_STATUS=$?
     if [ "$BUILD_STATUS" -eq 3 ]; then
@@ -129,6 +137,10 @@ EOF
     fi
     BUILT_BRANCH=$(ssh "$DEVICE" "cut -d ' ' -f 1 /data/top_release_build")
     echo "Build done ($BUILT_BRANCH), device is running the new build. After testing it, run: $0 push"
+    ;;
+  script)
+    check_names
+    build_script
     ;;
   push)
     need_device

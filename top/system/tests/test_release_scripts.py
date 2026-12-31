@@ -1,4 +1,5 @@
-"""TOP: tools/release/build_release.sh and remote_release.sh, the parts that run without a comma device"""
+"""TOP: tools/release/build_release.sh, remote_release.sh and device_release.sh, the parts that run without a comma device"""
+import fcntl
 import importlib.util
 import os
 import re
@@ -700,6 +701,169 @@ class TestRemoteBuild(unittest.TestCase):
     self.assertEqual(proc.returncode, 0, proc.stderr)
     self.assertEqual(self.git("-C", os.path.join(source, "sub"), "rev-parse", "HEAD"), pins[2])
     self.assertEqual(self.git("-C", source, "log", "-1", "--format=%s"), "the pin fixed")
+
+
+# a finished release, or one that fails halfway, with openpilot gone already
+STUB_RELEASE = """#!/bin/sh
+set -e
+rm -rf ../openpilot
+if [ -f ../fails ]; then
+  echo "it broke here"
+  exit 2
+fi
+git init -q ../openpilot
+git -C ../openpilot checkout -q -b TOP1003
+mkdir ../openpilot/top
+echo "$(git rev-parse --abbrev-ref HEAD) $(git rev-parse HEAD)" > ../openpilot/top/SOURCE
+cp big ../openpilot/big
+touch ../openpilot/prebuilt
+git -C ../openpilot add -A
+git -C ../openpilot commit -q -m "Update to T.O.P v1.0.0.3 DEV. - 2026.12.31"
+"""
+
+
+@unittest.skipUnless(RELEASE_TOOLS, NO_RELEASE_TOOLS)
+class TestDeviceRelease(unittest.TestCase):
+  """device_release.sh: a release built and pushed on the device itself, /data in a scratch dir and GitHub a local repo"""
+  SOURCE = "main-1.0.0.3"
+
+  def setUp(self):
+    self.tmp = tempfile.mkdtemp()
+    self.addCleanup(shutil.rmtree, self.tmp)
+    self.data, self.github, bin_dir = (os.path.join(self.tmp, name) for name in ("data", "github.git", "bin"))
+    os.makedirs(os.path.join(self.data, "params", "d"))
+    os.makedirs(bin_dir)
+    for name, text in (("sudo", '#!/bin/sh\nexec "$@"\n'), ("systemctl", f'#!/bin/sh\necho "$@" >> {self.tmp}/systemctl\n')):
+      with open(os.path.join(bin_dir, name), "w") as f:
+        f.write(text)
+      os.chmod(os.path.join(bin_dir, name), 0o755)
+    self.env = {**os.environ, **GIT_ENV, "PATH": bin_dir + os.pathsep + os.environ["PATH"], "DATA": self.data, "REPO": "file://" + self.github}
+    for name in ("RELEASE_BRANCH", "SRC_BRANCH", "SRC_REPO", "INSTALL_URL", "DEVICE"):
+      self.env.pop(name, None)
+    self.git("init", "-q", "--bare", self.github)
+    self.git("-C", self.github, "config", "uploadpack.allowFilter", "true")
+    self.git("-C", self.github, "config", "uploadpack.allowAnySHA1InWant", "true")
+    self.big = os.urandom(300000)
+    tools = {f"tools/release/{name}": read(os.path.join(RELEASE, name)) for name in os.listdir(RELEASE) if name.endswith((".sh", ".py"))}
+    self.source = self.branch(self.SOURCE, {**tools, "tools/release/build_release.sh": STUB_RELEASE, "lfs.py": "#!/bin/sh\n", "big": self.big,
+                                            "openpilot/common/version.h": '#define COMMA_VERSION "1.0.0.3 DEV. - 2026.12.31 (Scarab Model)"\n'})
+    self.script = shutil.copy(os.path.join(RELEASE, "device_release.sh"), self.data)
+    self.offroad(True)
+    # what the device has
+    os.makedirs(os.path.join(self.data, "openpilot"))
+    with open(os.path.join(self.data, "openpilot", "installed"), "w") as f:
+      f.write("before")
+
+  def git(self, *args: str) -> str:
+    return subprocess.check_output(["git", *args], env=self.env, text=True).strip()
+
+  def branch(self, name: str, files: dict) -> str:
+    """pushed to GitHub as it is, by itself"""
+    work = tempfile.mkdtemp(dir=self.tmp)
+    for path, data in files.items():
+      os.makedirs(os.path.dirname(os.path.join(work, path)), exist_ok=True)
+      with open(os.path.join(work, path), "wb") as f:
+        f.write(data if isinstance(data, bytes) else data.encode())
+      os.chmod(os.path.join(work, path), 0o755)
+    self.git("init", "-q", work)
+    self.git("-C", work, "add", "-A")
+    self.git("-C", work, "commit", "-q", "-m", "Update to T.O.P v1.0.0.3 DEV. - 2026.12.30" if "prebuilt" in files else name)
+    self.git("-C", work, "push", "-q", "-f", self.github, f"HEAD:refs/heads/{name}")
+    return self.git("-C", work, "rev-parse", "HEAD")
+
+  def offroad(self, offroad: bool) -> None:
+    with open(os.path.join(self.data, "params", "d", "IsOffroad"), "w") as f:
+      f.write(str(int(offroad)))
+
+  def run_script(self, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["bash", self.script, *args], env=self.env, capture_output=True, text=True, timeout=60)
+
+  def installed(self) -> str | None:
+    path = os.path.join(self.data, "openpilot", "installed")
+    return read(path) if os.path.exists(path) else None
+
+  def on_github(self, branch: str = "TOP1003") -> str:
+    return self.git("--git-dir", self.github, "for-each-ref", "--format=%(objectname)", f"refs/heads/{branch}")
+
+  def test_built_and_pushed_over_the_last_one(self):
+    old = self.branch("TOP1003", {"prebuilt": "", "big": self.big, "old": os.urandom(300000)})
+    proc = self.run_script("build", self.SOURCE)
+    self.assertEqual(proc.returncode, 0, proc.stderr)
+    self.assertIn("\u2713 \u7de8\u8b6f\u5b8c\u6210\uff1aTOP1003 ", proc.stdout.splitlines()[-1])
+    branch, commit = read(os.path.join(self.data, "top_release_build")).split()
+    self.assertEqual((branch, self.git("-C", os.path.join(self.data, "openpilot"), "rev-parse", "HEAD")), ("TOP1003", commit))
+    self.assertEqual(read(os.path.join(self.data, "openpilot", "top", "SOURCE")).split(), [self.SOURCE, self.source])
+    self.assertFalse(os.path.exists(os.path.join(self.data, "openpilot_before")))
+    self.assertEqual(read(os.path.join(self.tmp, "systemctl")).split("\n")[:2], ["stop comma", "start comma"])
+    self.assertEqual(self.run_script("log").stdout.splitlines()[-1], proc.stdout.splitlines()[-1])
+
+    proc = self.run_script("push")
+    self.assertEqual(proc.returncode, 0, proc.stderr)
+    self.assertNotEqual(old, commit)
+    self.assertEqual(self.on_github(), commit)
+    self.assertIn(f"TOP1003 {commit[:9]}", proc.stdout)
+    self.git("--git-dir", self.github, "fsck", "--connectivity-only")
+    self.assertFalse(os.path.exists(os.path.join(self.data, "top_release_push")))
+    proc = self.run_script("push")  # again: it's there
+    self.assertEqual((proc.returncode, self.on_github()), (0, commit), proc.stderr)
+
+  def test_pushed_as_a_new_branch(self):
+    self.run_script("build", self.SOURCE)
+    proc = self.run_script("push")
+    self.assertEqual(proc.returncode, 0, proc.stderr)
+    self.assertEqual(self.on_github(), read(os.path.join(self.data, "top_release_build")).split()[1])
+    self.assertIn("RELEASE_BRANCH=TOP1003 ./tools/release/remote_release.sh installer", proc.stdout)
+
+  def test_a_build_that_fails(self):
+    with open(os.path.join(self.data, "fails"), "w"):
+      pass
+    proc = self.run_script("build", self.SOURCE)
+    self.assertIn("it broke here", proc.stdout)
+    self.assertIn("\u2717", proc.stdout.splitlines()[-1])
+    self.assertEqual(self.installed(), "before")  # as it was, and running
+    self.assertEqual(read(os.path.join(self.tmp, "systemctl")).split("\n")[-2], "restart comma")
+    self.assertFalse(os.path.exists(os.path.join(self.data, "openpilot_before")))
+    self.assertEqual(self.run_script("push").returncode, 1)
+    self.assertEqual(self.on_github(), "")
+
+  def test_cut_off(self):
+    # the device lost its power halfway: openpilot isn't whole, the one from before is
+    shutil.move(os.path.join(self.data, "openpilot"), os.path.join(self.data, "openpilot_before"))
+    os.makedirs(os.path.join(self.data, "openpilot"))
+    with open(os.path.join(self.data, "top_release.log"), "w") as f:
+      f.write("scons\n")
+    self.assertIn("restore", self.run_script("log").stdout)
+    proc = self.run_script("build", self.SOURCE)  # it would be taken for the one from before
+    self.assertEqual((proc.returncode, "restore" in proc.stderr), (1, True))
+    proc = self.run_script("restore")
+    self.assertEqual((proc.returncode, self.installed()), (0, "before"), proc.stderr)
+    self.assertEqual(self.run_script("restore").returncode, 1)
+    self.assertEqual(self.installed(), "before")
+
+  def test_not_built(self):
+    self.branch("TOP1001", {"prebuilt": ""})
+    for args, offroad in ((("build",), True), (("build", self.SOURCE), False), (("build", "nothing"), True), (("build", "TOP1001"), True), ((), True)):
+      self.offroad(offroad)
+      self.assertEqual(self.run_script(*args).returncode, 1, args)
+      self.assertEqual(self.installed(), "before", args)
+      self.assertFalse(os.path.exists(os.path.join(self.tmp, "systemctl")), args)
+
+  def test_one_at_a_time(self):
+    with open(os.path.join(self.data, "top_release.lock"), "w") as lock:
+      fcntl.flock(lock, fcntl.LOCK_EX)
+      for args in (("build", self.SOURCE), ("push",), ("restore",)):
+        self.assertEqual(self.run_script(*args).returncode, 1, args)
+
+  def test_not_pushed(self):
+    self.run_script("build", self.SOURCE)
+    # not over what isn't a release
+    self.branch("TOP1003", {"README": "a source"})
+    there = self.on_github()
+    self.assertEqual((self.run_script("push").returncode, self.on_github()), (1, there))
+    self.git("--git-dir", self.github, "update-ref", "-d", "refs/heads/TOP1003")
+    # nor what the device has by now
+    self.git("-C", os.path.join(self.data, "openpilot"), "commit", "-q", "--allow-empty", "-m", "another one")
+    self.assertEqual((self.run_script("push").returncode, self.on_github()), (1, ""))
 
 
 @unittest.skipUnless(RELEASE_TOOLS, NO_RELEASE_TOOLS)
