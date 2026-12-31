@@ -45,14 +45,14 @@ def manager_init() -> None:
   if params.get_bool("AlwaysOnDMLock"):
     params.put_bool("AlwaysOnDM", True, block=True)
 
+  # TOP: on by default now, for once also where the old default was stored
+  opview_on_once(params)
+
   # set unset params to their default value
   for k in params.all_keys():
     default_value = params.get_default_value(k)
     if default_value is not None and params.get(k) is None:
       params.put(k, default_value, block=True)
-
-  # TOP: on by default now, for once also where the old default was stored
-  opview_on_once(params)
 
   # TOP: a restarted RouteCount would make the deleter remove new segments before old routes
   if (route_count := ensure_route_count_ahead(params, Paths.log_root())) is not None:
