@@ -1128,6 +1128,14 @@ msgid "When the driving model keeps the car off the middle of a marked lane, cut
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Low Speed Turn Torque"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "In turns below 35 km/h, such as at junctions, steer harder and sooner while the wheel is behind what the driving model asks for. The car's torque limit stays as it is: a turn that needs more than that still needs your hands, or less speed. Lets go once the car turns as asked, when you steer against the turn and during lane changes. Toyota Prius v (Prius alpha) only. It is new: try it slowly first, hands on the wheel. Changing this setting will restart openpilot."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Stop And Go"
 msgstr ""
 
@@ -2967,6 +2975,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "lane centering correction"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
+msgid "low speed turn torque"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py

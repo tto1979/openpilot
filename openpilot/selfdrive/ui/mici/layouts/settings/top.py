@@ -32,6 +32,7 @@ MICI_TITLES = {
   "NNFF": tr_noop("NNFF torque control"),
   "DisableLateralLagLearning": tr_noop("disable steering delay learning"),
   "LaneCentering": tr_noop("lane centering correction"),
+  "TurnTorque": tr_noop("low speed turn torque"),
   "topsng": tr_noop("stop and go"),
   "sng_e2e": tr_noop("experimental mode in stop and go"),
   "ToyotaTune": tr_noop("TSS-P longitudinal tuning"),

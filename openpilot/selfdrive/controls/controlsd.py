@@ -28,6 +28,7 @@ from openpilot.top.selfdrive.car.car_params_top import get_car_params_top
 from openpilot.top.selfdrive.controls.lib.alka import alka_enabled, alka_steers
 from openpilot.top.selfdrive.controls.lib.not_finite_log import NotFiniteLog
 from openpilot.top.selfdrive.controls.lib.pitch_offset import PitchOffset, learn_now
+from openpilot.top.selfdrive.controls.lib.turn_torque import PARAM as TURN_TORQUE, TurnTorque, turn_torque_supported
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
@@ -91,6 +92,11 @@ class Controls:
     # TOP: steer the model's plan part of the way back to the lane centre (read once per drive)
     self.lane_centering_enabled = self.params.get_bool("LaneCentering")
     self.lane_centering = LaneCentering()
+
+    # TOP: more of the steering torque, sooner, in low speed turns (read once per drive), on the cars it was fitted for
+    self.turn_torque: TurnTorque | None = None
+    if self.params.get_bool(TURN_TORQUE) and turn_torque_supported(self.CP) and isinstance(self.LaC, LatControlTorque):
+      self.turn_torque = TurnTorque()
 
   def update(self):
     self.sm.update(15)
@@ -206,6 +212,10 @@ class Controls:
                                                      model_data=self.sm['modelV2'])
     if not (math.isfinite(steer) and math.isfinite(lateral_output)):
       self.LaC.reset_integrals()  # TOP (B-01): see above; the actuator check below sends 0 this frame
+    elif self.turn_torque is not None:
+      # TOP: not on top of the lateral maneuver tool's plan, as lane centering above
+      steer = min(max(steer + self.turn_torque.update(CC.latActive and not maneuver, model_v2, self.sm.updated['modelV2'], CS.vEgo,
+                                                      measured_curvature, self.desired_curvature, CS.steeringTorque), -1.), 1.)
     actuators.torque = float(steer)
     if self.CP.steerControlType == car.CarParams.SteerControlType.curvature:
       actuators.curvature = float(lateral_output)
@@ -275,6 +285,7 @@ class Controls:
     ncs.laneCenteringRecovery = float(self.lane_centering.recovery)
     ncs.laneCenteringEdge = float(self.lane_centering.edge)
     ncs.laneCenteringAround = float(self.lane_centering.kept)
+    ncs.turnTorque = float(self.turn_torque.torque) if self.turn_torque is not None else 0.0
     if self.calibrated_pose is not None:  # before the first deviceMotion: 0.0, as carControl.orientationNED's
       ncs.pitch = float(self.pitch_offset.corrected(float(self.calibrated_pose.orientation.xyz[1])))
     ncs.pitchOffset = float(self.pitch_offset.offset)

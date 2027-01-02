@@ -104,6 +104,7 @@ def main():
     ("top_phone_2", lambda: scroll(top._categories[-1], -420)()),
     ("top_phone_3", lambda: scroll(top._categories[-1], -1700)()),
     ("top_lane_centering_description", long_press(top._toggles["LaneCentering"])),
+    ("top_turn_torque_description", long_press(top._toggles["TurnTorque"])),
     ("top_car_brand_picker", lambda: (show(top)(), setattr(top, "_car_list", CARS), top._show_car_dialog())),
     ("top_car_model_picker", lambda: (show(top)(), top._show_model_dialog("TOYOTA"))),
     ("maps", show(maps)),

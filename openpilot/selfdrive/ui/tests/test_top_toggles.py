@@ -24,7 +24,7 @@ class TestTopToggles(OpenpilotTestCase):
 
   def test_read_at_start_restart(self):
     # read once by card, controlsd, plannerd, modeld or radard (M14)
-    for param in ("dp_atl", "LaneCentering", "sng_e2e", "ToyotaTune", "Dynamic_Follow", "SmoothStops", "NudgelessLaneChange",
+    for param in ("dp_atl", "LaneCentering", "TurnTorque", "sng_e2e", "ToyotaTune", "Dynamic_Follow", "SmoothStops", "NudgelessLaneChange",
                   "road_edge_detection", "topsng", "toyota_stock_long", "ReverseAccChange"):
       assert param in DISENGAGED_ONLY, param
 

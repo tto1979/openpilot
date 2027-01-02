@@ -185,6 +185,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"LateralAllowed", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, BOOL}},
     {"DisableLateralLagLearning", {PERSISTENT, BOOL}},
     {"LaneCentering", {PERSISTENT, BOOL}},
+    {"TurnTorque", {PERSISTENT, BOOL}},  // TOP: more of the steering torque, sooner, in low speed turns (turn_torque.py)
     {"NNFF", {PERSISTENT, BOOL}},
     {"NudgelessLaneChange", {PERSISTENT, BOOL}},
     {"OnroadScreenOff", {PERSISTENT, BOOL}},

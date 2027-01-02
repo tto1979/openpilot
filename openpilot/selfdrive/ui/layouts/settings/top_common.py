@@ -59,6 +59,13 @@ TOP_TOGGLES: list[tuple[str, str, str, str]] = [
            "off in alleys and slow streets, during lane changes, while you steer and where the lane lines are faint. " +
            "Changing this setting will restart openpilot."),
    "top/lane_centering.png"),
+  ("TurnTorque", tr_noop("Low Speed Turn Torque"),
+   tr_noop("In turns below 35 km/h, such as at junctions, steer harder and sooner while the wheel is behind what " +
+           "the driving model asks for. The car's torque limit stays as it is: a turn that needs more than that still needs " +
+           "your hands, or less speed. Lets go once the car turns as asked, when you steer against the turn and during lane changes. " +
+           "Toyota Prius v (Prius alpha) only. It is new: try it slowly first, hands on the wheel. " +
+           "Changing this setting will restart openpilot."),
+   "top/turn_torque.png"),
   ("topsng", tr_noop("Stop And Go"),
    tr_noop("Enabled the Stop And Go feature and get auto hold."),
    "top/stop_and_go.png"),
@@ -178,7 +185,7 @@ class Category(NamedTuple):
 TOP_CATEGORIES = (
   Category(tr_noop("Car / Model"), (157, 183, 214), "top/car_model.png", (CAR_MODEL, DRIVING_MODEL)),
   Category(tr_noop("Lane / Steering"), (109, 182, 255), "top/lane_centering.png", (
-    "dp_atl", "LaneCentering", "NudgelessLaneChange", "road_edge_detection", "NNFF", "DisableLateralLagLearning")),
+    "dp_atl", "LaneCentering", "TurnTorque", "NudgelessLaneChange", "road_edge_detection", "NNFF", "DisableLateralLagLearning")),
   Category(tr_noop("Speed / Gap"), (255, 184, 77), "top/dynamic_follow.png", (
     "topsng", "sng_e2e", "Dynamic_Follow", "SmoothStops", "ToyotaTune")),
   Category(tr_noop("Turns"), (255, 143, 112), "top/curve_vision.png", (
@@ -253,7 +260,7 @@ MAP_ALWAYS_ON_TOGGLE = (
 # can't be changed while openpilot steers (restart_locked): flipping these restarts openpilot. NNFF swaps the lateral controller; the others are
 # read once when openpilot starts (card, controlsd, plannerd, modeld, radard), so without a restart a change onroad did
 # nothing until the next drive (TOP)
-DISENGAGED_ONLY = {"NNFF", "dp_atl", "LaneCentering", "DisableLateralLagLearning", "topsng", "sng_e2e", "ToyotaTune",
+DISENGAGED_ONLY = {"NNFF", "dp_atl", "LaneCentering", "TurnTorque", "DisableLateralLagLearning", "topsng", "sng_e2e", "ToyotaTune",
                    "Dynamic_Follow", "SmoothStops", "NudgelessLaneChange", "road_edge_detection", "toyota_stock_long",
                    "ToyotaDriveMode", "toyotaautolock", "toyotaautounlock", "AleSato_AutomaticBrakeHold", "toyota_bsm",
                    "ReverseAccChange"}

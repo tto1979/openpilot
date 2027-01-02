@@ -1433,6 +1433,10 @@ msgstr "请立即连上网络以检查更新。若未连上网络，TOP 将在 %
 msgid "Improve Driver Monitoring"
 msgstr "改进驾驶员监控"
 
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "In turns below 35 km/h, such as at junctions, steer harder and sooner while the wheel is behind what the driving model asks for. The car's torque limit stays as it is: a turn that needs more than that still needs your hands, or less speed. Lets go once the car turns as asked, when you steer against the turn and during lane changes. Toyota Prius v (Prius alpha) only. It is new: try it slowly first, hands on the wheel. Changing this setting will restart openpilot."
+msgstr "时速 35 公里以下转弯（例如路口），方向盘还没转到模型要求的角度时，更早、更用力转。车子的扭矩上限不变：需要更大扭矩的弯，还是要你帮忙转或开慢一点。车子转到要求的角度、你往反方向打方向盘，或变道时就不加力。目前只支持 Toyota Prius v（Prius alpha）。这是新功能，请先慢速试，手放在方向盘上。更改此设置会重新启动 openpilot。"
+
 #: openpilot/selfdrive/ui/onroad/freeway_traffic.py
 msgid "Incident"
 msgstr "异常情况"
@@ -1628,6 +1632,10 @@ msgstr "纵向操作模式"
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Low Memory: Reboot Your Device"
 msgstr "内存不足：请重启设备"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Low Speed Turn Torque"
+msgstr "低速转弯加力"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 #: openpilot/selfdrive/ui/mici/onroad/hud_renderer.py
@@ -4089,6 +4097,10 @@ msgstr "纵向操作模式"
 #: openpilot/selfdrive/ui/mici/onroad/cabin_camera_dialog.py
 msgid "looking for driver"
 msgstr "正在寻找驾驶员"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
+msgid "low speed turn torque"
+msgstr "低速转弯加力"
 
 #: openpilot/selfdrive/ui/onroad/freeway_traffic.py
 msgid "m"

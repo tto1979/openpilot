@@ -62,7 +62,7 @@ SECTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
   (tr_noop("Car"), (
     "CarModel", "ToyotaDriveMode", "ReverseAccChange", "AleSato_AutomaticBrakeHold", "toyota_bsm", "toyotaautolock", "toyotaautounlock")),
   (tr_noop("Steering and Lane Changes"), (
-    "dp_atl", "LaneCentering", "NNFF", "DisableLateralLagLearning", "NudgelessLaneChange", "road_edge_detection")),
+    "dp_atl", "LaneCentering", "TurnTorque", "NNFF", "DisableLateralLagLearning", "NudgelessLaneChange", "road_edge_detection")),
   (tr_noop("Slowing Down for Turns"), ("SmartCruiseControlVision", "SmartCruiseControlMap", "CurveSpeedLearning", CURVE_SPEED_RESET)),
   (tr_noop("Speed Limit"), ("SpeedLimitMode", SPEED_LIMIT_SIGN, "SpeedLimitPolicy", "SpeedLimitOffsetType", "SpeedLimitValueOffset")),
   (tr_noop("Speed Cameras and Enforcement"), (MOBILE_CAMERAS, ENFORCEMENT, SPEED_CAMERA_VOICE, sound_volume.CAMERA)),
