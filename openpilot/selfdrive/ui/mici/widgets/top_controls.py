@@ -1,4 +1,6 @@
 """TOP: controls of the comma four's settings, shared by its pages"""
+import raylib_nb as rl
+
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.lib import sound_volume
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton
@@ -10,8 +12,8 @@ VOLUMES = range(0, sound_volume.FULL + 1, sound_volume.STEP)
 
 class VolumeButton(BigButton):
   """a volume in percent (sound_volume.py), picked on a wheel; the phone's slider has those between too"""
-  def __init__(self, text: str, param: str, description: str):
-    super().__init__(text, "", description=description)
+  def __init__(self, text: str, param: str, description: str, icon: rl.Texture | None = None):
+    super().__init__(text, "", icon, description=description)
     self._param = param
     self._volume_params = Params()
     self.set_click_callback(self._pick)

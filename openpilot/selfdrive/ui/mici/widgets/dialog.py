@@ -52,6 +52,16 @@ def _paragraphs(description: str) -> list[str]:
   return [p for p in SENTENCE_END_RE.split(description.strip()) if p.strip()]
 
 
+def _clause_end(words: list[tuple[str, bool]]) -> int:
+  """TOP: how many of a full card's words stay on it: a Chinese sentence goes on with its next clause, not in the middle of a
+  word with a character or two left for the next card. Without a clause that ends past a third of the card, all of them"""
+  for marks in ("，；：", "、"):
+    for i in range(len(words), len(words) // 3, -1):
+      if words[i - 1][0][-1] in marks:
+        return i
+  return len(words)
+
+
 class SettingDescriptionDialog(NavScroller):
   def __init__(self, title: str, description: str, icon: Union[rl.Texture, None] = None):
     super().__init__()
@@ -65,10 +75,11 @@ class SettingDescriptionDialog(NavScroller):
         card.set_value(_join([*words, word]))
         height = card._sub_label.get_content_height(card._subtitle_width_hint())
         if words and height > card.rect.height - 2 * card.LABEL_VERTICAL_PADDING:
-          card.set_value(_join(words))
+          end = _clause_end(words)
+          card.set_value(_join(words[:end]))
           cards.append(card)
           card = GreyBigButton("", "")
-          words = []
+          words = words[end:]
         words.append(word)
       if words:
         card.set_value(_join(words))

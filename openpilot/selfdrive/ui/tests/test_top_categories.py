@@ -153,6 +153,31 @@ class TestCommaFour(OpenpilotTestCase):
         assert len(lines) <= 2 and widths[-1] <= 402 - 2 * label_left, (language, name)  # not wrapped somewhere else
         assert len(lines) == 1 or label_left + widths[0] < icon_left, (language, name)
 
+  def test_icons(self):
+    # the buttons' own, as on the comma 3/3X: toggles have their switch there
+    textures = mock.Mock()
+    with mock.patch.multiple(mici_top, BigParamControl=mock.MagicMock(), BigButton=mock.MagicMock(), VolumeButton=mock.MagicMock(),
+                             Params=mock.MagicMock(), gui_app=mock.MagicMock(texture=textures), ui_state=offroad_state(), tr=lambda t: t), \
+         mock.patch.object(mici_top.NavScroller, "__init__", lambda self: setattr(self, "_scroller", mock.MagicMock())), \
+         mock.patch.object(mici_top.TopLayoutMici, "_car_value", lambda self: ""):
+      page = mici_top.TopLayoutMici()
+      loaded = {call.args[0] for call in textures.call_args_list}
+      assert {f"icons/{icon}" for icon in BUTTON_ICONS.values()} <= loaded
+      # how to go back to automatic detection, in the words of its picker here
+      description = cast(Any, mici_top.BigButton).call_args_list[0].kwargs["description"]
+      assert page._car_btn is not None and "[auto detect]" in description and "Not selected" not in description
+
+  def test_chinese_titles_break_where_they_should(self):
+    # a title is broken by its translation, not where the card is full ("科技執" / "法提示"): BigButton's 48 px in 402 - 2 * 40
+    titles = {*mici_top.MICI_TITLES.values(), "car model", "driving model", "alert volume", "pairing code", "learned turn speeds", "red lights and other fines"}
+    for language in ("zh-CHT", "zh-CHS"):
+      texts, _ = load_translations(TRANSLATIONS_DIR.joinpath(f"app_{language}.po"))
+      for title in titles:
+        lines = texts[title].split("\n")
+        assert len(lines) <= 2, (language, title)
+        for line in lines:
+          assert sum(45 if ord(c) > 0x2E80 else 15 if c in " /" else 31 for c in line) <= 402 - 2 * 40, (language, line)
+
   def test_a_category_keeps_the_cards_up_to_date(self):
     # the T.O.P page isn't always drawn under it: the phones' requests, the driving model, the car list, and the values
     page = mock.Mock()

@@ -3022,7 +3022,7 @@ msgid "opview phone display"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
-msgid "pairing code for opview live view"
+msgid "live view needs pairing code"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py

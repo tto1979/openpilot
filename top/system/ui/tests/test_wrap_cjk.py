@@ -32,3 +32,16 @@ class TestWrapCjk(OpenpilotTestCase):
     assert _paragraphs("One sentence. Another one! Last?") == ["One sentence.", "Another one!", "Last?"]
     assert _paragraphs("第一句。第二句「引號。」第三句！") == ["第一句。", "第二句「引號。」", "第三句！"]
     assert _paragraphs("authored\ncards") == ["authored", "cards"]
+
+  def test_description_cards_by_clause(self):
+    # a sentence too long for a card goes on with its next clause: it was cut wherever the card was full ("車道中" / "央。")
+    from openpilot.selfdrive.ui.mici.widgets.dialog import _clause_end
+
+    def on_card(text):
+      words = _tokens(text.split())
+      return _join(words[:_clause_end(words)])
+    assert on_card("偏離標線車道中央（切彎）時，將車輛導回車道中") == "偏離標線車道中央（切彎）時，"
+    assert on_card("慢速街道、變換車道中，以及車道線、方向") == "慢速街道、變換車道中，"  # a list stays together
+    assert on_card("慢速街道、變換車道、轉動方向") == "慢速街道、變換車道、"
+    assert on_card("好，這一張卡片幾乎都要留給下一張了") == "好，這一張卡片幾乎都要留給下一張了"  # too early
+    assert on_card("plain english, as it was before") == "plain english, as it was before"

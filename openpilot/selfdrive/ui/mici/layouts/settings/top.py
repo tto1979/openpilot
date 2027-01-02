@@ -45,7 +45,7 @@ MICI_TITLES = {
   "fleetmanager": tr_noop("local file server"),
   "FleetManagerPairing": tr_noop("pairing code for file server"),
   "dp_dev_opview": tr_noop("opview phone display"),
-  "OpviewStreamPairing": tr_noop("pairing code for opview live view"),
+  "OpviewStreamPairing": tr_noop("live view needs pairing code"),
   "toyota_stock_long": tr_noop("toyota stock longitudinal"),
   "ToyotaDriveMode": tr_noop("toyota drive mode button"),
   "toyotaautolock": tr_noop("door auto lock"),
@@ -99,9 +99,9 @@ class TopLayoutMici(NavScroller):
     self._car_list: list[str] = []
     self._car_list_loading = False
     self._pending_open = False
-    # TOP (F-14): as on the tici, a long press says it applies once the device restarts
+    # TOP (F-14): as on the tici, a long press says it applies once the device restarts. Automatic detection is called that here
     self._car_btn = BigButton(tr("car model"), self._car_value(), gui_app.texture(f"icons/{BUTTON_ICONS[CAR_MODEL]}", 64, 64),
-                              description=tr(CAR_MODEL_DESC))
+                              description=tr(CAR_MODEL_DESC).replace(NOT_SELECTED, f"[{tr(AUTO_DETECT)}]"))
     self._car_btn.set_click_callback(self._open_car_dialog)
     # TOP (F-14): only offroad (force offroad too), as in opview and on the tici; checked again on confirm
     self._car_btn.set_enabled(lambda: not self._car_list_loading and ui_state.is_offroad())
@@ -135,7 +135,7 @@ class TopLayoutMici(NavScroller):
 
     # TOP: how much Learn Turn Speeds learned; reset (slide to confirm) with the car off, as on the comma 3/3X
     self._curve_reset_icon = gui_app.texture("icons_mici/settings/device/uninstall.png", 64, 64)
-    self._curve_reset_btn = BigButton(tr("learned turn speeds"), "-", self._curve_reset_icon)
+    self._curve_reset_btn = BigButton(tr("learned turn speeds"), "-", gui_app.texture(f"icons/{BUTTON_ICONS[CURVE_SPEED_RESET]}", 64, 64))
     self._curve_reset_btn.set_click_callback(self._curve_reset_prompt)
     self._curve_reset_btn.set_enabled(lambda: ui_state.is_offroad())
 
@@ -155,7 +155,8 @@ class TopLayoutMici(NavScroller):
     self._ssh_request_btn.set_visible(lambda: self._phone_ssh.request is not None)
     self._phone_ssh_btn.set_visible(lambda: self._phone_ssh.shown)
 
-    self._alert_volume = VolumeButton(tr("alert volume"), sound_volume.ALERTS, tr(sound_volume.ALERTS_DESC))
+    self._alert_volume = VolumeButton(tr("alert volume"), sound_volume.ALERTS, tr(sound_volume.ALERTS_DESC),
+                                      gui_app.texture(f"icons/{BUTTON_ICONS[sound_volume.ALERTS]}", 64, 64))
 
     # TOP: the categories' cards, and their pages
     cards = {**self._toggles, CAR_MODEL: self._car_btn, DRIVING_MODEL: self._model_btn, sound_volume.ALERTS: self._alert_volume,

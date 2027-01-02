@@ -4006,7 +4006,9 @@ msgstr "學習彎道速度"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "learned turn speeds"
-msgstr "彎道學習"
+msgstr ""
+"已學\n"
+"彎道速度"
 
 #: openpilot/system/ui/widgets/network.py
 msgid "leave blank for automatic configuration"
@@ -4015,6 +4017,12 @@ msgstr "留空以自動設定"
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "left"
 msgstr "左"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
+msgid "live view needs pairing code"
+msgstr ""
+"即時畫面\n"
+"需要配對碼"
 
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "loading"
@@ -4408,12 +4416,6 @@ msgstr ""
 "檔案服務器\n"
 "需要配對碼"
 
-#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
-msgid "pairing code for opview live view"
-msgstr ""
-"即時畫面\n"
-"需要配對碼"
-
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "paramsd Temporary Error"
 msgstr "paramsd 暫時錯誤"
@@ -4490,7 +4492,9 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 msgid "red lights and other fines"
-msgstr "闖紅燈與科技執法提示"
+msgstr ""
+"闖紅燈與\n"
+"科技執法提示"
 
 #: openpilot/system/ui/spinner.py
 msgid "registering device"

@@ -3892,6 +3892,10 @@ msgstr "自動設定の場合は空欄のままにしてください"
 msgid "left"
 msgstr "左"
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
+msgid "live view needs pairing code"
+msgstr ""
+
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "loading"
 msgstr ""
@@ -4265,10 +4269,6 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "pairing code for file server"
-msgstr ""
-
-#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
-msgid "pairing code for opview live view"
 msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py

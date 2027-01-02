@@ -3892,6 +3892,10 @@ msgstr "deixe em branco para configuração automática"
 msgid "left"
 msgstr "à esquerda"
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
+msgid "live view needs pairing code"
+msgstr ""
+
 #: openpilot/selfdrive/ui/onroad/top_navigation.py
 msgid "loading"
 msgstr ""
@@ -4265,10 +4269,6 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "pairing code for file server"
-msgstr ""
-
-#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
-msgid "pairing code for opview live view"
 msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
