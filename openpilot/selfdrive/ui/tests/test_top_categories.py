@@ -15,6 +15,7 @@ from openpilot.selfdrive.ui.layouts.settings.top_common import BUTTON_ICONS, MAP
 from openpilot.selfdrive.ui.mici.layouts.settings import top as mici_top
 from openpilot.selfdrive.ui.widgets import top_list
 from openpilot.system.ui.lib.application import MousePos
+from openpilot.system.ui.lib.multilang import TRANSLATIONS_DIR, load_translations
 
 ICONS = os.path.join(BASEDIR, "openpilot", "selfdrive", "assets", "icons")
 TOGGLES = (*TOP_TOGGLES, NAVIGATION_TOGGLE, *NAV_DRIVING_TOGGLES, MAP_ALWAYS_ON_TOGGLE)
@@ -136,8 +137,20 @@ class TestCommaFour(OpenpilotTestCase):
       page = mici_top.TopLayoutMici()
       assert made == [page, *page._categories]
       for i, category in enumerate(TOP_CATEGORIES):
-        cards[category.name].set_click_callback.call_args.args[0]()
+        cards[mici_top.CARD_NAMES.get(category.name, category.name)].set_click_callback.call_args.args[0]()
         assert opened.call_args.args == (page._categories[i],), category.name
+
+  def test_names_stay_clear_of_the_icon(self):
+    # a card's name is at its bottom, in up to two lines: the first of two is as high as the icon at its right
+    font_size, icon_left, label_left = 48, 402 - 30 - 64, 40  # BigButton's
+    for language in ("zh-CHT", "zh-CHS", "en"):
+      texts, _ = load_translations(TRANSLATIONS_DIR.joinpath(f"app_{language}.po"))
+      for category in TOP_CATEGORIES:
+        name = mici_top.CARD_NAMES.get(category.name, category.name)
+        lines = (texts.get(name) or name).split("\n")
+        widths = [sum(font_size * (1 if ord(c) > 0x2E80 else 0.3 if c in " /" else 0.65) for c in line) for line in lines]
+        assert len(lines) <= 2 and widths[-1] <= 402 - 2 * label_left, (language, name)  # not wrapped somewhere else
+        assert len(lines) == 1 or label_left + widths[0] < icon_left, (language, name)
 
   def test_a_category_keeps_the_cards_up_to_date(self):
     # the T.O.P page isn't always drawn under it: the phones' requests, the driving model, the car list, and the values

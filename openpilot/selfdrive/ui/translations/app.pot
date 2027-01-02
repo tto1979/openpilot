@@ -3054,6 +3054,12 @@ msgid "ACC +/- long press reverse"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
+msgid ""
+"toyota\n"
+"features"
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "car model"
 msgstr ""
 

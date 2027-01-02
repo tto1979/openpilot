@@ -54,6 +54,8 @@ MICI_TITLES = {
   "toyota_bsm": tr_noop("fix toyota BSM signal"),
   "ReverseAccChange": tr_noop("ACC +/- long press reverse"),
 }
+# a category whose name takes two lines on its card: where it's broken, so the first one stays clear of the icon
+CARD_NAMES = {"TOYOTA": tr_noop("toyota\nfeatures")}
 AUTO_DETECT = tr_noop("auto detect")  # an option value: shown with tr()
 HIDDEN_BRANDS = {"MOCK"}
 
@@ -161,7 +163,7 @@ class TopLayoutMici(NavScroller):
     self._categories = [CategoryLayoutMici(self, [cards[key] for key in self._card_order(category.items)]) for category in TOP_CATEGORIES]
     buttons = []
     for category, layout in zip(TOP_CATEGORIES, self._categories, strict=True):
-      button = BigButton(tr(category.name), "", gui_app.texture(f"icons/{category.icon}", 64, 64))
+      button = BigButton(tr(CARD_NAMES.get(category.name, category.name)), "", gui_app.texture(f"icons/{category.icon}", 64, 64))
       button.set_click_callback(lambda layout=layout: gui_app.push_widget(layout))
       buttons.append(button)
     self._scroller.add_widgets([self._ssh_request_btn, *buttons])
