@@ -2711,6 +2711,12 @@ msgstr ""
 msgid "TOYOTA"
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
+msgid ""
+"TOYOTA\n"
+"Features"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "TSS-P Longitudinal Tuning"
 msgstr ""
@@ -4659,12 +4665,6 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/settings.py
 msgid "top"
-msgstr ""
-
-#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
-msgid ""
-"toyota\n"
-"features"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py

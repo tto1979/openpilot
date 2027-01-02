@@ -3055,8 +3055,8 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid ""
-"toyota\n"
-"features"
+"TOYOTA\n"
+"Features"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py

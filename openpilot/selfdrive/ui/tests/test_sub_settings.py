@@ -98,7 +98,8 @@ class TestSubSettings(OpenpilotTestCase):
          mock.patch.object(mici_top.TopLayoutMici, "_car_value", lambda self: ""):
       page = mici_top.TopLayoutMici()
     *categories, own = pages
-    assert [card.name for card in own if card.is_visible()] == [mici_top.CARD_NAMES.get(c.name, c.name) for c in TOP_CATEGORIES] and len(categories) == len(TOP_CATEGORIES)
+    assert [card.name for card in own if card.is_visible()] == [mici_top.CARD_NAMES.get(c.name, c.name) for c in TOP_CATEGORIES]
+    assert len(categories) == len(TOP_CATEGORIES)
     items = [card for cards in categories for card in cards]
     fixed = {"CarModel": "car model", "DrivingModel": "driving model"}
     self._check(lambda: [i.name for i in items if i.is_visible()], {p: page._toggles[p] for p in PARENTS}, "pairing code", "learned turn speeds",

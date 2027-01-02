@@ -2781,6 +2781,14 @@ msgstr ""
 msgid "TOYOTA"
 msgstr "TOYOTA 車輛功能"
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
+msgid ""
+"TOYOTA\n"
+"Features"
+msgstr ""
+"TOYOTA\n"
+"車輛功能"
+
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "TSS-P Longitudinal Tuning"
 msgstr "TSS-P 縱向控制調校"
@@ -4833,14 +4841,6 @@ msgstr "以使用 openpilot"
 #: openpilot/selfdrive/ui/mici/layouts/settings/settings.py
 msgid "top"
 msgstr "TOP"
-
-#: openpilot/selfdrive/ui/mici/layouts/settings/top.py
-msgid ""
-"toyota\n"
-"features"
-msgstr ""
-"TOYOTA\n"
-"車輛功能"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "toyota drive mode button"

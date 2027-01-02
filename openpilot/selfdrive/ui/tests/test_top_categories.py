@@ -141,13 +141,14 @@ class TestCommaFour(OpenpilotTestCase):
         assert opened.call_args.args == (page._categories[i],), category.name
 
   def test_names_stay_clear_of_the_icon(self):
-    # a card's name is at its bottom, in up to two lines: the first of two is as high as the icon at its right
+    # a card's name is at its bottom, in up to two lines: the first of two is as high as the icon at its right. Chinese breaks after any
+    # character, where the line is full (English at a space, before the icon)
     font_size, icon_left, label_left = 48, 402 - 30 - 64, 40  # BigButton's
-    for language in ("zh-CHT", "zh-CHS", "en"):
+    for language in ("zh-CHT", "zh-CHS"):
       texts, _ = load_translations(TRANSLATIONS_DIR.joinpath(f"app_{language}.po"))
       for category in TOP_CATEGORIES:
         name = mici_top.CARD_NAMES.get(category.name, category.name)
-        lines = (texts.get(name) or name).split("\n")
+        lines = (texts[name]).split("\n")
         widths = [sum(font_size * (1 if ord(c) > 0x2E80 else 0.3 if c in " /" else 0.65) for c in line) for line in lines]
         assert len(lines) <= 2 and widths[-1] <= 402 - 2 * label_left, (language, name)  # not wrapped somewhere else
         assert len(lines) == 1 or label_left + widths[0] < icon_left, (language, name)

@@ -55,7 +55,7 @@ MICI_TITLES = {
   "ReverseAccChange": tr_noop("ACC +/- long press reverse"),
 }
 # a category whose name takes two lines on its card: where it's broken, so the first one stays clear of the icon
-CARD_NAMES = {"TOYOTA": tr_noop("toyota\nfeatures")}
+CARD_NAMES = {"TOYOTA": tr_noop("TOYOTA\nFeatures")}
 AUTO_DETECT = tr_noop("auto detect")  # an option value: shown with tr()
 HIDDEN_BRANDS = {"MOCK"}
 
