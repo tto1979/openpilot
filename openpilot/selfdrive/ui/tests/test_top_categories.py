@@ -14,8 +14,9 @@ from openpilot.selfdrive.ui.layouts.settings.top_common import BUTTON_ICONS, MAP
   PHONE_SSH, TOP_CATEGORIES, TOP_TOGGLES
 from openpilot.selfdrive.ui.mici.layouts.settings import top as mici_top
 from openpilot.selfdrive.ui.widgets import top_list
-from openpilot.system.ui.lib.application import MousePos
+from openpilot.system.ui.lib.application import MousePos, gui_app
 from openpilot.system.ui.lib.multilang import TRANSLATIONS_DIR, load_translations
+from openpilot.system.ui.widgets import list_view
 
 ICONS = os.path.join(BASEDIR, "openpilot", "selfdrive", "assets", "icons")
 TOGGLES = (*TOP_TOGGLES, NAVIGATION_TOGGLE, *NAV_DRIVING_TOGGLES, MAP_ALWAYS_ON_TOGGLE)
@@ -102,6 +103,39 @@ class TestCommaThree(OpenpilotTestCase):
       assert shown.call_count == i + 1  # from its top, the descriptions closed
       there = [row.title for row in items if row.there()]
       assert [titles[key] for key in category.items if key in titles] == [title for title in there if title in titles.values()], category.name
+
+  def test_still_there_after_its_description_was_open(self):
+    # a tab's descriptions are closed when another one is opened: its settings had no height after that, and weren't on the page any more
+    with mock.patch.multiple(gui_app, texture=mock.MagicMock(), font=mock.MagicMock()), \
+         mock.patch.multiple(list_view, HtmlRenderer=lambda **kw: mock.MagicMock(get_total_height=lambda width: 300),
+                             measure_text_cached=lambda font, text, size: rl.Vector2(len(text) * size / 2, size)), \
+         mock.patch.object(tici_top, "ui_state", offroad_state()):
+      page = tici_top.TopLayout()
+      page.show_event()
+      page._update_state()  # the driving model's texts
+      for param in ("dp_dev_opview", "fleetmanager", "CurveSpeedLearning"):  # the options of these too
+        page._toggles[param].action_item.set_state(True)
+      tried = []
+      for i in range(len(TOP_CATEGORIES)):
+        page._open_category(i)
+        for item in [cast(list_view.ListItem, item) for item in page._scroller._items if item.is_visible]:
+          item.set_rect(rl.Rectangle(0, 0, 1560, item.rect.height))
+          item._handle_mouse_release(MousePos(200, 85))  # its title
+          assert item.description_visible and item.rect.height > list_view.ITEM_BASE_HEIGHT, item.title
+          page._open_category((i + 1) % len(TOP_CATEGORIES))
+          page._open_category(i)
+          assert item.is_visible and not item.description_visible and item.rect.height == list_view.ITEM_BASE_HEIGHT, item.title
+          tried.append(item.title)
+      assert len(tried) == len(set(tried)) == sum(len(category.items) for category in TOP_CATEGORIES) - 1  # without the phones: none may
+
+      # an option's, when the page is opened while its setting is off
+      option, setting = page._toggles["OpviewStreamPairing"], page._toggles["dp_dev_opview"]
+      option._handle_mouse_release(MousePos(200, 85))
+      assert option.description_visible
+      setting.action_item.set_state(False)
+      page._scroller.show_event()
+      setting.action_item.set_state(True)
+      assert option.is_visible and option.rect.height == list_view.ITEM_BASE_HEIGHT
 
   def test_ssh_request_on_every_tab(self):
     # the topview app says it's at the top of the page: whichever tab is open. Allowed, it's in its category only
