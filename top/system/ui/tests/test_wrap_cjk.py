@@ -21,6 +21,12 @@ class TestWrapCjk(OpenpilotTestCase):
     # no line starts with a closing mark or ends with an opening one
     assert tokens == ["中", "文", "（繁", "體）。", "下", "一", "句，", "好"]
 
+  def test_punctuation_stays_with_a_latin_word(self):
+    # it was alone at the start of the next line, and an opening one at the end of one
+    tokens = [t for t, _ in _tokens("App（Android，opview）。用 NNFF（Neural Network）控制".split())]
+    assert tokens == ["App", "（Android，", "opview）。", "用", "NNFF", "（Neural", "Network）", "控", "制"]
+    assert _join(_tokens("（ 空".split())) == "（ 空"  # nothing after it
+
   def test_mixed_without_spaces(self):
     tokens = _tokens(["USB-C充電器"])
     assert tokens == [("USB-C", True), ("充", False), ("電", False), ("器", False)]
@@ -45,3 +51,8 @@ class TestWrapCjk(OpenpilotTestCase):
     assert on_card("慢速街道、變換車道、轉動方向") == "慢速街道、變換車道、"
     assert on_card("好，這一張卡片幾乎都要留給下一張了") == "好，這一張卡片幾乎都要留給下一張了"  # too early
     assert on_card("plain english, as it was before") == "plain english, as it was before"
+    # a description of several sentences on one line: after the last whole one
+    assert on_card("第一句話，比較長。第二句，也") == "第一句話，比較長。"
+    assert on_card("他說「好。」然後，走了") == "他說「好。」"
+    assert on_card("One sentence here. Another (one") == "One sentence here."
+    assert on_card("高速公路局（不用金鑰）和交通部（填入金") == "高速公路局（不用金鑰）"  # nothing better than a bracket

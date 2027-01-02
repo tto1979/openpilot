@@ -7,13 +7,14 @@ import time
 
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.lib import sound_volume
-from openpilot.selfdrive.ui.layouts.settings.top_common import PAIRING_RESET_DESC, curve_speed_progress_text, reset_curve_speed
+from openpilot.selfdrive.ui.layouts.settings.top_common import CURVE_SPEED_RESET_DESC, PAIRING_RESET_DESC, PHONE_SSH_TITLE, \
+  curve_speed_progress_text, reset_curve_speed
 from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, SUB_SETTINGS, CURVE_SPEED_RESET, load_car_list, apply_toggle, \
   lag_learning_locked, opview_locked, PHONE_SSH_ENDED, PhoneSsh, driving_model_options, driving_model_texts, pick_driving_model, NOT_SELECTED, \
   restart_locked, CAR_MODEL_DESC, BUTTON_ICONS, CAR_MODEL, DRIVING_MODEL, PAIRING_RESET, PHONE_SSH, TOP_CATEGORIES
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigParamControl
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog
-from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog
+from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, SettingDescriptionDialog
 from openpilot.selfdrive.ui.mici.widgets.top_controls import VolumeButton
 from openpilot.selfdrive.ui.mici.widgets.top_dialogs import CompactOptionDialog, elide_value
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -24,7 +25,6 @@ from openpilot.top.system.opview_api.pairing import pairing_code, reset_pairing_
 
 PHONE_NAME_WIDTH = 180  # px in a value's size, a line of the title: the name of the phone that asks for SSH
 # short card titles in the mici style, same order as TOP_TOGGLES
-DESCRIBED_TOGGLES = ("CurveSpeedLearning", "FleetManagerPairing", "OpviewStreamPairing", "LaneCentering", "toyota_bsm")
 MICI_TITLES = {
   "QuietDrive": tr_noop("quiet drive"),
   "OnroadScreenOff": tr_noop("driving screen off"),
@@ -111,15 +111,16 @@ class TopLayoutMici(NavScroller):
     self._model_texts_t = 0.
     self._model_btn = BigButton(tr("driving model"), "", gui_app.texture(f"icons/{BUTTON_ICONS[DRIVING_MODEL]}", 64, 64))
     self._model_btn.set_click_callback(self._open_model_dialog)
+    self._model_btn.set_long_press_callback(lambda: self._describe(tr("driving model"), driving_model_texts(self._params)[2], DRIVING_MODEL))
     # not while openpilot steers (ALKA too), like the other settings that restart it (a new model does, at a stop)
     self._model_btn.set_enabled(lambda: not steering())
 
     self._toggles: dict[str, BigParamControl] = {}
-    for param, title, desc, _icon in TOP_TOGGLES:
-      # TOP: Learn Turn Speeds' description on a long press (what it learns from, the 14 % at most, rain): its card has none
+    for param, title, desc, icon in TOP_TOGGLES:
+      # TOP: a long press shows what the comma 3/3X has under its title, with the icon that's on its row there
       toggle = BigParamControl(tr(MICI_TITLES.get(param, title.lower())), param,
                                toggle_callback=lambda checked, p=param: self._toggle_callback(p, checked),
-                               description=tr(desc) if param in DESCRIBED_TOGGLES else "")
+                               description=tr(desc), description_icon=gui_app.texture(f"icons/{icon}", 64, 64))
       if param in DISENGAGED_ONLY:
         toggle.set_enabled(lambda: not steering())
       self._toggles[param] = toggle
@@ -135,7 +136,8 @@ class TopLayoutMici(NavScroller):
 
     # TOP: how much Learn Turn Speeds learned; reset (slide to confirm) with the car off, as on the comma 3/3X
     self._curve_reset_icon = gui_app.texture("icons_mici/settings/device/uninstall.png", 64, 64)
-    self._curve_reset_btn = BigButton(tr("learned turn speeds"), "-", gui_app.texture(f"icons/{BUTTON_ICONS[CURVE_SPEED_RESET]}", 64, 64))
+    self._curve_reset_btn = BigButton(tr("learned turn speeds"), "-", gui_app.texture(f"icons/{BUTTON_ICONS[CURVE_SPEED_RESET]}", 64, 64),
+                                      description=tr(CURVE_SPEED_RESET_DESC))
     self._curve_reset_btn.set_click_callback(self._curve_reset_prompt)
     self._curve_reset_btn.set_enabled(lambda: ui_state.is_offroad())
 
@@ -151,6 +153,7 @@ class TopLayoutMici(NavScroller):
       BigButton(tr("remove phone SSH"), "", gui_app.texture(f"icons/{BUTTON_ICONS[PHONE_SSH]}", 64, 64)) for _ in range(2))
     for button in (self._ssh_request_btn, self._phone_ssh_btn):
       button.set_click_callback(self._phone_ssh_prompt)
+      button.set_long_press_callback(lambda: self._describe(tr(PHONE_SSH_TITLE), self._phone_ssh.description(), PHONE_SSH))  # the whole names
       button.set_enabled(lambda: ui_state.is_offroad())
     self._ssh_request_btn.set_visible(lambda: self._phone_ssh.request is not None)
     self._phone_ssh_btn.set_visible(lambda: self._phone_ssh.shown)
@@ -168,6 +171,10 @@ class TopLayoutMici(NavScroller):
       button.set_click_callback(lambda layout=layout: gui_app.push_widget(layout))
       buttons.append(button)
     self._scroller.add_widgets([self._ssh_request_btn, *buttons])
+
+  def _describe(self, title: str, description: str, button: str):
+    """as a card's own description (BaseButton), for one that changes: read when it's asked for"""
+    gui_app.push_widget(SettingDescriptionDialog(title, description, gui_app.texture(f"icons/{BUTTON_ICONS[button]}", 64, 64)))
 
   @staticmethod
   def _card_order(items: tuple[str, ...]) -> list[str]:

@@ -28,6 +28,9 @@ class Item:
   def set_click_callback(self, callback):
     self.click = callback
 
+  def set_long_press_callback(self, callback):
+    pass
+
   def set_visible(self, visible):
     self.there = visible
 

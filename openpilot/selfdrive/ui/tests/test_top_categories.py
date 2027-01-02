@@ -167,6 +167,29 @@ class TestCommaFour(OpenpilotTestCase):
       description = cast(Any, mici_top.BigButton).call_args_list[0].kwargs["description"]
       assert page._car_btn is not None and "[auto detect]" in description and "Not selected" not in description
 
+  def test_long_press_says_what_it_does(self):
+    # every setting's description, which the comma 3/3X has under its title
+    shown = mock.Mock()
+    with mock.patch.multiple(mici_top, BigParamControl=mock.MagicMock(), BigButton=mock.MagicMock(side_effect=lambda *a, **kw: mock.MagicMock()),
+                             VolumeButton=mock.MagicMock(), Params=mock.MagicMock(), SettingDescriptionDialog=shown,
+                             gui_app=mock.MagicMock(texture=lambda path, *size: path), ui_state=offroad_state(), tr=lambda t: t,
+                             driving_model_texts=lambda params: ("", "", "the driving model's now")), \
+         mock.patch.object(mici_top.NavScroller, "__init__", lambda self: setattr(self, "_scroller", mock.MagicMock())), \
+         mock.patch.object(mici_top.TopLayoutMici, "_car_value", lambda self: ""):
+      page = cast(Any, mici_top.TopLayoutMici())
+      cards = {call.args[1]: call.kwargs for call in cast(Any, mici_top.BigParamControl).call_args_list}
+      assert {param: (kw["description"], kw["description_icon"]) for param, kw in cards.items()} == \
+        {param: (desc, f"icons/{icon}") for param, _, desc, icon in TOP_TOGGLES} and all(kw["description"] for kw in cards.values())
+      assert all(call.kwargs.get("description") for call in cast(Any, mici_top.BigButton).call_args_list if call.args[0] in
+                 ("car model", "pairing code", "learned turn speeds"))
+      # these change: as they are when it's pressed. The phone's whole name, its card has room for less
+      page._model_btn.set_long_press_callback.call_args.args[0]()
+      assert shown.call_args.args == ("driving model", "the driving model's now", "icons/top/driving_model.png")
+      for button in (page._ssh_request_btn, page._phone_ssh_btn):
+        page._phone_ssh.request, page._phone_ssh.phones = None, ["a phone with a long name"]
+        button.set_long_press_callback.call_args.args[0]()
+        assert "a phone with a long name" in shown.call_args.args[1]
+
   def test_chinese_titles_break_where_they_should(self):
     # a title is broken by its translation, not where the card is full ("科技執" / "法提示"): BigButton's 48 px in 402 - 2 * 40
     titles = {*mici_top.MICI_TITLES.values(), "car model", "driving model", "alert volume", "pairing code", "learned turn speeds", "red lights and other fines"}

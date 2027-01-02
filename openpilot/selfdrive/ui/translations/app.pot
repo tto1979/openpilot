@@ -3167,6 +3167,15 @@ msgid "enable openpilot"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/driving.py
+msgid ""
+"Normal is recommended.\n"
+"Sport accelerates harder.\n"
+"Eco accelerates more gently.\n"
+"Stock is openpilot's own acceleration.\n"
+"With another one than stock, its gauge is on the driving screen: a tap there changes it too."
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/driving.py
 msgid "aggressive"
 msgstr ""
 

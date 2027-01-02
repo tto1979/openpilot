@@ -205,7 +205,7 @@ class TestNavigationSettings(OpenpilotTestCase):
     params = FakeParams(NavigationEnabled=True, dp_dev_opview=False)
     toggles = {}
 
-    def control(title, param, toggle_callback=None, description=""):
+    def control(title, param, toggle_callback=None, description="", description_icon=None):
       card = mock.MagicMock(title=title, param=param, checked=False, enabled=True, description=description)
       card.set_checked.side_effect = lambda c: setattr(card, "checked", c)
       card.set_enabled.side_effect = lambda e: setattr(card, "enabled", e)
@@ -220,8 +220,8 @@ class TestNavigationSettings(OpenpilotTestCase):
          mock.patch.object(mici_top.NavScroller, "__init__", lambda self: setattr(self, "_scroller", mock.MagicMock())), \
          mock.patch.object(mici_top.NavScroller, "show_event", lambda self: None):
       page = mici_top.TopLayoutMici()
-      # Learn Turn Speeds' card has a description on a long press (the cap, the rain), the others as before
-      assert "14%" in toggles["CurveSpeedLearning"].description and toggles["dp_dev_opview"].description == ""
+      # a card's description on a long press: Learn Turn Speeds' cap
+      assert "14%" in toggles["CurveSpeedLearning"].description
       enabled = toggles["dp_dev_opview"].enabled
       assert callable(enabled) and not enabled()  # locked while navigation is on
       page.show_event()

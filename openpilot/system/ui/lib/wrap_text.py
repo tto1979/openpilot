@@ -40,9 +40,9 @@ def _break_long_word(font: rl.Font, word: str, font_size: int, max_width: float,
 
 
 # TOP: Chinese, Japanese and Korean text breaks between any two characters, but not before closing punctuation
-# (full-width comma, period, parenthesis) or after opening punctuation
+# (full-width comma, period, parenthesis) or after opening punctuation, a Latin word's too
 _CJK = "\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef"
-_CJK_TOKEN_RE = re.compile(f"[（「『《〈]*[{_CJK}][，。、！？：；）」』》〉]*|[^{_CJK}]+")
+_CJK_TOKEN_RE = re.compile(f"[（「『《〈]*(?:[{_CJK}]|[^{_CJK}]+)[，。、！？：；）」』》〉]*")
 _CJK_RE = re.compile(f"[{_CJK}]")
 
 

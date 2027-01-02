@@ -1317,7 +1317,7 @@ msgstr "政府資料 + OSM"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "Gov. + OSM: the government's data first, OpenStreetMap's (OSM) limits on roads it doesn't have (most city streets). Gov. Only: no map speed limit on those roads. OSM Only: the government's data isn't used."
-msgstr "政府資料 + OSM：先用政府資料，政府沒有資料的路（多數市區道路）改用 OpenStreetMap（OSM）地圖的速限。只用政府資料：政府沒有資料的路就沒有地圖速限。只用 OSM：不使用政府資料。"
+msgstr "政府資料 + OSM：先用政府資料，政府沒有資料的路（多數市區道路），改用 OpenStreetMap（OSM）地圖的速限。只用政府資料：政府沒有資料的路就沒有地圖速限。只用 OSM：不使用政府資料。"
 
 #: openpilot/selfdrive/ui/layouts/settings/osm_common.py
 msgid "Gov. Only"
@@ -1883,6 +1883,20 @@ msgstr "無：不加偏移量"
 #: top/system/opview_api/settings.py
 msgid "Normal"
 msgstr "普通"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/driving.py
+msgid ""
+"Normal is recommended.\n"
+"Sport accelerates harder.\n"
+"Eco accelerates more gently.\n"
+"Stock is openpilot's own acceleration.\n"
+"With another one than stock, its gauge is on the driving screen: a tap there changes it too."
+msgstr ""
+"建議使用一般。\n"
+"運動：加速較積極。\n"
+"節能：加速較平順。\n"
+"原廠：openpilot 原本的加速。\n"
+"選原廠以外的模式時，駕駛畫面會顯示油門錶，點一下也能切換。"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 #: top/system/opview_api/settings.py
@@ -2715,7 +2729,7 @@ msgstr "Stop And Go"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Stream the road camera and driving display to the opview app (Android, github.com/ct921/opview) on a phone on the same Wi-Fi network as the device, such as the phone's hotspot. Uses extra CPU while driving."
-msgstr "將道路影像與駕駛畫面串流到 opview App（Android，github.com/ct921/opview）。手機需與裝置在同一個 Wi-Fi 網路，例如裝置連著手機熱點。行駛中會多用一些 CPU。"
+msgstr "將道路影像與駕駛畫面串流到手機的 opview App（Android），App 從 github.com/ct921/opview 下載。手機需與裝置在同一個 Wi-Fi 網路，例如裝置連著手機熱點。行駛中會多用一些 CPU。"
 
 #: openpilot/selfdrive/ui/onroad/road_level.py
 msgid "Surface"
@@ -3183,7 +3197,7 @@ msgstr "使用視覺路徑預測來估算適當的速度，可自動降速以順
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Using the longitudinal tuning can improve the smoothness on Toyota TSS-P models when equipped with SDSU for longitudinal control."
-msgstr "使用此縱向調校可以提高配備 SDSU 進行縱向控制的 TOYOTA TSS-P 車型平順感。"
+msgstr "配備 SDSU 進行縱向控制的 TOYOTA TSS-P 車型，使用此縱向調校可以提高平順感。"
 
 #: openpilot/selfdrive/ui/layouts/sidebar.py
 msgid "VEHICLE"

@@ -21,7 +21,12 @@ class AccelPersonalityToggle(BigMultiParamToggle):
   OPTIONS = [tr_noop("sport"), tr_noop("normal"), tr_noop("eco"), tr_noop("stock")]  # LongitudinalPlanTOP.AccelerationPersonality order
 
   def __init__(self, select_callback: Callable | None = None):
-    super().__init__(tr("acceleration personality"), "AccelPersonality", [tr(o) for o in self.OPTIONS], select_callback=select_callback)
+    super().__init__(tr("acceleration personality"), "AccelPersonality", [tr(o) for o in self.OPTIONS], select_callback=select_callback,
+                     description=tr("Normal is recommended.\n" +
+                                    "Sport accelerates harder.\n" +
+                                    "Eco accelerates more gently.\n" +
+                                    "Stock is openpilot's own acceleration.\n" +
+                                    "With another one than stock, its gauge is on the driving screen: a tap there changes it too."))
 
   def _load_value(self):
     value = self._params.get(self._param)

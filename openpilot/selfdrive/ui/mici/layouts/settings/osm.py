@@ -15,7 +15,7 @@ from openpilot.selfdrive.ui.layouts.settings.osm_common import FREEWAY_DESC, FRE
   TW_LIMITS_DESC, TW_LIMITS_SOURCE, TW_LIMITS_SOURCE_DESC, fetch_locations, format_size
 from openpilot.selfdrive.ui.lib import sound_volume
 from openpilot.selfdrive.ui.layouts.settings.speed_limit_common import CAMERA_VOICE_DESC, ENFORCEMENT, ENFORCEMENT_DESC, MOBILE_CAMERAS, MOBILE_CAMERAS_DESC, \
-  MODE_DESCRIPTIONS, SIGN_DESC, SPEED_CAMERA_VOICE, SPEED_LIMIT_SIGN, \
+  MODE_DESCRIPTIONS, OFFSET_DESCRIPTIONS, SIGN_DESC, SOURCE_DESCRIPTIONS, SPEED_CAMERA_VOICE, SPEED_LIMIT_SIGN, \
   SpeedLimitOffsetType, cameras_shown, sign_shown
 from openpilot.selfdrive.ui.layouts.settings.top_common import NAV_DRIVING_TOGGLES, NAVIGATION_TOGGLE, apply_toggle
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigMultiParamToggle, BigParamControl
@@ -111,10 +111,13 @@ class OsmLayoutMici(NavScroller):
     self._camera_voice.set_visible(lambda: cameras_shown(self._params))
     self._camera_volume = VolumeButton(tr("speed camera volume"), sound_volume.CAMERA, tr(sound_volume.CAMERA_DESC))
     self._camera_volume.set_visible(lambda: cameras_shown(self._params) and self._camera_voice._checked)
-    self._source_btn = BigButton(tr("speed limit source"), "-")
+    # TOP: what each choice does, as on the comma 3/3X: a card each
+    self._source_btn = BigButton(tr("speed limit source"), "-", description="\n".join(tr(text).lstrip("• ") for text in SOURCE_DESCRIPTIONS.values()))
     self._source_btn.set_click_callback(self._select_source)
-    self._offset_type_toggle = DefaultParamToggle(tr("speed limit offset type"), "SpeedLimitOffsetType", [tr("none"), tr("fixed"), tr("percent")])
-    self._offset_btn = BigButton(tr("speed limit offset"), "-")
+    offset_desc = "\n".join(tr(text) for text in OFFSET_DESCRIPTIONS.values())
+    self._offset_type_toggle = DefaultParamToggle(tr("speed limit offset type"), "SpeedLimitOffsetType", [tr("none"), tr("fixed"), tr("percent")],
+                                                  description=offset_desc)
+    self._offset_btn = BigButton(tr("speed limit offset"), "-", description=offset_desc)
     self._offset_btn.set_click_callback(self._select_offset)
     self._offset_btn.set_visible(lambda: self._offset_type() != SpeedLimitOffsetType.NONE)
     self._version_btn = BigButton(tr("mapd version"), "-")

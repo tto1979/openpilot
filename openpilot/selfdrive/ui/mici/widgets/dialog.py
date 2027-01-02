@@ -53,11 +53,13 @@ def _paragraphs(description: str) -> list[str]:
 
 
 def _clause_end(words: list[tuple[str, bool]]) -> int:
-  """TOP: how many of a full card's words stay on it: a Chinese sentence goes on with its next clause, not in the middle of a
-  word with a character or two left for the next card. Without a clause that ends past a third of the card, all of them"""
-  for marks in ("，；：", "、"):
+  """TOP: how many of a full card's words stay on it: the next one starts with the next sentence, or a Chinese sentence's next
+  clause, not in the middle of a word with a character or two left for it. Without one that ends past a third of the card, all
+  of them"""
+  for marks in (".!?。！？", "，；：", "、", "）"):
     for i in range(len(words), len(words) // 3, -1):
-      if words[i - 1][0][-1] in marks:
+      word = words[i - 1][0]
+      if word.endswith(marks) if marks == "）" else word.rstrip("」』）》〉").endswith(tuple(marks)):
         return i
   return len(words)
 
