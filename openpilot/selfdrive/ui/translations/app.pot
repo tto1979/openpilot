@@ -1311,6 +1311,34 @@ msgid ""
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Car / Model"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Lane / Steering"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Speed / Gap"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Turns"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "TOYOTA"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Sound / Screen"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Phone"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Navigation Based Turn Control"
 msgstr ""
 
@@ -3033,12 +3061,13 @@ msgstr ""
 msgid "driving model"
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
-msgid "learned turn speeds"
+msgid "pairing code"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
-msgid "remove phone SSH"
+msgid "learned turn speeds"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
@@ -3058,9 +3087,8 @@ msgstr ""
 msgid "loading..."
 msgstr ""
 
-#: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
-msgid "pairing code"
+msgid "remove phone SSH"
 msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py

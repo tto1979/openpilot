@@ -281,6 +281,7 @@ class ListItem[A: ItemAction | None](Widget):
     self.callback = callback
     self.description_opened_callback: Callable | None = None
     self.action_item = action_item
+    self.indent = 0  # TOP: px its icon and title are moved right: an option of the setting above it
 
     self.set_rect(rl.Rectangle(0, 0, ITEM_BASE_WIDTH, ITEM_BASE_HEIGHT))
     self._font = gui_app.font(FontWeight.NORMAL)
@@ -348,7 +349,7 @@ class ListItem[A: ItemAction | None](Widget):
                                           self._rect.y >= (self._parent_rect.y + self._parent_rect.height)):
       return
 
-    content_x = self._rect.x + ITEM_PADDING
+    content_x = self._rect.x + ITEM_PADDING + self.indent
     text_x = content_x
 
     # Only draw title and icon for items that have them

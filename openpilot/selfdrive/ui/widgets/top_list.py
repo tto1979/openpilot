@@ -1,12 +1,13 @@
 """
 Small list_view extensions for TOP's settings panels.
 """
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 import raylib_nb as rl
 
 from openpilot.system.ui.lib.application import gui_app, FontWeight, MouseEvent, MousePos
 from openpilot.system.ui.lib.text_measure import measure_text_cached
+from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.list_view import ItemAction, ListItem, BUTTON_HEIGHT, RIGHT_ITEM_PADDING, _resolve_value
 
 STEP_BUTTON_WIDTH = 150
@@ -163,3 +164,60 @@ class PercentSliderAction(ItemAction):
 def percent_slider_item(title: str | Callable[[], str], description: str | Callable[[], str] | None, get_value: Callable[[], int],
                         set_value: Callable[[int], None], step: int, icon: str | None = None) -> ListItem:
   return ListItem(title=title, description=description, icon=icon, action_item=PercentSliderAction(get_value, set_value, step))
+
+
+TABS_HEIGHT, TABS_GAP, TABS_RADIUS = 96, 8, 24
+TABS_TEXT, TABS_TEXT_LEAST, TABS_PADDING = 40, 24, 12  # px: the text, the smallest it gets, at least beside it
+TAB_COLOR, TAB_OPEN_COLOR, TAB_TEXT_COLOR = rl.Color(51, 51, 51, 255), rl.Color(74, 74, 74, 255), rl.Color(196, 196, 196, 255)
+
+
+class CategoryTabs(Widget):
+  """tabs in a row, the open one's name in its color. All of them on the screen, each as wide as its name needs: the text is
+  smaller where they don't fit (a language with longer names)"""
+
+  def __init__(self, tabs: Sequence[tuple[Callable[[], str], rl.Color]], opened: Callable[[], int], open_tab: Callable[[int], None]):
+    super().__init__()
+    self._tabs = tabs
+    self._opened = opened
+    self._open_tab = open_tab
+    self._press: int | None = None  # the tab it started on
+
+  def _parts(self, rect: rl.Rectangle) -> tuple[int, list[tuple[str, rl.Rectangle]]]:
+    """the text's size, and each tab's name and place"""
+    font = gui_app.font(FontWeight.MEDIUM)
+    names = [name() for name, _ in self._tabs]
+    free = rect.width - TABS_GAP * (len(names) - 1)
+    for size in range(TABS_TEXT, TABS_TEXT_LEAST - 1, -1):
+      widths = [measure_text_cached(font, name, size).x for name in names]
+      if sum(widths) + 2 * TABS_PADDING * len(names) <= free:
+        break
+    beside = (free - sum(widths)) / len(names)
+    parts, x = [], rect.x
+    for name, width in zip(names, widths, strict=True):
+      parts.append((name, rl.Rectangle(x, rect.y, width + beside, rect.height)))
+      x += width + beside + TABS_GAP
+    return size, parts
+
+  def _at(self, pos: MousePos) -> int | None:
+    point = rl.Vector2(pos.x, pos.y)
+    return next((i for i, (_, tab) in enumerate(self._parts(self._rect)[1]) if rl.check_collision_point_rec(point, tab)), None)
+
+  def _handle_mouse_press(self, mouse_pos: MousePos):
+    self._press = self._at(mouse_pos)
+
+  def _handle_mouse_release(self, mouse_pos: MousePos):
+    super()._handle_mouse_release(mouse_pos)
+    if self._press is not None and self._press == self._at(mouse_pos):
+      self._open_tab(self._press)
+    self._press = None
+
+  def _render(self, rect: rl.Rectangle):
+    font = gui_app.font(FontWeight.MEDIUM)
+    size, parts = self._parts(rect)
+    opened = self._opened()
+    for i, (name, tab) in enumerate(parts):
+      pressed = self.is_pressed and i == self._press
+      rl.draw_rectangle_rounded(tab, 2 * TABS_RADIUS / tab.height, 10, TAB_OPEN_COLOR if i == opened or pressed else TAB_COLOR)
+      text = measure_text_cached(font, name, size)
+      rl.draw_text_ex(font, name, rl.Vector2(tab.x + (tab.width - text.x) / 2, tab.y + (tab.height - text.y) / 2), size, 0,
+                      self._tabs[i][1] if i == opened else TAB_TEXT_COLOR)

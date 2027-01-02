@@ -1,6 +1,6 @@
 """
 TOP settings for the comma four (mici) UI. Same params and side effects as the comma 3/3X TOP panel
-(selfdrive/ui/layouts/settings/top.py), laid out as mici cards.
+(selfdrive/ui/layouts/settings/top.py), laid out as mici cards: one for each of TOP_CATEGORIES, which opens that one's settings.
 """
 import threading
 import time
@@ -10,7 +10,7 @@ from openpilot.selfdrive.ui.lib import sound_volume
 from openpilot.selfdrive.ui.layouts.settings.top_common import PAIRING_RESET_DESC, curve_speed_progress_text, reset_curve_speed
 from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, SUB_SETTINGS, CURVE_SPEED_RESET, load_car_list, apply_toggle, \
   lag_learning_locked, opview_locked, PHONE_SSH_ENDED, PhoneSsh, driving_model_options, driving_model_texts, pick_driving_model, NOT_SELECTED, \
-  restart_locked, CAR_MODEL_DESC
+  restart_locked, CAR_MODEL_DESC, BUTTON_ICONS, CAR_MODEL, DRIVING_MODEL, PAIRING_RESET, PHONE_SSH, TOP_CATEGORIES
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigParamControl
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog
@@ -73,6 +73,22 @@ def car_model_name(car: str) -> str:
   return parts[1].replace("_", " ") if len(parts) > 1 else car
 
 
+class CategoryLayoutMici(NavScroller):
+  """a category's cards, opened from the T.O.P page, which keeps them up to date: that one isn't always drawn under this one"""
+  def __init__(self, page: "TopLayoutMici", cards: list[BigButton]):
+    super().__init__()
+    self._page = page
+    self._scroller.add_widgets(cards)
+
+  def show_event(self):
+    super().show_event()
+    self._page.refresh()
+
+  def _update_state(self):
+    super()._update_state()
+    self._page.update_cards()
+
+
 class TopLayoutMici(NavScroller):
   def __init__(self):
     super().__init__()
@@ -82,7 +98,7 @@ class TopLayoutMici(NavScroller):
     self._car_list_loading = False
     self._pending_open = False
     # TOP (F-14): as on the tici, a long press says it applies once the device restarts
-    self._car_btn = BigButton(tr("car model"), self._car_value(), gui_app.texture("icons/road.png", 64, 64),
+    self._car_btn = BigButton(tr("car model"), self._car_value(), gui_app.texture(f"icons/{BUTTON_ICONS[CAR_MODEL]}", 64, 64),
                               description=tr(CAR_MODEL_DESC))
     self._car_btn.set_click_callback(self._open_car_dialog)
     # TOP (F-14): only offroad (force offroad too), as in opview and on the tici; checked again on confirm
@@ -91,7 +107,7 @@ class TopLayoutMici(NavScroller):
     # TOP: driving model list (top/selfdrive/modeld), refreshed a few times a second in _update_state
     self._model_texts = ("", "", "")
     self._model_texts_t = 0.
-    self._model_btn = BigButton(tr("driving model"), "", gui_app.texture("icons/road.png", 64, 64))
+    self._model_btn = BigButton(tr("driving model"), "", gui_app.texture(f"icons/{BUTTON_ICONS[DRIVING_MODEL]}", 64, 64))
     self._model_btn.set_click_callback(self._open_model_dialog)
     # not while openpilot steers (ALKA too), like the other settings that restart it (a new model does, at a stop)
     self._model_btn.set_enabled(lambda: not steering())
@@ -110,14 +126,10 @@ class TopLayoutMici(NavScroller):
     self._toggles["dp_dev_opview"].set_enabled(lambda: not opview_locked(ui_state.navigation_enabled))
 
     # the opview app (settings and drives) and the local file server ask for this code once
-    # TOP: with the options of the one that's on, opview's with both. Tapped, a new one (slide to confirm); a long press says
-    # what that's for
-    self._opview_code_btn, self._fleet_code_btn = (
-      BigButton(tr("pairing code"), "", gui_app.texture("icons/road.png", 64, 64), description=tr(PAIRING_RESET_DESC)) for _ in range(2))
-    for button in (self._opview_code_btn, self._fleet_code_btn):
-      button.set_click_callback(self._pairing_reset_prompt)
-    self._opview_code_btn.set_visible(lambda: self._is_on("dp_dev_opview"))
-    self._fleet_code_btn.set_visible(lambda: self._is_on("fleetmanager") and not self._is_on("dp_dev_opview"))
+    # TOP: there while one of them is on. Tapped, a new one (slide to confirm); a long press says what that's for
+    self._code_btn = BigButton(tr("pairing code"), "", gui_app.texture(f"icons/{BUTTON_ICONS[PAIRING_RESET]}", 64, 64), description=tr(PAIRING_RESET_DESC))
+    self._code_btn.set_click_callback(self._pairing_reset_prompt)
+    self._code_btn.set_visible(lambda: self._is_on("dp_dev_opview") or self._is_on("fleetmanager"))
 
     # TOP: how much Learn Turn Speeds learned; reset (slide to confirm) with the car off, as on the comma 3/3X
     self._curve_reset_icon = gui_app.texture("icons_mici/settings/device/uninstall.png", 64, 64)
@@ -130,35 +142,49 @@ class TopLayoutMici(NavScroller):
       option = self._curve_reset_btn if sub == CURVE_SPEED_RESET else self._toggles[sub]
       option.set_visible(lambda p=parent: self._is_on(p))
 
-    # TOP: a phone that asked for SSH in topview, first of the cards; its code is on it, to compare with the app's
+    # TOP: a phone that asked for SSH in topview, before the categories too; its code is on it, to compare with the app's. Once it
+    # may, only in its category: to take it back
     self._phone_ssh = PhoneSsh(self._params)
-    self._phone_ssh_btn = BigButton(tr("remove phone SSH"), "", gui_app.texture("icons_mici/settings/developer/ssh.png", 56, 64))
-    self._phone_ssh_btn.set_click_callback(self._phone_ssh_prompt)
-    self._phone_ssh_btn.set_enabled(lambda: ui_state.is_offroad())
+    self._ssh_request_btn, self._phone_ssh_btn = (
+      BigButton(tr("remove phone SSH"), "", gui_app.texture(f"icons/{BUTTON_ICONS[PHONE_SSH]}", 64, 64)) for _ in range(2))
+    for button in (self._ssh_request_btn, self._phone_ssh_btn):
+      button.set_click_callback(self._phone_ssh_prompt)
+      button.set_enabled(lambda: ui_state.is_offroad())
+    self._ssh_request_btn.set_visible(lambda: self._phone_ssh.request is not None)
     self._phone_ssh_btn.set_visible(lambda: self._phone_ssh.shown)
 
     self._alert_volume = VolumeButton(tr("alert volume"), sound_volume.ALERTS, tr(sound_volume.ALERTS_DESC))
-    after = {"QuietDrive": self._alert_volume,
-             "CurveSpeedLearning": self._curve_reset_btn, "fleetmanager": self._fleet_code_btn, "dp_dev_opview": self._opview_code_btn}
-    widgets = []
-    for param, toggle in self._toggles.items():
-      widgets.append(toggle)
-      if param in after:
-        widgets.append(after[param])
-    self._scroller.add_widgets([self._phone_ssh_btn, self._car_btn, self._model_btn, *widgets])
+
+    # TOP: the categories' cards, and their pages
+    cards = {**self._toggles, CAR_MODEL: self._car_btn, DRIVING_MODEL: self._model_btn, sound_volume.ALERTS: self._alert_volume,
+             CURVE_SPEED_RESET: self._curve_reset_btn, PAIRING_RESET: self._code_btn, PHONE_SSH: self._phone_ssh_btn}
+    self._categories = [CategoryLayoutMici(self, [cards[key] for key in self._card_order(category.items)]) for category in TOP_CATEGORIES]
+    buttons = []
+    for category, layout in zip(TOP_CATEGORIES, self._categories, strict=True):
+      button = BigButton(tr(category.name), "", gui_app.texture(f"icons/{category.icon}", 64, 64))
+      button.set_click_callback(lambda layout=layout: gui_app.push_widget(layout))
+      buttons.append(button)
+    self._scroller.add_widgets([self._ssh_request_btn, *buttons])
+
+  @staticmethod
+  def _card_order(items: tuple[str, ...]) -> list[str]:
+    """as on the comma 3/3X, but the pairing code, shown on its card here, right after opview (next to the file server too)"""
+    order = [key for key in items if key != PAIRING_RESET]
+    if PAIRING_RESET in items:
+      order.insert(order.index("dp_dev_opview") + 1, PAIRING_RESET)
+    return order
 
   def _is_on(self, param: str) -> bool:
     return self._toggles[param]._checked
 
   def _show_code(self, code: str):
-    for button in (self._opview_code_btn, self._fleet_code_btn):
-      button.set_value(code)
+    self._code_btn.set_value(code)
 
   def show_event(self):
     super().show_event()
-    self._refresh()
+    self.refresh()
 
-  def _refresh(self):
+  def refresh(self):
     for toggle in self._toggles.values():
       toggle.refresh()
     self._alert_volume.refresh()
@@ -301,12 +327,17 @@ class TopLayoutMici(NavScroller):
 
   def _update_state(self):
     super()._update_state()
+    self.update_cards()
+
+  def update_cards(self):
+    """each frame, from the page that's drawn: this one or a category's"""
     self._phone_ssh.update()
     if self._phone_ssh.shown:
       request = self._phone_ssh.request
-      self._phone_ssh_btn.set_text(tr("allow SSH\n{}").format(elide_value(request["name"], PHONE_NAME_WIDTH)) if request is not None else
-                                   tr("remove phone SSH"))
-      self._phone_ssh_btn.set_value(self._phone_ssh.code if request is not None else elide_value(", ".join(self._phone_ssh.phones)))
+      for button in (self._ssh_request_btn, self._phone_ssh_btn):
+        button.set_text(tr("allow SSH\n{}").format(elide_value(request["name"], PHONE_NAME_WIDTH)) if request is not None else
+                        tr("remove phone SSH"))
+        button.set_value(self._phone_ssh.code if request is not None else elide_value(", ".join(self._phone_ssh.phones)))
     if time.monotonic() > self._model_texts_t:
       self._model_texts_t = time.monotonic() + 0.5
       self._model_texts = driving_model_texts(self._params)

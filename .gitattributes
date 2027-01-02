@@ -25,7 +25,6 @@ docs/assets/three-back.svg !filter !diff !merge
 openpilot/selfdrive/assets/aggressive.png !filter !diff !merge
 openpilot/selfdrive/assets/body/awake.gif !filter !diff !merge
 openpilot/selfdrive/assets/body/sleep.gif !filter !diff !merge
-openpilot/selfdrive/assets/icons/acc_change.png !filter !diff !merge
 openpilot/selfdrive/assets/icons/accel_*.png !filter !diff !merge
 openpilot/selfdrive/assets/icons/arrow-right.png !filter !diff !merge
 openpilot/selfdrive/assets/icons/backspace.png !filter !diff !merge
@@ -59,7 +58,6 @@ openpilot/selfdrive/assets/icons/eye_closed.png !filter !diff !merge
 openpilot/selfdrive/assets/icons/eye_closed.svg !filter !diff !merge
 openpilot/selfdrive/assets/icons/eye_open.png !filter !diff !merge
 openpilot/selfdrive/assets/icons/eye_open.svg !filter !diff !merge
-openpilot/selfdrive/assets/icons/lane.png !filter !diff !merge
 openpilot/selfdrive/assets/icons/link.png !filter !diff !merge
 openpilot/selfdrive/assets/icons/lock_closed.png !filter !diff !merge
 openpilot/selfdrive/assets/icons/lock_closed.svg !filter !diff !merge
@@ -68,7 +66,6 @@ openpilot/selfdrive/assets/icons/metric.png !filter !diff !merge
 openpilot/selfdrive/assets/icons/microphone.png !filter !diff !merge
 openpilot/selfdrive/assets/icons/minus.png !filter !diff !merge
 openpilot/selfdrive/assets/icons/monitoring.png !filter !diff !merge
-openpilot/selfdrive/assets/icons/mute.png !filter !diff !merge
 openpilot/selfdrive/assets/icons/network.png !filter !diff !merge
 openpilot/selfdrive/assets/icons/road.png !filter !diff !merge
 openpilot/selfdrive/assets/icons/settings.png !filter !diff !merge
@@ -76,6 +73,7 @@ openpilot/selfdrive/assets/icons/shell.png !filter !diff !merge
 openpilot/selfdrive/assets/icons/shift-fill.png !filter !diff !merge
 openpilot/selfdrive/assets/icons/shift.png !filter !diff !merge
 openpilot/selfdrive/assets/icons/speed_limit.png !filter !diff !merge
+openpilot/selfdrive/assets/icons/top/* !filter !diff !merge
 openpilot/selfdrive/assets/icons/triangle.png !filter !diff !merge
 openpilot/selfdrive/assets/icons/triangle.svg !filter !diff !merge
 openpilot/selfdrive/assets/icons/warning.png !filter !diff !merge

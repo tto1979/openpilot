@@ -442,6 +442,10 @@ msgstr ""
 msgid "Car"
 msgstr ""
 
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Car / Model"
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
 msgid "Car First"
@@ -1518,6 +1522,10 @@ msgid "LTE"
 msgstr "LTE"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Lane / Steering"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Lane Centering Correction"
 msgstr ""
 
@@ -2014,6 +2022,10 @@ msgstr ""
 msgid "Perform Lane Change"
 msgstr ""
 
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Phone"
+msgstr ""
+
 #: top/system/opview_api/settings.py
 msgid "Phone and Drive Files"
 msgstr ""
@@ -2474,8 +2486,16 @@ msgstr "업데이트 나중에 알림"
 msgid "Software"
 msgstr "소프트웨어"
 
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Sound / Screen"
+msgstr ""
+
 #: openpilot/system/fleetmanager/templates/about.html
 msgid "Special thanks to:"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Speed / Gap"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
@@ -2685,6 +2705,10 @@ msgstr ""
 msgid ""
 "TOP will link the Acceleration Personality to the car's physical drive mode selector.\n"
 "Changing this setting will restart openpilot."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "TOYOTA"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
@@ -2950,6 +2974,10 @@ msgstr ""
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "Turn-by-turn navigation with a route map. Set a destination at http://[device IP]:8082/nav, from the topview app or comma connect. Turns opview on."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Turns"
 msgstr ""
 
 #: openpilot/selfdrive/ui/layouts/settings/developer.py

@@ -161,7 +161,7 @@ msgstr "确认过度作动"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Activates the car's brakes after 1 seconds stopped. (Only support on Toyota TSS2 Hybrid vehicles)"
-msgstr "踩煞车踏板1秒后，启动自动煞停维持功能。(仅适用于 Toyota TSS2 油电车款)"
+msgstr "踩煞车踏板1秒后，启动自动煞停维持功能。(仅适用于 TOYOTA TSS2 油电车款)"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "Adjust the Max Speed"
@@ -281,7 +281,7 @@ msgstr "辅助"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
 msgid "Assist: Drives at the current road's speed limit, once confirmed with the +/- buttons. On cars that keep the set speed themselves (Toyota), a set speed of 120 km/h (70 mph) or more confirms it, and every limit after it until openpilot disengages."
-msgstr "辅助：用 +/- 按钮确认后，按当前道路的限速行驶。设定车速由车辆自己决定的车（Toyota），设定车速在 120 km/h（70 mph）以上就算确认，之后限速改变也直接采用，直到 openpilot 解除。"
+msgstr "辅助：用 +/- 按钮确认后，按当前道路的限速行驶。设定车速由车辆自己决定的车（TOYOTA），设定车速在 120 km/h（70 mph）以上就算确认，之后限速改变也直接采用，直到 openpilot 解除。"
 
 #: openpilot/system/ui/lib/tr_filled.py
 msgid "Aug"
@@ -447,6 +447,10 @@ msgstr "已按下取消"
 #: top/system/opview_api/settings.py
 msgid "Car"
 msgstr "车辆"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Car / Model"
+msgstr "车型 / 模型"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
@@ -962,7 +966,7 @@ msgstr "启用网络共享"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Enable Toyota Drive Mode Button"
-msgstr "开启Toyota 驾驶模式按键连动"
+msgstr "开启TOYOTA 驾驶模式按键连动"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 #: top/system/opview_api/settings.py
@@ -984,7 +988,7 @@ msgstr "启用 openpilot 纵向控制（alpha）开关，以使用实验模式�
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Enable to use Toyota's stock longitudinal control."
-msgstr "开启后将以Toyota原厂的纵向控制加减速，而openpilot只进行方向盘的横向车道维持。"
+msgstr "开启后将以TOYOTA原厂的纵向控制加减速，而openpilot只进行方向盘的横向车道维持。"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/driving.py
 msgid ""
@@ -1004,11 +1008,11 @@ msgstr "启用Stop And Go 功能，让车辆跟车到停并进入auto hold。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Enabled this to lock doors when drive above 25 km/h. Only work on some Toyota vehicles."
-msgstr "启用此功能后，当在车速超过 25 公里时将自动锁上车门。仅适用于某些Toyota车款。"
+msgstr "启用此功能后，当在车速超过 25 公里时将自动锁上车门。仅适用于某些TOYOTA车款。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Enabled this to unlock doors when shift to gear P. Only work on some Toyota vehicles."
-msgstr "启用此功能后，当档位进到P档时将自动解锁车门。仅适用于某些Toyota车款。"
+msgstr "启用此功能后，当档位进到P档时将自动解锁车门。仅适用于某些TOYOTA车款。"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/developer.py
 msgid "Enabling this will switch to openpilot longitudinal control."
@@ -1182,7 +1186,7 @@ msgstr "这个版本第一次开机：正在下载模型和字体，最多约 1 
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Fix Toyota BSM Signal"
-msgstr "修正Toyota盲点侦测讯号"
+msgstr "修正TOYOTA盲点侦测讯号"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit.py
 #: top/system/opview_api/settings.py
@@ -1555,6 +1559,10 @@ msgstr "加载中"
 #: openpilot/selfdrive/ui/layouts/sidebar.py
 msgid "LTE"
 msgstr "LTE"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Lane / Steering"
+msgstr "车道 / 转向"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Lane Centering Correction"
@@ -2087,6 +2095,10 @@ msgstr "百分比：加上百分比偏移量 [速限 + (偏移量 % 速限)]"
 msgid "Perform Lane Change"
 msgstr "执行变换车道"
 
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Phone"
+msgstr "手机 / 网络"
+
 #: top/system/opview_api/settings.py
 msgid "Phone and Drive Files"
 msgstr "手机连接与行车文件"
@@ -2222,7 +2234,7 @@ msgstr "应对近距离切入的车辆或路面危险等不安全状况。"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Read blind spot status directly from the blind spot sensors, for Toyota and Lexus vehicles that have them but don't report it to openpilot. Not needed if blind spot warnings already work. Works above 11 km/h (7 mph)."
-msgstr "部分Toyota和Lexus车型有盲点传感器，但没有把状态传给openpilot。开启后，直接从传感器读取盲点状态。盲点警示原本就正常的车无需开启。时速11公里以上才会起作用。"
+msgstr "部分TOYOTA和Lexus车型有盲点传感器，但没有把状态传给openpilot。开启后，直接从传感器读取盲点状态。盲点警示原本就正常的车无需开启。时速11公里以上才会起作用。"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "Read more at docs.comma.ai/limitations."
@@ -2558,9 +2570,17 @@ msgstr "延后更新"
 msgid "Software"
 msgstr "软件"
 
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Sound / Screen"
+msgstr "声音 / 屏幕"
+
 #: openpilot/system/fleetmanager/templates/about.html
 msgid "Special thanks to:"
 msgstr "特别感谢："
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Speed / Gap"
+msgstr "加减速 / 跟车"
 
 #: openpilot/selfdrive/ui/layouts/settings/speed_limit_common.py
 msgid "Speed Camera Voice"
@@ -2778,8 +2798,12 @@ msgid ""
 "TOP will link the Acceleration Personality to the car's physical drive mode selector.\n"
 "Changing this setting will restart openpilot."
 msgstr ""
-"TOP 将会连结个性化加速模式与Toyota驾驶模式按键，开启后可透过实体按键选择个性化加速模式。\n"
+"TOP 将会连结个性化加速模式与TOYOTA驾驶模式按键，开启后可透过实体按键选择个性化加速模式。\n"
 "变更此设置会重新启动 openpilot。"
+
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "TOYOTA"
+msgstr "TOYOTA 车辆功能"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "TSS-P Longitudinal Tuning"
@@ -3058,6 +3082,10 @@ msgstr ""
 "可在 http://[设备 IP]:8082/nav、topview App 或 comma connect 设置目的地。\n"
 "会一并开启 opview。"
 
+#: openpilot/selfdrive/ui/layouts/settings/top_common.py
+msgid "Turns"
+msgstr "弯道减速"
+
 #: openpilot/selfdrive/ui/layouts/settings/developer.py
 msgid "UI Debug Mode"
 msgstr "界面调试模式"
@@ -3140,7 +3168,7 @@ msgstr "使用公制"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Use Toyota Stock Longitudinal Control"
-msgstr "使用Toyota原厂纵向控制"
+msgstr "使用TOYOTA原厂纵向控制"
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid ""
@@ -3171,7 +3199,7 @@ msgstr "使用视觉路径预测来估算适当的速度，可自动降速以顺
 
 #: openpilot/selfdrive/ui/layouts/settings/top_common.py
 msgid "Using the longitudinal tuning can improve the smoothness on Toyota TSS-P models when equipped with SDSU for longitudinal control."
-msgstr "使用此纵向调校可以提高配备 SDSU 进行纵向控制的 Toyota TSS-P 车型平顺感。"
+msgstr "使用此纵向调校可以提高配备 SDSU 进行纵向控制的 TOYOTA TSS-P 车型平顺感。"
 
 #: openpilot/selfdrive/ui/layouts/sidebar.py
 msgid "VEHICLE"
@@ -3841,7 +3869,7 @@ msgstr "Firehose 模式"
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "fix toyota BSM signal"
 msgstr ""
-"修正 Toyota\n"
+"修正 TOYOTA\n"
 "盲点信号"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py
@@ -4833,13 +4861,13 @@ msgstr "TOP"
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "toyota drive mode button"
 msgstr ""
-"Toyota\n"
+"TOYOTA\n"
 "驾驶模式按键"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/top.py
 msgid "toyota stock longitudinal"
 msgstr ""
-"Toyota\n"
+"TOYOTA\n"
 "原厂纵向控制"
 
 #: openpilot/selfdrive/ui/mici/layouts/settings/osm.py

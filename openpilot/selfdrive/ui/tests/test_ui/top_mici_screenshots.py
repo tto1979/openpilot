@@ -8,7 +8,7 @@ import os
 import raylib_nb as rl
 
 from openpilot.common.params import Params
-from openpilot.selfdrive.ui.layouts.settings.top_common import ERROR_LOG_PATH
+from openpilot.selfdrive.ui.layouts.settings.top_common import ERROR_LOG_PATH, TOP_CATEGORIES
 from openpilot.selfdrive.ui.tests.diff.diff import DIFF_OUT_DIR
 from openpilot.selfdrive.ui.tests.test_ui.top_screenshot import save_screen
 from openpilot.system.ui.lib.application import gui_app
@@ -78,6 +78,10 @@ def main():
         gui_app.push_widget(panel)
     return f
 
+  def category(name):
+    # TOP: a page of the T.O.P page's, over it
+    return lambda: (show(top)(), gui_app.push_widget(top._categories[[c.name for c in TOP_CATEGORIES].index(name)]))
+
   def scroll(panel, offset):
     return lambda: panel._scroller.scroll_panel.set_offset(offset)
 
@@ -92,9 +96,13 @@ def main():
     ("hub", lambda: None),
     ("hub_2", scroll(settings, -420)),
     ("top", show(top)),
-    ("top_2", scroll(top, -1300)),
-    # the opview pairing code card, left edge of the screen
-    ("top_opview_code", lambda: scroll(top, top._scroller.scroll_panel.get_offset() - (top._opview_code_btn.rect.x - top.rect.x) + 40)()),
+    ("top_2", scroll(top, -820)),
+    ("top_3", scroll(top, -1660)),
+    ("top_4", scroll(top, -2500)),
+    *((f"top_{c.name.split()[0].lower()}", category(c.name)) for c in TOP_CATEGORIES),
+    # the pairing code's card and the one after it
+    ("top_phone_2", lambda: scroll(top._categories[-1], -420)()),
+    ("top_phone_3", lambda: scroll(top._categories[-1], -1700)()),
     ("top_lane_centering_description", long_press(top._toggles["LaneCentering"])),
     ("top_car_brand_picker", lambda: (show(top)(), setattr(top, "_car_list", CARS), top._show_car_dialog())),
     ("top_car_model_picker", lambda: (show(top)(), top._show_model_dialog("TOYOTA"))),

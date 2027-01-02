@@ -70,7 +70,7 @@ class TestCurveSpeedSettings(OpenpilotTestCase):
 
     def button_item(title, button_text, description=None, callback=None, enabled=True):
       item = SimpleNamespace(title=title, button_text=button_text, description=description, callback=callback, enabled=enabled,
-                             set_visible=lambda v: None)
+                             set_visible=lambda v: None, set_icon=lambda i: None)
       buttons[title()] = item
       return item
 

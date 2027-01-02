@@ -8,12 +8,14 @@ import os
 from collections.abc import Callable
 import subprocess
 import time
+from typing import NamedTuple
 
 from openpilot.common.basedir import BASEDIR
 from openpilot.top.system import crash_log
 from openpilot.common.params import Params
 from openpilot.top.selfdrive.controls.lib.curve_speed.learner import PARAM_LEARNED as CURVE_SPEED_LEARNED, learned_progress
 from openpilot.common.swaglog import cloudlog
+from openpilot.selfdrive.ui.lib import sound_volume
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.top.system.opview_api import ssh
 from openpilot.top.system.opview_api.pairing import pairing_code
@@ -28,55 +30,55 @@ NOT_SELECTED = "[-Not selected-]"
 CAR_MODEL_DESC = tr_noop("Force a car model instead of fingerprinting. Select [-Not selected-] to go back to automatic detection. " +
                          "Reboot the device to apply.")
 
-# param, title, description, icon
+# param, title, description, icon (in assets/icons). Where each is on the page: TOP_CATEGORIES
 TOP_TOGGLES: list[tuple[str, str, str, str]] = [
   ("QuietDrive", tr_noop("Quiet Drive"),
    tr_noop("Mute the engage and disengage sounds, also when the car's cruise control turns openpilot off. " +
            "Alerts are still shown, and warnings, prompts and the brake hold sound still play. Can be changed while driving."),
-   "mute.png"),
+   "top/quiet_drive.png"),
   ("OnroadScreenOff", tr_noop("Driving Screen Off"),
    tr_noop("Turn the device screen off while driving to protect the OLED panel. " +
            "A touch lights it for a few seconds, and it lights up while an alert that needs your attention is shown."),
-   "metric.png"),
+   "top/screen_off.png"),
   ("dp_atl", tr_noop("Lateral Controls Always On"),
    tr_noop("Lateral control will always be on and will not be interrupted by braking."),
-   "road.png"),
+   "top/lateral_always_on.png"),
   ("NNFF", tr_noop("NNFF Torque Control"),
    tr_noop("Use Twilsonco's Neural Network Feedforward torque system for more precise lateral control.\n" +
            "Changing this setting will restart openpilot."),
-   "road.png"),
+   "top/nnff.png"),
   ("DisableLateralLagLearning", tr_noop("Disable Steering Delay Learning"),
    tr_noop("Keep the fixed default steering delay instead of learning the delay of the car while driving. " +
            "Turn on for cars whose steering wheel sticks: the learned delay comes out too long and the steering can wobble.\n" +
            "Always on with NNFF Torque Control, which uses the fixed delay. Changing this setting will restart openpilot."),
-   "road.png"),
+   "top/steering_delay_off.png"),
   ("LaneCentering", tr_noop("Lane Centering Correction"),
    tr_noop("When the driving model keeps the car off the middle of a marked lane, cutting curves or hugging a line, " +
            "steer it back toward the lane centre. Lets go while the model moves over to go around something. " +
            "Only from 45 km/h (full from 60 km/h) in normal-width lanes: " +
            "off in alleys and slow streets, during lane changes, while you steer and where the lane lines are faint. " +
            "Changing this setting will restart openpilot."),
-   "road.png"),
+   "top/lane_centering.png"),
   ("topsng", tr_noop("Stop And Go"),
    tr_noop("Enabled the Stop And Go feature and get auto hold."),
-   "road.png"),
+   "top/stop_and_go.png"),
   ("sng_e2e", tr_noop("Enable Experiment Mode In SNG"),
    tr_noop("When vehicle is stopped, enable experiment mode to prevent radar misjudgment of other moving vehicles " +
            "that could cause continuous forward sliding."),
-   "road.png"),
+   "top/experimental_sng.png"),
   ("ToyotaTune", tr_noop("TSS-P Longitudinal Tuning"),
    tr_noop("Using the longitudinal tuning can improve the smoothness on Toyota TSS-P models when equipped with SDSU for longitudinal control."),
-   "road.png"),
+   "top/tssp_tuning.png"),
   ("Dynamic_Follow", tr_noop("Dynamic Distance Adjustment"),
    tr_noop("The distance to the lead car will no longer be a fixed reaction time, " +
            "but will be dynamically adjusted based on the speed of the vehicle."),
-   "road.png"),
+   "top/dynamic_follow.png"),
   ("SmoothStops", tr_noop("Smooth Stops"),
    tr_noop("Eases off the brake in the final moments of a stop for a gentle landing. " +
            "Planned braking is never softened. Requires openpilot longitudinal control. " +
            "Below about 14 km/h (9 mph), a car seen by the radar alone, not yet by the camera, is braked for once the radar " +
            "has tracked it for 1 second."),
-   "road.png"),
+   "top/smooth_stops.png"),
   ("NudgelessLaneChange", tr_noop("Blinker Lane Change"),
    tr_noop("Change lanes without the need to nudge the steering wheel first.\n" +
            "Disabled: Need to nudge the steering wheel to change lanes.\n" +
@@ -84,17 +86,17 @@ TOP_TOGGLES: list[tuple[str, str, str, str]] = [
            "blind spot monitor (on cars with one) sees a car there, or Edge Detection During Lane Changes a road edge. " +
            "Neither is checked again once the lane change has started.\n" +
            "Speed limit: above 20 mph (32 km/h), with Lateral Controls Always On above 40 mph (64 km/h)."),
-   "lane.png"),
+   "top/blinker_lane_change.png"),
   ("road_edge_detection", tr_noop("Edge Detection During Lane Changes"),
    tr_noop("When the system detects obstacles at the vehicle's edge, lane change assist functionality will be temporarily suspended.\n" +
            "NOTE: This will show 'Car Detected in Blindspot' warning."),
-   "lane.png"),
+   "top/road_edge.png"),
   ("SmartCruiseControlVision", tr_noop("Vision Based Turn Control"),
    tr_noop("Use vision path predictions to estimate the appropriate speed to drive through turns ahead."),
-   "road.png"),
+   "top/curve_vision.png"),
   ("SmartCruiseControlMap", tr_noop("Map Based Turn Control"),
    tr_noop("Use map data to estimate the appropriate speed to drive through turns ahead."),
-   "road.png"),
+   "top/curve_map.png"),
   ("CurveSpeedLearning", tr_noop("Learn Turn Speeds"),
    tr_noop("Vision and Map Based Turn Control take curves at the lateral acceleration you do, learned for how sharp the curve " +
            "is, instead of the same 2.0 m/s² for all. Learned while you control the speed in a curve (openpilot not, Lateral " +
@@ -104,58 +106,91 @@ TOP_TOGGLES: list[tuple[str, str, str, str]] = [
            "What it learned fades back over about 1000 km driven (half every 200 km) unless you take such curves again. " +
            "Curves you take slower than that are learned up to about 7% faster than you take them, still slower than before. " +
            "It doesn't know rain or night: reset it or turn it off if it learned on dry roads. Turning it off keeps what it learned."),
-   "road.png"),
+   "top/curve_learn.png"),
   ("fleetmanager", tr_noop("Enable Local File Server"),
    tr_noop("This will allow you to play or download openpilot driving record files through your browser.\n" +
            "Use web interface to control it: http://[device_ip]:8082\n" +
            "Internet access from mobile phone (tethering) is required.\n" +
            "Whole drives, full resolution videos and rlogs only with the car off."),
-   "road.png"),
+   "top/file_server.png"),
   ("FleetManagerPairing", tr_noop("Pairing Code for the Local File Server"),
    tr_noop("Ask for the pairing code before showing drives, rlogs and error logs in a browser, once for each phone or computer. " +
            "Scanning the QR code under Device, Navigation & DashCam needs no code. " +
            "Turned off, anyone on the same Wi-Fi network can watch and download every drive."),
-   "road.png"),
+   "top/file_server_code.png"),
   ("dp_dev_opview", tr_noop("Enable opview"),
    tr_noop("Stream the road camera and driving display to the opview app (Android, github.com/ct921/opview) " +
            "on a phone on the same Wi-Fi network as the device, such as the phone's hotspot. Uses extra CPU while driving."),
-   "road.png"),
+   "top/opview.png"),
   ("OpviewStreamPairing", tr_noop("Pairing Code for the opview Live View"),
    tr_noop("The opview live view needs the pairing code too. " +
            "An older app doesn't send it and shows no live view. Update the app, or turn this off. " +
            "Turned off, anyone on the same Wi-Fi network can see the road, what the car is doing and the route's next turn."),
-   "road.png"),
+   "top/opview_code.png"),
   ("toyota_stock_long", tr_noop("Use Toyota Stock Longitudinal Control"),
    tr_noop("Enable to use Toyota's stock longitudinal control."),
-   "road.png"),
+   "top/toyota_stock_acc.png"),
   ("ToyotaDriveMode", tr_noop("Enable Toyota Drive Mode Button"),
    tr_noop("TOP will link the Acceleration Personality to the car's physical drive mode selector.\n" +
            "Changing this setting will restart openpilot."),
-   "road.png"),
+   "top/drive_mode.png"),
   ("toyotaautolock", tr_noop("Enable Door Auto Lock"),
    tr_noop("Enabled this to lock doors when drive above 25 km/h. Only work on some Toyota vehicles."),
-   "road.png"),
+   "top/door_lock.png"),
   ("toyotaautounlock", tr_noop("Enable Door Auto Unlock"),
    tr_noop("Enabled this to unlock doors when shift to gear P. Only work on some Toyota vehicles."),
-   "road.png"),
+   "top/door_unlock.png"),
   ("AleSato_AutomaticBrakeHold", tr_noop("Automatic Brake Hold"),
    tr_noop("Activates the car's brakes after 1 seconds stopped. (Only support on Toyota TSS2 Hybrid vehicles)"),
-   "road.png"),
+   "top/brake_hold.png"),
   ("toyota_bsm", tr_noop("Fix Toyota BSM Signal"),
    tr_noop("Read blind spot status directly from the blind spot sensors, for Toyota and Lexus vehicles that have them " +
            "but don't report it to openpilot. Not needed if blind spot warnings already work. " +
            "Works above 11 km/h (7 mph)."),
-   "road.png"),
+   "top/blind_spot.png"),
   ("ReverseAccChange", tr_noop("ACC +/-: Long Press Reverse"),
    tr_noop("Change the ACC +/- buttons behavior with cruise speed change in openpilot.\n" +
            "Disabled (Stock): Short = 1, Long = 5.\nEnabled: Short and Long = 5."),
-   "acc_change.png"),
+   "top/acc_reverse.png"),
 ]
 
 # TOP: right after Learn Turn Speeds: how much it learned, and forgetting it (offroad: plannerd keeps it while it runs)
 CURVE_SPEED_RESET = "CurveSpeedReset"  # not a param: the settings' button
 # TOP: options of another setting, right after it: only there while that one is on (comma 3/3X, comma four, the opview app)
 SUB_SETTINGS = {CURVE_SPEED_RESET: "CurveSpeedLearning", "FleetManagerPairing": "fleetmanager", "OpviewStreamPairing": "dp_dev_opview"}
+
+# TOP: the settings that are buttons, not toggles: what TOP_CATEGORIES calls them, and their icons
+CAR_MODEL, DRIVING_MODEL, PAIRING_RESET, PHONE_SSH = "CarModel", "DrivingModel", "PairingReset", "PhoneSsh"
+BUTTON_ICONS = {CAR_MODEL: "top/car_model.png", DRIVING_MODEL: "top/driving_model.png", sound_volume.ALERTS: "top/alert_volume.png",
+                CURVE_SPEED_RESET: "top/curve_learned.png", PAIRING_RESET: "top/pairing_reset.png", PHONE_SSH: "top/phone_ssh.png"}
+
+
+class Category(NamedTuple):
+  """settings for one thing: a tab on the comma 3/3X, a page of cards on the comma four"""
+  name: str
+  color: tuple[int, int, int]  # the one in its icons, and its tab's name while it's open
+  icon: str  # its card on the comma four
+  items: tuple[str, ...]  # params of TOP_TOGGLES and the buttons, in the page's order: an option (SUB_SETTINGS) right after its setting
+
+
+# TOP: the T.O.P page. Every setting is in one (test_top_categories.py). The phone has the device's other settings on the same page,
+# in sections of its own (opview_api/settings.py)
+TOP_CATEGORIES = (
+  Category(tr_noop("Car / Model"), (157, 183, 214), "top/car_model.png", (CAR_MODEL, DRIVING_MODEL)),
+  Category(tr_noop("Lane / Steering"), (109, 182, 255), "top/lane_centering.png", (
+    "dp_atl", "LaneCentering", "NudgelessLaneChange", "road_edge_detection", "NNFF", "DisableLateralLagLearning")),
+  Category(tr_noop("Speed / Gap"), (255, 184, 77), "top/dynamic_follow.png", (
+    "topsng", "sng_e2e", "Dynamic_Follow", "SmoothStops", "ToyotaTune")),
+  Category(tr_noop("Turns"), (255, 143, 112), "top/curve_vision.png", (
+    "SmartCruiseControlVision", "SmartCruiseControlMap", "CurveSpeedLearning", CURVE_SPEED_RESET)),
+  Category(tr_noop("TOYOTA"), (255, 156, 194), "top/brake_hold.png", (
+    "toyota_stock_long", "ToyotaDriveMode", "ReverseAccChange", "AleSato_AutomaticBrakeHold", "toyotaautolock", "toyotaautounlock",
+    "toyota_bsm")),
+  Category(tr_noop("Sound / Screen"), (187, 166, 255), "top/alert_volume.png", ("QuietDrive", sound_volume.ALERTS, "OnroadScreenOff")),
+  Category(tr_noop("Phone"), (84, 214, 194), "top/opview.png", (
+    "dp_dev_opview", "OpviewStreamPairing", "fleetmanager", "FleetManagerPairing", PAIRING_RESET, PHONE_SSH)),
+)
+
 CURVE_SPEED_RESET_TITLE = tr_noop("Learned Turn Speeds")
 CURVE_SPEED_RESET_DESC = tr_noop("How much Learn Turn Speeds has learned. Reset forgets it: curves at 2.0 m/s² again until it " +
                                  "learns. Only with the car off.")
@@ -186,7 +221,7 @@ NAVIGATION_TOGGLE = (
           "from Google Maps to it), or from comma connect. Without comma prime, enter your own Mapbox token on that page. " +
           "Turns opview on and keeps it on while navigation is on; turning navigation off leaves opview on (turn it off in TOP " +
           "settings). Display only, unless the navigation turn options below are on."),
-  "road.png")
+  "top/navigation.png")
 
 # TOP: navigation for driving (top/selfdrive/navigation/nav_control.py, as StarPilot's), right after navigation on the maps
 # panels: N-TSC lowers the cruise speed for the route's turns (plannerd), navigation turns ask the model to turn (modeld)
@@ -196,13 +231,13 @@ NAV_DRIVING_TOGGLES = (
            "for a U-turn and 19 km/h for a roundabout, braking gently from far enough before. Needs navigation with a destination, " +
            "a GPS fix (not in a tunnel) and openpilot controlling the speed; the gas pedal overrides it. Shows N-TSC on the " +
            "driving screen."),
-   "road.png"),
+   "top/nav_curve.png"),
   ("NavTurnDesire", tr_noop("Navigation Turns"),
    tr_noop("Shortly before a left or right turn of the navigation route, below 50 km/h, turning on the matching blinker asks the " +
            "driving model to make the turn. Not with a car in the blind spot on that side, nor while the car stops first (a red " +
            "light): once it moves off again. Needs a GPS fix. How well it turns depends on the driving model: keep your hands on " +
            "the wheel and try it slowly first."),
-   "road.png"),
+   "top/nav_turn.png"),
 )
 
 # TOP: the comma 3/3X's map panel without a destination too (navmapd runs for it, navigation off too), in the maps
@@ -213,7 +248,7 @@ MAP_ALWAYS_ON_TOGGLE = (
           "Double tap the right third of the driving screen to hide or show it: it stays that way for the next drive, and " +
           "setting a destination shows it again. Needs a GPS fix and a map: Mapbox (comma prime or your own token, with " +
           "internet) or the offline maps downloaded here. comma 3/3X only."),
-  "road.png")
+  "top/map_always_on.png")
 
 # can't be changed while openpilot steers (restart_locked): flipping these restarts openpilot. NNFF swaps the lateral controller; the others are
 # read once when openpilot starts (card, controlsd, plannerd, modeld, radard), so without a restart a change onroad did

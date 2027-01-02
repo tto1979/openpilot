@@ -34,7 +34,7 @@ from openpilot.selfdrive.ui.layouts.settings.speed_limit_common import CAMERA_VO
 from openpilot.selfdrive.ui.layouts.settings.top_common import CURVE_SPEED_RESET, CURVE_SPEED_RESET_BUTTON, CURVE_SPEED_RESET_CONFIRM, \
   CURVE_SPEED_RESET_CONFIRM_BUTTON, CURVE_SPEED_RESET_DESC, CURVE_SPEED_RESET_TITLE, curve_speed_progress_text, reset_curve_speed
 from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, SUB_SETTINGS, MAP_ALWAYS_ON_TOGGLE, NAVIGATION_TOGGLE, \
-  NAV_DRIVING_TOGGLES, NOT_SELECTED, CAR_MODEL_DESC, \
+  NAV_DRIVING_TOGGLES, NOT_SELECTED, BUTTON_ICONS, CAR_MODEL, CAR_MODEL_DESC, \
   apply_toggle, lag_learning_locked, load_car_list, opview_locked
 from openpilot.system.ui.lib.multilang import multilang, tr_noop
 from openpilot.top.system.opview_api import osm
@@ -202,16 +202,16 @@ class SettingsAPI:
       return self._cars
 
   def sections(self) -> list[tuple[str, list[Setting]]]:
-    top = [Setting("CarModel", "select_item", tr_noop("Car Model"), CAR_MODEL_DESC, icon="road.png", default=NOT_SELECTED,
+    top = [Setting(CAR_MODEL, "select_item", tr_noop("Car Model"), CAR_MODEL_DESC, BUTTON_ICONS[CAR_MODEL], default=NOT_SELECTED,
                    offroad_only=True)]
     for param, title, desc, icon in TOP_TOGGLES:
       top.append(Setting(param, "toggle_item", title, desc, icon, needs_restart=param in DISENGAGED_ONLY))
       if param == "QuietDrive":
-        top.append(Setting(sound_volume.ALERTS, "spin_button_item", sound_volume.ALERTS_TITLE, sound_volume.ALERTS_DESC, icon,
-                           max_val=sound_volume.FULL, step=sound_volume.STEP, default=sound_volume.STANDARD, slider=True))
+        top.append(Setting(sound_volume.ALERTS, "spin_button_item", sound_volume.ALERTS_TITLE, sound_volume.ALERTS_DESC,
+                           BUTTON_ICONS[sound_volume.ALERTS], max_val=sound_volume.FULL, step=sound_volume.STEP, default=sound_volume.STANDARD, slider=True))
       if param == "CurveSpeedLearning":  # TOP: how much it learned (the value), and resetting it with the car off
-        top.append(Setting(CURVE_SPEED_RESET, "button_item", CURVE_SPEED_RESET_TITLE, CURVE_SPEED_RESET_DESC, icon,
-                           offroad_only=True, button=CURVE_SPEED_RESET_BUTTON, confirm=CURVE_SPEED_RESET_CONFIRM,
+        top.append(Setting(CURVE_SPEED_RESET, "button_item", CURVE_SPEED_RESET_TITLE, CURVE_SPEED_RESET_DESC,
+                           BUTTON_ICONS[CURVE_SPEED_RESET], offroad_only=True, button=CURVE_SPEED_RESET_BUTTON, confirm=CURVE_SPEED_RESET_CONFIRM,
                            confirm_button=CURVE_SPEED_RESET_CONFIRM_BUTTON))
 
     openpilot = []

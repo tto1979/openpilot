@@ -1,12 +1,15 @@
 """
-T.O.P settings panel (raylib port of TOP's Qt TimpilotPanel).
+T.O.P settings panel (raylib port of TOP's Qt TimpilotPanel): a tab for each of TOP_CATEGORIES.
 """
 import threading
 import time
+from collections.abc import Callable
+
+import raylib_nb as rl
 
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISENGAGED_ONLY, SUB_SETTINGS, NOT_SELECTED, CAR_MODEL_DESC, \
-  load_car_list, CURVE_SPEED_RESET, \
+  load_car_list, CURVE_SPEED_RESET, BUTTON_ICONS, CAR_MODEL, DRIVING_MODEL, PAIRING_RESET, PHONE_SSH, TOP_CATEGORIES, \
   restart_locked, CURVE_SPEED_RESET_BUTTON, CURVE_SPEED_RESET_CONFIRM, CURVE_SPEED_RESET_CONFIRM_BUTTON, CURVE_SPEED_RESET_DESC, \
   CURVE_SPEED_RESET_TITLE, curve_speed_progress_text, reset_curve_speed, FLEETMANAGER_PAIRING_TEXT, OPVIEW_PAIRING_TEXT, \
   PAIRING_RESET_CONFIRM, PAIRING_RESET_DESC, PAIRING_RESET_TITLE, PHONE_SSH_REMOVE, PHONE_SSH_REMOVE_CONFIRM, PHONE_SSH_ALLOW, \
@@ -15,7 +18,7 @@ from openpilot.selfdrive.ui.layouts.settings.top_common import TOP_TOGGLES, DISE
   pick_driving_model
 from openpilot.selfdrive.ui.lib import sound_volume
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.selfdrive.ui.widgets.top_list import percent_slider_item
+from openpilot.selfdrive.ui.widgets.top_list import TABS_HEIGHT, CategoryTabs, percent_slider_item
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.widgets import Widget, DialogResult
@@ -24,6 +27,10 @@ from openpilot.system.ui.widgets.list_view import button_item, toggle_item
 from openpilot.system.ui.widgets.option_dialog import MultiOptionDialog
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 from openpilot.top.system.opview_api.pairing import reset_pairing_code
+
+
+TABS_MARGIN = 8  # px under the tabs
+OPTION_INDENT = 70  # px: an option of the setting above it
 
 
 def steering() -> bool:
@@ -68,39 +75,55 @@ class TopLayout(Widget):
     self._curve_reset_btn = button_item(lambda: tr(CURVE_SPEED_RESET_TITLE), lambda: tr(CURVE_SPEED_RESET_BUTTON),
                                         lambda: f"{tr(CURVE_SPEED_RESET_DESC)}<br>{curve_speed_progress_text(self._params)}",
                                         callback=self._curve_reset_prompt, enabled=lambda: ui_state.is_offroad())
-    # TOP: a new pairing code, opview's and the local file server's: with the options of the one that's on, opview's with both
-    self._opview_reset_btn, self._fleet_reset_btn = (
-      button_item(lambda: tr(PAIRING_RESET_TITLE), lambda: tr(CURVE_SPEED_RESET_BUTTON), lambda: tr(PAIRING_RESET_DESC),
-                  callback=self._pairing_reset_prompt) for _ in range(2))
-    # TOP: a phone that asked for SSH in topview, on top of the page: allowed with the car off
+    # TOP: a new pairing code, the same one for opview and the local file server
+    self._pairing_reset_btn = button_item(lambda: tr(PAIRING_RESET_TITLE), lambda: tr(CURVE_SPEED_RESET_BUTTON), lambda: tr(PAIRING_RESET_DESC),
+                                          callback=self._pairing_reset_prompt)
+    # TOP: a phone that asked for SSH in topview, on top whichever tab is open (allowed with the car off), and the phones that may
     self._phone_ssh = PhoneSsh(self._params)
-    self._phone_ssh_btn = button_item(lambda: tr(PHONE_SSH_TITLE), self._phone_ssh.button, self._phone_ssh.description,
-                                      callback=self._phone_ssh_prompt, enabled=lambda: ui_state.is_offroad())
-    self._phone_ssh_btn.set_visible(lambda: self._phone_ssh.shown)
+    self._ssh_request_btn, self._ssh_phones_btn = (
+      button_item(lambda: tr(PHONE_SSH_TITLE), self._phone_ssh.button, self._phone_ssh.description,
+                  callback=self._phone_ssh_prompt, enabled=lambda: ui_state.is_offroad()) for _ in range(2))
     self._alert_volume = percent_slider_item(
       lambda: tr(sound_volume.ALERTS_TITLE), lambda: tr(sound_volume.ALERTS_DESC), lambda: sound_volume.percent(self._params, sound_volume.ALERTS),
-      lambda value: self._params.put(sound_volume.ALERTS, value, block=True), sound_volume.STEP, icon="mute.png")
-    after = {"QuietDrive": self._alert_volume,
-             "CurveSpeedLearning": self._curve_reset_btn, "FleetManagerPairing": self._fleet_reset_btn, "OpviewStreamPairing": self._opview_reset_btn}
-    items = []
-    for param, item in self._toggles.items():
-      items.append(item)
-      if param in after:
-        items.append(after[param])
-    # TOP: an option is only there while its setting is on
-    for sub, parent in SUB_SETTINGS.items():
-      option = self._curve_reset_btn if sub == CURVE_SPEED_RESET else self._toggles[sub]
-      option.set_visible(lambda p=parent: self._is_on(p))
-    self._opview_reset_btn.set_visible(lambda: self._is_on("dp_dev_opview"))
-    self._fleet_reset_btn.set_visible(lambda: self._is_on("fleetmanager") and not self._is_on("dp_dev_opview"))
-    self._scroller = Scroller([self._phone_ssh_btn, self._car_btn, self._model_btn, *items], line_separator=True, spacing=0)
+      lambda value: self._params.put(sound_volume.ALERTS, value, block=True), sound_volume.STEP, icon=BUTTON_ICONS[sound_volume.ALERTS])
+
+    # TOP: the tabs, all of them in one list: an item is there while its tab is open. An option is only there while its setting is on
+    self._category = 0
+    self._tabs = CategoryTabs([(lambda c=c: tr(c.name), rl.Color(*c.color, 255)) for c in TOP_CATEGORIES], lambda: self._category, self._open_category)
+    buttons = {CAR_MODEL: self._car_btn, DRIVING_MODEL: self._model_btn, CURVE_SPEED_RESET: self._curve_reset_btn,
+               PAIRING_RESET: self._pairing_reset_btn, PHONE_SSH: self._ssh_phones_btn}
+    for key, button in (*buttons.items(), (PHONE_SSH, self._ssh_request_btn)):
+      button.set_icon(BUTTON_ICONS[key])
+    rows = {**self._toggles, **buttons, sound_volume.ALERTS: self._alert_volume}
+    there: dict[str, Callable[[], bool]] = {sub: lambda p=parent: self._is_on(p) for sub, parent in SUB_SETTINGS.items()}
+    there[PAIRING_RESET] = lambda: self._is_on("dp_dev_opview") or self._is_on("fleetmanager")
+    there[PHONE_SSH] = lambda: self._phone_ssh.request is None and self._phone_ssh.shown
+    self._ssh_request_btn.set_visible(lambda: self._phone_ssh.request is not None)
+
+    def visible(category: int, shown: Callable[[], bool] | None) -> Callable[[], bool]:
+      return lambda: self._category == category and (shown is None or shown())
+    items = [self._ssh_request_btn]
+    for i, category in enumerate(TOP_CATEGORIES):
+      for key in category.items:
+        rows[key].set_visible(visible(i, there.get(key)))
+        if key in SUB_SETTINGS:
+          rows[key].indent = OPTION_INDENT
+        items.append(rows[key])
+    self._scroller = Scroller(items, line_separator=True, spacing=0)
 
   def show_event(self):
     self._scroller.show_event()
     self._refresh_toggles()
 
   def _render(self, rect):
-    self._scroller.render(rect)
+    self._tabs.render(rl.Rectangle(rect.x, rect.y, rect.width, TABS_HEIGHT))
+    below = TABS_HEIGHT + TABS_MARGIN
+    self._scroller.render(rl.Rectangle(rect.x, rect.y + below, rect.width, rect.height - below))
+
+  def _open_category(self, category: int):
+    # TOP: a tapped tab from its top, with the descriptions closed
+    self._category = category
+    self._scroller.show_event()
 
   # *** toggles ***
 

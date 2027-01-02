@@ -1,0 +1,152 @@
+"""TOP: the T.O.P page's categories (top_common.TOP_CATEGORIES): tabs on the comma 3/3X, a page of cards each on the comma four, and
+the settings' icons"""
+import os
+from types import SimpleNamespace
+from typing import Any, cast
+from unittest import mock
+
+import raylib_nb as rl
+
+from openpilot.common.basedir import BASEDIR
+from openpilot.common.test import OpenpilotTestCase
+from openpilot.selfdrive.ui.layouts.settings import top as tici_top
+from openpilot.selfdrive.ui.layouts.settings.top_common import BUTTON_ICONS, MAP_ALWAYS_ON_TOGGLE, NAV_DRIVING_TOGGLES, NAVIGATION_TOGGLE, \
+  PHONE_SSH, TOP_CATEGORIES, TOP_TOGGLES
+from openpilot.selfdrive.ui.mici.layouts.settings import top as mici_top
+from openpilot.selfdrive.ui.widgets import top_list
+from openpilot.system.ui.lib.application import MousePos
+
+ICONS = os.path.join(BASEDIR, "openpilot", "selfdrive", "assets", "icons")
+TOGGLES = (*TOP_TOGGLES, NAVIGATION_TOGGLE, *NAV_DRIVING_TOGGLES, MAP_ALWAYS_ON_TOGGLE)
+
+
+def offroad_state(offroad=True):
+  return SimpleNamespace(engaged=False, alka_active=False, navigation_enabled=False, is_offroad=lambda: offroad)
+
+
+class TestCategories(OpenpilotTestCase):
+  def test_every_setting_once(self):
+    # a new setting that isn't in a category isn't on the page
+    items = [key for category in TOP_CATEGORIES for key in category.items]
+    assert sorted(items) == sorted([param for param, *_ in TOP_TOGGLES] + list(BUTTON_ICONS))
+
+  def test_icons(self):
+    # one of its own for each setting, in the repository as it is: an LFS pointer there is a picture of no size, which the UI doesn't start with
+    icons = [icon for *_, icon in TOGGLES] + list(BUTTON_ICONS.values())
+    assert len(set(icons)) == len(icons)
+    for icon in {*icons, *(category.icon for category in TOP_CATEGORIES)}:
+      with open(os.path.join(ICONS, icon), "rb") as f:
+        assert f.read(8) == b"\x89PNG\r\n\x1a\n", icon
+
+
+class TestTabs(OpenpilotTestCase):
+  RECT = rl.Rectangle(550, 25, 1560, top_list.TABS_HEIGHT)
+
+  def tabs(self, names):
+    opened = [0]
+    tabs = top_list.CategoryTabs([(lambda n=n: n, rl.WHITE) for n in names], lambda: opened[0], lambda i: opened.__setitem__(0, i))
+    tabs.set_rect(self.RECT)
+    return tabs, opened
+
+  def setUp(self):
+    super().setUp()
+    self.enterContext(mock.patch.multiple(top_list, gui_app=mock.MagicMock(),  # as wide as its characters
+                                          measure_text_cached=lambda font, text, size: rl.Vector2(len(text) * size / 2, size)))
+
+  def test_all_of_them_on_the_screen(self):
+    for names, least in ((["a", "bb", "ccc"], top_list.TABS_TEXT), (["Lane / Steering"] * 7, top_list.TABS_TEXT_LEAST)):
+      size, parts = self.tabs(names)[0]._parts(self.RECT)
+      assert top_list.TABS_TEXT_LEAST <= size <= top_list.TABS_TEXT and size >= least, size
+      assert [name for name, _ in parts] == names
+      rects = [tab for _, tab in parts]
+      assert rects[0].x == self.RECT.x and abs(rects[-1].x + rects[-1].width - self.RECT.x - self.RECT.width) < 0.1
+      for (name, tab), after in zip(parts, rects[1:], strict=False):
+        assert abs(tab.x + tab.width + top_list.TABS_GAP - after.x) < 0.1
+        assert tab.width >= len(name) * size / 2 + 2 * top_list.TABS_PADDING - 0.1
+
+  def test_tap(self):
+    tabs, opened = self.tabs(["a", "b", "c"])
+    middles = [MousePos(tab.x + tab.width / 2, tab.y + 10) for _, tab in tabs._parts(self.RECT)[1]]
+    tabs._handle_mouse_press(middles[2])
+    tabs._handle_mouse_release(middles[2])
+    assert opened == [2]
+    # slid to another one, or started beside them (between two): nothing
+    tabs._handle_mouse_press(middles[1])
+    tabs._handle_mouse_release(middles[0])
+    assert opened == [2]
+    first = tabs._parts(self.RECT)[1][0][1]
+    between = MousePos(first.x + first.width + top_list.TABS_GAP / 2, first.y + 10)
+    tabs._handle_mouse_press(between)
+    tabs._handle_mouse_release(between)
+    assert opened == [2]
+
+
+class TestCommaThree(OpenpilotTestCase):
+  def page(self):
+    def item(title, *args, **kwargs):
+      row = mock.MagicMock(title=title(), indent=0)
+      row.set_visible.side_effect = lambda there: setattr(row, "there", there)
+      return row
+    shown = mock.Mock()
+    with mock.patch.multiple(tici_top, toggle_item=item, button_item=item, percent_slider_item=item, Params=mock.MagicMock(), tr=lambda t: t,
+                             ui_state=offroad_state(), Scroller=lambda items, **kw: SimpleNamespace(items=items, show_event=shown)):
+      page = tici_top.TopLayout()
+    return page, cast(Any, page._scroller).items, shown
+
+  def test_a_tab_has_its_settings(self):
+    page, items, shown = self.page()
+    titles = {param: title for param, title, *_ in TOP_TOGGLES}
+    for i, category in enumerate(TOP_CATEGORIES):
+      page._open_category(i)
+      assert shown.call_count == i + 1  # from its top, the descriptions closed
+      there = [row.title for row in items if row.there()]
+      assert [titles[key] for key in category.items if key in titles] == [title for title in there if title in titles.values()], category.name
+
+  def test_ssh_request_on_every_tab(self):
+    # the topview app says it's at the top of the page: whichever tab is open. Allowed, it's in its category only
+    page, items, _ = self.page()
+    ssh = cast(Any, page._phone_ssh)
+    phone = next(i for i, category in enumerate(TOP_CATEGORIES) if PHONE_SSH in category.items)
+    for request, phones in ((None, []), ({"name": "Pixel"}, []), ({"name": "Pixel"}, ["iPhone"]), (None, ["iPhone"])):
+      ssh.request, ssh.phones = request, phones
+      for i in range(len(TOP_CATEGORIES)):
+        page._open_category(i)
+        titles = [row.title for row in items if row.there()]
+        assert titles.count("SSH from the Phone") == (request is not None or (bool(phones) and i == phone)), (request, phones, i)
+        assert (titles[0] == "SSH from the Phone") == (request is not None)
+
+
+class TestCommaFour(OpenpilotTestCase):
+  def test_cards_open_the_categories(self):
+    opened = mock.Mock()
+    cards: dict[str, Any] = {}
+
+    def button(title, *args, **kwargs):
+      cards[title] = card = mock.MagicMock()
+      return card
+
+    made = []
+
+    def init(self):
+      made.append(self)
+      self._scroller = mock.MagicMock()
+    with mock.patch.multiple(mici_top, BigParamControl=mock.MagicMock(), BigButton=button, VolumeButton=mock.MagicMock(), Params=mock.MagicMock(),
+                             gui_app=mock.MagicMock(push_widget=opened), ui_state=offroad_state(), tr=lambda t: t), \
+         mock.patch.object(mici_top.NavScroller, "__init__", init), mock.patch.object(mici_top.TopLayoutMici, "_car_value", lambda self: ""):
+      page = mici_top.TopLayoutMici()
+      assert made == [page, *page._categories]
+      for i, category in enumerate(TOP_CATEGORIES):
+        cards[category.name].set_click_callback.call_args.args[0]()
+        assert opened.call_args.args == (page._categories[i],), category.name
+
+  def test_a_category_keeps_the_cards_up_to_date(self):
+    # the T.O.P page isn't always drawn under it: the phones' requests, the driving model, the car list, and the values
+    page = mock.Mock()
+    layout = object.__new__(mici_top.CategoryLayoutMici)
+    layout._page = page
+    with mock.patch.object(mici_top.NavScroller, "show_event", lambda self: None), \
+         mock.patch.object(mici_top.NavScroller, "_update_state", lambda self: None):
+      layout.show_event()
+      assert page.refresh.call_count == 1
+      layout._update_state()
+      assert page.update_cards.call_count == 1
